@@ -81,31 +81,30 @@ describe('项目', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-1' })
   })
 
-  /** 验证更新项目仅提交变更字段并携带幂等键。 */
+  /** 验证更新项目仅提交变更字段且不发送多余幂等键。 */
   it('改名只发 name，没动的字段不出现在 body 里', async () => {
-    await dashboards.updateProject('p1', { name: '新名' }, 'key-2')
+    await dashboards.updateProject('p1', { name: '新名' })
     const [path, options] = call()
 
     expect(path).toBe('/dashboard-projects/p1')
     expect(options.method).toBe('PATCH')
     expect(options.body).toEqual({ name: '新名' })
-    expect(options.headers).toEqual({ 'Idempotency-Key': 'key-2' })
+    expect(options.headers).toBeUndefined()
   })
 
   /** 验证显式传入空描述时按清空语义提交。 */
   it('描述给 null 是清空，会真的发出去', async () => {
-    await dashboards.updateProject('p1', { description: null }, 'key-3')
+    await dashboards.updateProject('p1', { description: null })
 
     expect(call()[1].body).toEqual({ description: null })
   })
 
   /** 验证主题与品牌配置按接口字段名提交。 */
   it('主题与品牌转成 snake_case 落到 body 上', async () => {
-    await dashboards.updateProject(
-      'p1',
-      { themeJson: { accent: '#0f0' }, brandJson: {} },
-      'key-4',
-    )
+    await dashboards.updateProject('p1', {
+      themeJson: { accent: '#0f0' },
+      brandJson: {},
+    })
 
     expect(call()[1].body).toEqual({
       theme_json: { accent: '#0f0' },
@@ -181,14 +180,15 @@ describe('大屏', () => {
     })
   })
 
-  /** 验证更新大屏仅提交传入的元数据字段。 */
+  /** 验证更新大屏仅提交传入的元数据字段且不发送多余幂等键。 */
   it('改元数据只发给了的那几项', async () => {
-    await dashboards.updateDashboard('db1', { name: '改过' }, 'key-3')
+    await dashboards.updateDashboard('db1', { name: '改过' })
     const [path, options] = call()
 
     expect(path).toBe('/dashboards/db1')
     expect(options.method).toBe('PATCH')
     expect(options.body).toEqual({ name: '改过' })
+    expect(options.headers).toBeUndefined()
   })
 
   /** 验证传入预期版本时随请求体下发。 */
@@ -220,19 +220,15 @@ describe('大屏', () => {
 
 /** 验证大屏整树替换、自检及冲突错误码契约。 */
 describe('整树替换与自检', () => {
-  /** 验证整树替换调用动作端点并携带版本断言与幂等键。 */
+  /** 验证整树替换调用动作端点并携带版本断言且不发送多余幂等键。 */
   it('动作端点带 `:replace-layout`，请求体里必有 expected_version', async () => {
-    await dashboards.replaceLayout(
-      'db1',
-      { expectedVersion: 7, nodes: [] },
-      'key-4',
-    )
+    await dashboards.replaceLayout('db1', { expectedVersion: 7, nodes: [] })
     const [path, options] = call()
 
     expect(path).toBe('/dashboards/db1:replace-layout')
     expect(options.method).toBe('POST')
     expect(options.body).toEqual({ expected_version: 7, nodes: [] })
-    expect(options.headers).toEqual({ 'Idempotency-Key': 'key-4' })
+    expect(options.headers).toBeUndefined()
   })
 
   /** 验证自检接口调用动作端点并映射返回报告。 */
@@ -255,15 +251,14 @@ describe('整树替换与自检', () => {
 describe('元数据轴', () => {
   /** 验证主题与外观字段仅在显式传入时写入请求体。 */
   it('theme_json 与 chrome_json 只在显式给了时下发', async () => {
-    await dashboards.updateDashboard('d1', { chromeJson: { card: {} } }, 'k1')
+    await dashboards.updateDashboard('d1', { chromeJson: { card: {} } })
     const [, options] = call()
     expect(options.body).toEqual({ chrome_json: { card: {} } })
 
-    await dashboards.updateDashboard(
-      'd1',
-      { themeJson: { accent: 'x' }, name: '新名' },
-      'k2',
-    )
+    await dashboards.updateDashboard('d1', {
+      themeJson: { accent: 'x' },
+      name: '新名',
+    })
     const [, second] = call()
     expect(second.body).toEqual({ theme_json: { accent: 'x' }, name: '新名' })
   })

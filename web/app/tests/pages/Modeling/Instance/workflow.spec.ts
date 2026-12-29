@@ -6,7 +6,7 @@ import { ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as ui from '@dt/ui'
 import * as api from '@/api/modelingTemplates'
-import { BizError } from '@/api/client'
+import * as client from '@/api/client'
 import * as modeling from '@/api/modeling'
 import * as hierarchy from '@/api/hierarchy'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -41,7 +41,7 @@ const wrappers: VueWrapper[] = []
 /** 校验配置校验失败时展示具体节点和字段错误原因。 */
 it('配置校验失败展示具体节点和字段原因', async () => {
   vi.mocked(api.configureInstance).mockRejectedValue(
-    new BizError(41403, '请修正参数', 400, 'test-trace', [
+    new client.BizError(41403, '请修正参数', 400, 'test-trace', [
       {
         field: 'configuration.nodes.split',
         code: 'graph_invalid',
@@ -107,18 +107,6 @@ beforeEach(() => {
   })
   vi.spyOn(modeling, 'publishModelingVersion').mockResolvedValue(version)
   vi.spyOn(api, 'deployInstance').mockResolvedValue(deployment)
-  vi.spyOn(modeling, 'createModelApiKey').mockResolvedValue({
-    id: 'key-1',
-    deployment_id: deployment.id,
-    name: '首次接入密钥',
-    key_prefix: 'local',
-    expires_at: null,
-    revoked_at: null,
-    last_used_at: null,
-    created_by_name: '测试员',
-    created_at: deployment.created_at,
-    plaintext: 'test-only-serving-key',
-  })
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -311,6 +299,8 @@ it('加载与写入失败给出可重试反馈', async () => {
 
 /** 校验部署完成后指引使用用户 APIKey 且不自动签发部署密钥。 */
 it('部署完成即可使用用户 APIKey，无需签发部署密钥', async () => {
+  const requestSpy = vi.spyOn(client, 'request')
+  const requestDataSpy = vi.spyOn(client, 'requestData')
   const wrapper = mount(DeployDialog, {
     props: { instanceId: versionSummary.pipeline_id, version: versionSummary },
     global: { stubs: { teleport: true } },
@@ -320,7 +310,11 @@ it('部署完成即可使用用户 APIKey，无需签发部署密钥', async () 
   await button(wrapper, '部署模型').trigger('click')
   await flushPromises()
   expect(api.deployInstance).toHaveBeenCalledTimes(1)
-  expect(modeling.createModelApiKey).not.toHaveBeenCalled()
+  expect(
+    [...requestSpy.mock.calls, ...requestDataSpy.mock.calls].some(([path]) =>
+      path.includes('/api-keys'),
+    ),
+  ).toBe(false)
   expect(wrapper.text()).toContain('用户 APIKey')
   expect(wrapper.text()).not.toContain('调用密钥（仅显示一次）')
   expect(wrapper.text()).toContain('模型已部署')
@@ -522,8 +516,10 @@ it('离开页面后完成的训练提交不会再次请求该页面数据', asyn
 
 /** 校验部署失败后保留表单并允许修正后重新提交。 */
 it('部署失败保留表单并允许修正后重试，不请求额外密钥', async () => {
+  const requestSpy = vi.spyOn(client, 'request')
+  const requestDataSpy = vi.spyOn(client, 'requestData')
   vi.mocked(api.deployInstance).mockRejectedValueOnce(
-    new BizError(41418, '服务编码已存在', 409, 'test-trace'),
+    new client.BizError(41418, '服务编码已存在', 409, 'test-trace'),
   )
   const wrapper = mount(DeployDialog, {
     props: { instanceId: versionSummary.pipeline_id, version: versionSummary },
@@ -539,7 +535,11 @@ it('部署失败保留表单并允许修正后重试，不请求额外密钥', a
   await button(wrapper, '部署模型').trigger('click')
   await flushPromises()
   expect(wrapper.text()).toContain('模型已部署')
-  expect(modeling.createModelApiKey).not.toHaveBeenCalled()
+  expect(
+    [...requestSpy.mock.calls, ...requestDataSpy.mock.calls].some(([path]) =>
+      path.includes('/api-keys'),
+    ),
+  ).toBe(false)
 })
 
 /** 校验历史训练配置载入草稿后按当前修订号保存。 */

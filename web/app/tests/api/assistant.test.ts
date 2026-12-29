@@ -28,15 +28,6 @@ function call(): [string, Record<string, unknown>] {
 
 /** 助手接口服务前缀与请求格式契约。 */
 describe('每一个端点都打在 ai-server 上', () => {
-  /** 验证列会话接口使用助手前缀并传递工作面筛选参数。 */
-  it('列会话带上工作面筛选', async () => {
-    await assistant.listSessions('dashboard-editor')
-    const [path, options] = call()
-    expect(path).toBe('/sessions')
-    expect(options.baseUrl).toBe(ASSISTANT_BASE_URL)
-    expect(options.query).toEqual({ surface_kind: 'dashboard-editor' })
-  })
-
   /** 验证建会话接口使用 POST 并传递显式幂等键。 */
   it('建会话是 POST，且带幂等键', async () => {
     await assistant.createSession('dashboard-editor', 'db1', 'key-1')
@@ -66,11 +57,12 @@ describe('每一个端点都打在 ai-server 上', () => {
     expect(options.baseUrl).toBe(ASSISTANT_BASE_URL)
   })
 
-  /** 验证归档会话通过更新归档标记实现。 */
-  it('归档是 PATCH，不是删', async () => {
-    await assistant.archiveSession('abc')
+  /** 验证更新会话通过 PATCH 提交变更字段。 */
+  it('更新会话使用 PATCH 并提交变更字段', async () => {
+    await assistant.patchSession('abc', { is_archived: true })
     const [path, options] = call()
     expect(path).toBe('/sessions/abc')
+    expect(options.baseUrl).toBe(ASSISTANT_BASE_URL)
     expect(options.method).toBe('PATCH')
     expect(options.body).toEqual({ is_archived: true })
   })

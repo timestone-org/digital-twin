@@ -10,7 +10,6 @@ import type {
   AssistantSurfaceKind,
   AssistantToolResult,
   AssistantReceiptsAck,
-  Page,
 } from '@dt/contracts'
 
 import { ASSISTANT_BASE_URL } from '@/config/app'
@@ -37,21 +36,6 @@ export async function probeCapability(): Promise<AssistantCapability | null> {
   } catch {
     return null
   }
-}
-
-/**
- * 列出指定界面的会话分页。
- * @param surfaceKind 助手所在界面类型
- * @param signal 请求中止信号
- */
-export async function listSessions(
-  surfaceKind: AssistantSurfaceKind,
-  signal?: AbortSignal,
-): Promise<Page<AssistantSession> | null> {
-  return request<Page<AssistantSession>>(
-    '/sessions',
-    onAssistant({ query: { surface_kind: surfaceKind }, signal }),
-  )
 }
 
 /**
@@ -107,19 +91,6 @@ export async function patchSession(
   return request<AssistantSession>(
     `/sessions/${sessionId}`,
     onAssistant({ method: 'PATCH', body: patch }),
-  )
-}
-
-/**
- * 归档指定会话。
- * @param sessionId 会话标识
- */
-export async function archiveSession(
-  sessionId: string,
-): Promise<AssistantSession | null> {
-  return request<AssistantSession>(
-    `/sessions/${sessionId}`,
-    onAssistant({ method: 'PATCH', body: { is_archived: true } }),
   )
 }
 

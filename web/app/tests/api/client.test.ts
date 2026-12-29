@@ -501,6 +501,40 @@ describe('信封校验', () => {
     fetchMock.mockResolvedValue(envelope({ code: 0, message: 'ok', data: {} }))
     await expect(request('/x')).rejects.toBeInstanceOf(TransportError)
   })
+
+  /** 验证数组与原始值 JSON 响应均判为格式异常。 */
+  it.each([
+    ['数组', []],
+    ['空值', null],
+    ['原始数值', 42],
+  ])('响应 JSON 为%s时判格式异常', async (_label, payload) => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await expect(request('/x')).rejects.toBeInstanceOf(TransportError)
+  })
+
+  /** 验证合法冻结信封直接解包返回原数据引用且不篡改信封。 */
+  it('合法信封直接解包返回原 data 引用而不篡改信封对象', async () => {
+    const payload = Object.freeze({ id: 7 })
+    const raw = Object.freeze({
+      code: 0,
+      message: 'ok',
+      data: payload,
+      trace_id: 't-direct',
+    })
+    const response = new Response('{}', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+    vi.spyOn(response, 'json').mockResolvedValue(raw)
+    fetchMock.mockResolvedValue(response)
+
+    await expect(request('/x')).resolves.toBe(payload)
+  })
 })
 
 /** 非空业务数据请求辅助函数契约。 */

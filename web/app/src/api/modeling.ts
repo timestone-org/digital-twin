@@ -2,8 +2,6 @@
 
 import type {
   CursorPage,
-  ModelApiKey,
-  ModelApiKeyMinted,
   ModelCallStat,
   ModelDeployment,
   ModelFormulaRegistration,
@@ -890,38 +888,6 @@ export async function deleteModelDeployment(
   await request<null>(
     `/modeling-deployments/${deploymentId}`,
     onPlatform({ method: 'DELETE', headers: idempotent(newIdempotencyKey()) }),
-  )
-}
-
-/**
- * 列出指定模型部署服务下的 API 密钥摘要。
- * @param deploymentId 部署标识
- */
-export async function listModelApiKeys(
-  deploymentId: string,
-): Promise<ModelApiKey[]> {
-  return await requestData<ModelApiKey[]>(
-    `/modeling-deployments/${deploymentId}/api-keys`,
-    onPlatform(),
-  )
-}
-
-/**
- * 为指定模型部署服务创建新的 API 密钥。
- * @param deploymentId 部署标识
- * @param input 密钥名称与过期时间
- */
-export async function createModelApiKey(
-  deploymentId: string,
-  input: { name: string; expires_at?: string | undefined },
-): Promise<ModelApiKeyMinted> {
-  return await requestData<ModelApiKeyMinted>(
-    `/modeling-deployments/${deploymentId}/api-keys`,
-    onPlatform({
-      method: 'POST',
-      body: input,
-      headers: idempotent(newIdempotencyKey()),
-    }),
   )
 }
 

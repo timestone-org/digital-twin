@@ -47,11 +47,6 @@ it('读模板、模型和完整配置时使用平台前缀与有界分页', asyn
     baseUrl: '/api/v1/platform',
     query: { page: 1, size: 20 },
   })
-  await api.getTemplateConfiguration('template-1')
-  expect(requestData).toHaveBeenLastCalledWith(
-    '/modeling-templates/template-1/configuration',
-    { baseUrl: '/api/v1/platform', headers: { 'X-Modeling-Canvas': '1.1' } },
-  )
   await api.getInstance('model-1')
   expect(requestData).toHaveBeenLastCalledWith('/modeling-instances/model-1', {
     baseUrl: '/api/v1/platform',
@@ -64,14 +59,8 @@ it('读模板、模型和完整配置时使用平台前缀与有界分页', asyn
 })
 
 /** 验证模板与实例写操作分别携带独立幂等键。 */
-it('创建、整体配置、训练和部署每次携带独立幂等键', async () => {
+it('发布模板、整体配置、训练和部署每次携带独立幂等键', async () => {
   await api.publishTemplate({ pipeline_id: 'design-1', name: '模板' })
-  await api.setTemplateEnabled('template-1', false)
-  await api.createInstance({
-    template_id: 'template-1',
-    name: '模型',
-    code: 'energy',
-  })
   await api.configureInstance('model-1', {
     expected_revision: 2,
     configuration: { nodes: {} },
@@ -85,8 +74,6 @@ it('创建、整体配置、训练和部署每次携带独立幂等键', async (
   const calls = vi.mocked(requestData).mock.calls
   expect(calls.map(([path, options]) => [path, options?.method])).toEqual([
     ['/modeling-templates', 'POST'],
-    ['/modeling-templates/template-1', 'PATCH'],
-    ['/modeling-instances', 'POST'],
     ['/modeling-instances/model-1/configuration', 'PUT'],
     ['/modeling-instances/model-1:train', 'POST'],
     ['/modeling-instances/model-1:deploy', 'POST'],
@@ -97,8 +84,8 @@ it('创建、整体配置、训练和部署每次携带独立幂等键', async (
   expect(keys.every((key) => typeof key === 'string' && key.length > 0)).toBe(
     true,
   )
-  expect(new Set(keys).size).toBe(6)
-  expect(calls[3]?.[1]?.body).toEqual({
+  expect(new Set(keys).size).toBe(4)
+  expect(calls[1]?.[1]?.body).toEqual({
     expected_revision: 2,
     configuration: { nodes: {} },
   })
