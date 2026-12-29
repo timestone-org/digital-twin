@@ -13,7 +13,6 @@ import type {
 
 import { PLATFORM_BASE_URL } from '@/config/app'
 import {
-  TransportError,
   request,
   requestBytes,
   requestData,
@@ -26,7 +25,14 @@ import {
   toEffectPluginList,
   toEffectPluginRef,
   toEffectPluginVersion,
+  type EffectPluginDetailWire,
+  type EffectPluginImportWire,
+  type EffectPluginListWire,
   type EffectPluginRef,
+  type EffectPluginRefWire,
+  type EffectPluginThumbnailWire,
+  type EffectPluginVersionWire,
+  type EffectPluginWire,
 } from './effectPluginsWire'
 
 export type { EffectPluginRef } from './effectPluginsWire'
@@ -75,7 +81,7 @@ export async function listEffectPlugins(
     ...(signal !== undefined ? { signal } : {}),
   }
   return toEffectPluginList(
-    await requestData<unknown>(PLUGINS_PATH, onPlatform(opts)),
+    await requestData<EffectPluginListWire>(PLUGINS_PATH, onPlatform(opts)),
   )
 }
 
@@ -90,7 +96,10 @@ export async function getEffectPlugin(
 ): Promise<EffectPluginDetail> {
   const opts: RequestOptions = signal !== undefined ? { signal } : {}
   return toEffectPluginDetail(
-    await requestData<unknown>(`${PLUGINS_PATH}/${pluginId}`, onPlatform(opts)),
+    await requestData<EffectPluginDetailWire>(
+      `${PLUGINS_PATH}/${pluginId}`,
+      onPlatform(opts),
+    ),
   )
 }
 
@@ -129,7 +138,7 @@ export async function importEffectPlugin(
     release_notes: options.releaseNotes?.trim() ?? '',
   }
   return toEffectPluginImportResult(
-    await requestData<unknown>(
+    await requestData<EffectPluginImportWire>(
       `${PLUGINS_PATH}:import`,
       onPlatform({ method: 'POST', body: payload }),
     ),
@@ -146,7 +155,7 @@ export async function publishEffectPluginVersion(
   version: string,
 ): Promise<EffectPluginVersion> {
   return toEffectPluginVersion(
-    await requestData<unknown>(
+    await requestData<EffectPluginVersionWire>(
       `${PLUGINS_PATH}/${pluginId}/versions/${encodeURIComponent(version)}:publish`,
       onPlatform({ method: 'POST' }),
     ),
@@ -163,7 +172,7 @@ export async function deprecateEffectPluginVersion(
   version: string,
 ): Promise<EffectPluginVersion> {
   return toEffectPluginVersion(
-    await requestData<unknown>(
+    await requestData<EffectPluginVersionWire>(
       `${PLUGINS_PATH}/${pluginId}/versions/${encodeURIComponent(version)}:deprecate`,
       onPlatform({ method: 'POST' }),
     ),
@@ -180,7 +189,7 @@ export async function disableEffectPluginVersion(
   version: string,
 ): Promise<EffectPluginVersion> {
   return toEffectPluginVersion(
-    await requestData<unknown>(
+    await requestData<EffectPluginVersionWire>(
       `${PLUGINS_PATH}/${pluginId}/versions/${encodeURIComponent(version)}:disable`,
       onPlatform({ method: 'POST' }),
     ),
@@ -236,13 +245,10 @@ export async function listEffectPluginReferences(
   signal?: AbortSignal,
 ): Promise<EffectPluginRef[]> {
   const opts: RequestOptions = signal !== undefined ? { signal } : {}
-  const rows = await requestData<unknown>(
+  const rows = await requestData<EffectPluginRefWire[]>(
     `${PLUGINS_PATH}/${encodeURIComponent(pluginId)}/references`,
     onPlatform(opts),
   )
-  if (!Array.isArray(rows)) {
-    throw new TransportError(0, '插件引用列表数据格式不对')
-  }
   return rows.map(toEffectPluginRef)
 }
 
@@ -255,10 +261,11 @@ export async function uploadEffectPluginThumbnail(
   pluginId: string,
   dataUrl: string,
 ): Promise<EffectPlugin> {
+  const body: EffectPluginThumbnailWire = { data_url: dataUrl }
   return toEffectPlugin(
-    await requestData<unknown>(
+    await requestData<EffectPluginWire>(
       `${PLUGINS_PATH}/${encodeURIComponent(pluginId)}:thumbnail`,
-      onPlatform({ method: 'POST', body: { data_url: dataUrl } }),
+      onPlatform({ method: 'POST', body }),
     ),
   )
 }
