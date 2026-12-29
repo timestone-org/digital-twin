@@ -7,16 +7,24 @@ import pytest
 
 from platform_server.apps.modeling.services import open_model_service
 from platform_server.apps.modeling.services.entry_contract import _entry_column
-from platform_server.apps.modeling.services.open_model_service import (
-    is_outside_training_range,
-)
 
 
 def test_a_column_without_stats_freezes_no_range() -> None:
     """验证无统计摘要的入口列不冻结数值范围。"""
     column = _entry_column("温度", {})
     assert column.stats == {}
-    assert not is_outside_training_range(5.0, dict(column.stats))
+    version = cast("Any", SimpleNamespace(signature_json={"inputs": []}))
+    warnings_of = (
+        open_model_service._warnings_of
+    )  # pyright: ignore[reportPrivateUsage]
+    assert (
+        warnings_of(
+            [{"温度": 5.0}],
+            version,
+            [{"key": "温度", "training_stats": dict(column.stats)}],
+        )
+        == []
+    )
 
 
 def test_an_all_null_column_keeps_only_the_stats_it_has() -> None:
@@ -38,7 +46,21 @@ def test_real_stats_are_kept() -> None:
         "p50": 4.0,
         "null_ratio": 0.0,
     }
-    assert is_outside_training_range(10.0, dict(column.stats))
+    version = cast("Any", SimpleNamespace(signature_json={"inputs": []}))
+    entry: list[dict[str, object]] = [
+        {"key": "温度", "training_stats": dict(column.stats)}
+    ]
+    warnings_of = (
+        open_model_service._warnings_of
+    )  # pyright: ignore[reportPrivateUsage]
+    assert warnings_of([{"温度": 5.0}], version, entry) == []
+    found = warnings_of([{"温度": 10.0}], version, entry)
+    assert len(found) == 1
+    assert (found[0].row, found[0].column, found[0].kind) == (
+        0,
+        "温度",
+        open_model_service.OUT_OF_RANGE,
+    )
 
 
 def test_warnings_of_hoists_bounds_and_handles_empty_or_mixed_rows(
@@ -49,9 +71,7 @@ def test_warnings_of_hoists_bounds_and_handles_empty_or_mixed_rows(
     Args: monkeypatch。
     """
     entry_calls = 0
-    original_entry_of = (
-        open_model_service._entry_of
-    )  # pyright: ignore[reportPrivateUsage]
+    original_entry_of = open_model_service.entry_of
 
     def counting_entry_of(version: Any) -> list[dict[str, object]]:
         """记录签名入口解析次数。Args: version。"""
@@ -59,7 +79,7 @@ def test_warnings_of_hoists_bounds_and_handles_empty_or_mixed_rows(
         entry_calls += 1
         return original_entry_of(version)
 
-    monkeypatch.setattr(open_model_service, "_entry_of", counting_entry_of)
+    monkeypatch.setattr(open_model_service, "entry_of", counting_entry_of)
     warnings_of = (
         open_model_service._warnings_of
     )  # pyright: ignore[reportPrivateUsage]

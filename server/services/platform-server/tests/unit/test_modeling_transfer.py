@@ -140,7 +140,7 @@ def test_empty_graph_is_a_portable_draft_but_dangling_edges_are_rejected() -> (
 
 @pytest.mark.parametrize(
     "kind",
-    ["dangling", "port", "cycle", "duplicate_edge", "unwired", "graph_version"],
+    ["dangling", "port", "cycle", "duplicate_edge", "unwired"],
 )
 def test_invalid_graph_structure_blocks_import(kind: str) -> None:
     """验证非法图结构会阻断迁移文档导入。Args: kind。"""
@@ -164,11 +164,19 @@ def test_invalid_graph_structure_blocks_import(kind: str) -> None:
         graph.edges[1].id = graph.edges[0].id
     if kind == "unwired":
         graph.edges = []
-    if kind == "graph_version":
-        graph.format_version = "2.0"
     checked = inspect_document(source)
     assert checked.can_import is False
     assert any(issue.level == "error" for issue in checked.issues)
+
+
+def test_unknown_graph_format_version_is_rejected_by_schema() -> None:
+    """验证不支持的图格式版本在入参模型校验边界即被拒绝。"""
+    payload = document(linear_graph()).model_dump()
+    payload["pipeline"]["graph"]["format_version"] = "2.0"
+    with pytest.raises(ValidationError, match="不支持的流水线图格式版本"):
+        PipelineGraph.model_validate(payload["pipeline"]["graph"])
+    with pytest.raises(ValidationError, match="不支持的流水线图格式版本"):
+        PipelineTransferDocument.model_validate(payload)
 
 
 def test_fit_row_changes_before_split_block_import() -> None:

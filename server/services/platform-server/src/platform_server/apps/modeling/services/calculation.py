@@ -1,9 +1,7 @@
 """第三方规则计算，复用部署密钥、限额与调用记录。"""
 
 import re
-import time
 from collections.abc import Mapping
-from dataclasses import replace
 from functools import partial
 
 from lib.errors import AppError
@@ -12,7 +10,6 @@ from platform_server.apps.modeling.errors import (
     PredictRequestInvalid,
 )
 from platform_server.apps.modeling.operators import OperatorError
-from platform_server.apps.modeling.operators.energy_rule_math import number_of
 from platform_server.apps.modeling.schemas.calculation import (
     OpenModelCalculateIn,
     OpenModelCalculateOut,
@@ -38,17 +35,12 @@ async def calculate_and_record(
     payload: OpenModelCalculateIn,
 ) -> OpenModelCalculateOut:
     """校验、执行并登记调用状态。Args: deps, resolved, payload。"""
-    started = time.monotonic()
-    counted = replace(resolved, row_count=len(payload.rows))
-    try:
-        answer = await _calculate(deps, counted, payload)
-    except AppError as error:
-        await open_model_service.record_call(
-            deps, counted, started, error.http_status, error.code
-        )
-        raise
-    await open_model_service.record_call(deps, counted, started, 200, None)
-    return answer
+    return await open_model_service.invoke_and_record(
+        deps,
+        resolved,
+        len(payload.rows),
+        lambda counted: _calculate(deps, counted, payload),
+    )
 
 
 async def _calculate(
@@ -118,5 +110,5 @@ def _arguments(
             raise PredictRequestInvalid(
                 f"第 {seat + 1} 行的「{key}」不是有效十进制数值"
             )
-        values.append(str(number_of(row, key)))
+        values.append(value)
     return values

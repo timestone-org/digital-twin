@@ -46,6 +46,7 @@ from platform_server.apps.modeling.schemas.management import DeploymentSwitchIn
 from platform_server.apps.modeling.services.constraints import violates
 from platform_server.apps.modeling.services.deployment_version_change import (
     change_version,
+    require_deployment_version,
     require_revision,
 )
 from platform_server.apps.modeling.services.management_guard import (
@@ -178,9 +179,7 @@ async def get_deployment(
 ) -> ModelDeploymentOut:
     """获取单个对外部署详情。Args: session, deployment_id。"""
     row = await require_deployment(session, deployment_id)
-    version = await model_version_crud.get_for_deployment(session, row)
-    if version is None:
-        raise DeploymentNotFound("这个对外服务钉的模型版本已不存在")
+    version = await require_deployment_version(session, row)
     return await present_loaded(session, row, version)
 
 
@@ -316,18 +315,13 @@ async def lock_deployment(
     row = await deployment_crud.get(session, deployment_id)
     if row is None:
         raise DeploymentNotFound("部署不存在")
-    version = await model_version_crud.get_for_deployment(session, row)
-    if version is None:
-        raise ModelVersionNotFound("模型版本不存在")
+    version = await require_deployment_version(session, row)
     await pipeline_crud.lock(session, version.pipeline_id)
     locked = await deployment_crud.get_for_update(session, deployment_id)
     if locked is None:
         raise DeploymentNotFound("部署不存在")
     if locked.effective_version_id != version.id:
-        refreshed = await model_version_crud.get_for_deployment(session, locked)
-        if refreshed is None:
-            raise ModelVersionNotFound("模型版本不存在")
-        version = refreshed
+        version = await require_deployment_version(session, locked)
     return locked, version
 
 

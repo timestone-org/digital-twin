@@ -5,25 +5,19 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.web import CursorPage
-from platform_server.apps.modeling.crud import (
-    deployment_crud,
-    model_version_crud,
-)
+from platform_server.apps.modeling.crud import deployment_crud
 from platform_server.apps.modeling.crud import deployment_switch as switches
-from platform_server.apps.modeling.errors import (
-    DeploymentNotFound,
-    ModelVersionNotFound,
-)
+from platform_server.apps.modeling.errors import DeploymentNotFound
 from platform_server.apps.modeling.management_errors import (
     DeploymentSwitchNotFound,
 )
 from platform_server.apps.modeling.models import ModelVersion
 from platform_server.apps.modeling.schemas.deployment import ModelDeploymentOut
 from platform_server.apps.modeling.schemas.management import (
+    CursorListQuery,
     DeploymentRollbackIn,
     DeploymentSwitchIn,
     DeploymentSwitchOut,
-    ManagementListQuery,
 )
 from platform_server.apps.modeling.services import deployment_service
 from platform_server.apps.modeling.services.deployment_version_change import (
@@ -74,10 +68,10 @@ async def switch_deployment_locked(
     source = (
         target
         if target is not None and deployment.effective_version_id == target.id
-        else await model_version_crud.get_for_deployment(session, deployment)
+        else await deployment_service.require_deployment_version(
+            session, deployment
+        )
     )
-    if source is None:
-        raise ModelVersionNotFound("当前模型版本不存在")
     active = await change_version(
         session,
         deployment,
@@ -106,12 +100,9 @@ async def rollback_deployment(
     previous = await switches.get_switch(session, payload.switch_id)
     if previous is None or previous.deployment_id != identity:
         raise DeploymentSwitchNotFound("部署切换记录不存在")
-    target = previous.from_model_id or previous.from_rule_id
-    if target is None:
-        raise DeploymentSwitchNotFound("切换记录没有可回滚版本")
     command = DeploymentSwitchIn(
         expected_revision=payload.expected_revision,
-        model_version_id=target,
+        model_version_id=previous.from_version_id,
         is_signature_change_confirmed=payload.is_signature_change_confirmed,
     )
     active = await change_version(
@@ -122,7 +113,7 @@ async def rollback_deployment(
 
 
 async def list_switches(
-    session: AsyncSession, identity: uuid.UUID, query: ManagementListQuery
+    session: AsyncSession, identity: uuid.UUID, query: CursorListQuery
 ) -> CursorPage[DeploymentSwitchOut]:
     """按游标分页查询部署的版本切换历史。
 

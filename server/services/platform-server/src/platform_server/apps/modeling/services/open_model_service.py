@@ -3,6 +3,7 @@
 import math
 import time
 import uuid
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import cast
@@ -21,7 +22,6 @@ from platform_server.apps.modeling.crud import (
     call_log_crud,
     deployment_crud,
     model_artifact_crud,
-    model_version_crud,
 )
 from platform_server.apps.modeling.errors import (
     DeploymentDisabled,
@@ -54,6 +54,9 @@ from platform_server.apps.modeling.schemas.signature import (
 )
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
+)
+from platform_server.apps.modeling.services.deployment_version_change import (
+    require_deployment_version,
 )
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.modeling.services.inference_task import (
@@ -109,11 +112,7 @@ async def resolve_call(
         raise DeploymentNotFound("这个模型服务不存在")
     if not deployment.is_enabled:
         raise DeploymentDisabled("这个模型服务已停用")
-    version = await model_version_crud.get(
-        session, deployment.effective_version_id
-    )
-    if version is None:  # pragma: no cover  # 外键是 RESTRICT
-        raise DeploymentUnservable("这个模型服务钉的版本已不存在")
+    version = await require_deployment_version(session, deployment)
     if not version.servable:
         raise DeploymentUnservable(
             version.unservable_reason or "这个模型版本不可上线"
@@ -139,6 +138,27 @@ async def guard_rate(
     return resolved
 
 
+async def invoke_and_record[T](
+    deps: OpenModelDeps,
+    resolved: ResolvedCall,
+    row_count: int,
+    action: Callable[[ResolvedCall], Awaitable[T]],
+) -> T:
+    """执行模型调用并在无论成败时记录调用日志。
+
+    Args: deps, resolved, row_count, action。
+    """
+    started = time.monotonic()
+    counted = replace(resolved, row_count=row_count)
+    try:
+        answer = await action(counted)
+    except AppError as error:
+        await record_call(deps, counted, started, error.http_status, error.code)
+        raise
+    await record_call(deps, counted, started, HTTP_OK, None)
+    return answer
+
+
 async def predict_and_record(
     *,
     deps: OpenModelDeps,
@@ -149,15 +169,12 @@ async def predict_and_record(
 
     Args: deps, resolved, payload。
     """
-    started = time.monotonic()
-    counted = replace(resolved, row_count=len(payload.rows))
-    try:
-        answer = await predict(deps=deps, resolved=counted, payload=payload)
-    except AppError as error:
-        await record_call(deps, counted, started, error.http_status, error.code)
-        raise
-    await record_call(deps, counted, started, HTTP_OK, None)
-    return answer
+    return await invoke_and_record(
+        deps,
+        resolved,
+        len(payload.rows),
+        lambda counted: predict(deps=deps, resolved=counted, payload=payload),
+    )
 
 
 async def record_call(
@@ -208,25 +225,37 @@ async def predict(
         raise PredictRequestInvalid(
             "规则模型返回结构化结果，请通过 :calculate 接口调用"
         )
-    if len(payload.rows) > resolved.deployment.max_rows_per_call:
-        raise PredictRequestInvalid(
-            f"一次最多算 {resolved.deployment.max_rows_per_call} 行，"
-            f"这次给了 {len(payload.rows)} 行"
-        )
-    entry = _entry_of(resolved.version)
-    is_text_allowed = resolved.version.task in (
-        "regression",
-        "classification",
-        "anomaly_detection",
-    )
+    _require_row_limit(resolved, len(payload.rows))
+    entry = entry_of(resolved.version)
     rows = [
-        _as_args(row, entry, index, is_text_allowed=is_text_allowed)
-        for index, row in enumerate(payload.rows)
+        _as_args(row, entry, index) for index, row in enumerate(payload.rows)
     ]
+    return await score_rows(
+        deps=deps,
+        resolved=resolved,
+        entry=entry,
+        raw_rows=payload.rows,
+        parsed_rows=rows,
+    )
+
+
+async def score_rows(
+    *,
+    deps: OpenModelDeps,
+    resolved: ResolvedCall,
+    entry: list[dict[str, object]],
+    raw_rows: Sequence[Mapping[str, object]],
+    parsed_rows: list[PredictionRow],
+) -> OpenModelPredictOut:
+    """执行已解析输入行的模型推理、有限性校验与训练区间告警汇总。
+
+    Args: deps, resolved, entry, raw_rows, parsed_rows。
+    """
+    _require_row_limit(resolved, len(raw_rows))
     try:
         identity = await _artifact_identity(deps, resolved.version)
         predictions = await deps.inference.predict(
-            ScoreRows(dict(resolved.version.serving_json), rows),
+            ScoreRows(dict(resolved.version.serving_json), parsed_rows),
             identity,
             deps.store,
         )
@@ -238,8 +267,17 @@ async def predict(
             code=resolved.deployment.code, version=resolved.version.version
         ),
         predictions=predictions,
-        warnings=_warnings_of(payload.rows, resolved.version, entry),
+        warnings=_warnings_of(raw_rows, resolved.version, entry),
     )
+
+
+def _require_row_limit(resolved: ResolvedCall, row_count: int) -> None:
+    """校验单次调用行数未超出部署配额上限。Args: resolved, row_count。"""
+    if row_count > resolved.deployment.max_rows_per_call:
+        raise PredictRequestInvalid(
+            f"一次最多算 {resolved.deployment.max_rows_per_call} 行，"
+            f"这次给了 {row_count} 行"
+        )
 
 
 def _require_finite(predictions: list[float | None]) -> None:
@@ -273,7 +311,7 @@ async def _artifact_identity(
         )
 
 
-def _entry_of(version: ModelVersion) -> list[dict[str, object]]:
+def entry_of(version: ModelVersion) -> list[dict[str, object]]:
     """读取模型版本签名中的入口列定义。Args: version。"""
     return [
         as_dict(item)
@@ -285,12 +323,10 @@ def _as_args(
     row: OpenModelRow,
     entry: list[dict[str, object]],
     index: int,
-    *,
-    is_text_allowed: bool,
 ) -> PredictionRow:
     """将单行请求转换为按契约排序的参数列表与时间戳。
 
-    Args: row, entry, index, is_text_allowed。
+    Args: row, entry, index。
     """
     args: list[PredictionValue] = []
     for column in entry:
@@ -299,13 +335,13 @@ def _as_args(
             raise PredictRequestInvalid(f"第 {index + 1} 行缺少「{key}」")
         value = row.get(key)
         dtype = column.get("dtype")
-        if is_text_allowed and dtype == DTYPE_STRING and isinstance(value, str):
+        if dtype == DTYPE_STRING and isinstance(value, str):
             args.append(value)
         elif dtype == DTYPE_BOOLEAN:
             args.append(_as_bool(value, key, index))
         else:
             args.append(_as_number(value, key, index))
-    return args, _row_moment(row, index)
+    return args, row_moment(row, index)
 
 
 def _as_bool(value: object, key: str, index: int) -> bool | None:
@@ -334,7 +370,7 @@ def _as_number(value: object, key: str, index: int) -> float | None:
     return number
 
 
-def _row_moment(row: OpenModelRow, index: int) -> datetime | None:
+def row_moment(row: Mapping[str, object], index: int) -> datetime | None:
     """解析单行请求中的可选带时区时间戳。Args: row, index。"""
     raw = row.get(TIMESTAMP_KEY)
     if raw is None:
@@ -393,7 +429,7 @@ def _training_bounds(
 
 
 def _warnings_of(
-    rows: list[OpenModelRow],
+    rows: Sequence[Mapping[str, object]],
     version: ModelVersion,
     entry: list[dict[str, object]] | None = None,
 ) -> list[OpenModelWarningOut]:
@@ -401,7 +437,7 @@ def _warnings_of(
 
     Args: rows, version, entry。
     """
-    bounds = _training_bounds(_entry_of(version) if entry is None else entry)
+    bounds = _training_bounds(entry_of(version) if entry is None else entry)
     if not bounds:
         return []
     found: list[OpenModelWarningOut] = []
@@ -417,14 +453,6 @@ def _warnings_of(
                     )
                 )
     return found
-
-
-def is_outside_training_range(value: object, bounds: dict[str, object]) -> bool:
-    """判断数值是否超出指定区间边界。Args: value, bounds。"""
-    limits = _numeric_bounds(bounds)
-    if limits is None:
-        return False
-    return _is_outside_range(value, limits[0], limits[1])
 
 
 def public_signature(

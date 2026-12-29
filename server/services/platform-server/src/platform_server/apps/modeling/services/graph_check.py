@@ -112,6 +112,26 @@ def check_graph_structure(
     )
 
 
+def check_graph_config(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> list[GraphIssue]:
+    """校验已通过结构校验的流水线图的节点配置与列引用。
+
+    Args: graph, analysis。
+    """
+    if not graph.nodes:
+        return []
+    resolved = analysis if analysis is not None else GraphAnalysis(graph)
+    issues: list[GraphIssue] = []
+    for index, node in enumerate(graph.nodes):
+        issues += _check_config(node, resolved.parsed_config(index))
+    if issues:
+        return issues
+    return _check_columns(graph, resolved.nodes, resolved)
+
+
 def _check_nodes(
     graph: PipelineGraph,
     analysis: GraphAnalysis,

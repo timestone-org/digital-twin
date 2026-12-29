@@ -48,6 +48,19 @@ def require_revision(
         raise DeploymentRevisionConflict("部署已修改，请重新读取")
 
 
+async def require_deployment_version(
+    session: AsyncSession, deployment: ModelingDeployment
+) -> ModelVersion:
+    """按部署指向的精确版本表加载关联模型版本，缺失时报错。
+
+    Args: session, deployment。
+    """
+    version = await model_version_crud.get_for_deployment(session, deployment)
+    if version is None:
+        raise ModelVersionNotFound("部署关联的模型版本不存在")
+    return version
+
+
 async def change_version(
     session: AsyncSession,
     deployment: ModelingDeployment,
@@ -66,10 +79,8 @@ async def change_version(
     resolved_source = (
         source
         if source is not None
-        else await model_version_crud.get_for_deployment(session, deployment)
+        else await require_deployment_version(session, deployment)
     )
-    if resolved_source is None:
-        raise ModelVersionNotFound("当前模型版本不存在")
     resolved_target = await require_active_version(
         session, payload.model_version_id, loaded=target
     )
