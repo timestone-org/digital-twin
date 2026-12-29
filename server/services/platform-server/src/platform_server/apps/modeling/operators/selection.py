@@ -57,6 +57,7 @@ class SelectColumns(OperatorBase):
     # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     ENABLED_IN_SERVING = False  # 是否在推理链路启用
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     def __init__(self, config: OperatorConfig) -> None:
         """初始化选列算子配置。Args: config。"""

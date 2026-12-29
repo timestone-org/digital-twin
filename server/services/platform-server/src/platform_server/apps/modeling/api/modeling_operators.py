@@ -29,9 +29,4 @@ async def list_operators(
     _viewer: ViewDep,
 ) -> ApiResponse[list[CanvasOperatorOut]]:
     """列出全部算子的端口、契约与参数模式定义。Args: _viewer。"""
-    return ok(
-        [
-            CanvasOperatorOut.model_validate(spec.model_dump())
-            for spec in registry.specs()
-        ]
-    )
+    return ok(list(registry.canvas_catalog()))

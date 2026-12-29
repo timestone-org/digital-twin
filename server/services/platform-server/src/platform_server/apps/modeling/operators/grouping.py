@@ -80,6 +80,7 @@ class GroupAggregate(FrameOperator):
     ICON = "table"  # 算子图标
     CONFIG_MODEL = GroupAggregateConfig  # 参数模型
     CHANGES_ROW_COUNT = True  # 是否改变输出行数
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     def transform(self, inputs: dict[str, object]) -> Frame:
         """执行分组聚合转换。Args: inputs。"""

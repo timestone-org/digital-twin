@@ -72,6 +72,7 @@ class KeyJoin(FrameOperator):
     CONFIG_MODEL = KeyJoinConfig  # 算子配置模型
     INPUTS = TWO_INPUTS  # 双输入端口定义
     CHANGES_ROW_COUNT = True  # 可能改变输出行数
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     def transform(self, inputs: dict[str, object]) -> Frame:
         """按业务键关联左右两表并输出合并帧。Args: inputs。"""
@@ -174,6 +175,7 @@ class ConcatRows(FrameOperator):
     CONFIG_MODEL = ConcatRowsConfig  # 算子配置模型
     INPUTS = TWO_INPUTS  # 双输入端口定义
     CHANGES_ROW_COUNT = True  # 会改变输出行数
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     def transform(self, inputs: dict[str, object]) -> Frame:
         """纵向合并左右两张数据帧并校验一致性。Args: inputs。"""

@@ -23,6 +23,7 @@ from platform_server.apps.modeling.operators.base import (
     OperatorError,
     OperatorSpec,
     PortSpec,
+    cached_model_json_schema,
 )
 from platform_server.apps.modeling.operators.bdm import BdmSource
 from platform_server.apps.modeling.operators.cleaning import (
@@ -285,6 +286,7 @@ __all__ = [
     "axis_block",
     "bins_block",
     "breakdown_block",
+    "cached_model_json_schema",
     "cells_block",
     "columns_block",
     "fits_block",

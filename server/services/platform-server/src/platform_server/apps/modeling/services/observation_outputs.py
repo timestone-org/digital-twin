@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Literal
 
 from platform_server.apps.modeling.operators import CONTRACT_FRAME, registry
+from platform_server.apps.modeling.protocols import TRAINED_MODEL_TASKS
 from platform_server.apps.modeling.schemas.graph import GraphNode, PipelineGraph
 from platform_server.apps.modeling.schemas.pipeline import (
     ObservationColumnOut,
@@ -95,16 +96,7 @@ def _preceding(
     """
     port = (
         "test"
-        if node.operator
-        in {
-            "classification_model",
-            "regression_model",
-            "linear_regression",
-            "tree_regressor",
-            "logistic_regression",
-            "anomaly_model",
-            "anomaly_distance",
-        }
+        if registry.get(node.operator).MODEL_TASK in TRAINED_MODEL_TASKS
         else "frame"
     )
     source = feeds.get((node.id, port))

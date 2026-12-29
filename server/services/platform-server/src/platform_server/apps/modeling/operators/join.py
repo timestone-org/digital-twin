@@ -95,6 +95,7 @@ class LedgerJoin(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     CHANGES_ROW_COUNT = True  # 是否改变输出行数
     ENABLED_IN_SERVING = False  # 推理阶段不执行多表对齐
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     @property
     def _config(self) -> LedgerJoinConfig:

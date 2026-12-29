@@ -14,6 +14,7 @@ from platform_server.apps.modeling.operators import (
     OperatorBase,
     OperatorConfig,
     PredictionPostprocess,
+    cached_model_json_schema,
     registry,
 )
 from platform_server.apps.modeling.protocols import TRAINED_MODEL_TASKS
@@ -417,7 +418,7 @@ def source_table_codes(graph: PipelineGraph) -> tuple[str, ...]:
 def _table_fields(operator_code: str) -> list[str]:
     """获取算子参数中标记为台账引用的字段名。Args: operator_code。"""
     return fields_with_widget(
-        registry.get(operator_code).CONFIG_MODEL.model_json_schema(),
+        cached_model_json_schema(registry.get(operator_code).CONFIG_MODEL),
         _TABLE_WIDGET,
     )
 
