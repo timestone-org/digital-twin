@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
-import { __resetProviders, listProviders } from '@dt/datasources'
 import { applyTheme } from '@dt/tokens'
 import type {
   DashboardNodeView,
@@ -144,7 +143,6 @@ beforeEach(() => {
   routePublicToken.value = TOKEN
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
   connectionState.value = 'open'
   isRejected.value = false
@@ -162,7 +160,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** 验证公开页自装配模块与数据源的能力。 */
+/** 验证公开页自装配模块的能力。 */
 describe('自装配', () => {
   /** 验证空注册表挂载时模块正常渲染。 */
   it('注册表清空后挂载，模块照常渲染而不是「未知模块」占位', async () => {
@@ -173,27 +171,6 @@ describe('自装配', () => {
       expect(wrapper.find('.dt-header').exists()).toBe(true),
     )
     expect(wrapper.text()).not.toContain('未知')
-    wrapper.unmount()
-  })
-
-  /** 验证公开页装配实时、静态与计算数据源。 */
-  it('装上实时取数——公开页现在也吃 WS 推来的值（ADR-0021）', async () => {
-    const wrapper = mount(PublicDashboard)
-    await flushPromises()
-
-    const kinds = listProviders().map((provider) => provider.kind)
-    expect(kinds).toContain('opcua')
-    expect(kinds).toContain('static')
-    expect(kinds).toContain('computed')
-    wrapper.unmount()
-  })
-
-  /** 验证公开页不装配历史数据源。 */
-  it('仍不装历史取数：公开面没有历史端点，假曲线比没有曲线更糟', async () => {
-    const wrapper = mount(PublicDashboard)
-    await flushPromises()
-
-    expect(listProviders().map((item) => item.kind)).not.toContain('archive')
     wrapper.unmount()
   })
 })

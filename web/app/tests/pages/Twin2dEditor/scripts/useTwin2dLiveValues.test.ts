@@ -6,7 +6,6 @@ import type {
   PointSample,
   PointValueListener,
 } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
@@ -124,7 +123,6 @@ function sample(value: number): PointSample {
 
 beforeEach(() => {
   connectionState.value = 'open'
-  __resetProviders()
   subscribed.length = 0
   dropped.length = 0
   emit = () => undefined

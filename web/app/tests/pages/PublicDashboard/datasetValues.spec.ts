@@ -5,7 +5,6 @@ import type {
   DashboardPayload,
   PublicDashboardPayload,
 } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { __resetConfigControls, __resetModules, getModule } from '@dt/modules'
 import { TWIN_2D_CONFIG_KEY } from '@dt/twin2d'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -264,7 +263,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
   publicHandlers.clear()
   routeToken.value = 'test-ticket'

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 大屏启动装配测试，覆盖模块与控件注册、素材地址解析、数据源注入及刷新节拍。
+ * @fileoverview 大屏启动装配测试，覆盖模块与控件注册、素材地址解析、序列取数装配及刷新节拍。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -11,13 +11,11 @@ import {
   listModules,
   missingConfigControls,
 } from '@dt/modules'
-import { __resetProviders, getProvider, listProviders } from '@dt/datasources'
 import { useRuntimeData, type RuntimeDataSource } from '@dt/runtime'
 import { __resetTwin2dAssets, twin2dIconUrl, twin2dImageUrl } from '@dt/twin2d'
 
 import {
   __resetDashboardBootstrap,
-  installDashboardDataSources,
   installDashboardModules,
   installDashboardSeries,
   useSeriesEpoch,
@@ -28,7 +26,6 @@ import { useDashboardValues } from '@/composables/useDashboardValues'
 beforeEach(() => {
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetTwin2dAssets()
   __resetDashboardBootstrap()
 })
@@ -90,102 +87,6 @@ describe('素材引用接到取回地址上', () => {
   it('没装之前两条都回空串', () => {
     expect(twin2dIconUrl(REF)).toBe('')
     expect(twin2dImageUrl(REF)).toBe('')
-  })
-})
-
-/** 数据源 provider 装配测试。 */
-describe('取数 provider', () => {
-  const subscribe = vi.fn(() => () => undefined)
-
-  /** 验证装配后至少包含实时、静态与派生三种数据源。 */
-  it('四种来源里至少装上实时 / 常量 / 派生三种', () => {
-    installDashboardDataSources({ subscribe })
-
-    expect(
-      listProviders()
-        .map((provider) => provider.kind)
-        .sort(),
-    ).toEqual(['computed', 'opcua', 'static'])
-  })
-
-  /** 验证实时数据源使用外部注入的订阅函数。 */
-  it('实时 provider 用的是注入进来的订阅函数', () => {
-    installDashboardDataSources({ subscribe })
-
-    getProvider('opcua').subscribe(['s:1'], () => undefined)
-
-    expect(subscribe).toHaveBeenCalledWith(['s:1'], expect.any(Function))
-  })
-
-  /** 验证提供历史取数函数时注册历史数据源。 */
-  it('注入了历史取数才装历史 provider', () => {
-    installDashboardDataSources({
-      subscribe,
-      fetchHistory: () =>
-        Promise.resolve({ points: [], isTruncated: false, isStale: false }),
-    })
-
-    expect(listProviders().map((provider) => provider.kind)).toContain(
-      'archive',
-    )
-  })
-
-  /** 验证未提供历史取数函数时不注册历史数据源。 */
-  it('没注入历史取数时不装它——拿实时通道里那几个点冒充历史会画出假曲线', () => {
-    installDashboardDataSources({ subscribe })
-
-    expect(listProviders().map((provider) => provider.kind)).not.toContain(
-      'archive',
-    )
-  })
-
-  /** 验证重新装配时替换现有实时订阅函数。 */
-  it('重装一次会换掉实时 provider，新屏订的是新主题', () => {
-    const older = vi.fn(() => () => undefined)
-    const newer = vi.fn(() => () => undefined)
-    installDashboardDataSources({ subscribe: older })
-    installDashboardDataSources({ subscribe: newer })
-
-    getProvider('opcua').subscribe(['s:1'], () => undefined)
-
-    expect(older).not.toHaveBeenCalled()
-    expect(newer).toHaveBeenCalledTimes(1)
-  })
-})
-
-/** 匿名快照页数据源装配测试。 */
-describe('匿名快照页的装配', () => {
-  /** 验证未注入订阅函数时跳过实时数据源并保留静态与派生源。 */
-  it('不注入订阅时不装实时 provider，常量与派生照常', () => {
-    installDashboardDataSources({})
-
-    expect(listProviders()).not.toContain('opcua')
-    expect(getProvider('static')).toBeDefined()
-    expect(getProvider('computed')).toBeDefined()
-  })
-})
-
-/** 台账序列数据源装配测试。 */
-describe('台账序列的注入', () => {
-  /** 验证提供台账取数函数时注册台账数据源。 */
-  it('注入了台账取数才装台账 provider', () => {
-    installDashboardDataSources({
-      fetchDatasetSeries: () =>
-        Promise.resolve({ points: [], isTruncated: false, isStale: false }),
-    })
-
-    expect(listProviders().map((provider) => provider.kind)).toContain(
-      'dataset',
-    )
-  })
-
-  /** 验证未提供台账取数函数时不注册台账数据源。 */
-  it('没注入时不装它', () => {
-    installDashboardDataSources({})
-
-    expect(listProviders().map((provider) => provider.kind)).not.toContain(
-      'dataset',
-    )
   })
 })
 

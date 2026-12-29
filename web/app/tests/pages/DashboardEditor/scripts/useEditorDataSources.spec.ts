@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed, defineComponent, h, nextTick, ref } from 'vue'
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
-import { __resetProviders, listProviders } from '@dt/datasources'
 import { useRuntimeData, type RuntimeDataSource } from '@dt/runtime'
 
 import type { ReadPointSample } from '@/runtime/bindingReader'
@@ -87,7 +86,6 @@ function mountSources(initial: DashboardPayload | null = null) {
 }
 
 beforeEach(() => {
-  __resetProviders()
   listeners.clear()
   connectionState.value = 'open'
 })
@@ -167,16 +165,6 @@ describe('编辑器的序列取数', () => {
     )
 
     expect(slot).toEqual({ state: 'ok', value: 5 })
-    found.wrapper.unmount()
-  })
-
-  /** 验证归档与台账数据源提供者均已注册。 */
-  it('点位历史与台账两种 provider 都装上了', () => {
-    const found = mountSources()
-
-    const kinds = listProviders().map((provider) => provider.kind)
-    expect(kinds).toContain('archive')
-    expect(kinds).toContain('dataset')
     found.wrapper.unmount()
   })
 })

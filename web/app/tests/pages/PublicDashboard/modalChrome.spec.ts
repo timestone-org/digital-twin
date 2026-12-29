@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
-import { __resetProviders } from '@dt/datasources'
 import { NodeModal, NodeTree } from '@dt/runtime'
 import type { PublicDashboardPayload } from '@dt/contracts'
 
@@ -101,7 +100,6 @@ vi.mock('@/api/dashboardShare', () => ({
 beforeEach(() => {
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
 })
 

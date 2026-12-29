@@ -1,6 +1,5 @@
 /** @fileoverview 公开大屏的画布、页签和读数随成功加载的文档一起切换。 */
 import type { DashboardNodeView, PublicDashboardPayload } from '@dt/contracts'
-import { __resetProviders, getProvider } from '@dt/datasources'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
@@ -191,7 +190,6 @@ beforeEach(() => {
   subscribe.mockClear()
   connect.mockClear()
   push.mockClear()
-  __resetProviders()
   __resetModules()
   __resetConfigControls()
   __resetDashboardBootstrap()
@@ -215,68 +213,86 @@ describe('公开大屏切换', () => {
     expect(page.get('[data-test="public-status"]').text()).not.toContain(
       '实时数据',
     )
-    const receive = vi.fn()
-    const stop = getProvider('opcua').subscribe(['p:temp'], receive)
     expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
       'public:site-a',
     ])
     expect(streams.get('public:site-a')?.size).toBe(0)
+    expect(streams.has('public:site-b')).toBe(false)
     await page.get('[aria-pressed="false"]').trigger('click')
     expect(page.get('[aria-pressed="true"]').text()).toBe('总览')
     expect(push).toHaveBeenCalledTimes(1)
+    frame('public:site-a', 25)
     frame('public:site-b', 28)
     await flushPromises()
+    expect(page.text()).not.toContain('25')
     expect(page.text()).not.toContain('28')
 
     next.resolve(documentFor('B 画面'))
     await flushPromises()
     expect(page.get('[aria-pressed="true"]').text()).toBe('明细')
     expect(page.text()).toContain('B 画面')
+    expect(page.find('[data-test="public-switching"]').exists()).toBe(false)
     expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
       'public:site-a',
       'public:site-b',
     ])
+    expect(streams.get('public:site-a')?.size).toBe(0)
+    expect(streams.get('public:site-b')?.size).toBe(1)
+    frame('public:site-a', 99)
+    await flushPromises()
+    expect(page.text()).not.toContain('99')
     frame('public:site-b', 36)
     await flushPromises()
     expect(page.get('.ic-value').text()).toBe('36')
-    expect(receive).not.toHaveBeenCalled()
-    stop()
+    expect(page.get('[data-test="public-status"]').text()).toBe('实时数据')
   })
 
-  /** 验证返回原文档时恢复票据订阅且离开后可独立释放。 */
-  it('回到仍展示的文档时嵌套取数恢复原票据，离开后原订阅可以单独释放', async () => {
+  /** 验证切屏未就绪时返回原票据可恢复原主题订阅且卸载后释放订阅。 */
+  it('切走未就绪又回到仍展示的文档时恢复原票据订阅，离开后释放订阅', async () => {
     const page = await openDashboard()
-    const receive = vi.fn()
-    const stop = getProvider('opcua').subscribe(['p:temp'], receive)
+    expect(streams.get('public:site-a')?.size).toBe(1)
     frame('public:site-a', 18)
-    expect(receive).toHaveBeenLastCalledWith(
-      'p:temp',
-      expect.objectContaining({ value: 18 }),
-    )
+    await flushPromises()
+    expect(page.get('.ic-value').text()).toBe('18')
+
     const slow = deferDocument()
     ticket.value = 'site-b'
     await flushPromises()
     expect(streams.get('public:site-a')?.size).toBe(0)
     expect(streams.has('public:site-b')).toBe(false)
+    expect(page.get('.ic-value').text()).not.toBe('18')
+    expect(page.get('[data-test="public-status"]').text()).not.toContain(
+      '实时数据',
+    )
+    frame('public:site-a', 19)
+    await flushPromises()
+    expect(page.text()).not.toContain('19')
 
     ticket.value = 'site-a'
     await flushPromises()
     slow.resolve(documentFor('B 画面'))
     await flushPromises()
+    expect(connect).toHaveBeenLastCalledWith('site-a')
     expect(page.get('[aria-pressed="true"]').text()).toBe('总览')
+    expect(page.text()).toContain('A 画面')
+    expect(page.text()).not.toContain('B 画面')
+    expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
+      'public:site-a',
+      'public:site-a',
+    ])
+    expect(streams.get('public:site-a')?.size).toBe(1)
+    expect(streams.has('public:site-b')).toBe(false)
+    expect(page.get('[data-test="public-status"]').text()).toBe('实时数据')
+
     frame('public:site-a', 27)
-    expect(receive).toHaveBeenLastCalledWith(
-      'p:temp',
-      expect.objectContaining({ value: 27 }),
-    )
-    stop()
+    await flushPromises()
+    expect(page.get('.ic-value').text()).toBe('27')
     frame('public:site-a', 28)
     await flushPromises()
-    expect(receive).toHaveBeenLastCalledWith(
-      'p:temp',
-      expect.objectContaining({ value: 27 }),
-    )
     expect(page.get('.ic-value').text()).toBe('28')
+
+    page.unmount()
+    expect(streams.get('public:site-a')?.size).toBe(0)
   })
 
   /** 验证快速切换时忽略迟到文档并在目标失败时清理旧画面。 */
