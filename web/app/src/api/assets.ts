@@ -10,7 +10,15 @@ import type { UploadOptions } from './upload'
 import type { RequestOptions } from './client'
 
 export type { UploadOptions, UploadProgress } from './upload'
-import type { Asset, AssetKindSpec, UploadTicket } from './assetsWire'
+import type {
+  Asset,
+  AssetKindSpec,
+  AssetKindWire,
+  AssetWire,
+  ModelEffectWire,
+  UploadTicket,
+  UploadTicketWire,
+} from './assetsWire'
 import {
   toAsset,
   toAssetKindSpec,
@@ -61,7 +69,7 @@ export async function listAssets(
   kind?: AssetKind,
   options: AssetQuery = {},
 ): Promise<Asset[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<AssetWire[]>(
     ASSETS_PATH,
     onPlatform({
       query: {
@@ -81,7 +89,7 @@ export async function listAssets(
  */
 export async function recompressAsset(assetId: string): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}:recompress`,
       onPlatform({ method: 'POST' }),
     ),
@@ -98,7 +106,7 @@ export async function renameAsset(
   name: string,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}`,
       onPlatform({ method: 'PATCH', body: { name } }),
     ),
@@ -107,7 +115,7 @@ export async function renameAsset(
 
 /** 查询可上传的素材类型及限制规则。 */
 export async function listAssetKinds(): Promise<AssetKindSpec[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<AssetKindWire[]>(
     `${ASSETS_PATH}/kinds`,
     onPlatform(),
   )
@@ -124,7 +132,7 @@ export async function getAsset(
   signal?: AbortSignal,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}`,
       onPlatform(signal === undefined ? {} : { signal }),
     ),
@@ -152,7 +160,7 @@ export async function presignUpload(
   file: File,
 ): Promise<UploadTicket> {
   return toUploadTicket(
-    await requestData<unknown>(
+    await requestData<UploadTicketWire>(
       `${ASSETS_PATH}:presign-upload`,
       onPlatform({
         method: 'POST',
@@ -176,7 +184,7 @@ export async function finalizeUpload(
   name: string,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}:finalize`,
       onPlatform({
         method: 'POST',
@@ -257,7 +265,7 @@ export async function replaceAssetFile(
   options: UploadOptions = {},
 ): Promise<Asset> {
   const ticket = toUploadTicket(
-    await requestData<unknown>(
+    await requestData<UploadTicketWire>(
       `${ASSETS_PATH}/${asset.id}:presign-replacement`,
       onPlatform({
         method: 'POST',
@@ -271,7 +279,7 @@ export async function replaceAssetFile(
   )
   await putAssetBytes(ticket, file, options)
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${asset.id}:replace`,
       onPlatform({
         method: 'POST',
@@ -348,7 +356,7 @@ export async function listModelEffects(
   assetId: string,
   signal?: AbortSignal,
 ): Promise<ModelEffect[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<ModelEffectWire[]>(
     `${ASSETS_PATH}/${assetId}/effects`,
     onPlatform(signal === undefined ? {} : { signal }),
   )
@@ -369,7 +377,7 @@ export async function createModelEffect(
   },
 ): Promise<ModelEffect> {
   return toModelEffect(
-    await requestData<unknown>(
+    await requestData<ModelEffectWire>(
       `${ASSETS_PATH}/${assetId}/effects`,
       onPlatform({ method: 'POST', body: payload }),
     ),
@@ -392,7 +400,7 @@ export async function updateModelEffect(
   },
 ): Promise<ModelEffect> {
   return toModelEffect(
-    await requestData<unknown>(
+    await requestData<ModelEffectWire>(
       `${ASSETS_PATH}/${assetId}/effects/${effectId}`,
       onPlatform({ method: 'PATCH', body: payload }),
     ),

@@ -3,9 +3,7 @@ import {
   EFFECT_PLUGIN_CATEGORIES,
   EFFECT_PLUGIN_FIELD_TYPES,
   EFFECT_PLUGIN_RUNTIMES,
-  EFFECT_PLUGIN_SOURCES,
   EFFECT_PLUGIN_STAGE_GEOMETRIES,
-  EFFECT_PLUGIN_STATUSES,
   type EffectPlugin,
   type EffectPluginCapabilities,
   type EffectPluginCategory,
@@ -31,7 +29,89 @@ import {
   type ModelEffectVariable,
 } from '@dt/contracts'
 
-import { TransportError } from './client'
+/** 特效插件包内单文件线形结构。 */
+export interface EffectPluginFileWire {
+  path: string
+  size_bytes: number
+  content_type: string
+  sha256: string
+}
+
+/** 特效插件不可变版本线形结构。 */
+export interface EffectPluginVersionWire {
+  id: string
+  plugin_id: string
+  version: string
+  api_version: number
+  runtime: EffectPluginRuntime
+  status: EffectPluginStatus
+  entry_file: string
+  package_size_bytes: number
+  checksum: string
+  manifest: Record<string, unknown>
+  files: EffectPluginFileWire[]
+  release_notes: string
+  public_base_url: string
+  reference_count: number
+  published_at?: string | null
+  created_at: string
+  updated_at: string
+  created_by: string
+}
+
+/** 特效插件列表项线形结构。 */
+export interface EffectPluginWire {
+  id: string
+  slug: string
+  name: string
+  description: string
+  category: EffectPluginCategory
+  source: EffectPluginSource
+  runtime: EffectPluginRuntime
+  status: EffectPluginStatus
+  latest_version: string
+  tags: string[]
+  thumbnail_url: string
+  reference_count: number
+  latest_manifest: Record<string, unknown>
+  created_at: string
+  updated_at: string
+  created_by: string
+}
+
+/** 特效插件详情线形结构。 */
+export interface EffectPluginDetailWire extends EffectPluginWire {
+  versions: EffectPluginVersionWire[]
+}
+
+/** 分页特效插件列表线形结构。 */
+export interface EffectPluginListWire {
+  items: EffectPluginWire[]
+  page: number
+  size: number
+  total: number
+  esm_enabled: boolean
+}
+
+/** 导入特效插件包回执线形结构。 */
+export interface EffectPluginImportWire {
+  plugin: EffectPluginWire
+  version: EffectPluginVersionWire
+  security_warnings?: string[]
+}
+
+/** 特效插件模型引用摘要线形结构。 */
+export interface EffectPluginRefWire {
+  asset_id: string
+  asset_name: string
+  effect_id: string
+  effect_name: string
+}
+
+/** 更新特效插件封面请求线形结构。 */
+export interface EffectPluginThumbnailWire {
+  data_url: string
+}
 
 /** 通用键值记录类型。 */
 type Rec = Record<string, unknown>
@@ -101,22 +181,6 @@ function pickCategory(v: unknown): EffectPluginCategory {
  */
 function pickRuntime(v: unknown): EffectPluginRuntime {
   return EFFECT_PLUGIN_RUNTIMES.find((item) => item === v) ?? 'declarative'
-}
-
-/**
- * 归一化特效插件来源取值。
- * @param v 原始来源值
- */
-function pickSource(v: unknown): EffectPluginSource {
-  return EFFECT_PLUGIN_SOURCES.find((item) => item === v) ?? 'uploaded'
-}
-
-/**
- * 归一化特效插件状态取值。
- * @param v 原始状态值
- */
-function pickStatus(v: unknown): EffectPluginStatus {
-  return EFFECT_PLUGIN_STATUSES.find((item) => item === v) ?? 'draft'
 }
 
 /**
@@ -353,107 +417,98 @@ export function toEffectPluginManifest(raw: unknown): EffectPluginManifest {
 }
 
 /**
- * 解析插件包内单个文件描述。
- * @param raw 原始文件数据
+ * 将插件包内单个文件线形数据映射为领域模型。
+ * @param wire 文件线形数据
  */
-function toPluginFile(raw: unknown): EffectPluginFile | null {
-  if (!isRec(raw)) return null
-  const path = str(raw.path)
-  if (path === '') return null
+function toPluginFile(wire: EffectPluginFileWire): EffectPluginFile {
   return {
-    path,
-    sizeBytes: num(raw.size_bytes),
-    contentType: str(raw.content_type),
-    sha256: str(raw.sha256),
+    path: wire.path,
+    sizeBytes: wire.size_bytes,
+    contentType: wire.content_type,
+    sha256: wire.sha256,
   }
 }
 
 /**
- * 解析特效插件版本数据。
- * @param raw 原始版本数据
+ * 将特效插件版本线形数据映射为领域模型。
+ * @param wire 版本线形数据
  */
-export function toEffectPluginVersion(raw: unknown): EffectPluginVersion {
-  if (!isRec(raw)) throw new TransportError(0, '插件版本数据格式不对')
+export function toEffectPluginVersion(
+  wire: EffectPluginVersionWire,
+): EffectPluginVersion {
   return {
-    id: str(raw.id),
-    pluginId: str(raw.plugin_id),
-    version: str(raw.version),
-    apiVersion: num(raw.api_version, 1),
-    runtime: pickRuntime(raw.runtime),
-    status: pickStatus(raw.status),
-    entryFile: str(raw.entry_file),
-    packageSizeBytes: num(raw.package_size_bytes),
-    checksum: str(raw.checksum),
-    manifest: toEffectPluginManifest(raw.manifest),
-    files: Array.isArray(raw.files)
-      ? raw.files
-          .map(toPluginFile)
-          .filter((item): item is EffectPluginFile => item !== null)
-      : [],
-    releaseNotes: str(raw.release_notes),
-    publicBaseUrl: str(raw.public_base_url),
-    referenceCount: num(raw.reference_count),
-    publishedAt: typeof raw.published_at === 'string' ? raw.published_at : null,
-    createdAt: str(raw.created_at),
-    updatedAt: str(raw.updated_at),
-    createdBy: str(raw.created_by),
+    id: wire.id,
+    pluginId: wire.plugin_id,
+    version: wire.version,
+    apiVersion: wire.api_version,
+    runtime: wire.runtime,
+    status: wire.status,
+    entryFile: wire.entry_file,
+    packageSizeBytes: wire.package_size_bytes,
+    checksum: wire.checksum,
+    manifest: toEffectPluginManifest(wire.manifest),
+    files: wire.files.map(toPluginFile),
+    releaseNotes: wire.release_notes,
+    publicBaseUrl: wire.public_base_url,
+    referenceCount: wire.reference_count,
+    publishedAt: wire.published_at ?? null,
+    createdAt: wire.created_at,
+    updatedAt: wire.updated_at,
+    createdBy: wire.created_by,
   }
 }
 
 /**
- * 解析特效插件摘要数据。
- * @param raw 原始插件数据
+ * 将特效插件摘要线形数据映射为领域模型。
+ * @param wire 插件线形数据
  */
-export function toEffectPlugin(raw: unknown): EffectPlugin {
-  if (!isRec(raw)) throw new TransportError(0, '特效插件数据格式不对')
+export function toEffectPlugin(wire: EffectPluginWire): EffectPlugin {
   return {
-    id: str(raw.id),
-    slug: str(raw.slug),
-    name: str(raw.name),
-    description: str(raw.description),
-    category: pickCategory(raw.category),
-    source: pickSource(raw.source),
-    runtime: pickRuntime(raw.runtime),
-    status: pickStatus(raw.status),
-    latestVersion: str(raw.latest_version),
-    tags: Array.isArray(raw.tags)
-      ? raw.tags.filter((item): item is string => typeof item === 'string')
-      : [],
-    thumbnailUrl: str(raw.thumbnail_url),
-    referenceCount: num(raw.reference_count),
-    latestManifest: toEffectPluginManifest(raw.latest_manifest),
-    createdAt: str(raw.created_at),
-    updatedAt: str(raw.updated_at),
-    createdBy: str(raw.created_by),
+    id: wire.id,
+    slug: wire.slug,
+    name: wire.name,
+    description: wire.description,
+    category: wire.category,
+    source: wire.source,
+    runtime: wire.runtime,
+    status: wire.status,
+    latestVersion: wire.latest_version,
+    tags: wire.tags,
+    thumbnailUrl: wire.thumbnail_url,
+    referenceCount: wire.reference_count,
+    latestManifest: toEffectPluginManifest(wire.latest_manifest),
+    createdAt: wire.created_at,
+    updatedAt: wire.updated_at,
+    createdBy: wire.created_by,
   }
 }
 
 /**
- * 解析包含全部版本的特效插件详情数据。
- * @param raw 原始详情数据
+ * 将包含全部版本的特效插件详情线形数据映射为领域模型。
+ * @param wire 详情线形数据
  */
-export function toEffectPluginDetail(raw: unknown): EffectPluginDetail {
-  if (!isRec(raw)) throw new TransportError(0, '特效插件详情数据格式不对')
+export function toEffectPluginDetail(
+  wire: EffectPluginDetailWire,
+): EffectPluginDetail {
   return {
-    ...toEffectPlugin(raw),
-    versions: Array.isArray(raw.versions)
-      ? raw.versions.map(toEffectPluginVersion)
-      : [],
+    ...toEffectPlugin(wire),
+    versions: wire.versions.map(toEffectPluginVersion),
   }
 }
 
 /**
- * 解析特效插件分页列表数据。
- * @param raw 原始列表数据
+ * 将特效插件分页列表线形数据映射为领域模型。
+ * @param wire 列表线形数据
  */
-export function toEffectPluginList(raw: unknown): EffectPluginList {
-  if (!isRec(raw)) throw new TransportError(0, '特效插件列表数据格式不对')
+export function toEffectPluginList(
+  wire: EffectPluginListWire,
+): EffectPluginList {
   return {
-    items: Array.isArray(raw.items) ? raw.items.map(toEffectPlugin) : [],
-    page: num(raw.page, 1),
-    size: num(raw.size, 20),
-    total: num(raw.total, 0),
-    esmEnabled: raw.esm_enabled !== false,
+    items: wire.items.map(toEffectPlugin),
+    page: wire.page,
+    size: wire.size,
+    total: wire.total,
+    esmEnabled: wire.esm_enabled,
   }
 }
 
@@ -466,34 +521,28 @@ export interface EffectPluginRef {
 }
 
 /**
- * 解析插件引用摘要数据。
- * @param raw 原始引用数据
+ * 将插件引用摘要线形数据映射为领域模型。
+ * @param wire 引用线形数据
  */
-export function toEffectPluginRef(raw: unknown): EffectPluginRef {
-  if (!isRec(raw)) throw new TransportError(0, '插件引用数据格式不对')
+export function toEffectPluginRef(wire: EffectPluginRefWire): EffectPluginRef {
   return {
-    assetId: str(raw.asset_id),
-    assetName: str(raw.asset_name),
-    effectId: str(raw.effect_id),
-    effectName: str(raw.effect_name),
+    assetId: wire.asset_id,
+    assetName: wire.asset_name,
+    effectId: wire.effect_id,
+    effectName: wire.effect_name,
   }
 }
 
 /**
- * 解析特效插件导入回执数据。
- * @param raw 原始回执数据
+ * 将特效插件导入回执线形数据映射为领域模型。
+ * @param wire 导入回执线形数据
  */
 export function toEffectPluginImportResult(
-  raw: unknown,
+  wire: EffectPluginImportWire,
 ): EffectPluginImportResult {
-  if (!isRec(raw)) throw new TransportError(0, '插件导入回执数据格式不对')
   return {
-    plugin: toEffectPlugin(raw.plugin),
-    version: toEffectPluginVersion(raw.version),
-    securityWarnings: Array.isArray(raw.security_warnings)
-      ? raw.security_warnings.filter(
-          (item): item is string => typeof item === 'string',
-        )
-      : [],
+    plugin: toEffectPlugin(wire.plugin),
+    version: toEffectPluginVersion(wire.version),
+    securityWarnings: wire.security_warnings ?? [],
   }
 }

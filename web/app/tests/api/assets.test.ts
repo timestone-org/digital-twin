@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as assets from '@/api/assets'
-import { toModelEffect } from '@/api/assetsWire'
+import {
+  toModelEffect,
+  type AssetWire,
+  type ModelEffectWire,
+} from '@/api/assetsWire'
 import * as client from '@/api/client'
 import * as upload from '@/api/upload'
 
@@ -12,7 +16,7 @@ let requestData: ReturnType<typeof vi.fn<typeof client.requestData>>
 let request: ReturnType<typeof vi.fn<typeof client.request>>
 
 // 测试用素材线形响应样例
-const ASSET_WIRE = {
+const ASSET_WIRE: AssetWire = {
   id: 'a1',
   ref: 'asset:a1',
   kind: 'image',
@@ -64,8 +68,18 @@ describe('素材面的前缀', () => {
     expect(lastCall(requestData)[0]).toBe('/assets/kinds')
 
     requestData.mockResolvedValue(ASSET_WIRE)
+    const controller = new AbortController()
+    await assets.getAsset('a1', controller.signal)
+    expect(lastCall(requestData)[0]).toBe('/assets/a1')
+    expect(lastCall(requestData)[1].signal).toBe(controller.signal)
+
     await assets.getAsset('a1')
     expect(lastCall(requestData)[0]).toBe('/assets/a1')
+
+    requestData.mockResolvedValue({ ...ASSET_WIRE, kind: 'model' })
+    await assets.recompressAsset('a1')
+    expect(lastCall(requestData)[0]).toBe('/assets/a1:recompress')
+    expect(lastCall(requestData)[1].method).toBe('POST')
 
     requestData.mockResolvedValue({
       asset_id: 'a1',
@@ -273,7 +287,7 @@ describe('clampAssetName', () => {
 })
 
 // 测试用模型特效线形响应样例
-const EFFECT_WIRE = {
+const EFFECT_WIRE: ModelEffectWire = {
   id: 'e1',
   asset_id: 'a1',
   name: 'AHU 特效',
@@ -339,57 +353,77 @@ describe('模型特效接口路径与前缀', () => {
     ])
   })
 
-  /** 验证模型特效响应解析对清单字段进行校验与默认值归一化。 */
-  it('toModelEffect 对枚举、图层、视点、工况与非法清单安全窄化', () => {
-    expect(() => toModelEffect(null)).toThrow(/模型特效数据格式不对/)
+  /** 验证模型特效响应解析对清单字段与 v2 图层标识进行映射归一化。 */
+  it('toModelEffect 正确映射枚举、图层、视点、工况与空清单默认值', () => {
     const empty = toModelEffect({
+      ...EFFECT_WIRE,
       id: 'e0',
       asset_id: 'a0',
       name: '空清单',
-      description: '',
-      schema_version: 0,
-      size_bytes: 1,
-      checksum: '',
-      created_at: '',
-      updated_at: '',
-      created_by: '',
-      manifest: null,
+      manifest: {},
     })
     expect(empty.schemaVersion).toBe(1)
     expect(empty.manifest.variables).toEqual([])
+    expect(empty.manifest.hasXray).toBe(false)
 
     const full = toModelEffect({
       ...EFFECT_WIRE,
       manifest: {
         variables: [
-          null,
-          { key: '' },
           {
             key: 'modeEnum',
+            label: '模式',
+            unit: '',
             kind: 'enum',
             default_value: 'auto',
-            options: [null, { value: '' }, { value: 'auto' }],
+            options: [{ value: 'auto', label: '自动' }],
           },
-          { key: 'flag', kind: 'boolean', default_value: null },
+          {
+            key: 'flag',
+            label: '开关',
+            unit: '',
+            kind: 'boolean',
+            default_value: false,
+          },
         ],
-        themes: [null, { key: '' }, { key: 't1' }],
+        themes: [{ key: 't1', label: '赛博', swatch: '#00d2ff' }],
         layers: [
-          null,
-          { key: '' },
-          { key: 'l1', kind: 'thermal' },
-          { key: 'l2', kind: 'mechanics' },
-          { key: 'l3', kind: 'holoFloor' },
-          { key: 'l4', kind: 'airflow' },
+          { key: 'l1', label: '热场', kind: 'thermal', default_enabled: true },
+          {
+            key: 'l2',
+            label: '机械',
+            kind: 'builtin.mechanics',
+            default_enabled: true,
+          },
+          {
+            key: 'l3',
+            label: '地板',
+            kind: 'builtin.holo-floor',
+            default_enabled: false,
+          },
+          {
+            key: 'l4',
+            label: '流场',
+            kind: 'vendor.custom-plume',
+            default_enabled: true,
+          },
         ],
         camera_presets: [
-          null,
-          { key: '' },
-          { key: 'c1', fov: 0, position: [1, 2, 3], target: [4, 5, 6] },
+          {
+            key: 'c1',
+            label: '主视角',
+            fov: 42,
+            position: [1, 2, 3],
+            target: [4, 5, 6],
+          },
         ],
         scenarios: [
-          null,
-          { key: '' },
-          { key: 's1', preset_values: { ok: 1, bad: 'x' } },
+          {
+            key: 's1',
+            label: '默认',
+            color: '#00e5ff',
+            preset_values: { ok: 1 },
+          },
         ],
       },
     })

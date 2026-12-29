@@ -70,7 +70,6 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
             label: '表冷制冷',
             color: '#00d8ff',
             description: '表冷阀开启降温',
-            layer_overrides: { airflow: true, thermal: true },
             preset_values: { fanFrequency: 45, coolingValve: 60 },
           },
         ],
@@ -136,14 +135,12 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
     )
     expect(namedFallback.name).toBe('fan')
 
-    expect(() => toModelEffect('invalid')).toThrow(/模型特效数据格式不对/)
-
     const edge = toModelEffect({
       id: 'e2',
       asset_id: 'a2',
       name: '边界',
       description: '',
-      schema_version: 0,
+      schema_version: 2,
       size_bytes: 10,
       checksum: 'x',
       created_at: '',
@@ -151,41 +148,66 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
       created_by: 'me',
       manifest: {
         variables: [
-          null,
-          { key: '' },
           {
             key: 'modeEnum',
+            label: '模式',
+            unit: '',
             kind: 'enum',
             default_value: 'auto',
-            options: [null, { value: '' }, { value: 'auto' }],
+            options: [{ value: 'auto', label: '自动' }],
           },
-          { key: 'flag', kind: 'boolean', default_value: null },
+          {
+            key: 'flag',
+            label: '开关',
+            unit: '',
+            kind: 'boolean',
+            default_value: false,
+          },
         ],
-        themes: [null, { key: '' }, { key: 't1' }],
+        themes: [{ key: 't1', label: '主题1', swatch: '#00d2ff' }],
         layers: [
-          null,
-          { key: '' },
-          { key: 'l1', kind: 'thermal' },
-          { key: 'l2', kind: 'mechanics' },
-          { key: 'l3', kind: 'holoFloor' },
+          { key: 'l1', label: '热场', kind: 'thermal', default_enabled: true },
+          {
+            key: 'l2',
+            label: '机械',
+            kind: 'builtin.mechanics',
+            default_enabled: true,
+          },
+          {
+            key: 'l3',
+            label: '地板',
+            kind: 'builtin.holo-floor',
+            default_enabled: true,
+          },
         ],
-        camera_presets: [null, { key: '' }, { key: 'cam1', fov: 0 }],
+        camera_presets: [
+          {
+            key: 'cam1',
+            label: '视角1',
+            position: [0, 0, 10],
+            target: [0, 0, 0],
+            fov: 42,
+          },
+        ],
         scenarios: [
-          null,
-          { key: '' },
-          { key: 's1', preset_values: { ok: 1, bad: 'x' } },
+          {
+            key: 's1',
+            label: '工况1',
+            color: '#00e5ff',
+            preset_values: { ok: 1 },
+          },
         ],
       },
     })
-    expect(edge.schemaVersion).toBe(1)
+    expect(edge.schemaVersion).toBe(2)
     expect(edge.manifest.variables.map((v) => v.key)).toEqual([
       'modeEnum',
       'flag',
     ])
     expect(edge.manifest.variables[0]?.options).toEqual([
-      { value: 'auto', label: 'auto' },
+      { value: 'auto', label: '自动' },
     ])
-    expect(edge.manifest.variables[1]?.defaultValue).toBe(0)
+    expect(edge.manifest.variables[1]?.defaultValue).toBe(false)
     expect(edge.manifest.themes[0]?.swatch).toBe('#00d2ff')
     expect(edge.manifest.layers.map((l) => l.kind)).toEqual([
       'thermal',

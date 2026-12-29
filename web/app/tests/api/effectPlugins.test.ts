@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
-import { TransportError, type RequestOptions } from '@/api/client'
+import type { RequestOptions } from '@/api/client'
 import {
   MAX_EFFECT_PLUGIN_ZIP_BYTES,
   deleteEffectPlugin,
@@ -26,11 +26,13 @@ import {
   toEffectPluginManifest,
   toEffectPluginRef,
   toEffectPluginVersion,
+  type EffectPluginVersionWire,
+  type EffectPluginWire,
 } from '@/api/effectPluginsWire'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
 // 示例插件版本响应数据
-const SAMPLE_VERSION_WIRE = {
+const SAMPLE_VERSION_WIRE: EffectPluginVersionWire = {
   id: 'v-1',
   plugin_id: 'p-1',
   version: '1.0.0',
@@ -185,8 +187,6 @@ const SAMPLE_VERSION_WIRE = {
       content_type: 'application/json',
       sha256: 'deadbeef',
     },
-    { path: '', size_bytes: 10 },
-    'invalid-file',
   ],
   release_notes: '初版',
   public_base_url: '/oss/effect-plugins/p-1/1.0.0',
@@ -198,7 +198,7 @@ const SAMPLE_VERSION_WIRE = {
 }
 
 // 示例插件响应数据
-const SAMPLE_PLUGIN_WIRE = {
+const SAMPLE_PLUGIN_WIRE: EffectPluginWire = {
   id: 'p-1',
   slug: 'industrial.tank-level',
   name: '液位着色器',
@@ -208,7 +208,7 @@ const SAMPLE_PLUGIN_WIRE = {
   runtime: 'shader',
   status: 'published',
   latest_version: '1.0.0',
-  tags: ['液位', 42],
+  tags: ['液位'],
   thumbnail_url: '/oss/thumb.png',
   reference_count: 2,
   latest_manifest: SAMPLE_VERSION_WIRE.manifest,
@@ -219,8 +219,8 @@ const SAMPLE_PLUGIN_WIRE = {
 
 /** 特效插件线形转换测试。 */
 describe('effectPluginsWire', () => {
-  /** 验证插件列表、详情、版本与导入回执的转换及无效项过滤。 */
-  it('正确转换插件分页列表、详情、版本与导入回执并过滤无效项', () => {
+  /** 验证插件列表、详情、版本与导入回执的转换及可选字段处理。 */
+  it('正确转换插件分页列表、详情、版本与导入回执及可选字段', () => {
     const list = toEffectPluginList({
       items: [SAMPLE_PLUGIN_WIRE],
       page: 2,
@@ -245,12 +245,32 @@ describe('effectPluginsWire', () => {
     expect(ver?.files[0]?.sha256).toBe('deadbeef')
     expect(ver?.publishedAt).toBe('2026-12-16T00:00:00Z')
 
+    const { published_at: _omitted, ...draftVersionWire } = SAMPLE_VERSION_WIRE
+    expect(_omitted).toBe('2026-12-16T00:00:00Z')
+    expect(toEffectPluginVersion(draftVersionWire).publishedAt).toBeNull()
+    expect(
+      toEffectPluginVersion({ ...draftVersionWire, published_at: null })
+        .publishedAt,
+    ).toBeNull()
+
+    const plugin = toEffectPlugin(SAMPLE_PLUGIN_WIRE)
+    expect(plugin.category).toBe('fluid')
+    expect(plugin.source).toBe('uploaded')
+    expect(plugin.runtime).toBe('shader')
+    expect(plugin.status).toBe('published')
+
     const imp = toEffectPluginImportResult({
       plugin: SAMPLE_PLUGIN_WIRE,
       version: SAMPLE_VERSION_WIRE,
-      security_warnings: ['ESM 受控运行', 99],
+      security_warnings: ['ESM 受控运行'],
     })
     expect(imp.securityWarnings).toEqual(['ESM 受控运行'])
+
+    const impNoWarnings = toEffectPluginImportResult({
+      plugin: SAMPLE_PLUGIN_WIRE,
+      version: SAMPLE_VERSION_WIRE,
+    })
+    expect(impNoWarnings.securityWarnings).toEqual([])
   })
 
   /** 验证清单的能力、预览、变量、配置表单与预设解析。 */
@@ -321,8 +341,8 @@ describe('effectPluginsWire', () => {
     ])
   })
 
-  /** 验证缺省或异常字段回退到默认取值。 */
-  it('枚举、集合与数值缺省或类型异常时回退到安全默认值', () => {
+  /** 验证清单内动态字段缺省或异常时回退到安全默认值。 */
+  it('清单动态字段缺省或类型异常时回退到安全默认值', () => {
     expect(toEffectPluginManifest(null)).toEqual({})
     const fallbackManifest = toEffectPluginManifest({
       category: 'nonexistent',
@@ -358,66 +378,10 @@ describe('effectPluginsWire', () => {
     })
     expect(noCameraManifest.preview?.camera).toBeUndefined()
     expect(noCameraManifest.preview?.stageGeometry).toBe('sphere')
-
-    const fallbackPlugin = toEffectPlugin({
-      category: 'unknown',
-      source: 'unknown',
-      runtime: 'unknown',
-      status: 'unknown',
-      tags: 'bad',
-      reference_count: Number.POSITIVE_INFINITY,
-    })
-    expect(fallbackPlugin.category).toBe('custom')
-    expect(fallbackPlugin.source).toBe('uploaded')
-    expect(fallbackPlugin.runtime).toBe('declarative')
-    expect(fallbackPlugin.status).toBe('draft')
-    expect(fallbackPlugin.tags).toEqual([])
-    expect(fallbackPlugin.referenceCount).toBe(0)
-
-    const fallbackVersion = toEffectPluginVersion({
-      files: 'bad',
-      published_at: 123,
-    })
-    expect(fallbackVersion.files).toEqual([])
-    expect(fallbackVersion.publishedAt).toBeNull()
-
-    const fallbackDetail = toEffectPluginDetail({
-      ...SAMPLE_PLUGIN_WIRE,
-      versions: 'bad',
-    })
-    expect(fallbackDetail.versions).toEqual([])
-
-    const fallbackList = toEffectPluginList({
-      items: 'bad',
-    })
-    expect(fallbackList).toEqual({
-      items: [],
-      page: 1,
-      size: 20,
-      total: 0,
-      esmEnabled: true,
-    })
-
-    const fallbackImport = toEffectPluginImportResult({
-      plugin: SAMPLE_PLUGIN_WIRE,
-      version: SAMPLE_VERSION_WIRE,
-      security_warnings: 'bad',
-    })
-    expect(fallbackImport.securityWarnings).toEqual([])
   })
 
-  /** 验证顶层非对象输入触发传输异常。 */
-  it('顶层非对象线形抛出 TransportError', () => {
-    expect(() => toEffectPluginVersion(null)).toThrow(TransportError)
-    expect(() => toEffectPlugin([])).toThrow(TransportError)
-    expect(() => toEffectPluginDetail('bad')).toThrow(TransportError)
-    expect(() => toEffectPluginList(42)).toThrow(TransportError)
-    expect(() => toEffectPluginImportResult(undefined)).toThrow(TransportError)
-    expect(() => toEffectPluginRef(null)).toThrow(TransportError)
-  })
-
-  /** 验证插件引用摘要的字段转换与缺省填充。 */
-  it('正确转换插件引用摘要并处理缺省字段', () => {
+  /** 验证插件引用摘要的字段转换。 */
+  it('正确转换插件引用摘要', () => {
     expect(
       toEffectPluginRef({
         asset_id: 'a-1',
@@ -430,12 +394,6 @@ describe('effectPluginsWire', () => {
       assetName: '冷机.glb',
       effectId: 'e-1',
       effectName: '流线',
-    })
-    expect(toEffectPluginRef({})).toEqual({
-      assetId: '',
-      assetName: '',
-      effectId: '',
-      effectName: '',
     })
   })
 })
@@ -650,10 +608,11 @@ describe('effectPlugins API 客户端', () => {
       { baseUrl: PLATFORM_BASE_URL, signal: controller.signal },
     ])
 
-    requestDataSpy.mockResolvedValue({ not: 'an-array' })
-    await expect(listEffectPluginReferences('p-1')).rejects.toThrow(
-      TransportError,
-    )
+    await listEffectPluginReferences('p-1')
+    expect(lastArgs(requestDataSpy)).toEqual([
+      '/effect-plugins/p-1/references',
+      { baseUrl: PLATFORM_BASE_URL },
+    ])
 
     requestDataSpy.mockResolvedValue({
       ...SAMPLE_PLUGIN_WIRE,
