@@ -14,17 +14,29 @@ KNOWLEDGE_ENV_PY = (  # 知识库迁移入口脚本路径
     / "migrations"
     / "env.py"
 )
+TIER_BOOTSTRAP_PY = (  # 独立存储层自举脚本路径
+    SERVER_ROOT / "deploy" / "tier_bootstrap.py"
+)
 SOURCE_ROOTS = (  # 迁移镜像内可解析的本地源码根路径
     SERVER_ROOT,
     SERVER_ROOT / "lib" / "src",
     SERVER_ROOT / "domain" / "llmcore" / "src",
+    SERVER_ROOT / "domain" / "timeseries" / "src",
     SERVER_ROOT / "services" / "ai-server" / "src",
+    SERVER_ROOT / "services" / "platform-server" / "src",
 )
 FORBIDDEN_MIGRATION_MODULES = (  # 轻量迁移镜像严禁级联导入的重型运行模块
     "openpyxl",
     "docx",
     "pptx",
     "knowledge_server.apps.knowledge.services",
+)
+FORBIDDEN_TIER_BOOTSTRAP_MODULES = (  # 自举脚本严禁级联导入的重型与内部模块
+    *FORBIDDEN_MIGRATION_MODULES,
+    "markdown_it",
+    "mdit_py_plugins",
+    "knowledge_server.apps.knowledge.crud",
+    "platform_server.apps.collect.crud",
 )
 
 
@@ -108,4 +120,15 @@ def test_knowledge_migration_imports_skip_heavy_runtime_modules() -> None:
     assert "knowledge_server.runtime_params_store" in reachable
     assert "knowledge_server.vector_session" in reachable
     leaked = [mod for mod in FORBIDDEN_MIGRATION_MODULES if mod in reachable]
+    assert leaked == []
+
+
+def test_tier_bootstrap_imports_skip_heavy_runtime_modules() -> None:
+    """验证存储层自举脚本经轻量叶子导入规格且不拉入重型运行模块。"""
+    reachable = _reachable_imports(TIER_BOOTSTRAP_PY)
+    assert "platform_server.point_semantic_milvus_schema" in reachable
+    assert "knowledge_server.milvus_schema" in reachable
+    leaked = [
+        mod for mod in FORBIDDEN_TIER_BOOTSTRAP_MODULES if mod in reachable
+    ]
     assert leaked == []
