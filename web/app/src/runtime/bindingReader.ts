@@ -4,8 +4,12 @@ import type {
   DatasetBindingDetail,
   PointSample,
 } from '@dt/contracts'
-import { resolveComputedSlot, resolveStaticValue } from '@dt/datasources'
 import type { BindingSlot, BindingValueReader } from '@dt/runtime'
+
+import {
+  resolveComputedSlot,
+  resolveStaticValue,
+} from '@/runtime/slotResolvers'
 
 const SERIES_MESSAGE = '序列要异步取数，画布上不展开' // 序列类来源无法同步读取时的提示
 const NO_POINT_MESSAGE = '实时绑定尚未选择点位' // 实时点位未配置标识时的提示

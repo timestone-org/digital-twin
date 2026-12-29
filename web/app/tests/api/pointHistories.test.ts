@@ -3,8 +3,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DataSourceError } from '@dt/datasources'
-
 import * as client from '@/api/client'
 import {
   fetchLatestPointArchive,
@@ -13,6 +11,7 @@ import {
   resolveWindow,
   windowToMs,
 } from '@/api/pointHistories'
+import { DataSourceError } from '@/runtime/dataSourceError'
 
 const NOW = Date.parse('2026-08-14T12:00:00Z') // 测试基准时间戳
 

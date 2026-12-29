@@ -1,8 +1,8 @@
 /** @fileoverview 台账列时间序列的批量读取与历史点位格式转换。 */
 import type { DatasetBindingDetail, HistoryPoint } from '@dt/contracts'
 import { parseDatasetBindingKey } from '@dt/contracts'
-import { DataSourceError } from '@dt/datasources'
 
+import { DataSourceError } from '@/runtime/dataSourceError'
 import { BizError } from './client'
 import { getDatasetSeries, listDatasetTables } from './dataset'
 import { describeError } from './helpers'

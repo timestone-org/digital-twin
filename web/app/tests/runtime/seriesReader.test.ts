@@ -1,9 +1,9 @@
 /** @fileoverview 时序槽取数的来源分派与台账单条查询契约测试。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BindingDetail, SeriesOutcome } from '@dt/contracts'
-import { isDataSourceError } from '@dt/datasources'
 
 import type { SeriesFetchOutcome } from '@/api/pointSeries'
+import { isDataSourceError } from '@/runtime/dataSourceError'
 
 vi.mock('@/api/pointSeries', () => ({ readPointSeries: vi.fn() }))
 vi.mock('@/api/datasetSeries', () => ({ readDatasetSeries: vi.fn() }))
