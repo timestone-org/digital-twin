@@ -15,7 +15,6 @@
     "@dt/datasources": "workspace:*",
     "@dt/modules": "workspace:*",
     "@dt/runtime": "workspace:*",
-    "@dt/security": "workspace:*",
     "@dt/three-core": "workspace:*",
     "@dt/tokens": "workspace:*",
     "@dt/twin-config": "workspace:*",
