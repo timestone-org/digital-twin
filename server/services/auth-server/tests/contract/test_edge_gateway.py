@@ -237,6 +237,22 @@ def test_every_rate_limit_rejects_with_429_not_503(filename: str) -> None:
 
 
 @pytest.mark.parametrize("filename", CONFIGS)
+def test_rate_limit_status_is_inherited_from_server(filename: str) -> None:
+    """验证限流状态码统一在 server 级声明且子路由不重复声明。
+
+    Args: filename。
+    """
+    server, blocks = load(filename)
+    assert "limit_req_status 429;" in server
+    redundant = [
+        block.match
+        for block in blocks
+        if re.search(r"\blimit_req_status\b", block.body) is not None
+    ]
+    assert not redundant, redundant
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
 def test_edge_rejections_carry_the_unified_envelope(filename: str) -> None:
     """验证网关限流拒绝响应遵循统一信封格式。
 
@@ -302,6 +318,23 @@ def test_protected_routes_forward_the_signed_account_name(
             rf"proxy_set_header\s+X-Auth-Sig-V2\s+{re.escape(source.group(1))};",
             body,
         )
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_opcua_api_route_reuses_shared_auth_inject(filename: str) -> None:
+    """验证 OPC UA 管理面路由复用共享鉴权与公共代理配置。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    block = find(blocks, "/api/v1/opcua/")
+    assert _includes(block.body, "auth-inject.conf")
+    assert _includes(block.body, "proxy-common.conf")
+    assert re.search(r"\bauth_request\b", block.body) is None
+    assert re.search(
+        r"\bproxy_pass\s+http://\$(?:dt_)?opcua_upstream\$request_uri;",
+        block.body,
+    )
 
 
 @pytest.mark.parametrize("filename", CONFIGS)
