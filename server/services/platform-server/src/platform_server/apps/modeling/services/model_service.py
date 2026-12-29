@@ -144,10 +144,18 @@ class PreparedVersion:
 
 
 async def load_version_source(
-    session: AsyncSession, run_id: uuid.UUID
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    should_check_existing: bool = True,
 ) -> VersionSource:
-    """读取发布版本所需的运行快照与节点记录。Args: session, run_id。"""
-    run = await require_publishable_run(session, run_id)
+    """读取发布版本所需的运行快照与节点记录。
+
+    Args: session, run_id, should_check_existing。
+    """
+    run = await require_publishable_run(
+        session, run_id, should_check_existing=should_check_existing
+    )
     return VersionSource(
         run=RunSnapshot(
             run.id, run.pipeline_id, run.row_count, run.graph_snapshot
@@ -195,14 +203,14 @@ async def prepare_version(
     return PreparedVersion(draft=draft, artifact=promoted)
 
 
-async def save_prepared_version(
+async def save_prepared_row(
     session: AsyncSession,
     prepared: PreparedVersion,
     *,
     is_reusing_existing: bool = False,
     store: ObjectStore | None = None,
-) -> ModelVersionOut:
-    """保存已准备的模型版本及产物记录，并清理未使用的对象。
+) -> ModelVersion:
+    """保存已准备的模型版本及产物记录并返回 ORM 版本对象。
 
     Args: session, prepared, is_reusing_existing, store。
     """
@@ -216,8 +224,12 @@ async def save_prepared_version(
         existing = await model_version_crud.get_by_run(session, draft.run.id)
         if existing is not None:
             artifact_cleanup.discard_after_commit(session, store, unused)
-            return await get_version(session, existing.id)
-    await require_publishable_run(session, draft.run.id)
+            return existing
+    await require_publishable_run(
+        session,
+        draft.run.id,
+        should_check_existing=not is_reusing_existing,
+    )
     draft = replace(draft, version=version)
     row = model_version_crud.add(session, _version_row(draft))
     await session.flush()
@@ -228,7 +240,27 @@ async def save_prepared_version(
     else:
         artifact_cleanup.discard_after_commit(session, store, unused)
     await session.flush()
-    return await get_version(session, row.id)
+    return row
+
+
+async def save_prepared_version(
+    session: AsyncSession,
+    prepared: PreparedVersion,
+    *,
+    is_reusing_existing: bool = False,
+    store: ObjectStore | None = None,
+) -> ModelVersionOut:
+    """保存已准备的模型版本及产物记录，并清理未使用的对象。
+
+    Args: session, prepared, is_reusing_existing, store。
+    """
+    row = await save_prepared_row(
+        session,
+        prepared,
+        is_reusing_existing=is_reusing_existing,
+        store=store,
+    )
+    return await present_version(session, row)
 
 
 @dataclass(frozen=True)
@@ -442,9 +474,17 @@ async def update_version_metadata(
     *,
     version_id: uuid.UUID,
     payload: ModelVersionUpdateIn,
+    loaded: ModelVersion | None = None,
 ) -> ModelVersionOut:
-    """修改版本名称、说明和文件夹。Args: session, version_id, payload。"""
-    row = await require_version(session, version_id)
+    """修改版本名称、说明和文件夹。
+
+    Args: session, version_id, payload, loaded。
+    """
+    row = (
+        loaded
+        if loaded is not None
+        else await require_version(session, version_id)
+    )
     if payload.name is not None:
         row.name = payload.name
     if "description" in payload.model_fields_set:
@@ -454,14 +494,16 @@ async def update_version_metadata(
             await model_folder.require_folder(session, payload.folder_id)
         row.folder_id = payload.folder_id
     await session.flush()
-    return await get_version(session, row.id)
+    return await present_version(session, row)
 
 
-async def get_version(
-    session: AsyncSession, version_id: uuid.UUID
+async def present_version(
+    session: AsyncSession, row: ModelVersion
 ) -> ModelVersionOut:
-    """查询单个模型版本详情。Args: session, version_id。"""
-    row = await require_version(session, version_id)
+    """将已加载的模型版本记录组装为对外详情输出。
+
+    Args: session, row。
+    """
     instances = await query_crud.instance_ids(session, [row.pipeline_id])
     deployments = await query_crud.deployment_counts(session, [row.id])
     return _to_version_out(row).model_copy(
@@ -474,6 +516,15 @@ async def get_version(
                 f"{API_PREFIX}/modeling-model-versions/" f"{row.id}/deployments"
             ),
         }
+    )
+
+
+async def get_version(
+    session: AsyncSession, version_id: uuid.UUID
+) -> ModelVersionOut:
+    """查询单个模型版本详情。Args: session, version_id。"""
+    return await present_version(
+        session, await require_version(session, version_id)
     )
 
 

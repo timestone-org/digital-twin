@@ -15,6 +15,7 @@ from platform_server.apps.modeling.crud import (
     model_version_crud,
     pipeline_crud,
 )
+from platform_server.apps.modeling.crud import management_queries as query_crud
 from platform_server.apps.modeling.errors import (
     ApiKeyNotFound,
     DeploymentCodeTaken,
@@ -86,12 +87,31 @@ async def create_deployment(
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
     await pipeline_crud.lock(session, version.pipeline_id)
-    version = await require_active_version(
+    return await create_deployment_locked(
+        session, payload=payload, actor=actor, version=version
+    )
+
+
+async def create_deployment_locked(
+    session: AsyncSession,
+    *,
+    payload: ModelDeploymentCreateIn,
+    actor: Actor,
+    version: ModelVersion,
+    should_check_existing: bool = True,
+) -> ModelDeploymentOut:
+    """在已锁定工作流的事务中校验版本并创建对外部署。
+
+    Args: session, payload, actor, version, should_check_existing。
+    """
+    active = await require_active_version(
         session, payload.model_version_id, loaded=version
     )
-    if not version.servable:
+    if not active.servable:
         raise ModelVersionUnservable("请选择可服务的模型版本")
-    if await deployment_crud.for_pipeline(session, version.pipeline_id):
+    if should_check_existing and await deployment_crud.for_pipeline(
+        session, active.pipeline_id
+    ):
         raise WorkflowDeploymentConflict(
             "此工作流已有发布入口，请在已有部署上切换模型版本"
         )
@@ -101,10 +121,10 @@ async def create_deployment(
             code=payload.code,
             revision=1,
             model_version_id=(
-                None if version.task == "rule_calculation" else version.id
+                None if active.task == "rule_calculation" else active.id
             ),
             rule_version_id=(
-                version.id if version.task == "rule_calculation" else None
+                active.id if active.task == "rule_calculation" else None
             ),
             name=payload.name,
             description=payload.description,
@@ -122,14 +142,46 @@ async def create_deployment(
         raise DeploymentCodeTaken(
             f"对外标识「{payload.code}」已经被别的服务占了"
         ) from error
-    return _present(_Presented(row=row, version=version, key_count=0))
+    return _present(_Presented(row=row, version=active, key_count=0))
+
+
+async def require_deployment(
+    session: AsyncSession, deployment_id: uuid.UUID
+) -> ModelingDeployment:
+    """按主键读取部署记录，不存在时抛出未找到错误。
+
+    Args: session, deployment_id。
+    """
+    row = await deployment_crud.get(session, deployment_id)
+    if row is None:
+        raise DeploymentNotFound("这个对外服务不存在")
+    return row
+
+
+async def present_loaded(
+    session: AsyncSession,
+    row: ModelingDeployment,
+    version: ModelVersion,
+) -> ModelDeploymentOut:
+    """根据已加载的部署与版本组装对外输出结构。
+
+    Args: session, row, version。
+    """
+    counts = await query_crud.api_key_counts(session, [row.id])
+    return _present(
+        _Presented(row=row, version=version, key_count=counts.get(row.id, 0))
+    )
 
 
 async def get_deployment(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> ModelDeploymentOut:
     """获取单个对外部署详情。Args: session, deployment_id。"""
-    return _present(await _presented(session, deployment_id))
+    row = await require_deployment(session, deployment_id)
+    version = await model_version_crud.get_for_deployment(session, row)
+    if version is None:
+        raise DeploymentNotFound("这个对外服务钉的模型版本已不存在")
+    return await present_loaded(session, row, version)
 
 
 async def update_deployment(
@@ -142,12 +194,12 @@ async def update_deployment(
 
     Args: session, deployment_id, payload, actor。
     """
-    row = await lock_deployment(session, deployment_id)
+    row, active_version = await lock_deployment(session, deployment_id)
     target = payload.model_version_id
     if target is not None and target != row.effective_version_id:
         if payload.expected_revision is None:
             raise DeploymentRevisionConflict("切换版本需要当前部署修订号")
-        await change_version(
+        active_version = await change_version(
             session,
             row,
             DeploymentSwitchIn(
@@ -156,6 +208,7 @@ async def update_deployment(
                 is_signature_change_confirmed=payload.is_signature_change_confirmed,
             ),
             actor,
+            source=active_version,
         )
     else:
         require_revision(row, payload.expected_revision)
@@ -167,7 +220,7 @@ async def update_deployment(
             row.revision = (row.revision or 1) + 1
     _apply_patch(row, payload)
     await session.flush()
-    return await get_deployment(session, deployment_id)
+    return await present_loaded(session, row, active_version)
 
 
 def _apply_patch(
@@ -190,8 +243,8 @@ async def delete_deployment(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> None:
     """删除对外部署及其关联密钥与调用记录。Args: session, deployment_id。"""
-    found = await _presented(session, deployment_id, should_lock=True)
-    await deployment_crud.delete(session, found.row)
+    row, _ = await lock_deployment(session, deployment_id)
+    await deployment_crud.delete(session, row)
 
 
 async def delete_deployment_command(
@@ -211,7 +264,7 @@ async def create_key(
     deployment_id: uuid.UUID,
 ) -> NoReturn:
     """拒绝签发独立部署密钥。Args: session, deployment_id。"""
-    await _presented(session, deployment_id)
+    await require_deployment(session, deployment_id)
     raise DeploymentKeysRetired(
         "模型调用已统一使用用户 APIKey，请通过 Authorization: Bearer 携带"
     )
@@ -221,9 +274,9 @@ async def list_keys(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> list[ModelApiKeyOut]:
     """列出指定部署下的历史密钥信息。Args: session, deployment_id。"""
-    found = await _presented(session, deployment_id)
-    rows = await api_key_crud.list_by_deployment(session, found.row.id)
-    return [_to_key_out(row) for row in rows]
+    row = await require_deployment(session, deployment_id)
+    rows = await api_key_crud.list_by_deployment(session, row.id)
+    return [_to_key_out(item) for item in rows]
 
 
 async def revoke_key(
@@ -243,58 +296,39 @@ async def daily_stats(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> list[ModelCallStatOut]:
     """获取部署近期的按天调用量与失败量统计。Args: session, deployment_id。"""
-    found = await _presented(session, deployment_id)
+    row = await require_deployment(session, deployment_id)
     since = datetime.now(UTC) - timedelta(days=STATS_WINDOW_DAYS)
-    rows = await call_log_crud.daily_counts(session, found.row.id, since)
+    rows = await call_log_crud.daily_counts(session, row.id, since)
     return [
         ModelCallStatOut(day=day, total=total, failed=failed)
         for day, total, failed in rows
     ]
 
 
-async def _presented(
-    session: AsyncSession,
-    deployment_id: uuid.UUID,
-    *,
-    should_lock: bool = False,
-) -> _Presented:
-    """获取部署及其关联版本与密钥数量。
-
-    Args: session, deployment_id, should_lock。
-    """
-    row = (
-        await lock_deployment(session, deployment_id)
-        if should_lock
-        else await deployment_crud.get(session, deployment_id)
-    )
-    if row is None:
-        raise DeploymentNotFound("这个对外服务不存在")
-    version = await model_version_crud.get(session, row.effective_version_id)
-    if version is None:  # pragma: no cover —— 外键是 RESTRICT，删不掉
-        raise DeploymentNotFound("这个对外服务钉的模型版本已不存在")
-    keys = await api_key_crud.list_by_deployment(session, row.id)
-    return _Presented(row=row, version=version, key_count=len(keys))
-
-
 async def lock_deployment(
     session: AsyncSession,
     deployment_id: uuid.UUID,
-) -> ModelingDeployment:
-    """锁定部署及其所属工作流并返回最新记录。
+) -> tuple[ModelingDeployment, ModelVersion]:
+    """锁定部署及其所属工作流并返回最新部署与关联版本。
 
     Args: session, deployment_id。
     """
     row = await deployment_crud.get(session, deployment_id)
     if row is None:
         raise DeploymentNotFound("部署不存在")
-    version = await model_version_crud.get(session, row.effective_version_id)
+    version = await model_version_crud.get_for_deployment(session, row)
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
     await pipeline_crud.lock(session, version.pipeline_id)
     locked = await deployment_crud.get_for_update(session, deployment_id)
     if locked is None:
         raise DeploymentNotFound("部署不存在")
-    return locked
+    if locked.effective_version_id != version.id:
+        refreshed = await model_version_crud.get_for_deployment(session, locked)
+        if refreshed is None:
+            raise ModelVersionNotFound("模型版本不存在")
+        version = refreshed
+    return locked, version
 
 
 def _present(found: _Presented) -> ModelDeploymentOut:

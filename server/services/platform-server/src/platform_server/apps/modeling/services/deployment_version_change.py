@@ -54,25 +54,38 @@ async def change_version(
     payload: DeploymentSwitchIn,
     actor: Actor,
     rollback_of: uuid.UUID | None = None,
-) -> None:
-    """在锁定的部署上校验目标并记录切换。
+    *,
+    source: ModelVersion | None = None,
+    target: ModelVersion | None = None,
+) -> ModelVersion:
+    """在锁定的部署上校验目标并记录切换，返回生效版本。
 
-    Args: session, deployment, payload, actor, rollback_of。
+    Args: session, deployment, payload, actor, rollback_of, source, target。
     """
     require_revision(deployment, payload.expected_revision)
-    source = await model_version_crud.get(
-        session, deployment.effective_version_id
+    resolved_source = (
+        source
+        if source is not None
+        else await model_version_crud.get_for_deployment(session, deployment)
     )
-    if source is None:
+    if resolved_source is None:
         raise ModelVersionNotFound("当前模型版本不存在")
-    target = await require_active_version(session, payload.model_version_id)
-    require_compatible_version(source, target, payload)
-    if source.id == target.id:
-        return
-    _apply_version(deployment, target)
+    resolved_target = await require_active_version(
+        session, payload.model_version_id, loaded=target
+    )
+    require_compatible_version(resolved_source, resolved_target, payload)
+    if resolved_source.id == resolved_target.id:
+        return resolved_target
+    _apply_version(deployment, resolved_target)
     switches.add_switch(
         session,
-        _switch_row(deployment, source, target, payload, (actor, rollback_of)),
+        _switch_row(
+            deployment,
+            resolved_source,
+            resolved_target,
+            payload,
+            (actor, rollback_of),
+        ),
     )
     record_audit(
         session,
@@ -84,13 +97,14 @@ async def change_version(
         ),
         deployment.id,
         (
-            {"model_version_id": str(source.id)},
+            {"model_version_id": str(resolved_source.id)},
             {
-                "model_version_id": str(target.id),
+                "model_version_id": str(resolved_target.id),
                 "revision": deployment.revision,
             },
         ),
     )
+    return resolved_target
 
 
 def _apply_version(

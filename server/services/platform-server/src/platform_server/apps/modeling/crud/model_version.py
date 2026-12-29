@@ -58,6 +58,23 @@ class ModelVersionCrud:
         trained = await session.get(ModelingModelVersion, entity_id)
         return trained or await session.get(ModelingRuleVersion, entity_id)
 
+    async def get_for_deployment(
+        self, session: AsyncSession, deployment: ModelingDeployment
+    ) -> ModelVersion | None:
+        """按部署指向的精确版本表查找模型或规则版本。
+
+        Args: session, deployment。
+        """
+        if deployment.model_version_id is not None:
+            return await session.get(
+                ModelingModelVersion, deployment.model_version_id
+            )
+        if deployment.rule_version_id is not None:
+            return await session.get(
+                ModelingRuleVersion, deployment.rule_version_id
+            )
+        return None
+
     def add(self, session: AsyncSession, entity: ModelVersion) -> ModelVersion:
         """新增版本记录。Args: session, entity。"""
         session.add(entity)

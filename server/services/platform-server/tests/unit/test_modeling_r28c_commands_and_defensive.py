@@ -725,7 +725,7 @@ async def test_version_deployments_and_switches_return_cursor_page_directly(
             (extra_id, 3, RESOURCE_ID, NOW - timedelta(seconds=2)),
         )
     ]
-    patch(deployment_service, "get_deployment", _async_returning(dep_first))
+    patch(deployment_service, "require_deployment", _async_returning(dep_first))
     patch(switch_crud, "list_switches", _async_returning(switch_rows))
     sw_page = await deployment_switch.list_switches(
         session, COMMAND_ID, ManagementListQuery(pagination="page", limit=1)

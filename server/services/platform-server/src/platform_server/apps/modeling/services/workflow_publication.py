@@ -25,6 +25,7 @@ from platform_server.apps.modeling.management_errors import (
     DeploymentRevisionConflict,
     WorkflowDeploymentConflict,
 )
+from platform_server.apps.modeling.models import ModelVersion
 from platform_server.apps.modeling.schemas import (
     ModelDeploymentCreateIn,
     ModelDeploymentOut,
@@ -123,6 +124,7 @@ class VersionPublicationCommand:
             payload=ModelVersionUpdateIn(
                 name=self.payload.name, description=self.payload.description
             ),
+            loaded=existing,
         )
 
 
@@ -159,8 +161,9 @@ class RunDeploymentCommand:
 
     async def execute(self) -> ModelDeploymentOut:
         """按需保存模型版本并将工作流部署切换至该版本。"""
+        saved: ModelVersion | None = None
         if self._prepared is not None:
-            await model_service.save_prepared_version(
+            saved = await model_service.save_prepared_row(
                 self.session,
                 self._prepared,
                 is_reusing_existing=True,
@@ -171,6 +174,7 @@ class RunDeploymentCommand:
             self.run_id,
             self.payload,
             self.context.actor,
+            version=saved,
         )
 
 
@@ -179,16 +183,21 @@ async def deploy_run(
     run_id: uuid.UUID,
     payload: RunDeployIn,
     actor: Actor,
+    *,
+    version: ModelVersion | None = None,
 ) -> ModelDeploymentOut:
     """将已封存的训练版本发布至工作流稳定入口。
 
-    Args: session, run_id, payload, actor。
+    Args: session, run_id, payload, actor, version。
     """
-    existing = await model_version_crud.get_by_run(session, run_id)
-    if existing is None:
+    resolved = (
+        version
+        if version is not None
+        else await model_version_crud.get_by_run(session, run_id)
+    )
+    if resolved is None:
         raise RunNotPublishable("模型版本已变更，请重新发起发布")
-    version = await model_service.get_version(session, existing.id)
-    result = await _deploy_version(session, version, payload, actor)
+    result = await _deploy_version(session, resolved, payload, actor)
     run = await run_crud.get(session, run_id)
     if run is not None:
         run.publication_status = "published"
@@ -198,12 +207,12 @@ async def deploy_run(
         session,
         actor,
         "workflow_model_published",
-        version.pipeline_id,
+        resolved.pipeline_id,
         (
             None,
             {
                 "run_id": str(run_id),
-                "model_version_id": str(version.id),
+                "model_version_id": str(resolved.id),
                 "deployment_id": str(result.id),
             },
         ),
@@ -213,7 +222,7 @@ async def deploy_run(
 
 async def _deploy_version(
     session: AsyncSession,
-    version: ModelVersionOut,
+    version: ModelVersion,
     payload: RunDeployIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
@@ -221,7 +230,7 @@ async def _deploy_version(
 
     Args: session, version, payload, actor。
     """
-    if not version.is_servable:
+    if not version.servable:
         raise ModelVersionUnservable(
             version.unservable_reason or "该训练模型不能部署"
         )
@@ -232,7 +241,7 @@ async def _deploy_version(
             "此工作流存在多个历史部署，请先清理至一个发布入口"
         )
     if rows:
-        result = await deployment_switch.switch_deployment(
+        return await deployment_switch.switch_deployment_locked(
             session,
             rows[0].id,
             DeploymentSwitchIn(
@@ -241,20 +250,21 @@ async def _deploy_version(
                 is_signature_change_confirmed=payload.is_signature_change_confirmed,
             ),
             actor,
+            target=version,
         )
-    else:
-        pipeline = await require_pipeline(session, version.pipeline_id)
-        result = await deployment_service.create_deployment(
-            session,
-            payload=ModelDeploymentCreateIn(
-                code=f"workflow-{pipeline.id.hex}",
-                name=pipeline.name,
-                model_version_id=version.id,
-                description=pipeline.description,
-            ),
-            actor=actor,
-        )
-    return result
+    pipeline = await require_pipeline(session, version.pipeline_id)
+    return await deployment_service.create_deployment_locked(
+        session,
+        payload=ModelDeploymentCreateIn(
+            code=f"workflow-{pipeline.id.hex}",
+            name=pipeline.name,
+            model_version_id=version.id,
+            description=pipeline.description,
+        ),
+        actor=actor,
+        version=version,
+        should_check_existing=False,
+    )
 
 
 async def complete_training(
@@ -337,7 +347,7 @@ async def _save_training_version(
             session, context.store, lambda: prepared.object_key
         ),
     ):
-        version = await model_service.save_prepared_version(
+        version = await model_service.save_prepared_row(
             session, prepared, is_reusing_existing=True, store=context.store
         )
         record_audit(
@@ -369,7 +379,9 @@ async def _prepare_version(
     async with context.sessions.session() as session:
         if await model_version_crud.get_by_run(session, run_id) is not None:
             return None
-        source = await model_service.load_version_source(session, run_id)
+        source = await model_service.load_version_source(
+            session, run_id, should_check_existing=False
+        )
         if payload is None:
             pipeline = await require_pipeline(session, source.run.pipeline_id)
             payload = ModelVersionCreateIn(run_id=run_id, name=pipeline.name)
