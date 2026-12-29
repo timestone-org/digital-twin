@@ -1,8 +1,7 @@
 /** @fileoverview 协调实时通道的登录态令牌刷新与认证失败后的恢复重连。 */
 
-import { isTokenExpired } from '@dt/security'
-
 import { REFRESH_SKEW_S } from '@/config/app'
+import { isTokenExpired } from '@/features/auth/jwt'
 import { useAuthStore } from '@/stores/auth'
 
 /** 认证恢复协调器依赖的通道生命周期回调集合。 */

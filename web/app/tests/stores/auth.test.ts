@@ -1,10 +1,10 @@
 /** @fileoverview 登录态持久化、刷新互斥、错误处理、嵌入会话隔离与跨标签同步测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STORAGE_KEYS } from '@dt/security'
 
 import * as authApi from '@/api/auth'
 import { REFRESH_SKEW_S } from '@/config/app'
+import { STORAGE_KEYS } from '@/features/auth/tokenStore'
 import {
   activateEmbed,
   resetEmbedContext,

@@ -4,20 +4,21 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { AuthUser } from '@dt/contracts'
 import { useToast } from '@dt/ui'
+
+import * as authApi from '@/api/auth'
+import { TransportError, configureApiClient } from '@/api/client'
+import { MAX_TIMEOUT_MS, REFRESH_SKEW_S } from '@/config/app'
+import { isTokenExpired, readTokenExpiry } from '@/features/auth/jwt'
+import { isAllowed } from '@/features/auth/permissions'
+import { withSessionLock } from '@/features/auth/sessionLock'
 import {
   STORAGE_KEYS,
   readItem,
   readJson,
   removeItem,
   subscribeSessionChange,
-  withSessionLock,
   writeItem,
-} from '@dt/security'
-import { isAllowed, isTokenExpired, readTokenExpiry } from '@dt/security'
-
-import * as authApi from '@/api/auth'
-import { TransportError, configureApiClient } from '@/api/client'
-import { MAX_TIMEOUT_MS, REFRESH_SKEW_S } from '@/config/app'
+} from '@/features/auth/tokenStore'
 import {
   activateEmbed,
   clearEmbedError,

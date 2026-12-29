@@ -1,6 +1,5 @@
 /** @fileoverview 装配工作页签会话并与账号、路由及权限生命周期联动。 */
 import { computed, onBeforeUnmount, watch } from 'vue'
-import { isAllowed } from '@dt/security'
 import { useConfirm, useToast } from '@dt/ui'
 import type { Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -23,11 +22,7 @@ export function useWorkspaceTabs(router: Router): Workspace {
   const workspace = new WorkspaceTabs(router, {
     enabled,
     canAccess: (route) =>
-      isAllowed(
-        auth.permissions,
-        route.meta.permissions ?? [],
-        route.meta.permissionMode,
-      ),
+      auth.can(route.meta.permissions ?? [], route.meta.permissionMode),
     reportError: (message) => toast.error(message),
   })
   watch(

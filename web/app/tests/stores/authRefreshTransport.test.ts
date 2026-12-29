@@ -1,11 +1,11 @@
 /** @fileoverview 令牌刷新遇传输错误时的会话保留、重试与失败提示测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STORAGE_KEYS } from '@dt/security'
 import { useToast } from '@dt/ui'
 
 import * as authApi from '@/api/auth'
 import { BizError, request, TransportError } from '@/api/client'
+import { STORAGE_KEYS } from '@/features/auth/tokenStore'
 import { resetEmbedContext } from '@/features/embed/context'
 import { setUnauthorizedRedirect, useAuthStore } from '@/stores/auth'
 
