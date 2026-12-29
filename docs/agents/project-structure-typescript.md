@@ -22,7 +22,6 @@ web/
 ├── packages/               ← 可复用能力，见 §2
 │   ├── contracts/          ← 类型与常量契约（零依赖）
 │   ├── tokens/             ← 设计令牌（零依赖）
-│   ├── security/           ← 权限判定（零依赖）
 │   ├── twin-config/        ← 孪生场景配置
 │   ├── datasources/        ← 数据源与 provider 注册
 │   ├── ui/                 ← 基础组件库
@@ -39,7 +38,7 @@ web/
 共享包按职责分四层，应用壳单独装配。层级表示职责，允许的直接依赖以表格和[依赖检查](../../scripts/gates/check_web_deps.py)为准。
 
 ```
-L0  契约与基础定义    contracts  tokens  security
+L0  契约与基础定义    contracts  tokens
 L1  基础能力          twin-config  datasources  ui
 L2  领域能力          three-core  twin2d  modules
 L3  运行态            runtime
@@ -50,14 +49,13 @@ L3  运行态            runtime
 |---|---|
 | `@dt/contracts` | —— |
 | `@dt/tokens` | —— |
-| `@dt/security` | —— |
 | `@dt/twin-config` | contracts |
 | `@dt/datasources` | contracts |
 | `@dt/ui` | contracts, tokens |
 | `@dt/three-core` | contracts, tokens, twin-config, ui |
 | `@dt/twin2d` | contracts, ui |
 | `@dt/modules` | contracts, three-core, tokens, twin-config, twin2d, ui |
-| `@dt/runtime` | contracts, modules, security, ui |
+| `@dt/runtime` | contracts, modules, ui |
 | `@dt/app` | 全部 |
 
 四条铁律：
@@ -65,7 +63,7 @@ L3  运行态            runtime
 1. **不许成环**。新增依赖前先看上表，只能引用对应行允许的包。
 2. **`packages/*` 不许依赖 `app/`**。应用壳是终点，任何被包需要的东西都说明它该下沉。
 3. **只能从包的公开导出入口引用**（`@dt/ui`），不许深链到内部路径（`@dt/ui/src/components/Foo.vue`）。深链会绕过包的公开面，让重构变成破坏性变更。
-4. **零依赖层保持零依赖**。`contracts` / `tokens` / `security` 一旦长出依赖，整张图的底座就塌了。
+4. **零依赖层保持零依赖**。`contracts` / `tokens` 一旦长出依赖，整张图的底座就塌了。
 
 ## 3. 应用壳的内部结构
 
@@ -179,10 +177,6 @@ packages/<pkg>/
 **目录结构镜像 `src/`**（去掉 `src/` 这一段）：
 
 ```
-packages/security/
-├── src/permissions.ts
-└── tests/permissions.test.ts
-
 packages/ui/
 ├── src/components/DtIcon/DtIcon.vue
 └── tests/components/DtIcon.contract.spec.ts

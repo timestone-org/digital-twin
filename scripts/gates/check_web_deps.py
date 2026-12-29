@@ -22,7 +22,6 @@ from _report import (
 ALLOWED: dict[str, frozenset[str]] = {  # 各共享包允许依赖的上游包映射。
     "contracts": frozenset(),
     "tokens": frozenset(),
-    "security": frozenset(),
     "twin-config": frozenset({"contracts"}),
     "datasources": frozenset({"contracts"}),
     "ui": frozenset({"contracts", "tokens"}),
@@ -31,7 +30,7 @@ ALLOWED: dict[str, frozenset[str]] = {  # 各共享包允许依赖的上游包�
     "modules": frozenset(
         {"contracts", "three-core", "tokens", "twin-config", "twin2d", "ui"}
     ),
-    "runtime": frozenset({"contracts", "modules", "security", "ui"}),
+    "runtime": frozenset({"contracts", "modules", "ui"}),
 }
 
 # 静态导入与再导出路径匹配模式。

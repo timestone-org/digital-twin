@@ -115,9 +115,6 @@ importers:
       '@dt/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
-      '@dt/security':
-        specifier: workspace:*
-        version: link:../packages/security
       '@dt/three-core':
         specifier: workspace:*
         version: link:../packages/three-core
@@ -280,8 +277,6 @@ importers:
       vue-tsc:
         specifier: ^2.2.0
         version: 2.2.12(typescript@5.7.3)
-
-  packages/security: {}
 
   packages/three-core:
     dependencies:
