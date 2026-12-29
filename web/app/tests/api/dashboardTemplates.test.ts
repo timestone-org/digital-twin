@@ -196,14 +196,6 @@ describe('实例化', () => {
   })
 })
 
-/** 验证模板相关错误码常量。 */
-describe('错误码', () => {
-  /** 验证模板不存在错误码常量取值。 */
-  it('模板不存在有自己的码，按码分支不按文案', () => {
-    expect(templates.TEMPLATE_NOT_FOUND_CODE).toBe(41015)
-  })
-})
-
 /** 验证模板详情取消信号透传与实例化非空节点对照提交。 */
 it('读取模板传递取消信号，实例化只发送非空节点对照', async () => {
   const controller = new AbortController()

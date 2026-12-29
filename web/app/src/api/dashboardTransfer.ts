@@ -6,7 +6,6 @@ import type {
 } from '@dt/contracts'
 
 import { requestData } from './client'
-import { idempotent, onPlatform } from './dashboard'
 import type { DashboardImportWire } from './dashboardTransferWire'
 import {
   fromExportPackage,
@@ -15,6 +14,7 @@ import {
 } from './dashboardTransferWire'
 import type { DashboardWire } from './dashboardWire'
 import { toDashboard } from './dashboardWire'
+import { idempotent, onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 /** 复制大屏的可选参数。 */

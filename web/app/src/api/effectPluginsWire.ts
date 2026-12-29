@@ -29,6 +29,8 @@ import {
   type ModelEffectVariable,
 } from '@dt/contracts'
 
+import { isRecord } from './helpers'
+
 /** 特效插件包内单文件线形结构。 */
 export interface EffectPluginFileWire {
   path: string
@@ -113,17 +115,6 @@ export interface EffectPluginThumbnailWire {
   data_url: string
 }
 
-/** 通用键值记录类型。 */
-type Rec = Record<string, unknown>
-
-/**
- * 判断值是否为非数组对象记录。
- * @param v 待检查值
- */
-function isRec(v: unknown): v is Rec {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-
 /**
  * 读取字符串值，类型不符时返回回退值。
  * @param v 待检查值
@@ -204,7 +195,7 @@ function pickFieldType(v: unknown): EffectPluginFieldType {
  * @param raw 原始选项数据
  */
 function toOption(raw: unknown): ModelEffectOption | null {
-  if (!isRec(raw)) return null
+  if (!isRecord(raw)) return null
   const value = str(raw.value).trim()
   if (value === '') return null
   return { value, label: str(raw.label).trim() || value }
@@ -223,7 +214,7 @@ function toVarKind(raw: unknown): ModelEffectVarKind {
  * @param raw 原始变量数据
  */
 function toVariable(raw: unknown): ModelEffectVariable | null {
-  if (!isRec(raw)) return null
+  if (!isRecord(raw)) return null
   const key = str(raw.key).trim()
   if (key === '') return null
   const dv = raw.defaultValue ?? raw.default_value
@@ -254,7 +245,7 @@ function toVariable(raw: unknown): ModelEffectVariable | null {
  * @param raw 原始条件数据
  */
 function toWhen(raw: unknown): EffectPluginConfigFieldWhen | null {
-  if (!isRec(raw)) return null
+  if (!isRecord(raw)) return null
   const field = str(raw.field).trim()
   if (field === '') return null
   const op = raw.op === 'neq' || raw.op === 'in' ? raw.op : ('eq' as const)
@@ -267,7 +258,7 @@ function toWhen(raw: unknown): EffectPluginConfigFieldWhen | null {
  * @param raw 原始字段数据
  */
 function toConfigField(raw: unknown): EffectPluginConfigField | null {
-  if (!isRec(raw)) return null
+  if (!isRecord(raw)) return null
   const key = str(raw.key).trim()
   if (key === '') return null
   const options = Array.isArray(raw.options)
@@ -307,9 +298,9 @@ function toConfigField(raw: unknown): EffectPluginConfigField | null {
  * @param raw 原始结构数据
  */
 function toConfigSchema(raw: unknown): EffectPluginConfigSchema {
-  if (!isRec(raw)) return { groups: [], fields: [] }
+  if (!isRecord(raw)) return { groups: [], fields: [] }
   const groups: EffectPluginConfigGroup[] = Array.isArray(raw.groups)
-    ? raw.groups.filter(isRec).map((g) => ({
+    ? raw.groups.filter(isRecord).map((g) => ({
         key: str(g.key).trim(),
         label: str(g.label).trim() || str(g.key).trim(),
         description: str(g.description),
@@ -328,8 +319,8 @@ function toConfigSchema(raw: unknown): EffectPluginConfigSchema {
  * @param raw 原始预览规格数据
  */
 function toPreviewSpec(raw: unknown): EffectPluginPreviewSpec {
-  if (!isRec(raw)) return {}
-  const cam = isRec(raw.camera)
+  if (!isRecord(raw)) return {}
+  const cam = isRecord(raw.camera)
     ? {
         position: vec3(raw.camera.position, [4.5, 3.2, 5.2]),
         target: vec3(raw.camera.target, [0, 1.2, 0]),
@@ -348,7 +339,7 @@ function toPreviewSpec(raw: unknown): EffectPluginPreviewSpec {
  * @param raw 原始能力数据
  */
 function toCapabilities(raw: unknown): EffectPluginCapabilities {
-  if (!isRec(raw)) return {}
+  if (!isRecord(raw)) return {}
   return {
     supportsXray: raw.supportsXray === true,
     modifiesModelMaterials: raw.modifiesModelMaterials === true,
@@ -361,11 +352,11 @@ function toCapabilities(raw: unknown): EffectPluginCapabilities {
  * @param raw 原始预设数据
  */
 function toPreset(raw: unknown): EffectPluginPreset | null {
-  if (!isRec(raw)) return null
+  if (!isRecord(raw)) return null
   const key = str(raw.key).trim()
   if (key === '') return null
   const varValues: Record<string, number> = {}
-  if (isRec(raw.variableValues)) {
+  if (isRecord(raw.variableValues)) {
     for (const [k, v] of Object.entries(raw.variableValues)) {
       if (typeof v === 'number' && Number.isFinite(v)) varValues[k] = v
     }
@@ -374,7 +365,7 @@ function toPreset(raw: unknown): EffectPluginPreset | null {
     key,
     label: str(raw.label).trim() || key,
     description: str(raw.description),
-    config: isRec(raw.config) ? raw.config : {},
+    config: isRecord(raw.config) ? raw.config : {},
     variableValues: varValues,
   }
 }
@@ -384,7 +375,7 @@ function toPreset(raw: unknown): EffectPluginPreset | null {
  * @param raw 原始清单数据
  */
 export function toEffectPluginManifest(raw: unknown): EffectPluginManifest {
-  if (!isRec(raw)) return {}
+  if (!isRecord(raw)) return {}
   return {
     apiVersion: num(raw.apiVersion, 1),
     slug: str(raw.slug),

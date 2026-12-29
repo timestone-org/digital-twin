@@ -2,12 +2,9 @@
 import type { DashboardThumbnail } from '@dt/contracts'
 
 import { BizError, requestData } from './client'
-import { onPlatform } from './dashboard'
 import type { DashboardThumbnailWire } from './dashboardThumbnailWire'
 import { toThumbnail } from './dashboardThumbnailWire'
-
-export const THUMBNAIL_NOT_FOUND_CODE = 41017 // 大屏缩略图不存在错误码
-export const THUMBNAIL_TOO_LARGE_CODE = 41018 // 大屏缩略图超出大小上限错误码
+import { onPlatform } from './helpers'
 
 const savedListeners = new Set<(dashboardId: string) => void>()
 

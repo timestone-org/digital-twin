@@ -3,11 +3,10 @@
  */
 import type { AssetKind, ModelEffect } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
 import { request, requestData } from './client'
+import { isRecord, onPlatform } from './helpers'
 import { postUploadForm } from './upload'
 import type { UploadOptions } from './upload'
-import type { RequestOptions } from './client'
 
 export type { UploadOptions, UploadProgress } from './upload'
 import type {
@@ -42,14 +41,6 @@ const ASSET_MUTATION_TIMEOUT_MS = 140_000 // 素材确认与替换请求超时�
 export interface AssetUploadOptions extends UploadOptions {
   /** 文件上传完成进入服务端确认阶段时触发。 */
   onConfirming?: () => void
-}
-
-/**
- * 为请求补充平台服务基础地址。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
 
 /** 素材列表查询的筛选与分页参数。 */
@@ -296,14 +287,6 @@ export async function replaceAssetFile(
 export const MAX_MODEL_EFFECT_BYTES = 2 * 1024 * 1024 // 模型特效文件最大字节数
 
 /**
- * 判断值是否为非数组普通对象。
- * @param value 待检查的值
- */
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/**
  * 读取并校验特效文件内容为 JSON 对象。
  * @param file 特效文件
  */
@@ -317,7 +300,7 @@ async function readEffectJson(file: File): Promise<Record<string, unknown>> {
   } catch {
     throw new Error('无法解析 JSON，请检查特效文件格式')
   }
-  if (!isJsonObject(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error('特效文件根节点必须是 JSON 对象')
   }
   return parsed
@@ -422,7 +405,7 @@ export async function getModelEffectDefinition(
     `${ASSETS_PATH}/${assetId}/effects/${effectId}/definition`,
     onPlatform(signal === undefined ? {} : { signal }),
   )
-  if (!isJsonObject(raw)) {
+  if (!isRecord(raw)) {
     throw new Error('模型特效定义正文格式异常')
   }
   return raw

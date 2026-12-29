@@ -14,13 +14,13 @@ import {
   fromBindingDetail,
   fromComputeSpec,
   fromTransform,
-  isRecord,
   toBindingDetail,
   toComputeSpec,
   toDashboard,
   toSourceKind,
   toTransform,
 } from './dashboardWire'
+import { isRecord } from './helpers'
 
 /** 导入后未解析绑定的外部线形数据结构。 */
 export interface UnresolvedBindingWire {
