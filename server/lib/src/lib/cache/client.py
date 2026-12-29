@@ -4,9 +4,8 @@ import json
 from typing import Any
 
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
-from lib.errors.base import DependencyUnavailable
+from lib.cache._redis import open_redis, ping_redis, run_redis
 from lib.logging.logger import get_logger
 
 _logger = get_logger("lib.cache")
@@ -39,23 +38,11 @@ class Cache:
 
         Args: url, timeout_s。
         """
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]  # 未标注
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
-        )
+        self._client: Redis = open_redis(url, timeout_s=timeout_s)
 
     async def ping(self) -> bool:
         """检测缓存服务连通性并返回是否可达。"""
-        try:
-            await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
-        except RedisError as error:
-            _logger.warning("redis_ping_failed", "Redis 不可达", error=error)
-            return False
-        return True
+        return await ping_redis(self._client, _logger)
 
     async def get_json(self, key: str) -> Any | None:
         """读取并解析指定键对应的对象值。
@@ -195,10 +182,4 @@ class Cache:
 
         Args: awaitable。
         """
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "缓存服务暂时不可用",
-                context={"dependency": "redis"},
-            ) from error
+        return await run_redis(awaitable, message="缓存服务暂时不可用")

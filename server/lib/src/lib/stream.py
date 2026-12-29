@@ -5,8 +5,15 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast, runtime_checkable
 
 from redis.asyncio import Redis
-from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import ResponseError
 
+from lib.cache._redis import (
+    is_transport_error,
+    open_redis,
+    ping_redis,
+    redis_unavailable,
+    run_redis,
+)
 from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 
@@ -143,25 +150,13 @@ class RedisStream:
 
         Args: url, timeout_s, should_delete_on_ack。
         """
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]  # 未标注
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
-        )
+        self._client: Redis = open_redis(url, timeout_s=timeout_s)
         self._claim_cursors: dict[StreamGroup, str] = {}
         self._is_deleting_on_ack = should_delete_on_ack
 
     async def ping(self) -> bool:
         """检测消息流服务的连通性。"""
-        try:
-            await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
-        except RedisError as error:
-            _logger.warning("redis_ping_failed", "Redis 不可达", error=error)
-            return False
-        return True
+        return await ping_redis(self._client, _logger)
 
     async def publish(self, stream: str, fields: Mapping[str, str]) -> str:
         """向指定消息流发布带 traceparent 等字段的消息并返回条目标识。
@@ -186,10 +181,10 @@ class RedisStream:
                 raise DependencyUnavailable(
                     "队列暂时不可用", context={"dependency": "redis"}
                 ) from error
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "队列暂时不可用", context={"dependency": "redis"}
-            ) from error
+        except Exception as error:
+            if is_transport_error(error):
+                raise redis_unavailable("队列暂时不可用") from error
+            raise
 
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
@@ -300,10 +295,10 @@ class RedisStream:
             raise DependencyUnavailable(
                 "队列暂时不可用", context={"dependency": "redis"}
             ) from error
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "队列暂时不可用", context={"dependency": "redis"}
-            ) from error
+        except Exception as error:
+            if is_transport_error(error):
+                raise redis_unavailable("队列暂时不可用") from error
+            raise
         matched = _group_info(raw_groups, target.group)
         if matched is None or _int_field(matched.get("pending")) != 0:
             return False
@@ -328,12 +323,7 @@ class RedisStream:
 
         Args: awaitable。
         """
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "队列暂时不可用", context={"dependency": "redis"}
-            ) from error
+        return await run_redis(awaitable, message="队列暂时不可用")
 
 
 def _as_list(value: Any) -> list[Any]:
