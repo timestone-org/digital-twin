@@ -11,8 +11,6 @@ import { onPlatform } from './dashboard'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
 import { toRuntimeParamItem } from './runtimeParamsWire'
 
-export const RUNTIME_PARAM_UNKNOWN_CODE = 41020 // 未知运行参数键的业务错误码
-
 // 各参数分组对应的后端接口路径
 const PATHS: Record<RuntimeParamSection, string> = {
   opcua: '/runtime-params',

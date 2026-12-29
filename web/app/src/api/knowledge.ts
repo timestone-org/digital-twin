@@ -1,11 +1,18 @@
 /** @fileoverview 知识库、来源、文档上传与管理、检索及受保护文件读取的接口封装。 */
 import type {
+  KnowledgeBase as KnowledgeBaseWire,
   KnowledgeBaseMetadataPatch,
+  KnowledgeCapability as KnowledgeCapabilityWire,
+  KnowledgeDocument as KnowledgeDocumentWire,
+  KnowledgeSearchResult as KnowledgeSearchResultWire,
+  KnowledgeSource as KnowledgeSourceWire,
   KnowledgeSourceMetadataPatch,
+  KnowledgeSyncResult,
+  KnowledgeUploadTicket as KnowledgeUploadTicketWire,
+  Page,
   PlatformSourceConfig as PlatformSourceWireConfig,
   PlatformSourcePreview,
 } from '@dt/contracts'
-import type { Page } from '@dt/contracts'
 
 import { KNOWLEDGE_BASE_URL } from '@/config/app'
 import { request, requestBytes, requestData } from './client'
@@ -53,20 +60,6 @@ function onKnowledge(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
 }
 
-/** 分页响应中的条目字段结构。 */
-interface PageWire {
-  items?: unknown
-}
-
-/**
- * 从分页响应对象中提取条目数组。
- * @param value 原始分页响应值
- */
-function itemsOf(value: unknown): unknown[] {
-  const page = value as PageWire
-  return Array.isArray(page.items) ? page.items : []
-}
-
 /**
  * 读取当前部署的知识库能力配置。
  * @param signal 请求中止信号
@@ -75,7 +68,10 @@ export async function readCapability(
   signal?: AbortSignal,
 ): Promise<KnowledgeCapability> {
   return toCapability(
-    await requestData<unknown>('/capabilities', onKnowledge({ signal })),
+    await requestData<KnowledgeCapabilityWire>(
+      '/capabilities',
+      onKnowledge({ signal }),
+    ),
   )
 }
 
@@ -91,13 +87,13 @@ export async function listBases(
   let pages = 1
   for (let page = 1; page <= pages; page += 1) {
     signal?.throwIfAborted()
-    const result = await requestData<Page<unknown>>(
+    const result = await requestData<Page<KnowledgeBaseWire>>(
       BASES,
       onKnowledge({ query: { page, size }, signal }),
     )
     signal?.throwIfAborted()
-    const items = itemsOf(result).map(toBase)
-    if (page === 1) pages = basePageCount(result.total, size)
+    const items = result.items.map(toBase)
+    if (page === 1) pages = Math.max(1, Math.ceil(result.total / size))
     if (items.length === 0 && (page !== 1 || result.total !== 0)) {
       throw new Error('知识库分页为空，请刷新重试')
     }
@@ -106,18 +102,6 @@ export async function listBases(
     }
   }
   return [...rows.values()]
-}
-
-/**
- * 根据总记录数和页大小计算知识库总页数。
- * @param total 总记录数
- * @param size 每页条数
- */
-function basePageCount(total: unknown, size: number): number {
-  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) {
-    throw new Error('知识库分页总数异常，请刷新重试')
-  }
-  return Math.max(1, Math.ceil(total / size))
 }
 
 /**
@@ -130,7 +114,7 @@ export async function readBase(
   signal?: AbortSignal,
 ): Promise<KnowledgeBase> {
   return toBase(
-    await requestData<unknown>(
+    await requestData<KnowledgeBaseWire>(
       `${BASES}/${encodeURIComponent(baseId)}`,
       onKnowledge({ signal }),
     ),
@@ -147,7 +131,7 @@ export async function updateBaseMetadata(
   changes: KnowledgeBaseMetadataPatch,
 ): Promise<KnowledgeBase> {
   return toBase(
-    await requestData<unknown>(
+    await requestData<KnowledgeBaseWire>(
       `${BASES}/${encodeURIComponent(baseId)}`,
       onKnowledge({ method: 'PATCH', body: changes }),
     ),
@@ -166,7 +150,7 @@ export async function createBase(
   strategy: string,
 ): Promise<KnowledgeBase> {
   return toBase(
-    await requestData<unknown>(
+    await requestData<KnowledgeBaseWire>(
       BASES,
       onKnowledge({
         method: 'POST',
@@ -185,10 +169,7 @@ export async function createBase(
  * @param baseId 知识库标识
  */
 export async function deleteBase(baseId: string): Promise<void> {
-  await request<unknown>(
-    `${BASES}/${baseId}`,
-    onKnowledge({ method: 'DELETE' }),
-  )
+  await request<null>(`${BASES}/${baseId}`, onKnowledge({ method: 'DELETE' }))
 }
 
 /**
@@ -200,7 +181,7 @@ export async function listSources(
   baseId: string,
   signal?: AbortSignal,
 ): Promise<KnowledgeSource[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<KnowledgeSourceWire[]>(
     `${BASES}/${baseId}/sources`,
     onKnowledge({ signal }),
   )
@@ -237,7 +218,7 @@ export async function createSource(
   body: { kind: 'platform'; name: string; config: PlatformSourceConfig },
 ): Promise<KnowledgeSource> {
   return toSource(
-    await requestData<unknown>(
+    await requestData<KnowledgeSourceWire>(
       `${BASES}/${baseId}/sources`,
       onKnowledge({ method: 'POST', body }),
     ),
@@ -254,7 +235,7 @@ export async function updateSourceMetadata(
   changes: KnowledgeSourceMetadataPatch,
 ): Promise<KnowledgeSource> {
   return toSource(
-    await requestData<unknown>(
+    await requestData<KnowledgeSourceWire>(
       `${SOURCES}/${encodeURIComponent(sourceId)}`,
       onKnowledge({ method: 'PATCH', body: changes }),
     ),
@@ -266,7 +247,7 @@ export async function updateSourceMetadata(
  * @param sourceId 来源标识
  */
 export async function detachSource(sourceId: string): Promise<void> {
-  await request<unknown>(
+  await request<null>(
     `${SOURCES}/${encodeURIComponent(sourceId)}`,
     onKnowledge({ method: 'DELETE' }),
   )
@@ -281,11 +262,7 @@ export async function syncSource(sourceId: string): Promise<{
   skipped: number
   hasMore: boolean
 }> {
-  const made = await requestData<{
-    registered?: number
-    skipped?: number
-    has_more?: boolean
-  }>(
+  const made = await requestData<KnowledgeSyncResult>(
     `${SOURCES}/${sourceId}:sync`,
     onKnowledge({
       method: 'POST',
@@ -293,9 +270,9 @@ export async function syncSource(sourceId: string): Promise<{
     }),
   )
   return {
-    registered: made.registered ?? 0,
-    skipped: made.skipped ?? 0,
-    hasMore: made.has_more === true,
+    registered: made.registered,
+    skipped: made.skipped,
+    hasMore: made.has_more,
   }
 }
 
@@ -308,11 +285,11 @@ export async function listDocuments(
   baseId: string,
   signal?: AbortSignal,
 ): Promise<KnowledgeDocument[]> {
-  const page = await requestData<unknown>(
+  const page = await requestData<Page<KnowledgeDocumentWire>>(
     DOCUMENTS,
     onKnowledge({ query: { base_id: baseId, page: 1, size: 200 }, signal }),
   )
-  return itemsOf(page).map(toDocument)
+  return page.items.map(toDocument)
 }
 
 /**
@@ -327,7 +304,7 @@ export async function uploadDocument(
   options: UploadOptions = {},
 ): Promise<KnowledgeDocument> {
   const ticket = toUploadTicket(
-    await requestData<unknown>(
+    await requestData<KnowledgeUploadTicketWire>(
       `${DOCUMENTS}:upload-ticket`,
       onKnowledge({
         method: 'POST',
@@ -342,7 +319,7 @@ export async function uploadDocument(
   )
   await postUploadForm(ticket.url, ticket.fields, file, options)
   return toDocument(
-    await requestData<unknown>(
+    await requestData<KnowledgeDocumentWire>(
       DOCUMENTS,
       onKnowledge({
         method: 'POST',
@@ -361,7 +338,7 @@ export async function reparseDocument(
   documentId: string,
 ): Promise<KnowledgeDocument> {
   return toDocument(
-    await requestData<unknown>(
+    await requestData<KnowledgeDocumentWire>(
       `${DOCUMENTS}/${documentId}:reparse`,
       onKnowledge({ method: 'POST' }),
     ),
@@ -373,7 +350,7 @@ export async function reparseDocument(
  * @param documentId 文档标识
  */
 export async function deleteDocument(documentId: string): Promise<void> {
-  await request<unknown>(
+  await request<null>(
     `${DOCUMENTS}/${documentId}`,
     onKnowledge({ method: 'DELETE' }),
   )
@@ -393,7 +370,7 @@ export async function searchBase(
   signal?: AbortSignal,
 ): Promise<KnowledgeSearchResult> {
   return toSearchResult(
-    await requestData<unknown>(
+    await requestData<KnowledgeSearchResultWire>(
       `${BASES}/${baseId}:search`,
       onKnowledge({
         method: 'POST',

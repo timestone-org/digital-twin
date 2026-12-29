@@ -17,10 +17,6 @@ import type { DashboardWire } from './dashboardWire'
 import { toDashboard } from './dashboardWire'
 import { newIdempotencyKey } from './idempotency'
 
-export const EXPORT_PAYLOAD_INVALID_CODE = 41013 // 导入包格式无效业务码
-
-export const IMPORT_TARGET_MISMATCH_CODE = 41014 // 覆盖目标与项目不匹配业务码
-
 /** 复制大屏的可选参数。 */
 export interface DashboardDuplicateInput {
   /** 是否保留点位绑定与相关计算。 */

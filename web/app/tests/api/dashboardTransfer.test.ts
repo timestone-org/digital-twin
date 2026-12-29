@@ -192,15 +192,6 @@ describe('导入', () => {
   })
 })
 
-/** 验证导入导出相关错误码常量。 */
-describe('错误码', () => {
-  /** 验证载荷非法与覆盖目标不匹配错误码常量取值。 */
-  it('包形状不对与覆盖目标错项目各有自己的码，按码分支不按文案', () => {
-    expect(transfer.EXPORT_PAYLOAD_INVALID_CODE).toBe(41013)
-    expect(transfer.IMPORT_TARGET_MISMATCH_CODE).toBe(41014)
-  })
-})
-
 /** 验证导入时联动节点对照表的下发规则。 */
 describe('确认联动节点', () => {
   /** 验证非空对照表随请求发送而空对照表省略该字段。 */

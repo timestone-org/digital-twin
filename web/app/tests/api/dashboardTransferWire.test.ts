@@ -7,6 +7,7 @@ import {
   parseExportPackage,
   toImportResult,
   type DashboardImportWire,
+  type UnresolvedBindingWire,
 } from '@/api/dashboardTransferWire'
 
 /**
@@ -337,9 +338,11 @@ describe('导入结果', () => {
 
   /**
    * 构造示例导入结果线形响应。
-   * @param unresolved 未解析绑定字段值
+   * @param unresolved 未解析绑定线形列表
    */
-  function importWire(unresolved: unknown): DashboardImportWire {
+  function importWire(
+    unresolved: UnresolvedBindingWire[] = [],
+  ): DashboardImportWire {
     return {
       id: 'db1',
       project_id: 'p1',
@@ -364,10 +367,9 @@ describe('导入结果', () => {
   it('导入成功后保留派生警告，同时兼容没有该字段的旧响应', () => {
     const old = importWire([])
     expect(toImportResult(old)).toHaveProperty('computedBindingWarnings', [])
-    const response = {
+    const response: DashboardImportWire = {
       ...old,
       computed_binding_warnings: [
-        null,
         {
           node_client_key: 'card',
           module_type: 'data-card',
@@ -419,45 +421,16 @@ describe('导入结果', () => {
     expect(
       toImportResult(
         importWire([
-          { node_key: 's1:t1', field_key: 'value', source_kind: 'opuca' },
+          {
+            node_key: 's1:t1',
+            field_key: 'value',
+            source_kind: 'opuca',
+            reason: '',
+          },
         ]),
       ).unresolvedBindings,
     ).toEqual([
       { nodeKey: 's1:t1', fieldKey: 'value', sourceKind: 'opuca', reason: '' },
     ])
-  })
-
-  /** 验证忽略无效告警条目并保留其余有效条目。 */
-  it('读不懂的告警条目丢掉，其余照常给出', () => {
-    expect(
-      toImportResult(
-        importWire([
-          null,
-          { field_key: 'value' },
-          {
-            node_key: 's1:t1',
-            field_key: 'v',
-            source_kind: 'opcua',
-            reason: 'x',
-          },
-        ]),
-      ).unresolvedBindings,
-    ).toHaveLength(1)
-  })
-
-  /** 验证缺失来源和原因的告警条目以空字符串兜底。 */
-  it('告警缺来源与原因时给空串，条目本身仍然列出来', () => {
-    expect(
-      toImportResult(importWire([{ node_key: 's1:t1', field_key: 'value' }]))
-        .unresolvedBindings,
-    ).toEqual([
-      { nodeKey: 's1:t1', fieldKey: 'value', sourceKind: '', reason: '' },
-    ])
-  })
-
-  /** 验证非数组告警清单按空数组处理。 */
-  it('告警清单不是数组时按空处理，不让整张屏渲染不出来', () => {
-    expect(toImportResult(importWire(undefined)).unresolvedBindings).toEqual([])
-    expect(toImportResult(importWire('nope')).unresolvedBindings).toEqual([])
   })
 })
