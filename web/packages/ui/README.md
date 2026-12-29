@@ -13,7 +13,7 @@
 | 可展开的字段分区、原始结果、补充说明 | `DtDisclosure`                                                  |
 | 页面加载、失败、空态                 | `DtPageState`、`DtEmpty`、`DtSpinner`、`DtSkeleton`             |
 | 数据列表与表格/卡片切换              | `DtDataView`、`DtTable`                                         |
-| 页码、游标分页                       | `DtPagination`、`DtCursorPager`                                 |
+| 页码、游标分页                       | `DtPagination`                                                  |
 | 操作按钮与图标                       | `DtButton`、`DtIconButton`、`DtIcon`                            |
 | 标签、标记、读数、进度               | `DtTag`、`DtBadge`、`DtDigits`、`DtProgress`                    |
 | 字段外框、文字、数值                 | `DtField`、`DtInput`、`DtTextarea`、`DtNumberInput`             |
@@ -91,7 +91,7 @@ interface DtDataViewSelection<TRow extends { id: string }> {
 游标列表在 `#pagination` 插槽中使用 `DtPagination`，传 `page`、`size` 和
 `cursor="{ count, hasNext }"`。页码只覆盖可回放的历史页与有游标的下一页，不推算总数。
 由调用方处理 `update:page` 以重放已保存的游标。调整条数只触发 `update:size`，
-调用方使用新条数重新从首页查询。`DtCursorPager` 为仅支持前后翻页的兼容入口。
+调用方使用新条数重新从首页查询。
 
 ## 折叠分区
 

@@ -7,9 +7,9 @@ import {
   __resetConfigControls,
   getConfigControl,
   listModules,
-  missingConfigControls,
   registerBuiltinModules,
 } from '@dt/modules'
+import { missingConfigControls } from '@dt/modules/testing'
 import { isIconName } from '@dt/ui'
 
 import { installConfigControls } from '@/features/dashboard/configControls'

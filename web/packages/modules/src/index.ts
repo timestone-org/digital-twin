@@ -18,20 +18,11 @@ export {
   partFieldKey,
 } from './cardParts/define'
 export {
-  __resetCardParts,
   getCardPart,
   listCardParts,
-  missingCardParts,
   registerCardPart,
   setCardPartWarn,
 } from './cardParts/registry'
-export {
-  danglingPartConditions,
-  duplicateFieldKeys,
-  fieldsWithoutKindCondition,
-  incompleteParts,
-  strayPartSlots,
-} from './cardParts/audit'
 export { CARD_SLOT_KEYS } from './cardParts/types'
 export type {
   CardCellFormat,
@@ -48,7 +39,6 @@ export {
   __resetConfigControls,
   getConfigControl,
   listConfigControls,
-  missingConfigControls,
   registerConfigControl,
 } from './configControls'
 export { METER_VAR_NAMES } from './shared/meter'

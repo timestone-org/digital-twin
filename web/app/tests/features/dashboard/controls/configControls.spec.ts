@@ -4,7 +4,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { ConfigField } from '@dt/contracts'
-import { __resetConfigControls, missingConfigControls } from '@dt/modules'
+import { __resetConfigControls } from '@dt/modules'
+import { missingConfigControls } from '@dt/modules/testing'
 import { DtHelpTip, DtSelect } from '@dt/ui'
 
 import { installConfigControls } from '@/features/dashboard/configControls'
