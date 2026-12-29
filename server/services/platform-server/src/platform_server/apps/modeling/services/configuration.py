@@ -8,7 +8,6 @@ from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.operators import CONTRACT_MODEL, registry
 from platform_server.apps.modeling.protocols import ModelTask
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
-from platform_server.apps.modeling.schemas.operator import OperatorOut
 from platform_server.apps.modeling.schemas.template import (
     ModelingConfiguration,
     ModelingConfigurationOut,
@@ -113,9 +112,7 @@ def describe_configuration(graph: PipelineGraph) -> ModelingConfigurationOut:
         ModelingParameterNodeOut(
             id=node.id,
             alias=node.alias,
-            operator=OperatorOut.model_validate(
-                registry.get(node.operator).spec().model_dump()
-            ),
+            operator=registry.operator_out(node.operator),
             config=node.config,
             known_columns=columns.get(node.id),
         )

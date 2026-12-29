@@ -1,5 +1,7 @@
 """内置模板静态目录的后端检索、分类与分页。"""
 
+from dataclasses import dataclass
+
 from lib.web import Page, PageParams
 from platform_server.apps.modeling.builtin_template_catalog import (
     BUILTIN_TEMPLATE_CATALOG,
@@ -7,6 +9,25 @@ from platform_server.apps.modeling.builtin_template_catalog import (
 from platform_server.apps.modeling.schemas.builtin_template import (
     BuiltinModelingTemplateOut,
     BuiltinTemplateFilter,
+)
+
+
+@dataclass(frozen=True)
+class _IndexedTemplate:
+    """封装单个内置模板的只读出参模型与检索文本。"""
+
+    item: BuiltinModelingTemplateOut
+    search_text: str
+
+
+_TEMPLATES: tuple[_IndexedTemplate, ...] = tuple(  # 预构建内置模板索引
+    _IndexedTemplate(
+        item=BuiltinModelingTemplateOut.model_validate(
+            {"key": key, "label": label, "hint": hint, "category": kind}
+        ),
+        search_text=f"{label} {hint}".casefold(),
+    )
+    for key, label, hint, kind in BUILTIN_TEMPLATE_CATALOG
 )
 
 
@@ -19,12 +40,13 @@ def list_templates(
     """
     word = (keyword or "").casefold()
     selected = [
-        BuiltinModelingTemplateOut.model_validate(
-            {"key": key, "label": label, "hint": hint, "category": kind}
+        entry.item
+        for entry in _TEMPLATES
+        if (
+            category == "all"
+            or (entry.item.key != "blank" and entry.item.category == category)
         )
-        for key, label, hint, kind in BUILTIN_TEMPLATE_CATALOG
-        if (category == "all" or (key != "blank" and kind == category))
-        and word in f"{label} {hint}".casefold()
+        and word in entry.search_text
     ]
     return Page(
         items=selected[page.offset : page.offset + page.size],

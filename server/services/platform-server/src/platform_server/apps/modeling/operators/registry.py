@@ -1,6 +1,8 @@
 """提供算子类的进程内单例注册、检索、校验与实例化能力。"""
 
 import inspect
+from collections.abc import Mapping
+from types import MappingProxyType
 
 from platform_server.apps.modeling.operators.base import (
     CATEGORIES,
@@ -12,6 +14,10 @@ from platform_server.apps.modeling.operators.base import (
     OperatorConfig,
     OperatorSpec,
     PortSpec,
+)
+from platform_server.apps.modeling.schemas.operator import (
+    CanvasOperatorOut,
+    OperatorOut,
 )
 
 
@@ -25,6 +31,8 @@ class OperatorRegistry:
     def __init__(self) -> None:
         """初始化空的算子注册表。"""
         self._classes: dict[str, type[OperatorBase]] = {}
+        self._canvas_catalog: tuple[CanvasOperatorOut, ...] | None = None
+        self._operator_catalog: Mapping[str, OperatorOut] | None = None
 
     def register(self, operator: type[OperatorBase]) -> type[OperatorBase]:
         """校验并登记算子类。Args: operator。"""
@@ -32,6 +40,8 @@ class OperatorRegistry:
         if operator.CODE in self._classes:
             raise OperatorRegistryError(f"算子码重复：{operator.CODE}")
         self._classes[operator.CODE] = operator
+        self._canvas_catalog = None
+        self._operator_catalog = None
         return operator
 
     def get(self, code: str) -> type[OperatorBase]:
@@ -57,6 +67,32 @@ class OperatorRegistry:
             key=lambda item: (order[item.CATEGORY], item.CODE),
         )
         return [item.spec() for item in classes]
+
+    def canvas_catalog(self) -> tuple[CanvasOperatorOut, ...]:
+        """返回按分类与编码排序的只读画布算子目录。"""
+        if self._canvas_catalog is None:
+            self._canvas_catalog = tuple(
+                CanvasOperatorOut.model_validate(spec) for spec in self.specs()
+            )
+        return self._canvas_catalog
+
+    def operator_catalog(self) -> Mapping[str, OperatorOut]:
+        """返回按算子编码索引的只读算子对外描述映射。"""
+        if self._operator_catalog is None:
+            self._operator_catalog = MappingProxyType(
+                {
+                    spec.code: OperatorOut.model_validate(spec)
+                    for spec in self.specs()
+                }
+            )
+        return self._operator_catalog
+
+    def operator_out(self, code: str) -> OperatorOut:
+        """按编码获取只读算子对外描述。Args: code。"""
+        operator = self.operator_catalog().get(code)
+        if operator is None:
+            raise OperatorRegistryError(f"未知算子「{code}」")
+        return operator
 
     def build(
         self, code: str, config: dict[str, object]

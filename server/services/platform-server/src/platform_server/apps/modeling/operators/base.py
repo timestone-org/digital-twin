@@ -1,6 +1,8 @@
 """定义建模算子基类、端口契约、参数字段辅助与对外描述结构。"""
 
+import copy
 from collections.abc import Mapping
+from functools import cache
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,7 +11,34 @@ from platform_server.apps.modeling.operators.observation_kinds import (
     observation_ports,
 )
 from platform_server.apps.modeling.operators.reporting import ReportBlock
-from platform_server.apps.modeling.protocols import ModelTask, ObservationKind
+from platform_server.apps.modeling.protocols import (
+    SERVING_CHANNELS,
+    ModelTask,
+    ObservationKind,
+)
+
+__all__ = [
+    "CATEGORIES",
+    "CHANNEL_BINARY",
+    "CHANNEL_JSON",
+    "CONTRACTS",
+    "CONTRACT_FRAME",
+    "CONTRACT_METRICS",
+    "CONTRACT_MODEL",
+    "PREFETCHED_KEY",
+    "SERVING_CHANNELS",
+    "ColumnKeys",
+    "ColumnsByPort",
+    "OperatorBase",
+    "OperatorConfig",
+    "OperatorError",
+    "OperatorSpec",
+    "PortSpec",
+    "cached_model_json_schema",
+    "column_field",
+    "moment_field",
+    "table_field",
+]
 
 # 有序输出列键，None 表示静态无法推断
 type ColumnKeys = tuple[str, ...] | None
@@ -36,8 +65,6 @@ CATEGORIES: tuple[str, ...] = (  # 算子分类集合
 
 CHANNEL_JSON = "json"  # 纯 JSON 参数发布通道
 CHANNEL_BINARY = "binary"  # 二进制模型产物发布通道
-# 全部发布通道
-SERVING_CHANNELS: tuple[str, ...] = (CHANNEL_JSON, CHANNEL_BINARY)
 
 PREFETCHED_KEY = "__prefetched__"  # 来源算子预取帧输入键
 
@@ -150,6 +177,8 @@ class OperatorBase:
     REQUIRES_FIT: ClassVar[bool] = False  # 是否需要训练拟合
     ENABLED_IN_SERVING: ClassVar[bool] = True  # 是否在推理阶段启用
     CHANGES_ROW_COUNT: ClassVar[bool] = False  # 是否会改变样本行数
+    # 非推理期是否改写输出列集合
+    CHANGES_COLUMNS_WITHOUT_SERVING: ClassVar[bool] = False
     SERVING_NEEDS_WINDOW: ClassVar[bool] = False  # 推理是否需要历史窗口
     SERVING_NEEDS_INDEX: ClassVar[bool] = False  # 推理是否需要行时刻索引
     FILLS_MISSING: ClassVar[bool] = False  # 是否填补缺失值
@@ -248,7 +277,12 @@ class OperatorBase:
         """返回算子的完整对外描述规格。"""
         return OperatorSpec(
             code=cls.CODE,
-            observation_kinds=observation_ports(cls.CODE, cls.CATEGORY),
+            observation_kinds=observation_ports(
+                cls.CODE,
+                cls.CATEGORY,
+                model_task=cls.MODEL_TASK,
+                has_split_plan=cls.PROVIDES_SPLIT_PLAN,
+            ),
             name=cls.NAME,
             description=cls.DESCRIPTION,
             category=cls.CATEGORY,
@@ -256,7 +290,9 @@ class OperatorBase:
             icon=cls.ICON,
             inputs=list(cls.INPUTS),
             outputs=list(cls.OUTPUTS),
-            config_schema=_config_schema(cls.CONFIG_MODEL),
+            config_schema=copy.deepcopy(
+                _cached_config_schema(cls.CONFIG_MODEL)
+            ),
             fit_required=cls.REQUIRES_FIT,
             serving_enabled=cls.ENABLED_IN_SERVING,
             serving_window_required=cls.SERVING_NEEDS_WINDOW,
@@ -264,9 +300,16 @@ class OperatorBase:
         )
 
 
-def _config_schema(model: type[OperatorConfig]) -> dict[str, Any]:
+@cache
+def cached_model_json_schema(model: type[OperatorConfig]) -> dict[str, Any]:
+    """返回参数模型的只读原始 JSON Schema。Args: model。"""
+    return model.model_json_schema()
+
+
+@cache
+def _cached_config_schema(model: type[OperatorConfig]) -> dict[str, Any]:
     """导出参数模型的 JSON Schema 及有效默认值。Args: model。"""
-    schema = model.model_json_schema()
+    schema = copy.deepcopy(cached_model_json_schema(model))
     defaults = model.model_construct().model_dump(mode="json", by_alias=True)
     for key, value in defaults.items():
         field = schema.get("properties", {}).get(key)

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.errors import GraphInvalid
-from platform_server.apps.modeling.operators import registry
+from platform_server.apps.modeling.operators import (
+    PredictionPostprocess,
+    registry,
+)
 from platform_server.apps.modeling.operators.observation_kinds import (
-    CLASSIFIERS,
-    POSTPROCESSORS,
     REGRESSION_EVALUATORS,
-    REGRESSORS,
     observation_ports,
 )
 from platform_server.apps.modeling.protocols import ObservationKind
@@ -43,6 +43,18 @@ def _incoming(graph: PipelineGraph) -> dict[tuple[str, str], GraphEdge | None]:
     return feeds
 
 
+def _is_postprocess(code: str) -> bool:
+    """判断算子编码是否对应预测后处理算子。Args: code。"""
+    return registry.has(code) and issubclass(
+        registry.get(code), PredictionPostprocess
+    )
+
+
+def _model_task_of(code: str) -> str | None:
+    """读取已注册算子声明的模型任务类型。Args: code。"""
+    return registry.get(code).MODEL_TASK if registry.has(code) else None
+
+
 def _scoring_origin(
     node_id: str, nodes: Mapping[str, GraphNode], feeds: Incoming
 ) -> str:
@@ -56,7 +68,7 @@ def _scoring_origin(
         source = nodes.get(edge.from_node)
         if source is None:
             break
-        if source.operator not in POSTPROCESSORS:
+        if not _is_postprocess(source.operator):
             return source.operator
         node_id = source.id
     return ""
@@ -81,20 +93,26 @@ def graph_observation_kinds(
     for node in graph.nodes:
         if not registry.has(node.operator):
             continue
+        operator = registry.get(node.operator)
         kinds = observation_ports(
-            node.operator, registry.get(node.operator).CATEGORY
+            node.operator,
+            operator.CATEGORY,
+            model_task=operator.MODEL_TASK,
+            has_split_plan=operator.PROVIDES_SPLIT_PLAN,
         )
         if (
-            node.operator in POSTPROCESSORS | REGRESSION_EVALUATORS
-            and _scoring_origin(node.id, nodes, feeds) not in REGRESSORS
-        ):
+            issubclass(operator, PredictionPostprocess)
+            or node.operator in REGRESSION_EVALUATORS
+        ) and _model_task_of(
+            _scoring_origin(node.id, nodes, feeds)
+        ) != "regression":
             kinds = {}
         if node.operator == "classification_metrics":
             edge = feeds.get((node.id, "scored"))
             source = None if edge is None else nodes.get(edge.from_node)
             if not (
                 source
-                and source.operator in CLASSIFIERS
+                and _model_task_of(source.operator) == "classification"
                 and edge
                 and edge.from_port == "scored"
             ):

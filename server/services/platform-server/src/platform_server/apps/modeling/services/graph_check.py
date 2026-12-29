@@ -9,6 +9,7 @@ from pydantic_core import ErrorDetails
 from platform_server.apps.modeling.operators import (
     OperatorBase,
     PredictionPostprocess,
+    cached_model_json_schema,
     registry,
 )
 from platform_server.apps.modeling.schemas.graph import (
@@ -28,15 +29,6 @@ from platform_server.apps.modeling.services.graph_walk import (
 COLUMN_WIDGET = "column"  # 参数 schema 中列引用控件标记
 _MIN_CONNECTED_NODES = 2  # 孤立节点校验的最小节点数阈值
 _POSTPROCESS_TASKS = ("regression",)  # 支持挂接后处理的模型任务
-_NON_SERVING_COLUMN_CHANGERS = frozenset(  # 不参与推理但改写列集合的算子
-    {
-        "select_columns",
-        "group_aggregate",
-        "key_join",
-        "ledger_join",
-        "concat_rows",
-    }
-)
 _LISTED_KEYS = 8  # 缺失列提示中最多列出的上游列名数
 
 _VALUE_ERROR_PREFIX = "Value error, "  # 校验异常文本中需剥离的前缀
@@ -510,7 +502,7 @@ def _serving_node_issue(
     if (
         not operator.ENABLED_IN_SERVING
         and not operator.PROVIDES_SPLIT_PLAN
-        and _changes_columns_without_serving(node)
+        and _changes_columns_without_serving(node, operator)
     ):
         return GraphIssue(
             _column_change_message(node, operator, nodes[ancestors[-1]]),
@@ -527,9 +519,11 @@ def _parents_by_node(graph: PipelineGraph) -> dict[str, list[str]]:
     return parents
 
 
-def _changes_columns_without_serving(node: GraphNode) -> bool:
-    """判断节点是否在非推理期改变输出列集合。Args: node。"""
-    if node.operator in _NON_SERVING_COLUMN_CHANGERS:
+def _changes_columns_without_serving(
+    node: GraphNode, operator: type[OperatorBase]
+) -> bool:
+    """判断节点是否在非推理期改变输出列集合。Args: node, operator。"""
+    if operator.CHANGES_COLUMNS_WITHOUT_SERVING:
         return True
     return node.operator == "drop_missing" and node.config.get("axis") == "col"
 
@@ -563,7 +557,7 @@ def _column_fields(
     operator: type[OperatorBase], config: dict[str, object]
 ) -> list[_ColumnField]:
     """提取算子当前生效配置下的列引用参数列表。Args: operator, config。"""
-    schema = operator.CONFIG_MODEL.model_json_schema()
+    schema = cached_model_json_schema(operator.CONFIG_MODEL)
     titles = _titles_in(schema)
     properties: object = schema.get("properties", {})
     declared = (
@@ -600,7 +594,7 @@ def _column_is_active(spec: object, config: dict[str, object]) -> bool:
 
 def _titles_of(operator: type[OperatorBase]) -> dict[str, str]:
     """提取算子参数键名到展示标题的映射。Args: operator。"""
-    return _titles_in(operator.CONFIG_MODEL.model_json_schema())
+    return _titles_in(cached_model_json_schema(operator.CONFIG_MODEL))
 
 
 def _titles_in(schema: dict[str, Any]) -> dict[str, str]:
