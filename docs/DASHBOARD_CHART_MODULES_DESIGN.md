@@ -153,7 +153,7 @@ read: () => {
 
 **D7 · 竞态防护两层，且第一层要真的接得上。**
 
-- 层一：`AbortController`。⚠ 现有 `DataSourceProvider.readHistory(query)`（`contracts/src/datasource.ts:101`）**不收 signal**，`fetchPointHistory` 也不收——只有 `fetchPointAggregate`（`pointHistories.ts:137`）收。本稿的批量取数适配器直接调 `fetchPointAggregate` 与 `getDatasetSeries`（`dataset.ts:584` 收 signal），**两条真链路都能 abort**，所以这一层是真的。
+- 层一：`AbortController`。⚠ 设计时既有的 `DataSourceProvider.readHistory(query)`（后已下线）**不收 signal**，`fetchPointHistory` 也不收——只有 `fetchPointAggregate`（`pointHistories.ts:137`）收。本稿的批量取数适配器直接调 `fetchPointAggregate` 与 `getDatasetSeries`（`dataset.ts:584` 收 signal），**两条真链路都能 abort**，所以这一层是真的。
 - 层二：`slotKey(binding, epoch)` = `fieldKey` + `detailJson` 的稳定序列化（键排序、不含时钟不含随机）+ epoch。键一变 = 换了一次取数，旧的 `abort`，且**结果到了也不许写**（`AbortController` 只让请求早点返回，拦不住已经拿到结果的那一次）。
 - `watch` 的依赖**只能是 bindings/specs 派生的签名，绝不能依赖槽表本身**。写槽 → values 重算 → 再驱动 = 无限循环。
 
@@ -177,7 +177,7 @@ read: () => {
 | `BindingValueReader` 签名（`grep -rn` 实测 **28** 处引用，含两个 Twin 编辑器与 CardEditor） | ✅ **不改** |
 | `app/tests/runtime/bindingReader.test.ts` | ✅ 因 D6 而**不用改** |
 | `sourceLiterals.contract.spec.ts` | ⚠ 最容易踩，见 D5 |
-| `providers.contract.spec.ts` | ✅ 不加第六种来源、不改 `DataSourceProvider` 接口就不动 |
+| `providers.contract.spec.ts` | ✅ 已随旧数据源包下线（现由 `app/tests/runtime/` 覆盖各取数适配器） |
 | `contracts/src/module.ts:206-208` 的 `isTimeSeries` 注释 | ⚠ 现在写着「只有 `opcua` / `archive` 有真实历史」，没有 `dataset`。它经 `catalog.ts:110` 下发给 AI 助手，不改的话助手会拒绝给时序槽配台账。**必须一起改并重跑 catalog 快照** |
 | `app/src/features/dashboard/previewBindings.ts` | ⚠ 它按行对象的**每个键**摊成一条 static 绑定，于是模块库缩略图里 `seriesValues[0].seriesPoints` 会走正常求值链、在 `slots` 里多出一个模块自己不认识的 fieldKey，`tally.bound` 也多一条。**设计态与运行态在这一格不同形**，逐槽状态画法必须容忍多余键；模块的 `preview` 里只放少量演示点 |
 
@@ -211,7 +211,7 @@ read: () => {
 ### 5.2 取数口收成批量
 
 ```ts
-// packages/contracts/src/datasource.ts（新增，不改 DataSourceProvider）
+// packages/contracts/src/datasource.ts
 export interface SeriesRequest {
   /** 槽键，回填时按它对号入座。 */
   fieldKey: string

@@ -23,7 +23,6 @@ ALLOWED: dict[str, frozenset[str]] = {  # 各共享包允许依赖的上游包�
     "contracts": frozenset(),
     "tokens": frozenset(),
     "twin-config": frozenset({"contracts"}),
-    "datasources": frozenset({"contracts"}),
     "ui": frozenset({"contracts", "tokens"}),
     "three-core": frozenset({"contracts", "tokens", "twin-config", "ui"}),
     "twin2d": frozenset({"contracts", "ui"}),
