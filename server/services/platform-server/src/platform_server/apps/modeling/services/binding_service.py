@@ -50,13 +50,8 @@ class BindingDraft:
     model_version_id: uuid.UUID
 
 
-async def create_binding(
-    session: AsyncSession, *, draft: BindingDraft, actor: Actor
-) -> ModelingBinding:
-    """将模型版本绑定到公式条目。Args: session, draft, actor。"""
-    if await binding_crud.get_by_code(session, draft.fx_code) is not None:
-        raise BindingCodeTaken("这条公式条目已经绑过一个模型版本了")
-    version = await require_active_version(session, draft.model_version_id)
+def require_bindable_version(version: ModelVersion) -> None:
+    """校验模型版本支持公式绑定与上线预测。Args: version。"""
     if version.task == "rule_calculation":
         raise ModelVersionUnservable(
             "规则模型返回结构化结果，请通过模型服务的 :calculate 接口调用"
@@ -65,13 +60,26 @@ async def create_binding(
         raise ModelVersionUnservable(
             version.unservable_reason or "这个模型版本不可上线"
         )
-    params = await _column_params(session, draft.fx_code)
-    features = _entry_of(version)
+
+
+async def insert_binding(
+    session: AsyncSession,
+    *,
+    fx_code: str,
+    version: ModelVersion,
+    params: Sequence[str],
+    features: Sequence[str],
+    actor: Actor,
+) -> ModelingBinding:
+    """持久化模型公式绑定记录并写入创建审计。
+
+    Args: session, fx_code, version, params, features, actor。
+    """
     _require_same_arity(params, features)
     row = binding_crud.add(
         session,
         ModelingBinding(
-            fx_code=draft.fx_code,
+            fx_code=fx_code,
             model_version_id=version.id,
             param_map_json=[
                 {"param": name, "feature": feature}
@@ -99,48 +107,63 @@ async def create_binding(
     return row
 
 
+async def create_binding(
+    session: AsyncSession, *, draft: BindingDraft, actor: Actor
+) -> ModelingBinding:
+    """将模型版本绑定到公式条目。Args: session, draft, actor。"""
+    if await binding_crud.get_by_code(session, draft.fx_code) is not None:
+        raise BindingCodeTaken("这条公式条目已经绑过一个模型版本了")
+    version = await require_active_version(session, draft.model_version_id)
+    require_bindable_version(version)
+    params = await _column_params(session, draft.fx_code)
+    features = _entry_of(version)
+    return await insert_binding(
+        session,
+        fx_code=draft.fx_code,
+        version=version,
+        params=params,
+        features=features,
+        actor=actor,
+    )
+
+
 async def rebind(
     session: AsyncSession,
     *,
-    binding_id: uuid.UUID,
+    binding: ModelingBinding,
     version_id: uuid.UUID,
     actor: Actor,
     is_remap_confirmed: bool = False,
+    should_flush: bool = True,
 ) -> ModelingBinding:
     """将已有绑定切换至新模型版本。
 
-    Args: session, binding_id, version_id, actor, is_remap_confirmed。
+    Args: session, binding, version_id, actor, is_remap_confirmed,
+        should_flush。
     """
-    row = await require_binding(session, binding_id)
     version = await require_active_version(session, version_id)
-    if version.task == "rule_calculation":
-        raise ModelVersionUnservable(
-            "规则模型返回结构化结果，请通过模型服务的 :calculate 接口调用"
-        )
-    if not version.servable:
-        raise ModelVersionUnservable(
-            version.unservable_reason or "这个模型版本不可上线"
-        )
-    params = [str(name) for name in row.param_names_snapshot]
+    require_bindable_version(version)
+    params = [str(name) for name in binding.param_names_snapshot]
     entry = _entry_of(version)
     _require_same_arity(params, entry)
     if not is_remap_confirmed:
-        _require_same_entry(row, entry)
-    before: dict[str, object] = {_VERSION: str(row.model_version_id)}
-    row.model_version_id = version.id
-    row.param_map_json = [
+        _require_same_entry(binding, entry)
+    before: dict[str, object] = {_VERSION: str(binding.model_version_id)}
+    binding.model_version_id = version.id
+    binding.param_map_json = [
         {"param": name, "feature": feature}
         for name, feature in zip(params, entry, strict=True)
     ]
-    await session.flush()
+    if should_flush:
+        await session.flush()
     record_audit(
         session,
         actor,
         "binding_rebound",
-        row.id,
+        binding.id,
         (before, {_VERSION: str(version.id)}),
     )
-    return row
+    return binding
 
 
 def _require_same_entry(row: ModelingBinding, entry: list[str]) -> None:
@@ -160,23 +183,22 @@ def _require_same_entry(row: ModelingBinding, entry: list[str]) -> None:
 async def set_enabled(
     session: AsyncSession,
     *,
-    binding_id: uuid.UUID,
+    binding: ModelingBinding,
     is_enabled: bool,
     actor: Actor,
 ) -> ModelingBinding:
-    """启停指定模型绑定。Args: session, binding_id, is_enabled, actor。"""
-    row = await require_binding(session, binding_id)
-    before: dict[str, object] = {_ENABLED: row.is_enabled}
-    row.is_enabled = is_enabled
+    """启停指定模型绑定。Args: session, binding, is_enabled, actor。"""
+    before: dict[str, object] = {_ENABLED: binding.is_enabled}
+    binding.is_enabled = is_enabled
     await session.flush()
     record_audit(
         session,
         actor,
         "binding_toggled",
-        row.id,
+        binding.id,
         (before, {_ENABLED: is_enabled}),
     )
-    return row
+    return binding
 
 
 async def delete_binding(
@@ -206,8 +228,7 @@ async def _column_params(
     session: AsyncSession, fx_code: str
 ) -> tuple[str, ...]:
     """获取公式条目的列形参名称列表。Args: session, fx_code。"""
-    library = await formula_library.load_library(session)
-    entry = library.entries.get(fx_code)
+    entry = await formula_library.load_entry(session, fx_code)
     if entry is None:
         raise BindingParamsMismatch("公式库里没有这条条目")
     if any(param.kind != PARAM_COLUMN for param in entry.params):

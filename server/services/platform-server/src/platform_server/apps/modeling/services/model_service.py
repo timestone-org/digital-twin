@@ -606,14 +606,15 @@ async def update_binding(
     if version_id is not None:
         row = await binding_service.rebind(
             session,
-            binding_id=binding_id,
+            binding=row,
             version_id=version_id,
             actor=actor,
             is_remap_confirmed=is_remap_confirmed,
+            should_flush=is_enabled is None,
         )
     if is_enabled is not None:
         row = await binding_service.set_enabled(
-            session, binding_id=binding_id, is_enabled=is_enabled, actor=actor
+            session, binding=row, is_enabled=is_enabled, actor=actor
         )
     usages = await formula_usage.find_usages(session, row.fx_code)
     return ModelBindingImpactOut(

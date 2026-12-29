@@ -64,6 +64,15 @@ async def load_library(session: AsyncSession) -> FormulaLibrary:
     return FormulaLibrary.of([entry_of(row) for row in rows])
 
 
+async def load_entry(session: AsyncSession, code: str) -> FxEntry | None:
+    """按公式标识加载单条公式库条目。
+
+    Args: session, code。
+    """
+    row = await formula_crud.get_by_code(session, code)
+    return None if row is None else entry_of(row)
+
+
 def uses_library(
     columns: Sequence[DatasetColumn], *, extra: str | None = None
 ) -> bool:

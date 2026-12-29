@@ -53418,26 +53418,8 @@
         ]
       },
       "post": {
-        "description": "创建模型版本与公式条目的绑定。\n\nArgs: payload, response, write。",
+        "description": "创建模型版本与公式条目的绑定。\n\nArgs: payload, session, actor。",
         "operationId": "create_binding_api_v1_platform_modeling_bindings_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -53478,7 +53460,7 @@
     },
     "/api/v1/platform/modeling-bindings/{binding_id}": {
       "delete": {
-        "description": "删除指定的模型公式绑定。Args: binding_id, write。",
+        "description": "删除指定的模型公式绑定。Args: binding_id, session, actor。",
         "operationId": "remove_binding_api_v1_platform_modeling_bindings__binding_id__delete",
         "parameters": [
           {
@@ -53489,22 +53471,6 @@
               "format": "uuid",
               "title": "Binding Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -53529,7 +53495,7 @@
         ]
       },
       "patch": {
-        "description": "切换绑定版本或启停状态并返回影响范围。\n\nArgs: binding_id, payload, write。",
+        "description": "切换绑定版本或启停状态并返回影响范围。\n\nArgs: binding_id, payload, session, actor。",
         "operationId": "update_binding_api_v1_platform_modeling_bindings__binding_id__patch",
         "parameters": [
           {
@@ -53540,22 +53506,6 @@
               "format": "uuid",
               "title": "Binding Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -54049,7 +53999,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}": {
       "delete": {
-        "description": "删除对外服务及其关联记录。\n\nArgs: deployment_id, response, write。",
+        "description": "删除对外服务及其关联记录。\n\nArgs: deployment_id, write。",
         "operationId": "delete_deployment_api_v1_platform_modeling_deployments__deployment_id__delete",
         "parameters": [
           {
@@ -55908,7 +55858,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}": {
       "delete": {
-        "description": "退役指定模型版本。Args: version_id, write, response, store。",
+        "description": "退役指定模型版本。Args: version_id, write, store。",
         "operationId": "retire_version_api_v1_platform_modeling_model_versions__version_id__delete",
         "parameters": [
           {
@@ -56366,7 +56316,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}:register-formula": {
       "post": {
-        "description": "将模型版本注册为公式条目并建立绑定。\n\nArgs: version_id, payload, session, response, caller。",
+        "description": "将模型版本注册为公式条目并建立绑定。\n\nArgs: version_id, payload, session, caller。",
         "operationId": "register_formula_api_v1_platform_modeling_model_versions__version_id__register_formula_post",
         "parameters": [
           {

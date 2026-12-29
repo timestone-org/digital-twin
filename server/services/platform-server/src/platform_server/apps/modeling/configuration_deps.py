@@ -1,4 +1,4 @@
-"""模板配置写入的权限、幂等与审计身份。"""
+"""建模配置写入的权限、幂等与审计身份。"""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -10,6 +10,7 @@ from platform_server.apps.modeling.deps import (
     WriteGate,
     get_manage_context,
     require_modeling_manage,
+    require_modeling_publish,
 )
 from platform_server.apps.modeling.services.pipeline_service import Actor
 
@@ -36,6 +37,14 @@ def get_manage_actor(
     caller: Annotated[CallerContext, Depends(require_modeling_manage)],
 ) -> Actor:
     """提供带来源地址的模板管理写操作人身份。Args: request, caller。"""
+    return _actor_from(request, caller)
+
+
+def get_publish_actor(
+    request: Request,
+    caller: Annotated[CallerContext, Depends(require_modeling_publish)],
+) -> Actor:
+    """提供带来源地址的模型发布写操作人身份。Args: request, caller。"""
     return _actor_from(request, caller)
 
 
