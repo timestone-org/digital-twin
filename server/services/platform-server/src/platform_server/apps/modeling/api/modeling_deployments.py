@@ -131,12 +131,11 @@ async def update_deployment(
 )
 async def delete_deployment(
     deployment_id: uuid.UUID,
-    response: Response,
     write: PublishDep,
 ) -> None:
     """删除对外服务及其关联记录。
 
-    Args: deployment_id, response, write。
+    Args: deployment_id, write。
     """
     await write.run_once(
         endpoint=f"modeling.delete_deployment.{deployment_id}",
@@ -145,7 +144,6 @@ async def delete_deployment(
             write.session, deployment_id
         ),
     )
-    response.status_code = status.HTTP_204_NO_CONTENT
 
 
 @deployments.get(

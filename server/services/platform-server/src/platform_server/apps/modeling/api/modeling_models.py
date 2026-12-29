@@ -15,6 +15,7 @@ from platform_server.apps.modeling.catalog import (
     MODELING_PUBLISH,
     MODELING_VIEW,
 )
+from platform_server.apps.modeling.configuration_deps import get_publish_actor
 from platform_server.apps.modeling.deps import (
     get_object_store,
     get_publish_context,
@@ -73,6 +74,7 @@ bindings = APIRouter(
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
+PublishActorDep = Annotated[Actor, Depends(get_publish_actor)]
 PublicationDep = Annotated[
     PublicationContext, Depends(get_run_publication_context)
 ]
@@ -131,12 +133,11 @@ async def register_formula(
     version_id: uuid.UUID,
     payload: ModelFormulaRegisterIn,
     session: SessionDep,
-    response: Response,
     caller: RegisterDep,
 ) -> ApiResponse[ModelFormulaOut]:
     """将模型版本注册为公式条目并建立绑定。
 
-    Args: version_id, payload, session, response, caller。
+    Args: version_id, payload, session, caller。
     """
     created = await model_service.register_formula(
         session,
@@ -144,7 +145,6 @@ async def register_formula(
         fx_code=payload.fx_code,
         actor=Actor(user_id=str(caller.user_id), name=caller.username),
     )
-    response.status_code = status.HTTP_201_CREATED
     return ok(created)
 
 
@@ -219,10 +219,9 @@ async def confirm_deletion(
 async def retire_version(
     version_id: uuid.UUID,
     write: PublishDep,
-    response: Response,
     store: StoreDep,
 ) -> None:
-    """退役指定模型版本。Args: version_id, write, response, store。"""
+    """退役指定模型版本。Args: version_id, write, store。"""
     await write.run_once(
         endpoint=f"modeling.retire_version.{version_id}",
         model=CommandResourceOut,
@@ -230,7 +229,6 @@ async def retire_version(
             write.session, version_id, store
         ),
     )
-    response.status_code = status.HTTP_204_NO_CONTENT
 
 
 @bindings.get(
@@ -255,22 +253,21 @@ async def list_bindings(
 )
 async def create_binding(
     payload: ModelBindingCreateIn,
-    response: Response,
-    write: PublishDep,
+    session: SessionDep,
+    actor: PublishActorDep,
 ) -> ApiResponse[ModelBindingOut]:
     """创建模型版本与公式条目的绑定。
 
-    Args: payload, response, write。
+    Args: payload, session, actor。
     """
     created = await model_service.bind(
-        write.session,
+        session,
         draft=BindingDraft(
             fx_code=payload.fx_code,
             model_version_id=payload.model_version_id,
         ),
-        actor=write.actor,
+        actor=actor,
     )
-    response.status_code = status.HTTP_201_CREATED
     return ok(created)
 
 
@@ -282,18 +279,19 @@ async def create_binding(
 async def update_binding(
     binding_id: uuid.UUID,
     payload: ModelBindingUpdateIn,
-    write: PublishDep,
+    session: SessionDep,
+    actor: PublishActorDep,
 ) -> ApiResponse[ModelBindingImpactOut]:
     """切换绑定版本或启停状态并返回影响范围。
 
-    Args: binding_id, payload, write。
+    Args: binding_id, payload, session, actor。
     """
     return ok(
         await model_service.update_binding(
-            write.session,
+            session,
             binding_id=binding_id,
             payload=payload,
-            actor=write.actor,
+            actor=actor,
         )
     )
 
@@ -303,7 +301,11 @@ async def update_binding(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="删除绑定",
 )
-async def remove_binding(binding_id: uuid.UUID, write: PublishDep) -> Response:
-    """删除指定的模型公式绑定。Args: binding_id, write。"""
-    await delete_binding(write.session, binding_id, write.actor)
+async def remove_binding(
+    binding_id: uuid.UUID,
+    session: SessionDep,
+    actor: PublishActorDep,
+) -> Response:
+    """删除指定的模型公式绑定。Args: binding_id, session, actor。"""
+    await delete_binding(session, binding_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
