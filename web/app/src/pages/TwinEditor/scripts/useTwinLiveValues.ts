@@ -9,7 +9,6 @@ import {
 } from '@dt/twin-config'
 import { computed, type ComputedRef } from 'vue'
 
-import { installDashboardDataSources } from '@/bootstrap/dashboard'
 import { usePointSamples } from '@/composables/usePointSamples'
 import { useDatasetLatestValues } from '@/composables/useDatasetLatestValues'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
@@ -52,9 +51,6 @@ export function useTwinLiveValues(
   }
   const subscribe = createPointSubscribe(channel, currentTopic)
   const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
-  installDashboardDataSources({
-    subscribe,
-  })
 
   /** 获取当前实时通道连接状态。 */
   const currentConnection = () => channel.connectionState?.value

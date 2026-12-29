@@ -1,5 +1,5 @@
 /**
- * @fileoverview 点位历史读侧接口的路径、时间窗口换算、游标翻页与截断标识测试。
+ * @fileoverview 点位历史读侧接口的时间窗口换算、分桶聚合与最新归档读取测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +7,6 @@ import * as client from '@/api/client'
 import {
   fetchLatestPointArchive,
   fetchPointAggregate,
-  fetchPointHistory,
   resolveWindow,
   windowToMs,
 } from '@/api/pointHistories'
@@ -16,29 +15,6 @@ import { DataSourceError } from '@/runtime/dataSourceError'
 const NOW = Date.parse('2026-08-14T12:00:00Z') // 测试基准时间戳
 
 let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
-
-/**
- * 构造一页模拟历史记录响应。
- * @param items 当前页的数据点列表
- * @param next 下一页游标
- * @param hasMore 是否仍有后续页
- */
-function page(
-  items: { ts: string; value: unknown }[],
-  next: string | null,
-  hasMore: boolean,
-): Record<string, unknown> {
-  return {
-    items: items.map((item) => ({
-      node_key: 's1:temp',
-      ts: item.ts,
-      value: item.value,
-      quality: 'good',
-    })),
-    next,
-    has_more: hasMore,
-  }
-}
 
 beforeEach(() => {
   requestMock = vi.fn<typeof client.requestData>()
@@ -112,106 +88,6 @@ describe('窗口换算', () => {
     expect(
       resolveWindow({ fromMs: 1000, toMs: 5000, lastWindow: '1w' }, NOW),
     ).toEqual({ fromMs: 1000, toMs: 5000 })
-  })
-})
-
-/** 原始历史数据拉取测试。 */
-describe('取数', () => {
-  /** 验证历史查询使用平台前缀并将窗口序列化为 RFC3339。 */
-  it('打在 platform 前缀上，窗口下发成 RFC3339', async () => {
-    requestMock.mockResolvedValue(page([], null, false))
-
-    await fetchPointHistory(
-      { nodeKey: 's1:temp', range: { lastWindow: '1h' } },
-      NOW,
-    )
-
-    const [path, options] = lastCall()
-    expect(path).toBe('/point-histories')
-    expect(options.baseUrl).toBe('/api/v1/platform')
-    expect(options.query).toMatchObject({
-      node_keys: 's1:temp',
-      range_start: '2026-08-14T11:00:00.000Z',
-      range_end: '2026-08-14T12:00:00.000Z',
-    })
-  })
-
-  /** 验证按游标翻页拉齐数据并映射为时间值点阵。 */
-  it('跟着游标翻页取齐，按时刻升序映射成 {t, v}', async () => {
-    requestMock
-      .mockResolvedValueOnce(
-        page([{ ts: '2026-08-14T11:10:00Z', value: 1 }], 'c1', true),
-      )
-      .mockResolvedValueOnce(
-        page([{ ts: '2026-08-14T11:20:00Z', value: 2 }], null, false),
-      )
-
-    const result = await fetchPointHistory(
-      { nodeKey: 's1:temp', range: { lastWindow: '1h' } },
-      NOW,
-    )
-
-    expect(requestMock).toHaveBeenCalledTimes(2)
-    const second = requestMock.mock.calls.at(-1)?.[1] as {
-      query: Record<string, unknown>
-    }
-    expect(second.query.after).toBe('c1')
-    expect(result.points).toEqual([
-      { t: Date.parse('2026-08-14T11:10:00Z'), v: 1 },
-      { t: Date.parse('2026-08-14T11:20:00Z'), v: 2 },
-    ])
-    expect(result.isTruncated).toBe(false)
-    expect(result.isStale).toBe(false)
-  })
-
-  /** 验证达到点数上限时停止翻页并标记截断状态。 */
-  it('点数触顶时停止翻页并如实标 isTruncated', async () => {
-    requestMock.mockResolvedValue(
-      page(
-        [
-          { ts: '2026-08-14T11:10:00Z', value: 1 },
-          { ts: '2026-08-14T11:11:00Z', value: 2 },
-        ],
-        'c-next',
-        true,
-      ),
-    )
-
-    const result = await fetchPointHistory(
-      { nodeKey: 's1:temp', range: { lastWindow: '1h', limit: 2 } },
-      NOW,
-    )
-
-    expect(requestMock).toHaveBeenCalledTimes(1)
-    expect(result.points).toHaveLength(2)
-    expect(result.isTruncated).toBe(true)
-  })
-
-  /** 验证相对窗格式错误时直接拒绝且不发起网络请求。 */
-  it('相对窗写错时当场拒绝，不拿一小时的曲线冒充七天', async () => {
-    await expect(
-      fetchPointHistory(
-        { nodeKey: 's1:temp', range: { lastWindow: '1w' } },
-        NOW,
-      ),
-    ).rejects.toMatchObject({ code: 'invalid-query' })
-    expect(requestMock).not.toHaveBeenCalled()
-  })
-
-  /** 验证后续分页失败时整体拒绝。 */
-  it('翻页中途失败整体 reject，不拿半截结果冒充取齐', async () => {
-    requestMock
-      .mockResolvedValueOnce(
-        page([{ ts: '2026-08-14T11:10:00Z', value: 1 }], 'c1', true),
-      )
-      .mockRejectedValueOnce(new Error('boom'))
-
-    await expect(
-      fetchPointHistory(
-        { nodeKey: 's1:temp', range: { lastWindow: '1h' } },
-        NOW,
-      ),
-    ).rejects.toThrow('boom')
   })
 })
 

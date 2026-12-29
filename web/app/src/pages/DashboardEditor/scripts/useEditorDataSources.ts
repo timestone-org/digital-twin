@@ -8,11 +8,7 @@ import {
   type ReadRenderedSeries,
 } from '@/runtime/renderedSeries'
 
-import { fetchPointHistory } from '@/api/pointHistories'
-import {
-  installDashboardDataSources,
-  installDashboardSeries,
-} from '@/bootstrap/dashboard'
+import { installDashboardSeries } from '@/bootstrap/dashboard'
 import {
   useDashboardValues,
   type DashboardValues,
@@ -21,7 +17,6 @@ import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { createDatasetSubscribe } from '@/runtime/datasetStream'
 import { dashboardTopic } from '@/runtime/pointFrames'
 import { createPointSubscribe } from '@/runtime/pointStream'
-import { fetchDatasetSeries } from '@/runtime/seriesReader'
 
 /**
  * 为编辑器绑定实时点位与序列数据源并返回读数接口。
@@ -40,11 +35,6 @@ export function useEditorDataSources(
   }
   const subscribe = createPointSubscribe(channel, currentTopic)
   const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
-  installDashboardDataSources({
-    subscribe,
-    fetchHistory: fetchPointHistory,
-    fetchDatasetSeries,
-  })
   const values = useDashboardValues(nodes, () => dashboard.value?.id ?? '', {
     subscribe,
     subscribeDataset,

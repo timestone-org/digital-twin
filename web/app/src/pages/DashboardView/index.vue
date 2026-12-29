@@ -23,7 +23,6 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 
 import ReadingEvidenceDialog from './components/ReadingEvidenceDialog.vue'
-import { fetchPointHistory } from '@/api/pointHistories'
 import {
   installDashboardModules,
   installDashboardSeries,
@@ -37,7 +36,6 @@ import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import RealtimeOfflineNotice from '@/components/RealtimeOfflineNotice.vue'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { dashboardTopic } from '@/runtime/pointFrames'
-import { fetchDatasetSeries } from '@/runtime/seriesReader'
 import { useEmbedContext } from '@/features/embed/context'
 
 const CHROME_IDLE_MS = 2400 // 返回入口自动隐藏等待时间（毫秒）
@@ -80,8 +78,6 @@ const { nodes, displayedHandle, readyHandle, interaction, values } =
     {
       channel,
       topic: dashboardTopic,
-      fetchHistory: fetchPointHistory,
-      fetchDatasetSeries,
     },
   )
 
