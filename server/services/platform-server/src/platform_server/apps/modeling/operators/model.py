@@ -133,7 +133,7 @@ class SplitDatasetConfig(OperatorConfig):
 
 
 @register_operator
-class SplitDataset(OperatorBase):
+class SplitDataset(OperatorBase[SplitDatasetConfig]):
     """划分训练集与测试集并标注目标列角色。"""
 
     CODE = "split_dataset"  # 算子编码
@@ -153,14 +153,14 @@ class SplitDataset(OperatorBase):
     CHANGES_ROW_COUNT = True  # 是否改变输出行数
     PROVIDES_SPLIT_PLAN = True  # 是否向上游提供切分计划
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: SplitDatasetConfig) -> None:
         """初始化切分算子实例。Args: config。"""
         super().__init__(config)
         self._split: _Split | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """执行训练测试切分并标记列角色。Args: inputs。"""
-        config = _split_config(self.config)
+        config = self.config
         frame = with_roles(
             frame_input(inputs, "frame"), target_key=config.target_column
         )
@@ -187,7 +187,7 @@ class SplitDataset(OperatorBase):
         split = self._split
         if split is None:
             return ()
-        config = _split_config(self.config)
+        config = self.config
         return (
             _counts_block(split, config),
             *_span_blocks(split, config, self.tz_offset_minutes),
@@ -445,15 +445,6 @@ def single_target(frame: Frame) -> str:
     if len(keys) != 1:
         raise OperatorError("上游没有指定唯一的目标列，请先接一个切分算子")
     return keys[0]
-
-
-def _split_config(config: OperatorConfig) -> SplitDatasetConfig:
-    """获取已校验的切分配置。Args: config。"""
-    if not isinstance(
-        config, SplitDatasetConfig
-    ):  # pragma: no cover  # 注册表保证参数类型
-        raise OperatorError("切分拿到了不匹配的参数")
-    return config
 
 
 __all__ = [

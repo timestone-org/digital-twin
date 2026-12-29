@@ -101,7 +101,7 @@ class NodeColumns:
 class ParsedNodeConfig:
     """保存单个节点的算子解析与配置校验结果。"""
 
-    operator: type[OperatorBase] | None
+    operator: type[OperatorBase[Any]] | None
     config: OperatorConfig | None
     error: ValidationError | None
 

@@ -83,7 +83,7 @@ class CastTypeConfig(OperatorConfig):
 
 
 @register_operator
-class CastType(OperatorBase):
+class CastType(OperatorBase[CastTypeConfig]):
     """将所选列转换为统一的目标数据类型。"""
 
     CODE = "cast_type"  # 算子唯一编码
@@ -97,21 +97,14 @@ class CastType(OperatorBase):
     # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: CastTypeConfig) -> None:
         """初始化类型归一算子。Args: config。"""
         super().__init__(config)
         self._cast: CastRun | None = None
 
-    @property
-    def _config(self) -> CastTypeConfig:
-        """返回经类型校验的类型归一配置。"""
-        if not isinstance(self.config, CastTypeConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
-            raise OperatorError("类型归一拿到了不匹配的参数")
-        return self.config
-
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """转换所选列的数据类型并更新列类型定义。Args: inputs。"""
-        config = self._config
+        config = self.config
         source = frame_input(inputs, "frame")
         frame = source
         failed: dict[str, Failed] = {}
@@ -171,7 +164,7 @@ class DropMissingConfig(OperatorConfig):
 
 
 @register_operator
-class DropMissing(OperatorBase):
+class DropMissing(OperatorBase[DropMissingConfig]):
     """按缺失条件删除行或按空值率上限删除列。"""
 
     CODE = "drop_missing"  # 算子唯一编码
@@ -187,35 +180,28 @@ class DropMissing(OperatorBase):
     CHANGES_ROW_COUNT = True  # 会改变输出行数
     ENABLED_IN_SERVING = False  # 推理阶段不启用
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: DropMissingConfig) -> None:
         """初始化删除缺失算子。Args: config。"""
         super().__init__(config)
         self._holed: HoledRun | None = None
         self._empty: EmptyRun | None = None
 
-    @property
-    def _config(self) -> DropMissingConfig:
-        """返回经类型校验的删除缺失配置。"""
-        if not isinstance(self.config, DropMissingConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
-            raise OperatorError("丢缺失拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: DropMissingConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """推断删除缺失后的输出列名，按列删除时无法静态确定。
 
         Args: config, inputs。
         """
-        if isinstance(config, DropMissingConfig) and config.axis == "col":
+        if config.axis == "col":
             return {"frame": None}
         return {"frame": inputs.get("frame")}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按配置删除缺失行或空值率超限列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
-        if self._config.axis == "col":
+        if self.config.axis == "col":
             return {"frame": self._without_empty_columns(frame)}
         return {"frame": self._without_holed_rows(frame)}
 
@@ -227,8 +213,8 @@ class DropMissing(OperatorBase):
 
     def _without_empty_columns(self, frame: Frame) -> Frame:
         """删除空值率超过上限的列。Args: frame。"""
-        limit = self._config.max_null_ratio
-        keys = self._config.subset or list(frame.keys)
+        limit = self.config.max_null_ratio
+        keys = self.config.subset or list(frame.keys)
         for key in keys:
             frame.position_of(key)
         ratios = {key: null_ratio_of(frame, key) for key in keys}
@@ -247,12 +233,12 @@ class DropMissing(OperatorBase):
 
     def _without_holed_rows(self, frame: Frame) -> Frame:
         """按缺失判定条件删除行。Args: frame。"""
-        keys = self._config.subset or list(frame.keys)
+        keys = self.config.subset or list(frame.keys)
         positions = [frame.position_of(key) for key in keys]
         kept = [
             index
             for index, row in enumerate(frame.rows)
-            if not _is_holed(row, positions, self._config.how)
+            if not _is_holed(row, positions, self.config.how)
         ]
         if not kept:
             raise OperatorError("按这个判据每一行都被丢掉了，没有数据能往下走")
@@ -262,7 +248,7 @@ class DropMissing(OperatorBase):
             after=picked,
             watched=tuple(keys),
             blame=blame_of(frame, keys, frozenset(kept)),
-            is_any=self._config.how == "any",
+            is_any=self.config.how == "any",
         )
         return picked
 
@@ -299,7 +285,7 @@ class FilterRowsConfig(OperatorConfig):
 
 
 @register_operator
-class FilterRows(OperatorBase):
+class FilterRows(OperatorBase[FilterRowsConfig]):
     """仅保留指定列满足筛选条件的行。"""
 
     CODE = "filter_rows"  # 算子唯一编码
@@ -315,21 +301,14 @@ class FilterRows(OperatorBase):
     CHANGES_ROW_COUNT = True  # 会改变输出行数
     ENABLED_IN_SERVING = False  # 推理阶段不启用
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: FilterRowsConfig) -> None:
         """初始化条件过滤算子。Args: config。"""
         super().__init__(config)
         self._filtered: FilterRun | None = None
 
-    @property
-    def _config(self) -> FilterRowsConfig:
-        """返回经类型校验的条件过滤配置。"""
-        if not isinstance(self.config, FilterRowsConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
-            raise OperatorError("条件过滤拿到了不匹配的参数")
-        return self.config
-
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按条件筛选输入帧的行并报错拒绝空结果。Args: inputs。"""
-        config = self._config
+        config = self.config
         frame = frame_input(inputs, "frame")
         values = (
             frame.values_of(config.column)

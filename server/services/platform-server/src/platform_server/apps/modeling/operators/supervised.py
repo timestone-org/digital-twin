@@ -9,7 +9,6 @@ from platform_server.apps.modeling.operators.base import (
     CONTRACT_MODEL,
     ColumnsByPort,
     OperatorBase,
-    OperatorConfig,
     OperatorError,
     PortSpec,
 )
@@ -66,7 +65,9 @@ MAX_KERNEL_ROWS = 5000  # 核模型最大训练行数
 MAX_MLP_ROWS = 50_000  # 感知机最大训练行数
 
 
-class SupervisedModel(OperatorBase):
+class SupervisedModel[
+    ConfigT: RegressionModelConfig | ClassificationModelConfig
+](OperatorBase[ConfigT]):
     """定义通用监督模型的训练、预测与产物生命周期。"""
 
     INPUTS = (  # 输入端口定义
@@ -82,22 +83,13 @@ class SupervisedModel(OperatorBase):
     REQUIRES_FIT = True  # 标记算子需要拟合
     SERVING_CHANNEL = "binary"  # 推理产物通道
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ConfigT) -> None:
         """初始化监督模型算子状态。Args: config。"""
         super().__init__(config)
         self._keys: tuple[str, ...] = ()
         self._classes: tuple[float, ...] = ()
         self._estimator: FittedEstimator | None = None
         self._seen: SupervisedRun | None = None
-
-    @property
-    def _settings(self) -> RegressionModelConfig | ClassificationModelConfig:
-        """返回经校验的监督模型配置。"""
-        if isinstance(
-            self.config, (RegressionModelConfig, ClassificationModelConfig)
-        ):
-            return self.config
-        raise OperatorError("监督模型配置类型不匹配")
 
     @property
     def _is_classification(self) -> bool:
@@ -109,7 +101,7 @@ class SupervisedModel(OperatorBase):
         train, test = frame_input(inputs, "train"), frame_input(inputs, "test")
         self._keys = train.keys_by_role(ROLE_FEATURE)
         target = single_target(train)
-        _check_budget(train, self._keys, self._settings)
+        _check_budget(train, self._keys, self.config)
         truth = _target_values(train, target)
         test_truth = _target_values(test, target)
         self._fit(train, truth)
@@ -122,7 +114,7 @@ class SupervisedModel(OperatorBase):
                 task=self.MODEL_TASK or "regression",
                 feature_keys=self._keys,
                 target_key=target,
-                hyper_params=self._settings.model_dump(),
+                hyper_params=self.config.model_dump(),
                 fitted=self.dump_fitted() or {},
                 serving_channel="binary",
             ),
@@ -131,7 +123,7 @@ class SupervisedModel(OperatorBase):
 
     def _fit(self, train: Frame, target: list[float]) -> None:
         """基于训练集与目标值拟合模型。Args: train, target。"""
-        config = self._settings
+        config: RegressionModelConfig | ClassificationModelConfig = self.config
         if isinstance(config, ClassificationModelConfig):
             self._classes = tuple(sorted(set(target)))
             if not MIN_CLASSES <= len(self._classes) <= MAX_CLASSES:
@@ -220,7 +212,7 @@ class SupervisedModel(OperatorBase):
 
         Args: train, train_truth, truth, predicted。
         """
-        config = self._settings
+        config = self.config
         names = (
             CLASSIFICATION_LABELS
             if self._is_classification
@@ -263,13 +255,13 @@ class SupervisedModel(OperatorBase):
         return {
             "feature_keys": list(self._keys),
             "classes": list(self._classes),
-            "algorithm": self._settings.algorithm,
+            "algorithm": self.config.algorithm,
         }
 
     def load_fitted(self, params: dict[str, Any]) -> None:
         """恢复特征与类别映射，模型本体随后单独加载。Args: params。"""
         self.validate_fitted(params)
-        if params["algorithm"] != self._settings.algorithm:
+        if params["algorithm"] != self.config.algorithm:
             raise OperatorError("模型算法与冻结配置不一致")
         self._keys = tuple(cast(list[str], params["feature_keys"]))
         self._classes = tuple(
@@ -290,7 +282,7 @@ class SupervisedModel(OperatorBase):
 
     def attach_estimator(self, estimator: object) -> None:
         """核对算法、输入列数和类别编码后恢复本体。Args: estimator。"""
-        config = self._settings
+        config: RegressionModelConfig | ClassificationModelConfig = self.config
         expected = (
             classification_estimator(config)
             if isinstance(config, ClassificationModelConfig)
@@ -306,7 +298,7 @@ class SupervisedModel(OperatorBase):
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: ConfigT, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明测试打分端口的输出列清单。Args: config, inputs。"""
         del config, inputs
@@ -319,7 +311,7 @@ class SupervisedModel(OperatorBase):
 
 
 @register_operator
-class RegressionModel(SupervisedModel):
+class RegressionModel(SupervisedModel[RegressionModelConfig]):
     """提供通用回归训练与预测能力。"""
 
     CODE = "regression_model"  # 算子标识
@@ -330,7 +322,7 @@ class RegressionModel(SupervisedModel):
 
 
 @register_operator
-class ClassificationModel(SupervisedModel):
+class ClassificationModel(SupervisedModel[ClassificationModelConfig]):
     """提供通用二分类与多分类训练及预测能力。"""
 
     CODE = "classification_model"  # 算子标识

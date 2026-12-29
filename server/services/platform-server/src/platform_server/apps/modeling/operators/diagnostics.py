@@ -76,7 +76,7 @@ class ResidualAnalysisConfig(OperatorConfig):
 
 
 @register_operator
-class ResidualAnalysis(OperatorBase):
+class ResidualAnalysis(OperatorBase[ResidualAnalysisConfig]):
     """分析模型预测残差的偏移方向、离散程度与分布形态。"""
 
     CODE = "residual_analysis"  # 算子唯一编码
@@ -98,16 +98,7 @@ class ResidualAnalysis(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 禁用于在线推理
 
-    @property
-    def _config(self) -> ResidualAnalysisConfig:
-        """返回校验后的残差分析配置。"""
-        if not isinstance(
-            self.config, ResidualAnalysisConfig
-        ):  # pragma: no cover —— 参数由注册表按算子造，型别不会错
-            raise OperatorError("残差分析拿到了不匹配的参数")
-        return self.config
-
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ResidualAnalysisConfig) -> None:
         """初始化残差分析算子。Args: config。"""
         super().__init__(config)
         self._seen: _Residuals | None = None
@@ -127,7 +118,7 @@ class ResidualAnalysis(OperatorBase):
                 pairs=even_sample(pairs, DEFAULT_SCATTER_POINTS),
                 is_truncated=len(pairs) > DEFAULT_SCATTER_POINTS,
                 residual_bins=residual_histogram(
-                    list(seen.residuals), self._config.bins
+                    list(seen.residuals), self.config.bins
                 ),
             )
         }
@@ -137,7 +128,7 @@ class ResidualAnalysis(OperatorBase):
         seen = self._seen
         if seen is None:
             return ()
-        return residual_blocks(seen.scored, seen.metrics, self._config.bins)
+        return residual_blocks(seen.scored, seen.metrics, self.config.bins)
 
 
 @dataclass(frozen=True)
@@ -168,7 +159,7 @@ class FeatureImportanceConfig(OperatorConfig):
 
 
 @register_operator
-class FeatureImportance(OperatorBase):
+class FeatureImportance(OperatorBase[FeatureImportanceConfig]):
     """通过单列随机置换前后的评分变化评估特征重要性。"""
 
     CODE = "feature_importance"  # 算子唯一编码
@@ -193,16 +184,7 @@ class FeatureImportance(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 禁用于在线推理
 
-    @property
-    def _config(self) -> FeatureImportanceConfig:
-        """返回校验后的特征重要性配置。"""
-        if not isinstance(
-            self.config, FeatureImportanceConfig
-        ):  # pragma: no cover —— 参数由注册表按算子造，型别不会错
-            raise OperatorError("特征重要性拿到了不匹配的参数")
-        return self.config
-
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: FeatureImportanceConfig) -> None:
         """初始化特征重要性算子。Args: config。"""
         super().__init__(config)
         self._seen: Importances | None = None
@@ -229,12 +211,12 @@ class FeatureImportance(OperatorBase):
         return () if seen is None else importance_blocks(seen)
 
     def _importances(
-        self, model: OperatorBase, payload: ModelPayload, test: Frame
+        self, model: OperatorBase[Any], payload: ModelPayload, test: Frame
     ) -> Importances:
         """按列计算置换重要性并降序排列。Args: model, payload, test。"""
         if test.row_count == 0:
             raise OperatorError("测试集为空，无法计算特征重要性")
-        config = self._config
+        config = self.config
         target = _target_values(test, _supervised_target(payload))
         probe = _Probe(
             model=model,
@@ -262,7 +244,7 @@ class FeatureImportance(OperatorBase):
 class _Probe:
     """单列置换评估所需的上下文参数。"""
 
-    model: OperatorBase
+    model: OperatorBase[Any]
     payload: ModelPayload
     test: Frame
     target: list[float]
@@ -382,7 +364,7 @@ class CrossValidateConfig(OperatorConfig):
 
 
 @register_operator
-class CrossValidate(OperatorBase):
+class CrossValidate(OperatorBase[CrossValidateConfig]):
     """分折训练并汇总各折评估指标、均值与波动。"""
 
     CODE = "cross_validate"  # 算子唯一编码
@@ -405,16 +387,7 @@ class CrossValidate(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 禁用于在线推理
 
-    @property
-    def _config(self) -> CrossValidateConfig:
-        """返回校验后的交叉验证配置。"""
-        if not isinstance(
-            self.config, CrossValidateConfig
-        ):  # pragma: no cover —— 参数由注册表按算子造，型别不会错
-            raise OperatorError("交叉验证拿到了不匹配的参数")
-        return self.config
-
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: CrossValidateConfig) -> None:
         """初始化交叉验证算子。Args: config。"""
         super().__init__(config)
         self._seen: Folds | None = None
@@ -428,14 +401,14 @@ class CrossValidate(OperatorBase):
             frame_input(inputs, "frame"), target_key=_supervised_target(payload)
         )
         _refuse_other_features(frame, payload)
-        spans = _folds(frame.row_count, self._config.folds, self._config.method)
+        spans = _folds(frame.row_count, self.config.folds, self.config.method)
         scores = [
             _fold_score(payload, frame, train, test) for train, test in spans
         ]
         self._seen = Folds(
             scores=tuple(scores),
             spans=tuple(spans),
-            configured=self._config.folds,
+            configured=self.config.folds,
             rows=frame.row_count,
             score_kind=_score_kind(payload.task),
         )
