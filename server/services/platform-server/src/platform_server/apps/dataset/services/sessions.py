@@ -1,9 +1,9 @@
 """提供创建或借用异步数据库会话的最小协议抽象。"""
 
 from collections.abc import AsyncGenerator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,14 +13,17 @@ from platform_server.apps.dataset.crud.session_route import (
     TIMESERIES_SESSION_KEY,
 )
 from platform_server.apps.dataset.crud.store import DatasetRecordStore
+from platform_server.sessions import Sessions
 
-
-class Sessions(Protocol):
-    """提供异步数据库会话上下文的协议。"""
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
-        """返回一个异步数据库会话上下文管理器。"""
-        ...
+__all__ = [
+    "BorrowedSessions",
+    "PairedSessions",
+    "ReadReleasedSessions",
+    "Sessions",
+    "relational_sessions_of",
+    "release_read_session",
+    "timeseries_sessions_of",
+]
 
 
 class _TdengineSessionHandle:

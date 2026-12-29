@@ -1,21 +1,20 @@
 """发布循环运行参数读取与边界收敛。"""
 
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Protocol
-
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.runtime_params.catalog import (
     SECTION_DASHBOARD,
     ParamValue,
 )
 from platform_server.apps.runtime_params.services import param_service
+from platform_server.sessions import Sessions
 from platform_server.settings import (
     PUBLISH_MAX_ITEMS_CEILING,
     PUBLISH_WINDOW_FLOOR_MS,
     Settings,
 )
+
+__all__ = ["MS_PER_S", "PublishKnobs", "Sessions", "knobs_of", "read_knobs"]
 
 MS_PER_S = 1000  # 秒到毫秒换算系数
 
@@ -27,14 +26,6 @@ class PublishKnobs:
     window_s: float
     reconcile_interval_s: float
     max_items: int
-
-
-class Sessions(Protocol):
-    """提供异步数据库会话上下文的协议。"""
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
-        """创建数据库会话上下文。"""
-        ...
 
 
 async def read_knobs(sessions: Sessions, settings: Settings) -> PublishKnobs:
