@@ -42,10 +42,6 @@ export const DASHBOARD_DIGIT_FONT_OPTIONS = [
   },
 ] as const satisfies readonly DashboardDigitFontOption[]
 
-/** 大屏读数字体标识。 */
-export type DashboardDigitFont =
-  (typeof DASHBOARD_DIGIT_FONT_OPTIONS)[number]['value']
-
 /**
  * 将读数字体标识解析为 CSS 字体族变量引用，未知值返回 undefined。
  * @param value 待解析的字体标识

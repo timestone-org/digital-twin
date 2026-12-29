@@ -15,15 +15,6 @@ export const MODELING_CATEGORIES = [
 /** 算子分类。 */
 export type ModelingCategory = (typeof MODELING_CATEGORIES)[number]
 
-// 端口数据契约类型标识
-export const MODELING_CONTRACTS = [
-  'frame@v1',
-  'model@v1',
-  'metrics@v1',
-] as const
-/** 端口数据契约标识。 */
-export type ModelingContract = (typeof MODELING_CONTRACTS)[number]
-
 // 运行生命周期状态
 export const MODELING_RUN_STATUSES = [
   'pending',
@@ -48,16 +39,6 @@ export type ModelingNodeStatus = (typeof MODELING_NODE_STATUSES)[number]
 export const MODELING_TRIGGERS = ['manual', 'api', 'schedule'] as const
 /** 运行触发来源。 */
 export type ModelingTrigger = (typeof MODELING_TRIGGERS)[number]
-
-// 节点预览结果类型
-export const MODELING_PREVIEW_KINDS = [
-  'frame',
-  'model',
-  'metrics',
-  'unknown',
-] as const
-/** 节点预览结果类型。 */
-export type ModelingPreviewKind = (typeof MODELING_PREVIEW_KINDS)[number]
 
 /** 算子端口定义。 */
 export interface ModelingPort {

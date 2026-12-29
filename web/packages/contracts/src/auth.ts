@@ -54,10 +54,6 @@ export const PERMISSION_CODES = {
   llmManage: 'llm:manage',
 } as const
 
-/** 已登记的权限码联合类型。 */
-export type PermissionCode =
-  (typeof PERMISSION_CODES)[keyof typeof PERMISSION_CODES]
-
 /** 用户关联的角色摘要信息。 */
 export interface RoleRef {
   id: string

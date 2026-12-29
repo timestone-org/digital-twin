@@ -38,12 +38,8 @@ export {
   TWIN_2D_PORT_DIRS,
   TWIN_2D_PORT_SIDES,
   TWIN_2D_PRIM_KINDS,
-  TWIN_2D_ROUTE_KINDS,
   TWIN_2D_SHAPE_KINDS,
-  TWIN_2D_SIDES,
-  TWIN_2D_SIDE_PRIORITY,
   TWIN_2D_SLOT_KINDS,
-  TWIN_2D_SPRITE_GRADIENT_IDS,
   TWIN_2D_SPRITE_IDS,
   TWIN_2D_STATES,
   TWIN_2D_STATUSES,
@@ -100,7 +96,6 @@ export type {
   Twin2dShapeKind,
   Twin2dSide,
   Twin2dSlotKind,
-  Twin2dSpriteGradientId,
   Twin2dSpriteId,
   Twin2dState,
   Twin2dStatus,
@@ -175,14 +170,9 @@ export {
   TWIN_2D_CONFIG_KEY,
   TWIN_2D_CONFIG_VERSION,
   TWIN_2D_DEFAULT_CANVAS_HEIGHT,
-  TWIN_2D_DEFAULT_CANVAS_WIDTH,
-  TWIN_2D_DEFAULT_CORNER_RADIUS,
   TWIN_2D_DEFAULT_FIT_PADDING,
   TWIN_2D_DEFAULT_FLOW_SPEED,
   TWIN_2D_DEFAULT_GRID,
-  TWIN_2D_DEFAULT_PATTERN_GAP,
-  TWIN_2D_DEFAULT_PATTERN_WIDTH,
-  TWIN_2D_DEFAULT_PLACEHOLDER,
   TWIN_2D_EDGE_BINDING_KEY,
   TWIN_2D_EDGE_ROW_SLOTS,
   TWIN_2D_MAX_CANVAS_SIZE,
@@ -197,103 +187,51 @@ export {
   TWIN_2D_MIN_FLOW_SPEED,
   TWIN_2D_MIN_GRID,
   TWIN_2D_NODE_BINDING_KEY,
-  TWIN_2D_NODE_ROW_SLOTS,
   TWIN_2D_STATUS_BINDING_KEY,
-  TWIN_2D_STATUS_ROW_SLOTS,
   TWIN_2D_VIEW_BINDINGS,
-  arrayRowFieldKey,
   edgeRowFieldKey,
   nodeRowFieldKey,
   statusRowFieldKey,
 } from './constants'
-export type {
-  Twin2dEdgeRowSlot,
-  Twin2dNodeRowSlot,
-  Twin2dRowSlot,
-  Twin2dStatusRowSlot,
-} from './constants'
+export type { Twin2dEdgeRowSlot } from './constants'
 export {
-  boolOr,
   clamp,
   finiteOr,
   idOf,
-  intIn,
   isRecord,
-  isTwin2dLen,
-  lenOr,
   oneOf,
   posDim,
   stringList,
   toArray,
   toFiniteNumber,
-  trimmedString,
   uniqueBy,
 } from './sanitize'
 export { twin2dOutlinePoint } from './outline'
 export { twin2dDesignSize, twin2dFitScales } from './stageFit'
 export type { Twin2dBox, Twin2dFitView } from './stageFit'
 export { normalizeCondition, normalizeExpr } from './normalizeExprs'
-export { normalizeShape } from './normalizeShape'
 export {
-  colorOr,
-  normalizeFills,
-  normalizeGradients,
-  normalizePaint,
-  normalizeShadows,
-  normalizeStops,
-  normalizeStrokes,
-  unitOr,
-} from './normalizePaint'
-export {
-  normalizeAnim,
   normalizeBorder,
-  normalizeDrawParts,
-  normalizeFont,
-  normalizeIcoSrc,
-  normalizeLayout,
-  normalizeLineHeight,
-  normalizeOutline,
   normalizePad,
   normalizePlacement,
   normalizeRadius,
-  normalizeSize,
   normalizeTransition,
-  normalizeTxtSrc,
   optionalLen,
 } from './normalizePieces'
+export { normalizePrimPatch, normalizePrims } from './normalizePrims'
 export {
-  normalizePrim,
-  normalizePrimPatch,
-  normalizePrims,
-} from './normalizePrims'
-export {
-  normalizeEdgeStyle,
   normalizeEdgeStyles,
   normalizeNodeStyle,
   normalizeNodeStyles,
   normalizePort,
   normalizePorts,
-  normalizeRootPatch,
-  normalizeSlot,
   normalizeSlots,
-  normalizeVariant,
   normalizeVariants,
 } from './normalizeStyles'
-export {
-  normalizeNode,
-  normalizeNodePatch,
-  normalizeNodes,
-  normalizeTags,
-} from './normalizeNodes'
-export {
-  normalizeEdge,
-  normalizeEdges,
-  normalizeEndpoint,
-  normalizeWaypoints,
-} from './normalizeEdges'
+export { normalizeNode, normalizeNodes } from './normalizeNodes'
+export { normalizeEdges } from './normalizeEdges'
 export { normalizeMark, normalizeMarks } from './normalizeMarks'
 export { normalizeCanvas, normalizeTwin2dConfig } from './normalize'
-export { TWIN_2D_ISSUE_CODES, TWIN_2D_ISSUE_LEVELS } from './issueTypes'
 export type {
   Twin2dIssue,
   Twin2dIssueCode,
@@ -303,10 +241,8 @@ export { collectTwin2dIssues } from './issues'
 export type { Twin2dIssueOptions } from './issues'
 export { collectTwin2dDroppedIssues } from './issuesDropped'
 export {
-  anchorPoint,
   perimTToSide,
   perimeterPoint,
-  pointAlong,
   polylineLength,
   projectToPerimT,
   resolveSide,
@@ -314,24 +250,16 @@ export {
   wrap01,
 } from './geometry'
 export type { Box, PerimeterPoint, Pt } from './geometry'
-export { edgePath, orthogonalRoute, roundCorners } from './edgePath'
+export { edgePath } from './edgePath'
 export type { EdgePathInput, EdgePathResult } from './edgePath'
 export {
   applyNodeTransform,
   centerBoxOf,
   invertNodeTransform,
-  keepUprightCss,
-  nodeTransformCss,
   portWorldPos,
   portWorldSide,
 } from './transform'
-export {
-  CSS_VALUE_MAX_LEN,
-  cssVarChain,
-  isSafeCssValue,
-  resolveAccent,
-  sanitizeCssValue,
-} from './cssValue'
+export { sanitizeCssValue } from './cssValue'
 export {
   __resetTwin2dAssets,
   configureTwin2dAssets,
@@ -342,75 +270,20 @@ export {
 export type { Twin2dAssetPorts } from './assets'
 export { canvasBackdropStyles } from './canvasBackdrop'
 export type { Twin2dBackdropStyles } from './canvasBackdrop'
-export { evalExpr, exprSlotRefs } from './expr'
-export type {
-  Twin2dExprValue,
-  Twin2dSlotFormats,
-  Twin2dSlotValues,
-} from './expr'
-export {
-  NO_DATA,
-  fmtClock,
-  fmtDecimal,
-  fmtFixed,
-  fmtKwh,
-  fmtNumber,
-  fmtTrim,
-  formatSlotValue,
-  isPresent,
-} from './format'
+export type { Twin2dSlotValues } from './expr'
+export { formatSlotValue } from './format'
 export type { Twin2dSlotFormat } from './format'
-export { anchor9Css, lenToCss, perimCss, placementCss } from './placement'
 export type { Twin2dPerimAt } from './placement'
-export {
-  activeVariants,
-  applyVariants,
-  evalCondition,
-  nodeFields,
-} from './variants'
+export { applyVariants } from './variants'
 export type { Twin2dVariantCtx, Twin2dVariantResult } from './variants'
-export {
-  TWIN_2D_BOX_CONSTANTS,
-  injectVars,
-  paintBase,
-  statusColor,
-} from './paintCommon'
-export type { Twin2dPaintCtx, Twin2dPaintOut } from './paintCommon'
-export { paintBox } from './paintBox'
-export {
-  paintVec,
-  svgGradientAttrs,
-  svgGradientDomId,
-  svgPaintLayers,
-  svgPrimIdPrefix,
-  svgShapeAttrs,
-  svgShapeTag,
-  svgStopAttrs,
-  svgStrokeAttrs,
-} from './paintVec'
-export type { Twin2dSvgLayer, Twin2dSvgTag } from './paintVec'
-export {
-  isFixedColorSprite,
-  paintIco,
-  paintSlotState,
-  paintText,
-  resolveIcoSrc,
-  resolveTxtContent,
-  txtTitleAttrs,
-} from './paintText'
+export { svgGradientDomId, svgPrimIdPrefix } from './paintVec'
+export { isFixedColorSprite } from './paintText'
 export type {
-  Twin2dIcoResolved,
   Twin2dIconResolver,
   Twin2dSlotRead,
   Twin2dSlotState,
-  Twin2dTextCtx,
 } from './paintText'
-export {
-  TWIN_2D_END_MARKER,
-  TWIN_2D_START_MARKER,
-  buildEdgeViews,
-  buildPinViews,
-} from './edgeView'
+export { buildEdgeViews } from './edgeView'
 export type {
   Twin2dEdgeFlowTiming,
   Twin2dEdgeLabelView,
@@ -420,82 +293,28 @@ export type {
   Twin2dEdgeStrokeView,
   Twin2dEdgeView,
   Twin2dFlowInput,
-  Twin2dPinView,
 } from './edgeView'
 export { default as Twin2dEdgeLayer } from './render/Twin2dEdgeLayer.vue'
-export { default as Twin2dGlyph } from './render/Twin2dGlyph.vue'
 export { default as Twin2dIconSprite } from './render/Twin2dIconSprite.vue'
-export { default as Twin2dMarkLayer } from './render/Twin2dMarkLayer.vue'
 export { default as Twin2dMarkShape } from './render/Twin2dMarkShape.vue'
 export { default as Twin2dNodeBox } from './render/Twin2dNodeBox.vue'
-export { default as Twin2dPrimView } from './render/Twin2dPrimView.vue'
 export { default as Twin2dStage } from './render/Twin2dStage.vue'
-export { default as Twin2dVec } from './render/Twin2dVec.vue'
 export {
-  TWIN_2D_BADGE_PRIM_ID,
-  TWIN_2D_BADGE_SHAPE_VARIANTS,
   TWIN_2D_BUILTIN_NODE_STYLES,
   TWIN_2D_BUILTIN_NODE_STYLE_MAP,
-  TWIN_2D_CIRCUIT_CAPACITOR,
-  TWIN_2D_CIRCUIT_DIODE,
-  TWIN_2D_CIRCUIT_GROUND,
-  TWIN_2D_CIRCUIT_INDUCTOR,
-  TWIN_2D_CIRCUIT_JUNCTION,
-  TWIN_2D_CIRCUIT_RESISTOR,
-  TWIN_2D_CIRCUIT_SOURCE,
-  TWIN_2D_CIRCUIT_STYLES,
-  TWIN_2D_CIRCUIT_SWITCH,
   TWIN_2D_EDGE_PRESETS,
   TWIN_2D_EDGE_PRESET_DEFS,
-  TWIN_2D_LABEL_NATURAL_WHEN,
-  TWIN_2D_LABEL_OUTER_PRIM_ID,
-  TWIN_2D_LABEL_VARIANTS,
-  TWIN_2D_MISC_STYLES,
   TWIN_2D_NODE_VARS,
   TWIN_2D_PALETTE,
-  TWIN_2D_PALETTE_RGB,
-  TWIN_2D_PRESET_MIN_FONT_SIZE,
-  TWIN_2D_PRESET_SCALE,
   TWIN_2D_SENSOR_DEFAULT_AT,
   TWIN_2D_SENSOR_DEFS,
-  TWIN_2D_SENSOR_PILLS,
-  TWIN_2D_SENSOR_PLACEHOLDER,
-  TWIN_2D_SENSOR_SLOTS,
-  TWIN_2D_SOURCE_GLYPH_PRIM_ID,
-  TWIN_2D_SOURCE_STYLES,
-  TWIN_2D_SOURCE_STYLE_IDS,
-  TWIN_2D_SOURCE_SUBTYPE_DEFS,
-  TWIN_2D_SUBTYPED_SOURCE_STYLES,
-  TWIN_2D_SUBTYPED_TERMINAL_STYLES,
-  TWIN_2D_SUBTYPE_TAG_KEY,
-  TWIN_2D_TERMINAL_GLYPH_PRIM_ID,
-  TWIN_2D_TERMINAL_STYLES,
-  TWIN_2D_TERMINAL_SUBTYPE_DEFS,
-  TWIN_2D_VESSEL_STYLES,
-  badgePrim,
-  labelOuterPrim,
   mixTransparent,
-  twin2dChromePrims,
-  twin2dEdgePreset,
-  twin2dScaleNodeStyle,
   twin2dSensorIdPrefix,
   twin2dSensorPill,
   twin2dSensorSlot,
   twin2dShippedSensorPill,
-  twin2dSubtypeVariant,
-  twin2dWithChrome,
-  twin2dWithSubtypes,
 } from './presets'
-export type {
-  Twin2dEdgePresetDef,
-  Twin2dEdgePresetId,
-  Twin2dPaletteKey,
-  Twin2dSensorDef,
-  Twin2dSensorId,
-  Twin2dSourceSubtypeId,
-  Twin2dSubtypeDef,
-  Twin2dTerminalSubtypeId,
-} from './presets'
+export type { Twin2dSensorDef, Twin2dPaletteKey } from './presets'
 export {
   effectiveSlotsOf,
   twin2dBindingRows,

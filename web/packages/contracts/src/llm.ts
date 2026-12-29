@@ -17,8 +17,6 @@ export type LlmModelKind = (typeof LLM_MODEL_KINDS)[number]
 
 // 重排接口协议方言
 export const LLM_RERANK_DIALECTS = ['jina', 'dashscope'] as const
-/** 重排接口协议方言代码。 */
-export type LlmRerankDialectCode = (typeof LLM_RERANK_DIALECTS)[number]
 
 // 供应商接入形态
 export const LLM_PROVIDER_KINDS = [
@@ -27,13 +25,6 @@ export const LLM_PROVIDER_KINDS = [
   'mineru',
   'funasr',
 ] as const
-/** 供应商接入形态代码。 */
-export type LlmProviderKindCode = (typeof LLM_PROVIDER_KINDS)[number]
-
-// 模型用途所属消费方
-export const LLM_CONSUMERS = ['assistant', 'knowledge', 'platform'] as const
-/** 模型用途消费方。 */
-export type LlmConsumer = (typeof LLM_CONSUMERS)[number]
 
 // 全部模型用途编码
 export const LLM_PURPOSES = [

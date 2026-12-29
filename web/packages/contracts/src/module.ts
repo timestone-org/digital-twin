@@ -114,17 +114,6 @@ export interface FontValue {
   color?: string
 }
 
-/** 样式槽配置字段的值结构。 */
-export interface StyleSlotValue {
-  color?: string
-  background?: string
-  border?: string
-  borderRadius?: number
-  boxShadow?: string
-  padding?: string
-  opacity?: number
-}
-
 // 绑定槽期望的数据类型列表
 export const BINDING_DATA_TYPES = [
   'number',

@@ -5,18 +5,17 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 
+import { normalizeCanvas } from '../../src/normalize'
+import { normalizeNode } from '../../src/normalizeNodes'
 import {
   TWIN_2D_BADGE_PRIM_ID,
   TWIN_2D_BUILTIN_NODE_STYLES,
-  Twin2dStage,
-  applyVariants,
-  nodeFields,
-  normalizeCanvas,
-  normalizeNode,
-  type Twin2dNodeStyle,
-} from '../../src'
+} from '../../src/presets'
+import Twin2dStage from '../../src/render/Twin2dStage.vue'
 import { flipHoverPopups } from '../../src/render/hoverPopupFlip'
 import { pin } from '../../src/testing/layoutPin'
+import type { Twin2dNodeStyle } from '../../src/types'
+import { applyVariants, nodeFields } from '../../src/variants'
 
 // 渐变填充测试节点样式
 const GRADIENT_STYLE: Twin2dNodeStyle = {

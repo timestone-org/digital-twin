@@ -237,19 +237,3 @@ export interface ModelEffectV2PluginFileStamp {
   sha256: string
   contentType?: string
 }
-
-/** 模型特效组合方案中的插件实例配置。 */
-export interface ModelEffectV2PluginInstance {
-  key: string
-  label: string
-  pluginId?: string
-  pluginSlug: string
-  pluginVersion: string
-  defaultEnabled: boolean
-  config: Record<string, unknown>
-  runtime?: EffectPluginRuntime
-  entryFile?: string
-  checksum?: string
-  source?: EffectPluginSource
-  files?: readonly ModelEffectV2PluginFileStamp[]
-}
