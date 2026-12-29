@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import uuid
 from collections.abc import AsyncGenerator, Callable
@@ -20,11 +21,15 @@ from sqlalchemy.ext.asyncio import (
 )
 from unit.milvus_fakes import InMemoryMilvusTransport
 
+from knowledge_server import milvus_schema as leaf_milvus_schema
 from knowledge_server.apps.knowledge.crud import (
     ingest_vectors,
     knowledge_base,
     reembedding,
     source_records,
+)
+from knowledge_server.apps.knowledge.crud import (
+    milvus_schema as crud_milvus_schema,
 )
 from knowledge_server.apps.knowledge.crud.milvus_schema import (
     KB_CHUNK_PREFIX,
@@ -287,13 +292,54 @@ def test_kb_collection_specs_align_verbatim_with_tier_bootstrap() -> None:
             kb_chunk_collection(invalid)
 
 
+def test_knowledge_milvus_schema_leaf_reexports_and_imports() -> None:
+    """验证知识库 Milvus 规格叶子模块仅依赖 lib.db 且 CRUD 薄层重导出一致。"""
+    expected_exports = (
+        "KB_CHUNK_PREFIX",
+        "KB_GENERATION_PREFIX",
+        "KB_INGEST_PREFIX",
+        "discover_kb_collections",
+        "kb_chunk_collection",
+        "kb_chunk_collection_spec",
+        "kb_generation_collection",
+        "kb_generation_collection_spec",
+        "kb_ingest_collection",
+        "kb_ingest_collection_spec",
+        "parse_kb_collection_dim",
+        "validate_kb_dimensions",
+    )
+    assert tuple(crud_milvus_schema.__all__) == expected_exports
+    assert tuple(leaf_milvus_schema.__all__) == expected_exports
+    for name in expected_exports:
+        crud_symbol: object = getattr(crud_milvus_schema, name)
+        leaf_symbol: object = getattr(leaf_milvus_schema, name)
+        assert crud_symbol is leaf_symbol
+        assert crud_symbol == leaf_symbol
+
+    assert leaf_milvus_schema.__file__ is not None
+    leaf_path = Path(leaf_milvus_schema.__file__)
+    tree = ast.parse(leaf_path.read_text(encoding="utf-8"))
+    imported_modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            prefix = "." * node.level
+            imported_modules.add(f"{prefix}{node.module or ''}")
+    assert imported_modules == {"__future__", "lib.db"}
+
+
 async def test_discover_kb_collections_filters_prefix_and_valid_dims() -> None:
     """验证集合发现仅保留前缀匹配且后缀为合法正整数维度的集合名。"""
     client, _ = new_milvus_client()
     await client.ensure_collection(kb_chunk_collection_spec(8))
     await client.ensure_collection(kb_chunk_collection_spec(16))
     await client.ensure_collection(kb_generation_collection_spec(8))
-    for bad_name in ("dt_kb_chunk_embeddings_bad", "dt_kb_chunk_embeddings_08"):
+    for bad_name in (
+        "dt_kb_chunk_embeddings_bad",
+        "dt_kb_chunk_embeddings_08",
+        f"{KB_CHUNK_PREFIX}{MILVUS_CAPABILITIES.max_dimensions + 1}",
+    ):
         await client.ensure_collection(
             MilvusCollectionSpec(
                 name=bad_name,
