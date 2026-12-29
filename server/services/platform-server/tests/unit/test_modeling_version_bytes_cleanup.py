@@ -72,7 +72,7 @@ async def test_a_publish_that_hits_an_existing_version_drops_its_copy(
     for name in ("next_version", "get_by_run"):
         monkeypatch.setattr(model_service.model_version_crud, name, anything)
     monkeypatch.setattr(model_service, "require_active_instance", anything)
-    monkeypatch.setattr(model_service, "get_version", anything)
+    monkeypatch.setattr(model_service, "present_version", anything)
     prepared = model_service.PreparedVersion(
         draft=cast(
             "Any", SimpleNamespace(run=SimpleNamespace(pipeline_id=1, id=2))

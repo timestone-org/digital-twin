@@ -576,13 +576,22 @@ async def require_version(
 
 
 async def require_publishable_run(
-    session: AsyncSession, run_id: uuid.UUID
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    should_check_existing: bool = True,
 ) -> Any:
-    """获取成功且尚未发布的运行记录。Args: session, run_id。"""
+    """获取成功且尚未发布的运行记录。
+
+    Args: session, run_id, should_check_existing。
+    """
     run = await run_crud.get(session, run_id)
     if run is None or run.status != "succeeded":
         raise RunNotPublishable("只有成功跑完的运行才能发布成模型版本")
-    if await model_version_crud.get_by_run(session, run.id) is not None:
+    if (
+        should_check_existing
+        and await model_version_crud.get_by_run(session, run.id) is not None
+    ):
         raise RunAlreadyPublished("这次运行已经发布过一个版本了")
     return run
 

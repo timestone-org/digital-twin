@@ -94,7 +94,9 @@ async def set_version_archive(
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
     await management_state.lock_instance(session, version.pipeline_id)
-    version = await management_state.lock_version(session, identity)
+    version = await management_state.lock_version(
+        session, identity, loaded=version
+    )
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
     if moment is not None and await has_workflow_version_bindings(
@@ -106,7 +108,7 @@ async def set_version_archive(
     ):
         raise ModelingResourceInUse("模型版本仍有部署或公式引用")
     if (version.archived_at is None) == (moment is None):
-        return await model_service.get_version(session, identity)
+        return await model_service.present_version(session, version)
     before: dict[str, object] = {
         "archived_at": (
             version.archived_at.isoformat() if version.archived_at else None
@@ -121,4 +123,4 @@ async def set_version_archive(
         (before, {"archived_at": moment.isoformat() if moment else None}),
     )
     await session.flush()
-    return await model_service.get_version(session, identity)
+    return await model_service.present_version(session, version)
