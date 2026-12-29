@@ -291,7 +291,6 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Sig       "";
       proxy_set_header X-Auth-Sig-V2    "";
       limit_req zone=asset_resolve burst=100 nodelay;
-      limit_req_status 429;
       rewrite "^/oss/resolve/models/([0-9a-fA-F-]{36})/([a-z0-9_-]+)$" /api/v1/platform/public-assets/$1/$2? break;
       return 404;
       proxy_pass http://$platform_upstream;
@@ -365,7 +364,6 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     # 免认证可达、丢掉闸 1；不能用「端点还会再验」作为漏挂的理由。
     location = /api/v1/auth/sessions:from-api-key {
       limit_req zone=embed_exchange burst=20 nodelay;
-      limit_req_status 429;
       include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$auth_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
@@ -432,25 +430,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     location = /api/v1/opcua/openapi.json { proxy_pass http://$opcua_upstream$request_uri; }
 
     location /api/v1/opcua/ {
-      auth_request /_auth;
-      auth_request_set $opcua_user  $upstream_http_x_auth_user_id;
-      auth_request_set $opcua_name  $upstream_http_x_auth_username;
-      auth_request_set $opcua_role  $upstream_http_x_auth_role;
-      auth_request_set $opcua_perms $upstream_http_x_auth_permissions;
-      auth_request_set $opcua_trunc $upstream_http_x_auth_permissions_truncated;
-      auth_request_set $opcua_exp   $upstream_http_x_auth_exp;
-      auth_request_set $opcua_sig   $upstream_http_x_auth_sig;
-      auth_request_set $opcua_sig_v2   $upstream_http_x_auth_sig_v2;
-
-      proxy_set_header X-Auth-User-Id   $opcua_user;
-      proxy_set_header X-Auth-Username  $opcua_name;
-      proxy_set_header X-Auth-Role      $opcua_role;
-      proxy_set_header X-Auth-Permissions $opcua_perms;
-      proxy_set_header X-Auth-Permissions-Truncated $opcua_trunc;
-      proxy_set_header X-Auth-Exp       $opcua_exp;
-      proxy_set_header X-Auth-Sig       $opcua_sig;
-      proxy_set_header X-Auth-Sig-V2    $opcua_sig_v2;
-
+      include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$opcua_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
     }
