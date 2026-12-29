@@ -14,9 +14,8 @@ import type {
   PlatformSourcePreview,
 } from '@dt/contracts'
 
-import { KNOWLEDGE_BASE_URL } from '@/config/app'
 import { request, requestBytes, requestData } from './client'
-import type { RequestOptions } from './client'
+import { onKnowledge } from './helpers'
 import { postUploadForm } from './upload'
 import type { UploadOptions } from './upload'
 import {
@@ -51,14 +50,6 @@ const BASES = '/knowledge-bases' // 知识库资源路径前缀
 const DOCUMENTS = '/documents' // 文档资源路径前缀
 const SOURCES = '/sources' // 来源资源路径前缀
 const KNOWLEDGE_LONG_ACTION_TIMEOUT_MS = 190_000 // 检索与来源同步超时毫秒数
-
-/**
- * 为请求补充知识库服务地址选项。
- * @param options 原始请求选项
- */
-function onKnowledge(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
-}
 
 /**
  * 读取当前部署的知识库能力配置。

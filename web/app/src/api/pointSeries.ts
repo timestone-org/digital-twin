@@ -12,6 +12,7 @@ import {
   type TrendBucket,
 } from '@/features/trend/trendBucket'
 
+import { describeError } from './helpers'
 import { fetchPointAggregate, resolveWindow } from './pointHistories'
 
 const NODE_KEYS_PER_CALL = 50 // 单次聚合请求的点位数量上限
@@ -76,7 +77,7 @@ export async function readPointSeries(
     } catch (caught) {
       found.set(request.fieldKey, {
         state: 'error',
-        message: failureText(caught),
+        message: describeError(caught),
       })
     }
   }
@@ -302,7 +303,7 @@ async function readGroup(
       ),
     )
   } catch (caught) {
-    return failGroup(group.slots, failureText(caught))
+    return failGroup(group.slots, describeError(caught))
   }
   for (const result of results) {
     if (result.is_truncated) isTruncated = true
@@ -400,12 +401,4 @@ function failGroup(
       found.set(fieldKey, { state: 'error', message })
   }
   return found
-}
-
-/**
- * 将捕获的异常对象转换为可展示的错误文本。
- * @param caught 捕获的异常值
- */
-function failureText(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught)
 }

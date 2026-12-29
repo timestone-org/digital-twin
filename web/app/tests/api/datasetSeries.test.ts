@@ -521,6 +521,25 @@ describe('解不出表', () => {
     })
   })
 
+  /** 验证 404 重查目录失败时回传原始 404 错误信息。 */
+  it('404 重查目录失败时返回原始错误文本', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    seriesMock.mockRejectedValueOnce(
+      new BizError(40401, '序列接口 404', 404, 'tr-reload-fail'),
+    )
+    tablesMock.mockRejectedValueOnce(new Error('目录服务不可用'))
+
+    const found = await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 1_000,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(2)
+    expect(seriesMock).toHaveBeenCalledTimes(2)
+    expect(found.get('b')).toEqual({ state: 'error', message: '序列接口 404' })
+  })
+
   /** 验证非 404 错误不会触发目录缓存失效与重试。 */
   it('非 404 错误（如 500）不失效目录缓存也不重试', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)

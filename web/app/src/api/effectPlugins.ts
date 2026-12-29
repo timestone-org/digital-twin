@@ -18,6 +18,7 @@ import {
   requestData,
   type RequestOptions,
 } from './client'
+import { onPlatform } from './helpers'
 import {
   toEffectPlugin,
   toEffectPluginDetail,
@@ -39,14 +40,6 @@ export type { EffectPluginRef } from './effectPluginsWire'
 
 const PLUGINS_PATH = '/effect-plugins' // 特效插件接口路径前缀
 export const MAX_EFFECT_PLUGIN_ZIP_BYTES = 5 * 1024 * 1024 // 特效插件包体积上限（字节）
-
-/**
- * 为请求选项补全平台服务地址。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
 
 /** 特效插件列表查询参数。 */
 export interface EffectPluginQuery {

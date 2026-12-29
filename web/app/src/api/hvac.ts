@@ -45,25 +45,11 @@ import type {
   Workshop,
 } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
-
-import { request, requestData, type RequestOptions } from './client'
+import { request, requestData } from './client'
+import { onPlatform, type PageQuery } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
-/** 列表分页与排序查询参数。 */
-export type PageQuery = {
-  page?: number | undefined
-  size?: number | undefined
-  sort?: string | undefined
-}
-
-/**
- * 为请求选项附加平台服务 API 前缀。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
+export type { PageQuery } from './helpers'
 
 /**
  * 分页查询车间列表。

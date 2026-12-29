@@ -21,23 +21,15 @@ import type {
   ReportTemplateSummary,
   ReportTemplateUpdate,
 } from '@dt/contracts'
-import { PLATFORM_BASE_URL } from '@/config/app'
 import {
   request,
   requestBytes,
   requestData,
   type RequestOptions,
 } from './client'
+import { onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 import { postUploadForm } from './upload'
-
-/**
- * 构造带有平台服务基础地址的请求选项。
- * @param extra 额外请求选项
- */
-function options(extra: RequestOptions = {}): RequestOptions {
-  return { baseUrl: PLATFORM_BASE_URL, ...extra }
-}
 
 /**
  * 构造带幂等键的写操作请求选项。
@@ -48,7 +40,7 @@ function write(
   body: unknown,
   method: 'POST' | 'PUT' | 'PATCH' = 'POST',
 ): RequestOptions {
-  return options({
+  return onPlatform({
     method,
     body,
     headers: { 'Idempotency-Key': newIdempotencyKey() },
@@ -70,7 +62,7 @@ export const listReports = (
 ) =>
   requestData<Page<ReportTemplateSummary>>(
     '/report-templates',
-    options({ query: { page, size, q }, signal }),
+    onPlatform({ query: { page, size, q }, signal }),
   )
 
 /**
@@ -79,7 +71,7 @@ export const listReports = (
  * @param signal 请求取消信号
  */
 export const getReport = (id: string, signal?: AbortSignal) =>
-  requestData<ReportTemplate>(`/report-templates/${id}`, options({ signal }))
+  requestData<ReportTemplate>(`/report-templates/${id}`, onPlatform({ signal }))
 
 /**
  * 创建新的报告模板。
@@ -111,7 +103,7 @@ export const validateReport = (body: ReportBody) =>
  * @param id 报告模板标识
  */
 export const deleteReport = (id: string) =>
-  request(`/report-templates/${id}`, options({ method: 'DELETE' }))
+  request(`/report-templates/${id}`, onPlatform({ method: 'DELETE' }))
 
 /**
  * 使用指定账期和草稿内容预览报告渲染结果。
@@ -157,7 +149,7 @@ export const listReportRenders = (
 ) =>
   requestData<CursorPage<ReportRender>>(
     '/report-renders',
-    options({ query: { after, limit, template_id: templateId }, signal }),
+    onPlatform({ query: { after, limit, template_id: templateId }, signal }),
   )
 
 /**
@@ -175,7 +167,7 @@ export const getLatestReportRender = (
 ) =>
   requestData<ReportLatestRender>(
     '/report-renders/latest',
-    options({
+    onPlatform({
       query: {
         template_code: params.templateCode || undefined,
         template_id: params.templateId || undefined,
@@ -193,7 +185,7 @@ export const getLatestReportRender = (
 export const getReportRender = (id: string, signal?: AbortSignal) =>
   requestData<ReportRenderDetail>(
     `/report-renders/${encodeURIComponent(id)}`,
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
@@ -204,7 +196,7 @@ export const getReportRender = (id: string, signal?: AbortSignal) =>
 export const previewReportFile = (id: string, signal?: AbortSignal) =>
   requestBytes(
     `/report-renders/${encodeURIComponent(id)}/preview-file`,
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
@@ -215,7 +207,7 @@ export const previewReportFile = (id: string, signal?: AbortSignal) =>
 export const downloadReport = (id: string, signal?: AbortSignal) =>
   requestBytes(
     `/report-renders/${encodeURIComponent(id)}/files`,
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
@@ -231,7 +223,7 @@ export const listReportSchedules = (
 ) =>
   requestData<Page<ReportSchedule>>(
     '/report-schedules',
-    options({ query: { page, size }, signal }),
+    onPlatform({ query: { page, size }, signal }),
   )
 
 /**
@@ -254,7 +246,7 @@ export const saveReportSchedule = (id: string, body: ReportScheduleUpdate) =>
  * @param id 定时任务标识
  */
 export const deleteReportSchedule = (id: string) =>
-  request(`/report-schedules/${id}`, options({ method: 'DELETE' }))
+  request(`/report-schedules/${id}`, onPlatform({ method: 'DELETE' }))
 
 /**
  * 获取报告渲染运行时配置信息。
@@ -263,7 +255,7 @@ export const deleteReportSchedule = (id: string) =>
 export const reportRuntime = (signal?: AbortSignal) =>
   requestData<ReportSchemas['ReportRuntimeOut']>(
     '/report-renders/runtime/settings',
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
@@ -281,7 +273,7 @@ export async function reportApiConnections(signal?: AbortSignal) {
 export const listReportApiConnections = (signal?: AbortSignal) =>
   requestData<ReportApiConnectionItem[]>(
     '/report-api-connections',
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
@@ -312,7 +304,7 @@ export const updateReportApiConnection = (
 export const deleteReportApiConnection = (id: string) =>
   request(
     `/report-api-connections/${encodeURIComponent(id)}`,
-    options({ method: 'DELETE' }),
+    onPlatform({ method: 'DELETE' }),
   )
 
 /**
@@ -337,7 +329,7 @@ export const probeReportApiSource = (
 export const uploadReportAsset = (file: File, signal?: AbortSignal) =>
   requestData<ReportAssetUpload>(
     '/report-assets:upload',
-    options({
+    onPlatform({
       method: 'POST',
       body: file,
       headers: {
@@ -356,7 +348,7 @@ export const uploadReportAsset = (file: File, signal?: AbortSignal) =>
 export const downloadReportAsset = (assetKey: string, signal?: AbortSignal) =>
   requestBytes(
     `/report-assets/${encodeURIComponent(assetKey)}`,
-    options({ signal }),
+    onPlatform({ signal }),
   )
 
 /**
