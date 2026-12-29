@@ -62,7 +62,7 @@ class LagFeatureConfig(OperatorConfig):
 
 
 @register_operator
-class LagFeature(OperatorBase):
+class LagFeature(OperatorBase[LagFeatureConfig]):
     """生成指定行偏移量的历史滞后特征列。"""
 
     CODE = "lag_feature"  # 算子标识
@@ -77,31 +77,24 @@ class LagFeature(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     SERVING_NEEDS_WINDOW = True  # 推理期需要历史窗口
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LagFeatureConfig) -> None:
         """初始化滞后特征算子。Args: config。"""
         super().__init__(config)
         self._ran: LagRun | None = None
 
-    @property
-    def _config(self) -> LagFeatureConfig:
-        """返回校验后的滞后特征配置。"""
-        if not isinstance(self.config, LagFeatureConfig):  # pragma: no cover  # 注册表保证参数类型  # noqa: E501  # fmt: skip
-            raise OperatorError("滞后特征拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LagFeatureConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """推导追加滞后特征列后的输出列集。Args: config, inputs。"""
         given = inputs.get("frame")
-        if given is None or not isinstance(config, LagFeatureConfig):
+        if given is None:
             return {"frame": None}
         return {"frame": (*given, *_lag_keys(config))}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按行序生成并追加滞后特征列。Args: inputs。"""
-        config = self._config
+        config = self.config
         frame = frame_input(inputs, "frame")
         columns = _deduped(list(config.columns))
         _refuse_clashes(frame, _lag_keys(config))
@@ -127,7 +120,7 @@ class LagFeature(OperatorBase):
         self, frame: Frame, result: Frame, columns: list[str], lags: list[int]
     ) -> LagRun:
         """记录本步骤的执行摘要。Args: frame, result, columns, lags。"""
-        config = self._config
+        config = self.config
         return LagRun(
             made=tuple(
                 (f"{key}{FEATURE_JOINER}lag{lag}", lag)
@@ -170,7 +163,7 @@ class RollingFeatureConfig(OperatorConfig):
 
 
 @register_operator
-class RollingFeature(OperatorBase):
+class RollingFeature(OperatorBase[RollingFeatureConfig]):
     """按滚动窗口生成均值、总和、极值或标准差特征列。"""
 
     CODE = "rolling_feature"  # 算子标识
@@ -185,33 +178,24 @@ class RollingFeature(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     SERVING_NEEDS_WINDOW = True  # 推理期需要历史窗口
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: RollingFeatureConfig) -> None:
         """初始化滚动统计算子。Args: config。"""
         super().__init__(config)
         self._ran: RollingRun | None = None
 
-    @property
-    def _config(self) -> RollingFeatureConfig:
-        """返回校验后的滚动统计配置。"""
-        if not isinstance(
-            self.config, RollingFeatureConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("滚动统计拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: RollingFeatureConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """推导追加滚动统计列后的输出列集。Args: config, inputs。"""
         given = inputs.get("frame")
-        if given is None or not isinstance(config, RollingFeatureConfig):
+        if given is None:
             return {"frame": None}
         return {"frame": (*given, *_rolling_keys(config))}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按滚动窗口计算并追加统计特征列。Args: inputs。"""
-        config = self._config
+        config = self.config
         frame = frame_input(inputs, "frame")
         columns = _deduped(list(config.columns))
         _refuse_clashes(frame, _rolling_keys(config))
@@ -241,7 +225,7 @@ class RollingFeature(OperatorBase):
         stats: list[str],
     ) -> RollingRun:
         """记录本步骤的执行摘要。Args: frame, result, columns, stats。"""
-        config = self._config
+        config = self.config
         return RollingRun(
             made=tuple(
                 (f"{key}{FEATURE_JOINER}{stat}{config.window}", key)

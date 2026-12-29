@@ -79,7 +79,7 @@ class TimeFeatureConfig(OperatorConfig):
 
 
 @register_operator
-class TimeFeature(OperatorBase):
+class TimeFeature(OperatorBase[TimeFeatureConfig]):
     """按业务时区从每行时刻提取时间特征列。"""
 
     CODE = "time_feature"  # 算子标识
@@ -94,26 +94,19 @@ class TimeFeature(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     SERVING_NEEDS_INDEX = True  # 推理期需要时间索引
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: TimeFeatureConfig) -> None:
         """初始化时间特征算子。Args: config。"""
         super().__init__(config)
         self._ran: TimeRun | None = None
         self._timezone: ZoneInfo | None = None
 
-    @property
-    def _config(self) -> TimeFeatureConfig:
-        """返回校验后的时间特征配置。"""
-        if not isinstance(self.config, TimeFeatureConfig):  # pragma: no cover  # 注册表保证参数类型  # noqa: E501  # fmt: skip
-            raise OperatorError("时间特征拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: TimeFeatureConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """推导追加时间特征列后的输出列集。Args: config, inputs。"""
         given = inputs.get("frame")
-        if given is None or not isinstance(config, TimeFeatureConfig):
+        if given is None:
             return {"frame": None}
         return {"frame": (*given, *_made_keys(_deduped(list(config.parts))))}
 
@@ -127,7 +120,7 @@ class TimeFeature(OperatorBase):
         timezone = self.business_timezone
         if timezone is not None and timezone != "UTC":
             self._timezone = ZoneInfo(timezone)
-        parts = _deduped(list(self._config.parts))
+        parts = _deduped(list(self.config.parts))
         _refuse_collisions(frame, parts)
         made = [
             _made_column(

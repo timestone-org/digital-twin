@@ -74,7 +74,7 @@ class TreeRegressorConfig(OperatorConfig):
 
 
 @register_operator
-class TreeRegressor(OperatorBase):
+class TreeRegressor(OperatorBase[TreeRegressorConfig]):
     """执行随机森林或梯度提升回归训练与预测。"""
 
     CODE = "tree_regressor"  # 算子标识
@@ -100,23 +100,16 @@ class TreeRegressor(OperatorBase):
     REQUIRES_FIT = True  # 需要训练拟合
     SERVING_CHANNEL = "binary"  # 服务产物通道
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: TreeRegressorConfig) -> None:
         """初始化树回归算子。Args: config。"""
         super().__init__(config)
         self._trees: TreeEnsemble | None = None
         self._feature_keys: tuple[str, ...] = ()
         self._seen: TreeTrained | None = None
 
-    @property
-    def _config(self) -> TreeRegressorConfig:
-        """返回校验后的树回归配置。"""
-        if not isinstance(self.config, TreeRegressorConfig):  # pragma: no cover  # 注册表保证参数类型  # noqa: E501  # fmt: skip
-            raise OperatorError("树回归拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: TreeRegressorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明打分输出端口的固定列集。Args: config, inputs。"""
         del config, inputs
@@ -139,7 +132,7 @@ class TreeRegressor(OperatorBase):
                 task=TASK_REGRESSION,
                 feature_keys=feature_keys,
                 target_key=target_key,
-                hyper_params=_hyper_params_of(self._config),
+                hyper_params=_hyper_params_of(self.config),
                 fitted={},
                 serving_channel=self.SERVING_CHANNEL,
             ),
@@ -161,7 +154,7 @@ class TreeRegressor(OperatorBase):
         predicted: list[float],
     ) -> TreeTrained:
         """构建本次拟合的执行摘要。Args: train, test, target_key, predicted。"""
-        config = self._config
+        config = self.config
         trees = self._trees
         if trees is None:  # pragma: no cover  # 仅在 _fit 成功后调用
             raise OperatorError("模型还没有拟合结果")
@@ -210,10 +203,10 @@ class TreeRegressor(OperatorBase):
     def attach_estimator(self, estimator: object) -> None:
         """挂载已加载的树模型对象。Args: estimator。"""
         trees = TreeEnsemble(
-            kind=self._config.shape,
-            n_estimators=self._config.n_estimators,
-            max_depth=self._config.max_depth or None,
-            random_state=self._config.random_state,
+            kind=self.config.shape,
+            n_estimators=self.config.n_estimators,
+            max_depth=self.config.max_depth or None,
+            random_state=self.config.random_state,
         )
         trees.adopt(estimator, feature_count=len(self._feature_keys))
         self._trees = trees
@@ -222,7 +215,7 @@ class TreeRegressor(OperatorBase):
         self, train: Frame, feature_keys: tuple[str, ...], target_key: str
     ) -> None:
         """使用训练集拟合树回归模型。Args: train, feature_keys, target_key。"""
-        config = self._config
+        config = self.config
         target = numbers_of(train, target_key)
         if any(value is None for value in target):
             raise OperatorError("训练集的目标列里有空值，请先补一个填缺失")

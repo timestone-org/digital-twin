@@ -86,7 +86,7 @@ class SelectFeatureConfig(OperatorConfig):
 
 
 @register_operator
-class SelectFeature(OperatorBase):
+class SelectFeature(OperatorBase[SelectFeatureConfig]):
     """按方差或目标相关性保留前若干特征列。"""
 
     CODE = "select_feature"  # 算子编码
@@ -101,7 +101,7 @@ class SelectFeature(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     REQUIRES_FIT = True  # 需要拟合阶段
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: SelectFeatureConfig) -> None:
         """初始化特征筛选算子状态。Args: config。"""
         super().__init__(config)
         self._kept: list[str] = []
@@ -109,16 +109,9 @@ class SelectFeature(OperatorBase):
         self._train_rows = 0
         self._ran: SelectRun | None = None
 
-    @property
-    def _config(self) -> SelectFeatureConfig:
-        """返回类型收窄后的特征筛选配置。"""
-        if not isinstance(self.config, SelectFeatureConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("特征筛选拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: SelectFeatureConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明输出列集依赖运行时数据无法静态确定。Args: config, inputs。"""
         del config, inputs
@@ -154,7 +147,7 @@ class SelectFeature(OperatorBase):
 
         Args: selected, candidates, dropped。
         """
-        is_fallback = self._config.method == "correlation" and not _target_key(
+        is_fallback = self.config.method == "correlation" and not _target_key(
             self.split_plan, selected
         )
         return SelectRun(
@@ -163,8 +156,8 @@ class SelectFeature(OperatorBase):
             scores=dict(self._scores),
             kept=list(self._kept),
             removed=dropped,
-            method="variance" if is_fallback else self._config.method,
-            top_k=self._config.top_k,
+            method="variance" if is_fallback else self.config.method,
+            top_k=self.config.top_k,
             train_rows=self._train_rows,
             is_degraded=(
                 self.split_plan is None
@@ -194,11 +187,11 @@ class SelectFeature(OperatorBase):
 
     def _candidates(self, frame: Frame) -> tuple[str, ...]:
         """返回参与特征筛选的候选列名。Args: frame。"""
-        return fit_columns(frame, self._config.columns, self.split_plan)
+        return fit_columns(frame, self.config.columns, self.split_plan)
 
     def _fits(self, frame: Frame) -> None:
         """在训练数据上计算各候选列得分并确定保留列表。Args: frame。"""
-        config = self._config
+        config = self.config
         train = training_frame(frame, self.split_plan)
         candidates = self._candidates(frame)
         if not candidates:
@@ -213,7 +206,7 @@ class SelectFeature(OperatorBase):
 
     def _score(self, train: Frame, key: str) -> float:
         """按配置方法计算单个特征列得分。Args: train, key。"""
-        if self._config.method == "correlation":
+        if self.config.method == "correlation":
             target = _target_key(self.split_plan, train)
             if target:
                 return abs(_correlation(train, key, target))
@@ -245,7 +238,7 @@ class PcaConfig(OperatorConfig):
 
 
 @register_operator
-class Pca(OperatorBase):
+class Pca(OperatorBase[PcaConfig]):
     """将多个数值特征列投影为互不相关的主成分列。"""
 
     CODE = "pca"  # 算子编码
@@ -260,7 +253,7 @@ class Pca(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     REQUIRES_FIT = True  # 需要拟合阶段
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: PcaConfig) -> None:
         """初始化主成分降维算子状态。Args: config。"""
         super().__init__(config)
         self._columns: list[str] = []
@@ -270,16 +263,9 @@ class Pca(OperatorBase):
         self._train_rows = 0
         self._ran: PcaRun | None = None
 
-    @property
-    def _config(self) -> PcaConfig:
-        """返回类型收窄后的主成分配置。"""
-        if not isinstance(self.config, PcaConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("主成分降维拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: PcaConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明输出列集依赖运行时数据无法静态确定。Args: config, inputs。"""
         del config, inputs
@@ -363,7 +349,7 @@ class Pca(OperatorBase):
 
     def _fits(self, frame: Frame) -> None:
         """在训练数据上拟合主成分参数。Args: frame。"""
-        config = self._config
+        config = self.config
         columns = fit_columns(frame, config.columns, self.split_plan)
         if not columns:
             raise OperatorError("没有可压的数值列")

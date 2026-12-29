@@ -134,7 +134,7 @@ class BdmSourceConfig(OperatorConfig):
 
 
 @register_operator
-class BdmSource(OperatorBase):
+class BdmSource(OperatorBase[BdmSourceConfig]):
     """将外部能管历史数据作为流水线的起点。"""
 
     CODE = "bdm_source"  # 算子唯一编码
@@ -148,23 +148,18 @@ class BdmSource(OperatorBase):
     # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="数据"),)
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: BdmSourceConfig) -> None:
         """初始化能管取数算子。Args: config。"""
         super().__init__(config)
         self._frame: Frame | None = None
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: BdmSourceConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明输出帧包含的取数标识列名。Args: config, inputs。"""
         del inputs
-        keys = (
-            tuple(config.identifiers)
-            if isinstance(config, BdmSourceConfig)
-            else None
-        )
-        return {"frame": keys}
+        return {"frame": tuple(config.identifiers)}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """输出已预取的能管历史数据帧。Args: inputs。"""

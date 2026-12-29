@@ -79,7 +79,7 @@ class LinearRegressionConfig(OperatorConfig):
 
 
 @register_operator
-class LinearRegressionOperator(OperatorBase):
+class LinearRegressionOperator(OperatorBase[LinearRegressionConfig]):
     """拟合线性回归模型并对测试数据生成打分结果。"""
 
     CODE = "linear_regression"  # 算子编码
@@ -105,7 +105,7 @@ class LinearRegressionOperator(OperatorBase):
     REQUIRES_FIT = True  # 需要拟合阶段
     SERVING_CHANNEL = "json"  # 可服务通道标识
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LinearRegressionConfig) -> None:
         """初始化线性回归算子状态。Args: config。"""
         super().__init__(config)
         self._coef: dict[str, float] = {}
@@ -120,7 +120,7 @@ class LinearRegressionOperator(OperatorBase):
         target_key = single_target(train)
         if not feature_keys:
             raise OperatorError("训练集里一个特征列都没有")
-        config = _linear_config(self.config)
+        config = self.config
         self._fit(train, feature_keys, target_key)
         predicted = self.predict_rows(test)
         self._seen = self._trained(train, test, target_key, predicted)
@@ -152,7 +152,7 @@ class LinearRegressionOperator(OperatorBase):
         predicted: list[float],
     ) -> Trained:
         """构建线性回归报告上下文。Args: train, test, target_key, predicted。"""
-        config = _linear_config(self.config)
+        config = self.config
         return Trained(
             train=train,
             test=test,
@@ -167,7 +167,7 @@ class LinearRegressionOperator(OperatorBase):
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LinearRegressionConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明打分输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
@@ -224,7 +224,7 @@ class LinearRegressionOperator(OperatorBase):
         target = numbers_of(train, target_key)
         if any(value is None for value in target):
             raise OperatorError("训练集的目标列里有空值，请先补上或去掉这些行")
-        config = _linear_config(self.config)
+        config = self.config
         estimator = LeastSquares(
             use_intercept=config.use_intercept,
             regularization=config.regularization,
@@ -254,13 +254,6 @@ def _is_finite(value: Any) -> bool:
     return math.isfinite(float(value))
 
 
-def _linear_config(config: OperatorConfig) -> LinearRegressionConfig:
-    """将通用配置收窄为线性回归配置。Args: config。"""
-    if not isinstance(config, LinearRegressionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-        raise OperatorError("线性回归拿到了不匹配的参数")
-    return config
-
-
 class LogisticRegressionConfig(OperatorConfig):
     """逻辑回归算子配置。"""
 
@@ -285,7 +278,7 @@ class LogisticRegressionConfig(OperatorConfig):
 
 
 @register_operator
-class LogisticRegressionOperator(OperatorBase):
+class LogisticRegressionOperator(OperatorBase[LogisticRegressionConfig]):
     """拟合二分类逻辑回归模型并对测试数据生成打分结果。"""
 
     CODE = "logistic_regression"  # 算子编码
@@ -311,7 +304,7 @@ class LogisticRegressionOperator(OperatorBase):
     REQUIRES_FIT = True  # 需要拟合阶段
     SERVING_CHANNEL = "json"  # 可服务通道标识
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LogisticRegressionConfig) -> None:
         """初始化逻辑回归算子状态。Args: config。"""
         super().__init__(config)
         self._coef: dict[str, float] = {}
@@ -322,7 +315,7 @@ class LogisticRegressionOperator(OperatorBase):
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LogisticRegressionConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明打分输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
@@ -346,7 +339,7 @@ class LogisticRegressionOperator(OperatorBase):
                 task=TASK_CLASSIFICATION,
                 feature_keys=feature_keys,
                 target_key=target_key,
-                hyper_params=_logit_hyper_params(_logit_config(self.config)),
+                hyper_params=_logit_hyper_params(self.config),
                 fitted=self.dump_fitted() or {},
                 serving_channel=self.SERVING_CHANNEL,
             ),
@@ -385,7 +378,7 @@ class LogisticRegressionOperator(OperatorBase):
 
     def _labels_of(self, probabilities: list[float]) -> list[float]:
         """按配置阈值将概率转换为类别标签。Args: probabilities。"""
-        threshold = _logit_config(self.config).positive_threshold
+        threshold = self.config.positive_threshold
         return [
             self._classes[1 if value >= threshold else 0]
             for value in probabilities
@@ -436,7 +429,7 @@ class LogisticRegressionOperator(OperatorBase):
 
         Args: train, feature_keys, target_key。
         """
-        config = _logit_config(self.config)
+        config = self.config
         target = numbers_of(train, target_key)
         if any(value is None for value in target):
             raise OperatorError("训练集的目标列里有空值，请先补一个填缺失")
@@ -461,7 +454,7 @@ class LogisticRegressionOperator(OperatorBase):
         predicted: list[float],
     ) -> LogitTrained:
         """构建逻辑回归报告上下文。Args: train, test, target_key, predicted。"""
-        config = _logit_config(self.config)
+        config = self.config
         return LogitTrained(
             fit=Trained(
                 train=train,
@@ -479,13 +472,6 @@ class LogisticRegressionOperator(OperatorBase):
             max_iter=self._rounds[1],
             threshold=config.positive_threshold,
         )
-
-
-def _logit_config(config: OperatorConfig) -> LogisticRegressionConfig:
-    """将通用配置收窄为逻辑回归配置。Args: config。"""
-    if not isinstance(config, LogisticRegressionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-        raise OperatorError("逻辑回归拿到了不匹配的参数")
-    return config
 
 
 def _logit_hyper_params(config: LogisticRegressionConfig) -> dict[str, Any]:
