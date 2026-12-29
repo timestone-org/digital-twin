@@ -11,6 +11,7 @@ from platform_server.apps.modeling.errors import (
     PredictRequestInvalid,
 )
 from platform_server.apps.modeling.operators.anomaly import TASK_ANOMALY
+from platform_server.apps.modeling.schemas import OpenModelPredictIn
 from platform_server.apps.modeling.schemas.detection import OpenModelDetectIn
 from platform_server.apps.modeling.services import detection
 from platform_server.apps.modeling.services.open_model_service import (
@@ -76,7 +77,7 @@ async def test_a_missing_score_is_not_recorded_as_success(
         del args, kwargs
         return SimpleNamespace(model=None, predictions=[None], warnings=[])
 
-    monkeypatch.setattr(detection.open_model_service, "predict", predicted)
+    monkeypatch.setattr(detection.open_model_service, "score_rows", predicted)
     with pytest.raises(DeploymentUnservable):
         await _detect(_resolved(TASK_ANOMALY), 1.0)
     assert recorded == [410]
@@ -85,16 +86,28 @@ async def test_a_missing_score_is_not_recorded_as_success(
 async def test_detect_forwards_rows_without_redundant_predict_validation(
     recorded: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """验证异常检测直接透传已校验输入行而不再重复反序列化。
+    """验证异常检测单趟解析输入并直接进入共享评分，不再重复调用 predict。
 
     Args: recorded, monkeypatch。
     """
     seen_rows: list[Any] = []
+    seen_parsed: list[Any] = []
 
-    async def predicted(*, deps: Any, resolved: Any, payload: Any) -> object:
-        """记录透传载荷并返回合法异常分数。Args: deps, resolved, payload。"""
-        del deps, resolved
-        seen_rows.append(payload.rows)
+    async def scored(
+        *,
+        deps: Any,
+        resolved: Any,
+        entry: Any,
+        raw_rows: Any,
+        parsed_rows: Any,
+    ) -> object:
+        """记录透传载荷并返回合法异常分数。
+
+        Args: deps, resolved, entry, raw_rows, parsed_rows。
+        """
+        del deps, resolved, entry
+        seen_rows.append(raw_rows)
+        seen_parsed.append(parsed_rows)
         return SimpleNamespace(
             model={"code": "d", "version": 1}, predictions=[0.2], warnings=[]
         )
@@ -103,9 +116,14 @@ async def test_detect_forwards_rows_without_redundant_predict_validation(
         """若发生二次模型校验则立即失败。Args: args, kwargs。"""
         raise AssertionError(f"unexpected model_validate: {args} {kwargs}")
 
-    monkeypatch.setattr(detection.open_model_service, "predict", predicted)
+    async def fail_predict(*args: Any, **kwargs: Any) -> Any:
+        """若重复进入 predict 则立即失败。Args: args, kwargs。"""
+        raise AssertionError(f"unexpected predict call: {args} {kwargs}")
+
+    monkeypatch.setattr(detection.open_model_service, "score_rows", scored)
+    monkeypatch.setattr(detection.open_model_service, "predict", fail_predict)
     monkeypatch.setattr(
-        detection.OpenModelPredictIn,
+        OpenModelPredictIn,
         "model_validate",
         classmethod(fail_validate),
     )
@@ -117,5 +135,6 @@ async def test_detect_forwards_rows_without_redundant_predict_validation(
     )
     assert seen_rows == [payload.rows]
     assert seen_rows[0] is payload.rows
+    assert seen_parsed == [[([1.0], None)]]
     assert len(answer.results) == 1
     assert recorded == [200]

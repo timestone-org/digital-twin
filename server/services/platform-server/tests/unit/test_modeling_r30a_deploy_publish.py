@@ -36,9 +36,9 @@ from platform_server.apps.modeling.schemas import (
     ModelDeploymentUpdateIn,
 )
 from platform_server.apps.modeling.schemas.management import (
+    CursorListQuery,
     DeploymentRollbackIn,
     DeploymentSwitchIn,
-    ManagementListQuery,
 )
 from platform_server.apps.modeling.services import (
     deployment_service,
@@ -349,7 +349,7 @@ async def test_lightweight_require_deployment_and_delete_skip_presented(
     stats = await deployment_service.daily_stats(session, deployment.id)
     assert [(item.total, item.failed) for item in stats] == [(5, 1)]
     page = await deployment_switch.list_switches(
-        session, deployment.id, ManagementListQuery(pagination="cursor")
+        session, deployment.id, CursorListQuery()
     )
     assert page.items == []
 
@@ -426,7 +426,7 @@ async def test_get_deployment_uses_count_query_and_exact_table(
     )
 
     stub.store.clear()
-    with pytest.raises(DeploymentNotFound, match="模型版本已不存在"):
+    with pytest.raises(ModelVersionNotFound, match="模型版本不存在"):
         await deployment_service.get_deployment(session, deployment.id)
 
 
@@ -695,7 +695,7 @@ async def test_create_and_switch_locked_error_branches(
                 _async_returning(deployment),
             ),
             (
-                deployment_switch.model_version_crud,
+                model_version_crud,
                 "get_for_deployment",
                 _async_returning(None),
             ),

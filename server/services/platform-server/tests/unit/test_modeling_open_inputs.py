@@ -18,8 +18,8 @@ from platform_server.apps.modeling.services.open_model_service import (
     OpenModelDeps,
     ResolvedCall,
     _as_number,
-    _row_moment,
     predict_and_record,
+    row_moment,
 )
 
 BAD_REQUEST = 400  # 非法预测请求 HTTP 状态码
@@ -84,7 +84,7 @@ def test_prediction_timestamp_rejects_missing_timezone(
 ) -> None:
     """验证缺少时区或非法格式的时间戳被拒绝。Args: value。"""
     with pytest.raises(PredictRequestInvalid):
-        _row_moment({"__ts__": value}, 0)
+        row_moment({"__ts__": value}, 0)
 
 
 @pytest.mark.parametrize(
@@ -92,15 +92,13 @@ def test_prediction_timestamp_rejects_missing_timezone(
 )
 def test_prediction_timestamp_normalizes_explicit_offsets(value: str) -> None:
     """验证带显式时区偏移的时间戳会归一化为 UTC。Args: value。"""
-    assert _row_moment({"__ts__": value}, 0) == datetime(
-        2026, 11, 4, tzinfo=UTC
-    )
+    assert row_moment({"__ts__": value}, 0) == datetime(2026, 11, 4, tzinfo=UTC)
 
 
 def test_prediction_without_a_timestamp_preserves_missing_value() -> None:
     """验证缺省或空时间戳保持缺失。"""
-    assert _row_moment({}, 0) is None
-    assert _row_moment({"__ts__": None}, 0) is None
+    assert row_moment({}, 0) is None
+    assert row_moment({"__ts__": None}, 0) is None
 
 
 class OverflowingModel:

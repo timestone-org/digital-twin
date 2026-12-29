@@ -7,7 +7,11 @@ import textwrap
 from pathlib import Path
 
 from platform_server.apps.modeling.api import ROUTERS, open_models
-from platform_server.apps.modeling.services import open_model_service
+from platform_server.apps.modeling.services import (
+    calculation,
+    detection,
+    open_model_service,
+)
 
 SOURCE = (  # 开放模型接口源码路径
     Path(__file__).resolve().parents[2]
@@ -128,10 +132,18 @@ def test_the_call_log_is_written_in_its_own_transaction() -> None:
 
 
 def test_a_failed_call_is_recorded_too() -> None:
-    """验证失败的模型调用在异常传播前同样记录调用日志。"""
-    body = _stripped(inspect.getsource(open_model_service.predict_and_record))
-    assert "except AppError" in body
-    assert body.index("_record") < body.index("raise")
+    """验证失败的模型调用在异常传播前同样通过公共包装记录调用日志。"""
+    body = _stripped(inspect.getsource(open_model_service.invoke_and_record))
+    error_branch = body.index("except AppError")
+    assert body.index("record_call", error_branch) < body.index(
+        "raise", error_branch
+    )
+    for entrypoint in (
+        open_model_service.predict_and_record,
+        detection.detect,
+        calculation.calculate_and_record,
+    ):
+        assert "invoke_and_record" in _stripped(inspect.getsource(entrypoint))
 
 
 def _stripped(source: str) -> str:

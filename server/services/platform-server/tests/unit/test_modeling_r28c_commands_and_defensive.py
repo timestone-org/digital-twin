@@ -728,7 +728,7 @@ async def test_version_deployments_and_switches_return_cursor_page_directly(
     patch(deployment_service, "require_deployment", _async_returning(dep_first))
     patch(switch_crud, "list_switches", _async_returning(switch_rows))
     sw_page = await deployment_switch.list_switches(
-        session, COMMAND_ID, ManagementListQuery(pagination="page", limit=1)
+        session, COMMAND_ID, CursorListQuery(limit=1)
     )
     assert isinstance(sw_page, CursorPage)
     assert (

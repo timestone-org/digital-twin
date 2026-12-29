@@ -670,7 +670,7 @@ async def test_workflow_deploy_create_and_switch_enforce_adr0008_guards(
 
     existing_deps[:] = saved_deps
     monkeypatch.setattr(
-        deployment_switch.model_version_crud,
+        workflow_publication.model_version_crud,
         "get_for_deployment",
         _async_returning(version_one),
     )
@@ -689,7 +689,7 @@ async def test_workflow_deploy_create_and_switch_enforce_adr0008_guards(
     assert (pipeline_locks, dep_locks) == ([pipeline_id], [existing_deps[0].id])
 
     monkeypatch.setattr(
-        deployment_switch.model_version_crud,
+        workflow_publication.model_version_crud,
         "get_for_deployment",
         _fail_async("same version switch should reuse target"),
     )
