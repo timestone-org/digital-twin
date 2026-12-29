@@ -559,6 +559,54 @@ def test_platform_location_allows_4m_body_while_narrow_limits_hold(
 
 
 @pytest.mark.parametrize("filename", CONFIGS)
+def test_llm_management_routes_proxy_directly_to_ai_server(
+    filename: str,
+) -> None:
+    """验证模型管理公开路由在边缘直连 AI 服务且不影响点位嵌入等平台路由。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    match = (
+        "~ ^/api/v1/platform/llm-"
+        "(?:providers|provider-kinds|purposes)(?:[/:]|$)"
+    )
+    block = find(blocks, match)
+    platform = find(blocks, "/api/v1/platform/")
+    assert blocks.index(block) < blocks.index(platform)
+    assert _includes(block.body, "auth-inject.conf")
+    assert _includes(block.body, "proxy-common.conf")
+    assert re.search(r"\bclient_max_body_size\s+4m;", block.body)
+    assert re.search(
+        r"\bproxy_pass\s+http://\$(?:dt_)?assistant_upstream\$request_uri;",
+        block.body,
+    )
+    pattern = block.match.removeprefix("~ ").strip()
+    sample_id = "11111111-1111-7111-8111-111111111111"
+    for path in (
+        "/api/v1/platform/llm-provider-kinds",
+        "/api/v1/platform/llm-providers",
+        "/api/v1/platform/llm-providers:probe",
+        f"/api/v1/platform/llm-providers/{sample_id}",
+        f"/api/v1/platform/llm-providers/{sample_id}:probe",
+        f"/api/v1/platform/llm-providers/{sample_id}/credential",
+        f"/api/v1/platform/llm-providers/{sample_id}/credential:start-login",
+        f"/api/v1/platform/llm-providers/{sample_id}/credential:poll-login",
+        "/api/v1/platform/llm-purposes",
+        "/api/v1/platform/llm-purposes/assistant.chat",
+        "/api/v1/platform/llm-purposes:assign",
+    ):
+        assert re.search(pattern, path) is not None, path
+    for path in (
+        "/api/v1/platform/llm-point-embeddings",
+        "/api/v1/platform/llm-point-embeddings:rebuild",
+        "/api/v1/platform/llm-providers-archive",
+        "/api/v1/platform/dashboards",
+    ):
+        assert re.search(pattern, path) is None, path
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
 def test_asset_finalize_and_replace_have_dedicated_read_timeout_and_auth(
     filename: str,
 ) -> None:
