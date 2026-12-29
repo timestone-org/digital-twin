@@ -8,13 +8,13 @@ import type {
   SeriesOutcome,
   SeriesRequest,
 } from '@dt/contracts'
-import { DataSourceError } from '@dt/datasources'
 
 import {
   readDatasetSeries,
   type DatasetSeriesRequest,
 } from '@/api/datasetSeries'
 import { readPointSeries, type PointSeriesRequest } from '@/api/pointSeries'
+import { DataSourceError } from '@/runtime/dataSourceError'
 
 const UNKNOWN_DETAIL = '无法确定数据来源，请检查点位历史或台账列配置。' // 无法识别取数来源时的错误提示
 const ONE_SLOT = 'one' // 单条读取请求使用的占位槽键

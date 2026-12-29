@@ -1,10 +1,11 @@
 /** @fileoverview 验证实时与常量派生设备效果在连接状态切换时的取值行为。 */
 import { registerBuiltinModules, getModule } from '@dt/modules'
-import { computeValue } from '@dt/datasources'
 import { computeModuleValues, type BindingValueReader } from '@dt/runtime'
 import { fakeBinding } from '@dt/runtime/testing'
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+
+import { computeValue } from '@/runtime/slotResolvers'
 
 const scene = vi.hoisted(() => ({
   TwinScene: {

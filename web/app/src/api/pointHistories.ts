@@ -7,8 +7,8 @@ import type {
   HistoryResult,
   HistoryTimeRange,
 } from '@dt/contracts'
-import { DataSourceError } from '@dt/datasources'
 
+import { DataSourceError } from '@/runtime/dataSourceError'
 import { calendarDayStart } from '@/utils/calendarDay'
 import { request, requestData } from './client'
 import { onPlatform } from './helpers'
