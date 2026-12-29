@@ -543,14 +543,6 @@ export interface ModelPredictReadings {
   outdoor_humidity?: number
 }
 
-/** 达标时长试算入参。 */
-export interface ModelPredictInput {
-  running_set: string[]
-  readings?: Record<string, ModelPredictReadings>
-  at?: string
-  idle_minutes?: number
-}
-
 /** 达标时长试算结果。 */
 export interface ModelPredictResult {
   selection_model_id?: string | null
@@ -649,8 +641,6 @@ export interface RoomLiveReadings {
   lookback_minutes: number
   units: AcUnitLiveReading[]
 }
-
-export const MODEL_HALF_LIFE_DEFAULT_DAYS = 180 // 模型样本半衰期默认天数
 
 // 预测下发状态枚举
 export const MODEL_PUBLISH_STATUSES = ['ok', 'degraded', 'failed'] as const

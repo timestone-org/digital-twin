@@ -288,7 +288,6 @@ export interface CollectHistoryAggregate {
 }
 
 export const COLLECT_POINT_BATCH_MAX = 200 // 批量建点单批上限
-export const COLLECT_POINT_DELETE_BATCH_MAX = 200 // 批量删点单批上限
 export const COLLECT_MIN_INTERVAL_MS = 50 // 采样与轮询周期下限（毫秒）
 
 export const COLLECT_MIN_ARCHIVE_HEARTBEAT_MS = 1 // 归档心跳周期下限（毫秒）

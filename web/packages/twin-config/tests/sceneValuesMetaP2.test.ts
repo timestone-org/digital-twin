@@ -7,10 +7,10 @@ import {
   TWIN_PART_EFFECT_BINDING_KEY,
   animationRowFieldKey,
   modelEffectRowFieldKey,
-  normalizeTwinConfig,
   partEffectRowFieldKey,
-  twinSceneValues,
-} from '../src'
+} from '../src/constants'
+import { normalizeTwinConfig } from '../src/normalize'
+import { twinSceneValues } from '../src/sceneValues'
 
 /** 构造包含动画、模型特效与部件效果的测试配置。 */
 function sampleConfig() {

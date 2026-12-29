@@ -62,9 +62,6 @@ export const ASSISTANT_STEP_KINDS = [
   'client_tool',
 ] as const
 
-/** 执行步骤种类。 */
-export type AssistantStepKind = (typeof ASSISTANT_STEP_KINDS)[number]
-
 // 执行步骤状态集合
 export const ASSISTANT_STEP_STATES = [
   'running',
@@ -73,9 +70,6 @@ export const ASSISTANT_STEP_STATES = [
   'failed',
   'aborted',
 ] as const
-
-/** 执行步骤状态。 */
-export type AssistantStepState = (typeof ASSISTANT_STEP_STATES)[number]
 
 /** 单条助手执行步骤。 */
 export interface AssistantStep {
@@ -141,9 +135,6 @@ export const ASSISTANT_EVENT_NAMES = [
   'plan',
   'context',
 ] as const
-
-/** 助手事件流事件名称。 */
-export type AssistantEventName = (typeof ASSISTANT_EVENT_NAMES)[number]
 
 /** 模型当前输入上下文预算用量。 */
 export interface AssistantContextUsage {

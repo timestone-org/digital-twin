@@ -1,11 +1,5 @@
 /** @fileoverview `@dt/contracts` 契约包统一导出入口，汇总跨包共享的类型、常量与辅助函数。 */
-export type {
-  ApiEnvelope,
-  CursorPage,
-  ErrorCode,
-  FieldError,
-  Page,
-} from './envelope'
+export type { ApiEnvelope, CursorPage, FieldError, Page } from './envelope'
 export { ERROR_CODES, SUCCESS_CODE } from './envelope'
 export type { AssetKind, DerivedModelVariant, ModelVariant } from './asset'
 export {
@@ -13,12 +7,8 @@ export {
   MODEL_VARIANTS,
   DERIVED_MODEL_VARIANTS,
   ASSET_REF_PREFIX,
-  assetObjectKey,
-  assetRef,
   assetUrl,
   effectPluginFileUrl,
-  effectPluginPublicPrefix,
-  modelEffectObjectKey,
   modelEffectUrl,
   modelVariantUrl,
   parseAssetRef,
@@ -46,7 +36,6 @@ export type {
   EffectPluginStatus,
   EffectPluginVersion,
   ModelEffectV2PluginFileStamp,
-  ModelEffectV2PluginInstance,
 } from './effectPlugin'
 export {
   EFFECT_PLUGIN_CATEGORIES,
@@ -73,7 +62,6 @@ export type {
   EmbedAccessToken,
   EmbedSessionResult,
   PermissionCatalog,
-  PermissionCode,
   PermissionGroup,
   PermissionItem,
   PermissionKind,
@@ -96,7 +84,6 @@ export type {
 } from './modelingCopilot'
 export type {
   ModelingCategory,
-  ModelingContract,
   ModelingGraph,
   ModelApiKey,
   ModelApiKeyMinted,
@@ -125,7 +112,6 @@ export type {
   ModelingPipelineSummary,
   ModelingParamMap,
   ModelingPort,
-  ModelingPreviewKind,
   ModelingRun,
   ModelingRunStatus,
   ModelingRunSummary,
@@ -143,16 +129,7 @@ export type {
   OpenModelPredict,
   OpenModelWarning,
 } from './modeling'
-export {
-  MODELING_CATEGORIES,
-  MODELING_CONTRACTS,
-  MODELING_NODE_STATUSES,
-  MODELING_PREVIEW_KINDS,
-  MODELING_RUN_STATUSES,
-  MODELING_SERVING_CHANNELS,
-  MODELING_TASKS,
-  MODELING_TRIGGERS,
-} from './modeling'
+export { MODELING_TASKS } from './modeling'
 export type { ApiKey, ApiKeyFilters, ApiKeySecret } from './apiKey'
 export type {
   KnowledgeAnswer,
@@ -176,7 +153,6 @@ export type {
   KnowledgeHit,
   KnowledgeIndexCapability,
   KnowledgeLocator,
-  KnowledgeKeywordLane,
   KnowledgeParsingCapability,
   KnowledgeRerankCapability,
   KnowledgeSearchResult,
@@ -186,7 +162,6 @@ export type {
   KnowledgeStrategy,
   KnowledgeSyncResult,
   KnowledgeUploadTicket,
-  KnowledgeVectorLane,
 } from './knowledge'
 export type {
   PlatformSourceConfig,
@@ -219,7 +194,7 @@ export type {
   RouteRule,
   UserListFilters,
 } from './admin'
-export { HTTP_METHODS, MATCH_MODES } from './admin'
+export { HTTP_METHODS } from './admin'
 export type {
   AcDataBinding,
   AcDataset,
@@ -274,7 +249,6 @@ export type {
   ModelErrorStats,
   ModelMetrics,
   ModelMetricsBlock,
-  ModelPredictInput,
   ModelPredictReadings,
   ModelPredictResult,
   ModelPrediction,
@@ -289,13 +263,9 @@ export type {
 export {
   AC_METRIC_GROUPS,
   AC_METRIC_LIMITS_MAX,
-  AC_MODEL_STATUSES,
   MODEL_DURATION_DATA_TYPES,
-  MODEL_HALF_LIFE_DEFAULT_DAYS,
   MODEL_NO_PREDICTION,
-  MODEL_PUBLISH_STATUSES,
   MODEL_RECOMMENDATION_DATA_TYPE,
-  MODEL_RELIABILITIES,
   SHUTDOWN_OUTCOMES,
   STARTUP_BACKFILL_STATUSES,
   STARTUP_BATCH_STATUSES,
@@ -358,15 +328,10 @@ export type {
 } from './control'
 export {
   DT_BUTTON_VARIANTS,
-  DT_DATA_CARD_ROLES,
-  DT_DATA_VIEW_MODES,
-  DT_SEGMENTED_VARIANTS,
   DT_CONTROL_DEFAULT_SIZE,
   DT_CONTROL_ICON_PX,
   DT_INTENTS,
   DT_SIZES,
-  DT_TOOLBAR_ALIGNS,
-  DT_TOOLBAR_ATTENTIONS,
 } from './control'
 export type {
   BindingDataType,
@@ -391,7 +356,6 @@ export type {
   ModuleRegion,
   ModuleSlotMeta,
   ModuleStatus,
-  StyleSlotValue,
 } from './module'
 export {
   BINDING_DATA_TYPES,
@@ -410,8 +374,6 @@ export type {
   ChromeKey,
   ChromeKeySpec,
   ChromeKeyType,
-  DashboardDigitFont,
-  DashboardDigitFontOption,
 } from './chrome'
 export {
   CHROME_KEYS,
@@ -541,18 +503,14 @@ export type {
 } from './collect'
 export {
   COLLECT_AGGREGATES,
-  COLLECT_CHECK_STATUSES,
   COLLECT_DATA_TYPES,
-  COLLECT_ERROR_CATEGORIES,
   COLLECT_MIN_ARCHIVE_HEARTBEAT_MS,
   COLLECT_MIN_INTERVAL_MS,
   COLLECT_POINT_BATCH_MAX,
-  COLLECT_POINT_DELETE_BATCH_MAX,
   COLLECT_POINT_STATUSES,
   COLLECT_PROTOCOLS,
   COLLECT_READABLE_PROTOCOLS,
   COLLECT_READ_MODES,
-  COLLECT_SOURCE_STATES,
 } from './collect'
 export {
   COLLECT_POINT_CODE_MAX_LENGTH,
@@ -633,7 +591,6 @@ export {
   DATASET_COLUMN_SOURCES,
   DATASET_COLUMN_TYPES,
   DATASET_FORMULA_PARAM_KINDS,
-  DATASET_RECOMPUTE_STATUSES,
   DATASET_RECORD_SOURCES,
 } from './dataset'
 export type {
@@ -643,7 +600,6 @@ export type {
   AssistantContextUsage,
   AssistantCapability,
   AssistantDeltaChannel,
-  AssistantEventName,
   AssistantToolCall,
   AssistantToolResult,
   AssistantReceipts,
@@ -661,8 +617,6 @@ export type {
   AssistantSessionDetail,
   AssistantSkill,
   AssistantStep,
-  AssistantStepKind,
-  AssistantStepState,
   AssistantSurfaceKind,
 } from './assistant'
 export {
@@ -677,7 +631,6 @@ export {
   ASSISTANT_SURFACE_KINDS,
 } from './assistant'
 export type {
-  LlmConsumer,
   LlmCredential,
   LlmDeviceLoginPoll,
   LlmDeviceLoginStart,
@@ -686,11 +639,9 @@ export type {
   LlmProbeResult,
   LlmProvider,
   LlmProviderKind,
-  LlmProviderKindCode,
   LlmProviderPreset,
   LlmPurpose,
   LlmRerankDialect,
-  LlmRerankDialectCode,
   PointEmbeddingIndexState,
   PointEmbeddingModel,
   PointEmbeddingRebuildInput,
@@ -698,13 +649,10 @@ export type {
   PointEmbeddingStatus,
 } from './llm'
 export {
-  LLM_CONSUMERS,
   LLM_MODEL_KINDS,
   LLM_PROVIDER_KINDS,
   LLM_PURPOSES,
   LLM_RERANK_DIALECTS,
-  POINT_EMBEDDING_INDEX_STATES,
-  POINT_EMBEDDING_REBUILD_MODES,
 } from './llm'
 export type {
   ReportSchemas,
@@ -729,9 +677,7 @@ export type {
   ReportLatestRender,
   ReportAssetUpload,
 } from './report'
-
 export type { PointMatchOut, PointMatchesOut } from './collectSearch'
-
 export type {
   ModelingBuiltinTemplate,
   ModelingBuiltinTemplateCategory,
@@ -763,18 +709,14 @@ export type {
   ModelingParameterNode,
   ModelingConfigurationDetail,
   ModelingTemplateCreateInput,
-  ModelingTemplateUpdateInput,
   ModelingTemplate,
-  ModelingInstanceCreateInput,
   ModelingInstanceConfigureInput,
   ModelingInstanceDeployInput,
   ModelingInstance,
 } from './modelingDetection'
-
 export type * from './hierarchy'
 export * from './modelingManagement'
 export type * from './modelingTransfer'
-
 export type {
   AcCompliancePolicy,
   AcCompliancePolicyInput,
@@ -793,5 +735,4 @@ export type {
   AcWorkflowBindingsInput,
   AcWorkflowCandidate,
 } from './hvacCompliance'
-
 export type * from './modelingWorkflow'

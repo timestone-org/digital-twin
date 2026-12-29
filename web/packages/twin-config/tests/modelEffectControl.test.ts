@@ -2,20 +2,24 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  DEFAULT_MODEL_EFFECT,
-  TWIN_MODEL_EFFECT_BINDING_KEY,
-  collectSceneLegend,
-  collectTwinConfigIssues,
-  modelEffectRowFieldKey,
-  modelEffectValuesOf,
-  normalizeModelEffect,
-  normalizeTwinConfig,
   remapTwinBindings,
-  resolveModelEffectScalar,
   twinBindingRows,
   twinRowsOfModel,
-  twinSceneValues,
-} from '../src'
+} from '../src/bindingRows'
+import {
+  TWIN_MODEL_EFFECT_BINDING_KEY,
+  modelEffectRowFieldKey,
+} from '../src/constants'
+import { collectTwinConfigIssues } from '../src/issues'
+import {
+  DEFAULT_MODEL_EFFECT,
+  modelEffectValuesOf,
+  normalizeModelEffect,
+  resolveModelEffectScalar,
+} from '../src/modelEffectControl'
+import { normalizeTwinConfig } from '../src/normalize'
+import { collectSceneLegend } from '../src/sceneTools'
+import { twinSceneValues } from '../src/sceneValues'
 
 /** 验证模型特效配置归一化的默认值与清洗规则。 */
 describe('normalizeModelEffect', () => {

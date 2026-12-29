@@ -108,6 +108,3 @@ export const ERROR_CODES = {
   /** 外部数据源不可用。 */
   sourceUnavailable: 51601,
 } as const
-
-/** 已发布的业务错误码联合类型。 */
-export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]

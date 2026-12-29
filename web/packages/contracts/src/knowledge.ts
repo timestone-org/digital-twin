@@ -29,14 +29,8 @@ export type KnowledgeDocumentStatus =
 // 向量检索后端通道
 export const KNOWLEDGE_VECTOR_LANES = ['pgvector'] as const
 
-/** 向量检索通道。 */
-export type KnowledgeVectorLane = (typeof KNOWLEDGE_VECTOR_LANES)[number]
-
 // 关键词检索后端通道
 export const KNOWLEDGE_KEYWORD_LANES = ['trgm'] as const
-
-/** 关键词检索通道。 */
-export type KnowledgeKeywordLane = (typeof KNOWLEDGE_KEYWORD_LANES)[number]
 
 /** 检索索引能力及异常原因。 */
 export interface KnowledgeIndexCapability {

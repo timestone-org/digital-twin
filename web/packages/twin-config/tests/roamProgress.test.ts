@@ -1,10 +1,8 @@
 /** @fileoverview 漫游单段进度在飞行、停留、结束与空轨迹下的计算测试。 */
-import {
-  RoamTimeline,
-  buildRoamSegments,
-  normalizeTwinConfig,
-} from '../src/index'
 import { expect, it } from 'vitest'
+
+import { normalizeTwinConfig } from '../src/normalize'
+import { RoamTimeline, buildRoamSegments } from '../src/roamTimeline'
 /** 验证漫游段进度涵盖飞行、停留、结束及空轨迹场景。 */
 it('进度按飞行加停留计算，最终保持100%', () => {
   const config = normalizeTwinConfig({
