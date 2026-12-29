@@ -22,10 +22,28 @@ import {
   toTransform,
 } from './dashboardWire'
 
+/** 导入后未解析绑定的外部线形数据结构。 */
+export interface UnresolvedBindingWire {
+  node_key: string
+  field_key: string
+  source_kind: string
+  reason: string
+}
+
+/** 导入时派生绑定告警的外部线形数据结构。 */
+export interface ComputedBindingWarningWire {
+  node_client_key: string
+  module_type: string
+  field_key: string
+  field: string
+  reason: string
+  message: string
+}
+
 /** 导入结果的外部线形数据结构。 */
 export interface DashboardImportWire extends DashboardWire {
-  unresolved_bindings: unknown
-  computed_binding_warnings?: unknown
+  unresolved_bindings: UnresolvedBindingWire[]
+  computed_binding_warnings?: ComputedBindingWarningWire[]
 }
 
 /**
@@ -238,46 +256,32 @@ export function fromExportPackage(
 }
 
 /**
- * 解析单条未解析绑定告警，格式不符时返回 null。
- * @param raw 待解析的告警条目
+ * 将单条未解析绑定线形数据转换为内部模型。
+ * @param wire 外部未解析绑定条目
  */
-function toUnresolved(raw: unknown): UnresolvedBinding | null {
-  if (!isRecord(raw)) return null
-  const nodeKey = raw.node_key
-  const fieldKey = raw.field_key
-  if (typeof nodeKey !== 'string' || typeof fieldKey !== 'string') return null
+function toUnresolved(wire: UnresolvedBindingWire): UnresolvedBinding {
   return {
-    nodeKey,
-    fieldKey,
-    sourceKind: typeof raw.source_kind === 'string' ? raw.source_kind : '',
-    reason: typeof raw.reason === 'string' ? raw.reason : '',
+    nodeKey: wire.node_key,
+    fieldKey: wire.field_key,
+    sourceKind: wire.source_kind,
+    reason: wire.reason,
   }
 }
 
 /**
- * 解析单条派生绑定告警，格式不符时返回 null。
- * @param raw 待解析的告警条目
+ * 将单条派生绑定告警线形数据转换为内部模型。
+ * @param wire 外部派生绑定告警条目
  */
-function toComputedWarning(raw: unknown): ComputedBindingWarning | null {
-  if (!isRecord(raw)) return null
-  const { node_client_key, module_type, field_key, field, reason, message } =
-    raw
-  if (
-    typeof node_client_key !== 'string' ||
-    typeof module_type !== 'string' ||
-    typeof field_key !== 'string' ||
-    typeof field !== 'string' ||
-    typeof reason !== 'string' ||
-    typeof message !== 'string'
-  )
-    return null
+function toComputedWarning(
+  wire: ComputedBindingWarningWire,
+): ComputedBindingWarning {
   return {
-    nodeClientKey: node_client_key,
-    moduleType: module_type,
-    fieldKey: field_key,
-    field,
-    reason,
-    message,
+    nodeClientKey: wire.node_client_key,
+    moduleType: wire.module_type,
+    fieldKey: wire.field_key,
+    field: wire.field,
+    reason: wire.reason,
+    message: wire.message,
   }
 }
 
@@ -288,19 +292,11 @@ function toComputedWarning(raw: unknown): ComputedBindingWarning | null {
 export function toImportResult(
   wire: DashboardImportWire,
 ): DashboardImportResult {
-  const rows = Array.isArray(wire.unresolved_bindings)
-    ? wire.unresolved_bindings
-    : []
-  const computed = Array.isArray(wire.computed_binding_warnings)
-    ? wire.computed_binding_warnings
-    : []
   return {
     ...toDashboard(wire),
-    computedBindingWarnings: computed
-      .map(toComputedWarning)
-      .filter((item): item is ComputedBindingWarning => item !== null),
-    unresolvedBindings: rows
-      .map(toUnresolved)
-      .filter((item): item is UnresolvedBinding => item !== null),
+    computedBindingWarnings: (wire.computed_binding_warnings ?? []).map(
+      toComputedWarning,
+    ),
+    unresolvedBindings: wire.unresolved_bindings.map(toUnresolved),
   }
 }

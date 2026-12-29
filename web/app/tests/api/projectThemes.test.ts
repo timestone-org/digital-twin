@@ -35,26 +35,14 @@ function call(): [string, Record<string, unknown>] {
 
 /** 主题线形数据映射测试。 */
 describe('线形映射', () => {
-  /** 验证合法主题字段与明暗档原样保留。 */
-  it('四个字段原样带过来，明暗档窄化成闭合集合里的值', () => {
+  /** 验证合法主题字段、明暗档与令牌映射。 */
+  it('四个字段原样带过来，保留明暗档与令牌对象', () => {
     expect(
       toProjectTheme({ id: 'th1', name: '深蓝', mode: 'dark', tokens: TOKENS }),
     ).toEqual({ id: 'th1', name: '深蓝', mode: 'dark', tokens: TOKENS })
-  })
-
-  /** 验证遇到未知明暗档时抛出传输错误。 */
-  it('认不出的明暗档当场抛', () => {
-    expect(() =>
-      toProjectTheme({ id: 'th1', name: '深蓝', mode: 'darkk', tokens: {} }),
-    ).toThrow(client.TransportError)
-  })
-
-  /** 验证令牌字段非对象时规范化为空对象。 */
-  it('token 不是对象时给空对象，由主题引擎回退到内置默认', () => {
     expect(
-      toProjectTheme({ id: 'th1', name: '深蓝', mode: 'light', tokens: null })
-        .tokens,
-    ).toEqual({})
+      toProjectTheme({ id: 'th2', name: '浅蓝', mode: 'light', tokens: {} }),
+    ).toEqual({ id: 'th2', name: '浅蓝', mode: 'light', tokens: {} })
   })
 })
 
@@ -88,14 +76,15 @@ describe('增删改查', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-1' })
   })
 
-  /** 验证局部更新主题仅发送传入字段。 */
-  it('改只发给了的那几项', async () => {
+  /** 验证局部更新主题仅发送传入字段且不附加幂等键请求头。 */
+  it('改只发给了的那几项且不发 Idempotency-Key', async () => {
     await themes.updateProjectTheme('p1', 'th1', { name: '改过' })
     const [path, options] = call()
 
     expect(path).toBe('/dashboard-projects/p1/themes/th1')
     expect(options.method).toBe('PATCH')
     expect(options.body).toEqual({ name: '改过' })
+    expect('headers' in options).toBe(false)
   })
 
   /** 验证替换令牌时完整提交令牌对象。 */
@@ -115,13 +104,5 @@ describe('增删改查', () => {
 
     expect(path).toBe('/dashboard-projects/p1/themes/th1')
     expect(options.method).toBe('DELETE')
-  })
-})
-
-/** 主题错误码常量测试。 */
-describe('错误码', () => {
-  /** 验证主题不存在错误码取值。 */
-  it('主题不存在有自己的码，按码分支不按文案', () => {
-    expect(themes.THEME_NOT_FOUND_CODE).toBe(41019)
   })
 })

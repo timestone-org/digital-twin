@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { PROJECT_THEME_MODES } from '@dt/contracts'
 import type {
   BindingWire,
   DashboardSummaryWire,
@@ -10,7 +11,11 @@ import type {
   NodeWire,
   ProjectWire,
 } from '@/api/dashboardWire'
-import type { DashboardImportWire } from '@/api/dashboardTransferWire'
+import type {
+  ComputedBindingWarningWire,
+  DashboardImportWire,
+  UnresolvedBindingWire,
+} from '@/api/dashboardTransferWire'
 import type {
   DashboardPublicationStateWire,
   DashboardPublicationWire,
@@ -175,6 +180,20 @@ const SHAPES = {
     unresolved_bindings: true,
     updated_at: true,
   } satisfies Keys<DashboardImportWire>,
+  UnresolvedBindingOut: {
+    field_key: true,
+    node_key: true,
+    reason: true,
+    source_kind: true,
+  } satisfies Keys<UnresolvedBindingWire>,
+  ComputedBindingWarningOut: {
+    field: true,
+    field_key: true,
+    message: true,
+    module_type: true,
+    node_client_key: true,
+    reason: true,
+  } satisfies Keys<ComputedBindingWarningWire>,
   DashboardShareOut: {
     dashboard_id: true,
     is_public: true,
@@ -415,6 +434,14 @@ describe('大屏与素材线形与 openapi 一致', () => {
       'node_client_key',
       'reason',
     ])
+  })
+
+  /** 验证项目主题明暗档枚举与后端契约一致。 */
+  it('项目主题明暗档枚举与 ThemeOut 一致', () => {
+    expect(schemas['ThemeOut']?.properties?.['mode']).toMatchObject({
+      type: 'string',
+      enum: [...PROJECT_THEME_MODES],
+    })
   })
 
   /** 验证发布状态转换兼容缺少未发布目标列表的响应。 */

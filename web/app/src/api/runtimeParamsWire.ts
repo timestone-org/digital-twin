@@ -6,12 +6,7 @@ import type {
   RuntimeParamSection,
   RuntimeParamTier,
 } from '@dt/contracts'
-import {
-  RUNTIME_PARAM_DANGERS,
-  RUNTIME_PARAM_KINDS,
-  RUNTIME_PARAM_SECTIONS,
-  RUNTIME_PARAM_TIERS,
-} from '@dt/contracts'
+import { RUNTIME_PARAM_SECTIONS } from '@dt/contracts'
 
 import { TransportError } from './client'
 
@@ -23,13 +18,13 @@ export interface RuntimeParamItemWire {
   write_code: string
   label: string
   hint: string
-  kind: string
+  kind: RuntimeParamKind
   unit: string
   step: number
   minimum: number
   maximum: number
-  tier: string
-  danger: string | null
+  tier: RuntimeParamTier
+  danger: RuntimeParamDanger | null
   value: number | boolean | string
   default_value: number | boolean | string
   previous_value: number | boolean | string | null
@@ -40,19 +35,13 @@ export interface RuntimeParamItemWire {
 }
 
 /**
- * 校验并窄化闭合枚举集合中的取值，无法识别时抛出错误。
- * @param raw 线上原始取值
- * @param known 允许的取值集合
- * @param what 报错文案使用的字段名称
+ * 校验并将运行参数分组收窄为已知枚举成员。
+ * @param raw 线上分组标识
  */
-function narrowed<ValueT extends string>(
-  raw: unknown,
-  known: readonly ValueT[],
-  what: string,
-): ValueT {
-  const found = known.find((candidate) => candidate === raw)
+function toSection(raw: string): RuntimeParamSection {
+  const found = RUNTIME_PARAM_SECTIONS.find((candidate) => candidate === raw)
   if (found === undefined) {
-    throw new TransportError(0, `未知的${what}：${String(raw)}`)
+    throw new TransportError(0, `未知的运行参数分组：${raw}`)
   }
   return found
 }
@@ -65,38 +54,19 @@ export function toRuntimeParamItem(
   wire: RuntimeParamItemWire,
 ): RuntimeParamItem {
   return {
-    section: narrowed<RuntimeParamSection>(
-      wire.section,
-      RUNTIME_PARAM_SECTIONS,
-      '运行参数分组',
-    ),
+    section: toSection(wire.section),
     key: wire.key,
     envName: wire.env_name,
     writeCode: wire.write_code,
     label: wire.label,
     hint: wire.hint,
-    kind: narrowed<RuntimeParamKind>(
-      wire.kind,
-      RUNTIME_PARAM_KINDS,
-      '运行参数控件类型',
-    ),
+    kind: wire.kind,
     unit: wire.unit,
     step: wire.step,
     minimum: wire.minimum,
     maximum: wire.maximum,
-    tier: narrowed<RuntimeParamTier>(
-      wire.tier,
-      RUNTIME_PARAM_TIERS,
-      '运行参数生效档位',
-    ),
-    danger:
-      wire.danger === null
-        ? null
-        : narrowed<RuntimeParamDanger>(
-            wire.danger,
-            RUNTIME_PARAM_DANGERS,
-            '运行参数危险方向',
-          ),
+    tier: wire.tier,
+    danger: wire.danger,
     value: wire.value,
     defaultValue: wire.default_value,
     overridden: wire.is_overridden,

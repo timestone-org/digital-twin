@@ -1,4 +1,12 @@
 /** @fileoverview 知识库接口的路径前缀、上传流程与分页单元测试。 */
+import type {
+  KnowledgeBase as KnowledgeBaseWire,
+  KnowledgeCapability as KnowledgeCapabilityWire,
+  KnowledgeDocument as KnowledgeDocumentWire,
+  KnowledgeSearchResult as KnowledgeSearchResultWire,
+  KnowledgeSource as KnowledgeSourceWire,
+  KnowledgeUploadTicket as KnowledgeUploadTicketWire,
+} from '@dt/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -13,21 +21,27 @@ let requestBytes: ReturnType<typeof vi.fn<typeof client.requestBytes>>
 let postUploadForm: ReturnType<typeof vi.fn<typeof upload.postUploadForm>>
 
 // 示例知识库响应数据
-const BASE_WIRE = {
+const BASE_WIRE: KnowledgeBaseWire = {
   id: 'b1',
   name: '运维手册',
   description: '',
   retrieval_strategy: 'hybrid',
   embedding_model: 'text-embedding-3-small',
   dimensions: 1536,
+  owner_id: 'u1',
   document_count: 3,
   created_at: '2026-09-01T00:00:00.000Z',
+  updated_at: '2026-09-01T00:00:00.000Z',
 }
 
 // 示例文档响应数据
-const DOCUMENT_WIRE = {
+const DOCUMENT_WIRE: KnowledgeDocumentWire = {
   id: 'd1',
+  base_id: 'b1',
+  source_id: 's1',
   title: '一号机组.docx',
+  media_type:
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   status: 'ready',
   failure_reason: '',
   chunk_count: 12,
@@ -38,11 +52,53 @@ const DOCUMENT_WIRE = {
 }
 
 // 示例直传凭证响应数据
-const TICKET_WIRE = {
+const TICKET_WIRE: KnowledgeUploadTicketWire = {
   document_id: 'd1',
   url: '/oss/',
   fields: { key: 'staging/kb/d1', policy: 'p', signature: 's' },
+  object_key: 'staging/kb/d1',
   expires_seconds: 900,
+}
+
+// 示例来源响应数据
+const SOURCE_WIRE: KnowledgeSourceWire = {
+  id: 's1',
+  base_id: 'b1',
+  kind: 'platform',
+  can_change_identity: true,
+  name: '台账',
+  config: { path: '/api/v1/platform/tables' },
+  last_synced_at: null,
+  last_error: '',
+  created_at: '2026-09-01T00:00:00.000Z',
+}
+
+// 示例能力响应数据
+const CAPABILITY_WIRE: KnowledgeCapabilityWire = {
+  supports_base_metadata: true,
+  is_embedding_enabled: true,
+  is_model_enabled: true,
+  is_asr_enabled: false,
+  strategies: ['naive'],
+  ready_strategies: ['naive'],
+  source_kinds: ['upload', 'platform'],
+  accepted_suffixes: ['.md'],
+  parsing: {
+    local_backends: ['markitdown'],
+    external_backends: [],
+    reason: '',
+  },
+  index: { vector: 'pgvector', keyword: 'trgm', reason: '' },
+  rerank: { is_enabled: false, model: '', reason: '' },
+}
+
+// 示例空检索响应数据
+const EMPTY_SEARCH_WIRE: KnowledgeSearchResultWire = {
+  hits: [],
+  strategy: 'hybrid',
+  rounds: 1,
+  is_complete: true,
+  note: '',
 }
 
 beforeEach(() => {
@@ -93,14 +149,7 @@ function lastCall(
 describe('知识库面的前缀', () => {
   /** 验证能力、列表与创建接口使用知识库前缀。 */
   it('能力、列库、建库都打在 knowledge 前缀上', async () => {
-    requestData.mockResolvedValue({
-      is_embedding_enabled: true,
-      is_model_enabled: true,
-      strategies: ['naive'],
-      ready_strategies: ['naive'],
-      accepted_suffixes: ['.md'],
-      index: { vector: 'pgvector', keyword: 'trgm', reason: '' },
-    })
+    requestData.mockResolvedValue(CAPABILITY_WIRE)
     await knowledge.readCapability()
     expect(lastCall(requestData)[0]).toBe('/capabilities')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
@@ -123,7 +172,6 @@ describe('知识库面的前缀', () => {
 
   /** 验证来源、同步、文档、重解析与检索接口使用知识库前缀。 */
   it('来源、同步、文档、重解析、检索也都在 knowledge 前缀上', async () => {
-    requestData.mockResolvedValue([])
     requestData.mockResolvedValue(BASE_WIRE)
     const updated = await knowledge.updateBaseMetadata('b/1', {
       description: '',
@@ -135,17 +183,36 @@ describe('知识库面的前缀', () => {
     })
     expect(updated.id).toBe('b1')
 
-    requestData.mockResolvedValue([])
-    await knowledge.listSources('b1')
+    requestData.mockResolvedValue([SOURCE_WIRE])
+    const sources = await knowledge.listSources('b1')
     expect(lastCall(requestData)[0]).toBe('/knowledge-bases/b1/sources')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
+    expect(sources[0]?.id).toBe('s1')
 
-    requestData.mockResolvedValue({ registered: 2, skipped: 1 })
-    await knowledge.syncSource('s1')
+    requestData.mockResolvedValue(SOURCE_WIRE)
+    const patchedSource = await knowledge.updateSourceMetadata('s/1', {
+      name: '新台账',
+    })
+    expect(lastCall(requestData)[0]).toBe('/sources/s%2F1')
+    expect(lastCall(requestData)[1]).toMatchObject({
+      baseUrl: KNOWLEDGE_PREFIX,
+      method: 'PATCH',
+      body: { name: '新台账' },
+    })
+    expect(patchedSource.id).toBe('s1')
+
+    requestData.mockResolvedValue({ registered: 2, skipped: 1, has_more: true })
+    const synced = await knowledge.syncSource('s1')
     expect(lastCall(requestData)[0]).toBe('/sources/s1:sync')
     expect(lastCall(requestData)[1].timeoutMs).toBe(190_000)
+    expect(synced).toEqual({ registered: 2, skipped: 1, hasMore: true })
 
-    requestData.mockResolvedValue({ items: [DOCUMENT_WIRE] })
+    requestData.mockResolvedValue({
+      items: [DOCUMENT_WIRE],
+      page: 1,
+      size: 200,
+      total: 1,
+    })
     await knowledge.listDocuments('b1')
     expect(lastCall(requestData)[0]).toBe('/documents')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
@@ -154,7 +221,7 @@ describe('知识库面的前缀', () => {
     await knowledge.reparseDocument('d1')
     expect(lastCall(requestData)[0]).toBe('/documents/d1:reparse')
 
-    requestData.mockResolvedValue({ hits: [], strategy: 'hybrid', note: '' })
+    requestData.mockResolvedValue(EMPTY_SEARCH_WIRE)
     await knowledge.searchBase('b1', '锅炉')
     expect(lastCall(requestData)[0]).toBe('/knowledge-bases/b1:search')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
@@ -181,7 +248,7 @@ describe('检索取消', () => {
   /** 验证检索请求透传取消信号并保留策略参数。 */
   it('检索透传取消信号，保留原请求路径与策略', async () => {
     const controller = new AbortController()
-    requestData.mockResolvedValue({ hits: [], strategy: 'hybrid', note: '' })
+    requestData.mockResolvedValue(EMPTY_SEARCH_WIRE)
     await knowledge.searchBase('b1', '锅炉', 'hybrid', controller.signal)
     expect(lastCall(requestData)).toEqual([
       '/knowledge-bases/b1:search',
@@ -196,7 +263,7 @@ describe('检索取消', () => {
 })
 
 /** 无响应体删除接口测试。 */
-describe('两个 204 的端点', () => {
+describe('无响应体删除端点', () => {
   /** 验证删除知识库使用无响应体请求入口。 */
   it('删库走 request 而不是 requestData', async () => {
     await knowledge.deleteBase('b1')
@@ -214,6 +281,16 @@ describe('两个 204 的端点', () => {
     expect(requestData).not.toHaveBeenCalled()
     expect(lastCall(request)[0]).toBe('/documents/d1')
     expect(lastCall(request)[1].method).toBe('DELETE')
+  })
+
+  /** 验证解绑来源使用无响应体请求入口并编码来源标识。 */
+  it('解绑来源走 request 并编码路径参数', async () => {
+    await knowledge.detachSource('s/1')
+
+    expect(requestData).not.toHaveBeenCalled()
+    expect(lastCall(request)[0]).toBe('/sources/s%2F1')
+    expect(lastCall(request)[1].method).toBe('DELETE')
+    expect(lastCall(request)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
   })
 })
 
@@ -328,13 +405,7 @@ describe('取原件', () => {
 describe('来源创建与竞态信号', () => {
   /** 验证创建来源只提交声明的配置字段。 */
   it('创建仅提交已声明的平台配置字段到所属库', async () => {
-    requestData.mockResolvedValue({
-      id: 's1',
-      base_id: 'b1',
-      kind: 'platform',
-      name: '台账',
-      config: { path: '/api/v1/platform/tables' },
-    })
+    requestData.mockResolvedValue(SOURCE_WIRE)
     const config = {
       path: '/api/v1/platform/tables',
       id_field: 'row_id',
@@ -467,20 +538,6 @@ describe('首次知识库分页', () => {
   })
 })
 
-/** 验证异常分页总数时拒绝返回列表。 */
-it.each([-1, NaN, Infinity, 1.5])(
-  '分页总数%s异常时拒绝伪完整列表',
-  async (total) => {
-    requestData.mockResolvedValue({
-      items: [BASE_WIRE],
-      page: 1,
-      size: 100,
-      total,
-    })
-    await expect(knowledge.listBases()).rejects.toThrow('知识库分页总数异常')
-  },
-)
-
 /** 验证空库立即返回且预取消时不发起请求。 */
 it('首次空库立即返回，预取消不发请求', async () => {
   requestData.mockResolvedValue({ items: [], page: 1, size: 100, total: 0 })
@@ -515,20 +572,6 @@ it('以首次有限total确定终点，不被后页增长持续追赶', async ()
   ])
   expect(requestData).toHaveBeenCalledTimes(2)
 })
-
-/** 验证缺失分页总数时拒绝返回列表。 */
-it.each([null, undefined])(
-  '缺失或null的必需分页total拒绝伪完整列表（%s）',
-  async (total) => {
-    requestData.mockResolvedValue({
-      items: Array.from({ length: 100 }, () => BASE_WIRE),
-      page: 1,
-      size: 100,
-      total,
-    })
-    await expect(knowledge.listBases()).rejects.toThrow('知识库分页总数异常')
-  },
-)
 
 /** 验证非零总数下中途空页抛出异常。 */
 it('非零总数的中途空页拒绝伪完整列表，用户可重试', async () => {

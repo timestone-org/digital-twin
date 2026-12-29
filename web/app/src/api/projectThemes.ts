@@ -7,8 +7,6 @@ import type { ProjectThemeWire } from './projectThemesWire'
 import { toProjectTheme } from './projectThemesWire'
 import { newIdempotencyKey } from './idempotency'
 
-export const THEME_NOT_FOUND_CODE = 41019 // 主题不存在的业务错误码
-
 /** 创建项目自定义主题的输入参数。 */
 export interface ProjectThemeCreateInput {
   name: string
@@ -64,13 +62,11 @@ export async function createProjectTheme(
  * @param projectId 项目 id
  * @param themeId 主题 id
  * @param patch 要改的字段
- * @param key 幂等键
  */
 export async function updateProjectTheme(
   projectId: string,
   themeId: string,
   patch: ProjectThemePatchInput,
-  key: string = newIdempotencyKey(),
 ): Promise<ProjectThemePayload> {
   const body: Record<string, unknown> = {}
   if (patch.name !== undefined) body.name = patch.name
@@ -78,7 +74,7 @@ export async function updateProjectTheme(
   if (patch.tokens !== undefined) body.tokens = patch.tokens
   const wire = await requestData<ProjectThemeWire>(
     `/dashboard-projects/${projectId}/themes/${themeId}`,
-    onPlatform({ method: 'PATCH', body, headers: idempotent(key) }),
+    onPlatform({ method: 'PATCH', body }),
   )
   return toProjectTheme(wire)
 }

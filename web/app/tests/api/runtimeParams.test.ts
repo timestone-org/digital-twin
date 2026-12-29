@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
 import * as runtimeParams from '@/api/runtimeParams'
-import { toRuntimeParamItem } from '@/api/runtimeParamsWire'
+import {
+  toRuntimeParamItem,
+  type RuntimeParamItemWire,
+} from '@/api/runtimeParamsWire'
 
 const PLATFORM_PREFIX = '/api/v1/platform' // 平台服务接口前缀
 
 // 测试用运行参数线形样本
-const ITEM_WIRE = {
+const ITEM_WIRE: RuntimeParamItemWire = {
   section: 'dashboard',
   key: 'publish_window_ms',
   env_name: 'PLATFORM_PUBLISH_WINDOW_MS',
@@ -57,11 +60,19 @@ describe('线形映射', () => {
     expect(toRuntimeParamItem(ITEM_WIRE)).toHaveProperty('updatedByName', null)
   })
 
-  /** 验证提供账号显示名时与用户标识分别保留。 */
-  it('服务端提供账号名时保持 ID 与显示名独立', () => {
+  /** 验证提供账号显示名与危险方向时正确映射。 */
+  it('服务端提供账号名与危险方向时保持 ID、显示名与危险方向独立', () => {
     expect(
-      toRuntimeParamItem({ ...ITEM_WIRE, updated_by_name: 'operator' }),
-    ).toMatchObject({ updatedBy: 'admin', updatedByName: 'operator' })
+      toRuntimeParamItem({
+        ...ITEM_WIRE,
+        danger: 'off',
+        updated_by_name: 'operator',
+      }),
+    ).toMatchObject({
+      danger: 'off',
+      updatedBy: 'admin',
+      updatedByName: 'operator',
+    })
   })
 
   /** 验证线形字段正确转换为小驼峰结构。 */
@@ -220,14 +231,6 @@ describe('OPC UA 推送参数走 opcua 服务前缀', () => {
     expect(resetPath).toBe('/runtime-params/opcua:reset')
     expect(resetOptions.baseUrl).toBe('/api/v1/opcua')
     expect(resetOptions.method).toBe('POST')
-  })
-})
-
-/** 运行参数错误码常量测试。 */
-describe('错误码', () => {
-  /** 验证未知参数键错误码取值。 */
-  it('提交了目录里没有的键有自己的码，按码分支不按文案', () => {
-    expect(runtimeParams.RUNTIME_PARAM_UNKNOWN_CODE).toBe(41020)
   })
 })
 
