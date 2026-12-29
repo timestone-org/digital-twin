@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@dt/contracts": "workspace:*",
-    "@dt/datasources": "workspace:*",
     "@dt/modules": "workspace:*",
     "@dt/runtime": "workspace:*",
     "@dt/three-core": "workspace:*",

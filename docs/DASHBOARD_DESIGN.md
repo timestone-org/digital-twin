@@ -457,10 +457,12 @@ interface ModuleComponentProps {
 结论仍是那句：**加一种数据来源本就比加一个模块容易，而这个不对称没有道理。**
 本仓把模块侧拉齐到取数侧的开放度，而不是把取数侧的类型安全丢掉。
 
-⚠ 现状比上面窄：生产代码里**只有实时订阅**从注册表取 provider（`usePointSamples`）。
-时序槽（归档、台账）走 `RuntimeDataSource.readSeries`，静态与计算值由绑定求值直接算，
-都不经注册表。故新注册一个历史类 provider 不会被调用，也不报错——加时序来源要接的是
-`readSeries` 那条路径。
+⚠ 现状已进一步收口，不再保留运行期 provider 注册表：实时订阅由应用壳 `web/app/src/runtime/pointStream.ts`
+装配并交给 `usePointSamples` 消费，同步槽（实时快照、常量、派生、台账标量）由
+`web/app/src/runtime/bindingReader.ts` 按闭合联合 `BindingSourceKind` 穷尽分发，
+时序槽（归档、台账）经 `RuntimeDataSource.readSeries` 走 `web/app/src/runtime/seriesReader.ts`。
+新增绑定来源时扩展 `BindingSourceKind` 并同步补齐 `bindingReader` / `seriesReader`，
+TypeScript 穷尽检查会在编译期拦住遗漏分支，渲染层依然对来源种类无感知。
 
 ### 5.6 状态由谁交代：整格浮层，还是模块自己
 
@@ -596,13 +598,14 @@ publisher 在下一拍补发全量；本地已有视图的监听保持。首个�
 
 包间允许的依赖见[前端分层](agents/project-structure-typescript.md#2-包的分层与依赖方向)。`@dt/twin-config` 与 `@dt/three-core` 负责 3D 配置和渲染，`@dt/twin2d` 提供 2D 文档与渲染能力，`@dt/modules` 提供模块清单和渲染组件，`@dt/runtime` 负责运行态装配。
 
-⚠ **`@dt/runtime` 不许依赖 `@dt/datasources`**（依赖表里没有这条边）。
-provider 由应用壳注入，接口类型定在 `@dt/contracts`（L0）。
-这不是绕路——它正是让 runtime 能在测试里跑假 provider、
-让"新增一种取数方式"不必碰渲染层的那条缝。
+⚠ **`@dt/runtime` 不直接依赖应用壳或具体传输层**：运行态通过 `provideRuntimeData` 接收
+`RuntimeDataSource` 注入，读数与批量序列契约类型定义在 `@dt/contracts`（L0）。
+这不是绕路——它让 `@dt/runtime` 能在单测里直接注入假数据源，
+也让取数方式演进不必侵入渲染层。
 
-WS 客户端留在应用壳（它要读 auth store），`@dt/datasources` 的 provider
-接收一个 `subscribe` 函数作为入参，不自己建连接。
+WS 客户端与各类来源适配器留在应用壳 `web/app/src/runtime/`
+（`pointStream` 封装实时点位订阅与快照合并、`bindingReader` 统一同步槽与派生求值、
+`seriesReader` 统一批量时序读取），由页面或引导层注入 `@dt/runtime`。
 
 ---
 

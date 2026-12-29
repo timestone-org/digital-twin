@@ -725,7 +725,7 @@ bindings: [{
 
 `source-card` 与 `vessel-card` 两套预设摆得出观感，摆不出参考仓那三条算式。**它们落在绑定层，
 不落在模块层**：`BINDING_SOURCE_KINDS` 的 `computed` 一档就是「同一节点内其它槽的运算」，
-七个算子在 `packages/datasources/src/computed/provider.ts` 的 `REDUCERS` 里，
+七个算子在 `web/app/src/runtime/slotResolvers.ts` 的 `REDUCERS` 里，
 而 `packages/runtime/src/moduleValues.ts` 的 `resolveDerived` 按依赖拓扑求解、**派生可以引用派生**
 （`packages/runtime/tests/moduleValues.test.ts` 有「派生引用派生时按依赖迭代求解」那条用例）。
 

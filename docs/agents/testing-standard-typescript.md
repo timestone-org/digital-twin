@@ -154,7 +154,7 @@ E2E 另有 `web/e2e/`（Playwright，不进 vitest）。
 ### 5.2 mock 约定（全仓一套，不要另起）
 
 - **ECharts** 在内部装配点 `shared/chart/echarts` 上 mock，`init` 返回 spy。不要去 mock `echarts` 包本身。
-- **store** 用**真 pinia**，通过 `@dt/datasources` 的 `registerProvider` / `__resetProviders` 注入假 provider。不要 mock 整个 store。
+- **store** 用**真 pinia**，运行态依赖通过 `provideRuntimeData` 或显式端口参数注入假实现，接口层按需打桩。不要 mock 整个 store。
 - **DtModal** 用 `stubs: { teleport: true }`。
 - 每个测试文件头按 [`comment-style-typescript.md`](comment-style-typescript.md) 的规格，一到三行**锁定这个文件在守什么契约**。
 
@@ -198,7 +198,7 @@ E2E 另有 `web/e2e/`（Playwright，不进 vitest）。
 - **随机**：`Math.random` 注入或 `vi.spyOn` 固定。
 - **动画/过渡**：不用真实等待，推进假时钟。
 - **网络**：测试进程**不允许发起任何真实请求**。CI 中主动阻断，让越界的测试直接失败而不是偶发超时。
-- **测试间隔离**：`afterEach` 中 `vi.restoreAllMocks()`、重置 pinia、`__resetProviders()`。测试必须能任意乱序执行。
+- **测试间隔离**：`afterEach` 中 `vi.restoreAllMocks()`、重置 pinia（以及测试涉及的模块级运行态缓存/重置钩子）。测试必须能任意乱序执行。
 - **零容忍 flaky**：偶发失败按 **P1** 处理，当天定位；修不了就删掉或 `it.fails` 挂 issue，不允许留在主干靠重跑通过。**CI 不配置自动重试。**
 
 ## 7. 面向公网的必测项

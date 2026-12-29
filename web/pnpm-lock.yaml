@@ -106,9 +106,6 @@ importers:
       '@dt/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
-      '@dt/datasources':
-        specifier: workspace:*
-        version: link:../packages/datasources
       '@dt/modules':
         specifier: workspace:*
         version: link:../packages/modules
@@ -209,12 +206,6 @@ importers:
       vue:
         specifier: ^3.5.13
         version: 3.5.42(typescript@5.7.3)
-
-  packages/datasources:
-    dependencies:
-      '@dt/contracts':
-        specifier: workspace:*
-        version: link:../contracts
 
   packages/modules:
     dependencies:

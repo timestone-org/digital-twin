@@ -23,7 +23,6 @@ web/
 │   ├── contracts/          ← 类型与常量契约（零依赖）
 │   ├── tokens/             ← 设计令牌（零依赖）
 │   ├── twin-config/        ← 孪生场景配置
-│   ├── datasources/        ← 数据源与 provider 注册
 │   ├── ui/                 ← 基础组件库
 │   ├── three-core/         ← 3D 渲染内核
 │   ├── twin2d/             ← 2D 孪生文档契约与渲染件
@@ -39,7 +38,7 @@ web/
 
 ```
 L0  契约与基础定义    contracts  tokens
-L1  基础能力          twin-config  datasources  ui
+L1  基础能力          twin-config  ui
 L2  领域能力          three-core  twin2d  modules
 L3  运行态            runtime
 应用壳                app
@@ -50,7 +49,6 @@ L3  运行态            runtime
 | `@dt/contracts` | —— |
 | `@dt/tokens` | —— |
 | `@dt/twin-config` | contracts |
-| `@dt/datasources` | contracts |
 | `@dt/ui` | contracts, tokens |
 | `@dt/three-core` | contracts, tokens, twin-config, ui |
 | `@dt/twin2d` | contracts, ui |

@@ -491,9 +491,6 @@ export {
   remapComputeBindings,
 } from './binding'
 export type {
-  DataSourceProvider,
-  HistoryQuery,
-  HistoryResult,
   PointErrorSample,
   PointQuality,
   PointReadingSample,
