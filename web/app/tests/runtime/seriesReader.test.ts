@@ -1,17 +1,15 @@
-/** @fileoverview 时序槽取数的来源分派与台账单条查询契约测试。 */
+/** @fileoverview 时序槽取数的来源分派与同微任务合并去重契约测试。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BindingDetail, SeriesOutcome } from '@dt/contracts'
 
 import type { SeriesFetchOutcome } from '@/api/pointSeries'
-import { isDataSourceError } from '@/runtime/dataSourceError'
 
 vi.mock('@/api/pointSeries', () => ({ readPointSeries: vi.fn() }))
 vi.mock('@/api/datasetSeries', () => ({ readDatasetSeries: vi.fn() }))
 
 const { readPointSeries } = await import('@/api/pointSeries')
 const { readDatasetSeries } = await import('@/api/datasetSeries')
-const { fetchDatasetSeries, readDashboardSeries } =
-  await import('@/runtime/seriesReader')
+const { readDashboardSeries } = await import('@/runtime/seriesReader')
 
 // 点位归档取数说明
 const ARCHIVE: BindingDetail = {
@@ -168,61 +166,6 @@ describe('来源分派', () => {
     expect(found.size).toBe(0)
     expect(readPointSeries).not.toHaveBeenCalled()
     expect(readDatasetSeries).not.toHaveBeenCalled()
-  })
-})
-
-/** 验证台账单条时序查询适配器的结果映射与错误处理。 */
-describe('台账 provider 的单条口', () => {
-  /** 验证单条查询转换为批量调用并正确映射返回数据。 */
-  it('折成一批一条，取到了就翻成历史读侧的结果', async () => {
-    vi.mocked(readDatasetSeries).mockResolvedValue(
-      table([['one', ok([{ t: 3, v: 4 }], true)]]),
-    )
-
-    const found = await fetchDatasetSeries({
-      nodeKey: 'ds:能耗:电量',
-      range: { lastWindow: '1d' },
-    })
-
-    expect(vi.mocked(readDatasetSeries).mock.calls[0]?.[0]).toEqual([
-      {
-        fieldKey: 'one',
-        detail: { datasetKey: 'ds:能耗:电量', range: { lastWindow: '1d' } },
-      },
-    ])
-    expect(found).toEqual({
-      points: [{ t: 3, v: 4 }],
-      isTruncated: true,
-      isStale: false,
-    })
-  })
-
-  /** 验证查询失败时抛出包含原始错误原因的数据源异常。 */
-  it('取不到就抛，且把原因原样带上', async () => {
-    vi.mocked(readDatasetSeries).mockResolvedValue(
-      table([['one', { state: 'error', message: '找不到台账编码 能耗' }]]),
-    )
-
-    const failure = await fetchDatasetSeries({
-      nodeKey: 'ds:能耗:电量',
-      range: {},
-    }).catch((caught: unknown) => caught)
-
-    expect(isDataSourceError(failure)).toBe(true)
-    expect(String(failure)).toContain('找不到台账编码 能耗')
-  })
-
-  /** 验证批量响应缺失目标条目时抛出数据源异常。 */
-  it('这一批压根没回这一条也算取不到', async () => {
-    vi.mocked(readDatasetSeries).mockResolvedValue(EMPTY)
-
-    const failure = await fetchDatasetSeries({
-      nodeKey: 'ds:能耗:电量',
-      range: {},
-    }).catch((caught: unknown) => caught)
-
-    expect(isDataSourceError(failure)).toBe(true)
-    expect(String(failure)).toContain('未返回该项数据')
   })
 })
 

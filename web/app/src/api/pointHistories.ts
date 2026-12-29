@@ -1,20 +1,11 @@
-/** @fileoverview 点位历史数据查询接口，支持逐条原始历史读数、最新归档与多点位分桶聚合。 */
-import type {
-  CollectHistoryAggregate,
-  CursorPage,
-  HistoryPoint,
-  HistoryQuery,
-  HistoryResult,
-  HistoryTimeRange,
-} from '@dt/contracts'
+/** @fileoverview 点位历史数据查询接口，支持最新归档查询、时间窗口解析与多点位分桶聚合。 */
+import type { CollectHistoryAggregate, HistoryTimeRange } from '@dt/contracts'
 
 import { DataSourceError } from '@/runtime/dataSourceError'
 import { calendarDayStart } from '@/utils/calendarDay'
 import { request, requestData } from './client'
 import { onPlatform } from './helpers'
 
-const PAGE_LIMIT = 200 // 单次分页查询的条数上限
-const DEFAULT_MAX_POINTS = 1000 // 未指定上限时的默认最多点数
 const DEFAULT_WINDOW_MS = 60 * 60 * 1000 // 未指定时间范围时的默认回溯窗口（毫秒）
 
 /** 单条历史读数的线上数据结构。 */
@@ -102,49 +93,6 @@ export function resolveWindow(
       ? calendarDayStart(toMs, timezone)
       : toMs - requiredWindowMs(range.lastWindow))
   return { fromMs: Math.min(fromMs, toMs), toMs }
-}
-
-/**
- * 分页拉取单个点位在指定窗口内的原始历史读数，点数触顶时如实标记截断状态。
- * @param query 点位标识与时间范围查询条件
- * @param nowMs 当前时刻毫秒时间戳
- */
-export async function fetchPointHistory(
-  query: HistoryQuery,
-  nowMs = Date.now(),
-): Promise<HistoryResult> {
-  const { fromMs, toMs } = resolveWindow(query.range, nowMs)
-  const maxPoints = query.range.limit ?? DEFAULT_MAX_POINTS
-  const points: HistoryPoint[] = []
-  let after: string | undefined
-  let hasMore = true
-
-  while (hasMore && points.length < maxPoints) {
-    const page = await requestData<CursorPage<HistoryPointWire>>(
-      '/point-histories',
-      onPlatform({
-        query: {
-          node_keys: query.nodeKey,
-          range_start: new Date(fromMs).toISOString(),
-          range_end: new Date(toMs).toISOString(),
-          limit: Math.min(PAGE_LIMIT, maxPoints - points.length),
-          after,
-        },
-      }),
-    )
-    for (const item of page.items) {
-      points.push({ t: Date.parse(item.ts), v: item.value })
-    }
-    hasMore = page.has_more
-    after = page.next ?? undefined
-    if (after === undefined) break
-  }
-
-  return {
-    points,
-    isTruncated: hasMore && points.length >= maxPoints,
-    isStale: false,
-  }
 }
 
 /** 点位分桶聚合查询参数。 */

@@ -1,10 +1,8 @@
-/** @fileoverview 分派并微批合并大屏时序槽的历史读取，提供单条台账序列读取入口。 */
+/** @fileoverview 分派并微批合并大屏时序槽的历史读取。 */
 import type {
   ArchiveBindingDetail,
   BindingDetail,
   DatasetBindingDetail,
-  HistoryQuery,
-  HistoryResult,
   SeriesOutcome,
   SeriesRequest,
 } from '@dt/contracts'
@@ -14,10 +12,8 @@ import {
   type DatasetSeriesRequest,
 } from '@/api/datasetSeries'
 import { readPointSeries, type PointSeriesRequest } from '@/api/pointSeries'
-import { DataSourceError } from '@/runtime/dataSourceError'
 
 const UNKNOWN_DETAIL = '无法确定数据来源，请检查点位历史或台账列配置。' // 无法识别取数来源时的错误提示
-const ONE_SLOT = 'one' // 单条读取请求使用的占位槽键
 const SCOPE_SEP = '\u0001' // 微批归并键分隔符
 const NONE: ReadonlyMap<string, SeriesOutcome> = new Map() // 空查询结果复用映射
 
@@ -200,31 +196,4 @@ export function readDashboardSeries(
       queueMicrotask(flushPending)
     }
   })
-}
-
-/**
- * 按单条查询条件读取台账列历史序列，失败时抛出数据源错误。
- * @param query 台账列标识与时间范围查询条件
- */
-export async function fetchDatasetSeries(
-  query: HistoryQuery,
-): Promise<HistoryResult> {
-  const found = await readDatasetSeries([
-    {
-      fieldKey: ONE_SLOT,
-      detail: { datasetKey: query.nodeKey, range: query.range },
-    },
-  ])
-  const outcome = found.get(ONE_SLOT)
-  if (outcome === undefined || outcome.state === 'error') {
-    throw new DataSourceError(
-      'fetch-failed',
-      outcome?.message ?? '台账未返回该项数据',
-    )
-  }
-  return {
-    points: [...outcome.points],
-    isTruncated: outcome.isTruncated,
-    isStale: outcome.isStale,
-  }
 }

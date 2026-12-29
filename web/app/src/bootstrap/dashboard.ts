@@ -1,18 +1,6 @@
-/** @fileoverview 大屏子系统启动装配，负责注册内置模块、配置素材地址解析、装配数据源与序列刷新节拍。 */
+/** @fileoverview 大屏子系统启动装配，负责注册内置模块、配置素材地址解析、装配序列取数源与刷新节拍。 */
 import type { BindingValueReader, RuntimeDataSource } from '@dt/runtime'
-import type {
-  HistoryQuery,
-  HistoryResult,
-  ModuleConnectionState,
-} from '@dt/contracts'
-import {
-  createComputedProvider,
-  createDatasetProvider,
-  createHistoryProvider,
-  createRealtimeProvider,
-  createStaticProvider,
-  registerProvider,
-} from '@dt/datasources'
+import type { ModuleConnectionState } from '@dt/contracts'
 import {
   configureAssetImages,
   configureReportHost,
@@ -44,15 +32,7 @@ import {
   createDatasetChangeSubscribe,
   type DatasetChannel,
 } from '@/runtime/datasetStream'
-import type { SubscribePoints } from '@/runtime/pointStream'
 import { readDashboardSeries } from '@/runtime/seriesReader'
-
-/** 应用壳注入大屏子系统的数据源通信端口。 */
-export interface DashboardRuntimePorts {
-  subscribe?: SubscribePoints // 可选的点位实时推送订阅函数
-  fetchHistory?: (query: HistoryQuery) => Promise<HistoryResult> // 可选的历史序列读取函数
-  fetchDatasetSeries?: (query: HistoryQuery) => Promise<HistoryResult> // 可选的台账序列读取函数
-}
 
 let modulesInstalled = false
 
@@ -92,31 +72,6 @@ function installTwin2dAssets(): void {
     resolveIcon: (ref) => assetUrl(ASSET_BASE_URL, 'icon', ref),
     resolveImage: (ref) => assetUrl(ASSET_BASE_URL, 'image', ref),
   })
-}
-
-/**
- * 注册大屏运行时所需的各类数据源提供方，每次打开新大屏时需重新装配。
- * @param ports 应用壳注入的订阅、历史与台账读取函数
- */
-export function installDashboardDataSources(
-  ports: DashboardRuntimePorts,
-): void {
-  const { subscribe } = ports
-  if (subscribe !== undefined) {
-    registerProvider(createRealtimeProvider({ subscribe }))
-  }
-  registerProvider(createStaticProvider())
-  registerProvider(createComputedProvider())
-  if (ports.fetchHistory !== undefined) {
-    registerProvider(
-      createHistoryProvider({ fetchHistory: ports.fetchHistory }),
-    )
-  }
-  if (ports.fetchDatasetSeries !== undefined) {
-    registerProvider(
-      createDatasetProvider({ fetchSeries: ports.fetchDatasetSeries }),
-    )
-  }
 }
 
 const SERIES_REFRESH_MS = 60_000 // 大屏序列定时刷新周期（毫秒）

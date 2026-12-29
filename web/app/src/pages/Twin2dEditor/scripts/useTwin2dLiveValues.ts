@@ -6,7 +6,6 @@ import type { BindingValueReader } from '@dt/runtime'
 import { computed } from 'vue'
 import type { ComputedRef } from 'vue'
 
-import { installDashboardDataSources } from '@/bootstrap/dashboard'
 import { usePointSamples } from '@/composables/usePointSamples'
 import { useDatasetLatestValues } from '@/composables/useDatasetLatestValues'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
@@ -88,9 +87,6 @@ export function useTwin2dLiveValues(
   }
   const subscribe = createPointSubscribe(channel, currentTopic)
   const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
-  installDashboardDataSources({
-    subscribe,
-  })
 
   const keys = computed(() => boundPointKeysOf(bindings()))
   const samples = usePointSamples(
