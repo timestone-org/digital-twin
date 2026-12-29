@@ -1,8 +1,6 @@
 /** @fileoverview 向独立工作流助手请求一份可审阅草稿。 */
 import type {
-  ModelingGraphEdge,
   WorkflowProposalDraft,
-  WorkflowProposalNode,
   WorkflowProposalRequest,
   WorkflowProposalResponse,
   WorkflowRunEvidence,
@@ -21,55 +19,11 @@ export type WorkflowProposalPhase =
   'reading_context' | 'waiting_for_model' | 'validating'
 
 /**
- * 判断值是否为非数组普通对象。
- * @param value 待判断值
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/**
- * 校验值是否为有效的工作流建议节点结构。
+ * 判断完成事件中的候选图载荷是否为可空对象。
  * @param value 待校验值
  */
-function isNode(value: unknown): value is WorkflowProposalNode {
-  return (
-    isRecord(value) &&
-    typeof value['id'] === 'string' &&
-    typeof value['operator'] === 'string' &&
-    typeof value['alias'] === 'string' &&
-    isRecord(value['config'])
-  )
-}
-
-/**
- * 校验值是否为有效的建模图连线结构。
- * @param value 待校验值
- */
-function isEdge(value: unknown): value is ModelingGraphEdge {
-  return (
-    isRecord(value) &&
-    ['id', 'from_node', 'from_port', 'to_node', 'to_port'].every(
-      (key) => typeof value[key] === 'string',
-    )
-  )
-}
-
-/**
- * 校验值是否为有效的工作流建议草稿结构。
- * @param value 待校验值
- */
-function isProposal(value: unknown): value is WorkflowProposalDraft {
-  return (
-    isRecord(value) &&
-    typeof value['summary'] === 'string' &&
-    Array.isArray(value['checks']) &&
-    value['checks'].every((check: unknown) => typeof check === 'string') &&
-    Array.isArray(value['nodes']) &&
-    value['nodes'].every(isNode) &&
-    Array.isArray(value['edges']) &&
-    value['edges'].every(isEdge)
-  )
+function isProposalSlot(value: unknown): value is WorkflowProposalDraft | null {
+  return value === null || (typeof value === 'object' && !Array.isArray(value))
 }
 
 /**
@@ -78,10 +32,7 @@ function isProposal(value: unknown): value is WorkflowProposalDraft {
  */
 function readResult(data: Record<string, unknown>): WorkflowProposalResponse {
   const { reply, proposal } = data
-  if (
-    typeof reply !== 'string' ||
-    (proposal !== null && !isProposal(proposal))
-  ) {
+  if (typeof reply !== 'string' || !isProposalSlot(proposal)) {
     throw new TransportError(200, '工作流助手返回的建议格式异常')
   }
   return { reply, proposal }

@@ -207,6 +207,35 @@ describe('最新值的业务口径', () => {
     expect(result.get('broken')?.slot.state).toBe('error')
     expect(requestMock).toHaveBeenCalledTimes(1)
   })
+
+  /** 验证全部身份均非法时不发网络请求并逐条报错。 */
+  it('全部绑定键均非法时不发起网络请求', async () => {
+    const result = await readDatasetLatest(
+      ['broken', 'ds:only'],
+      controller.signal,
+    )
+    expect(result.get('broken')?.slot).toEqual({
+      state: 'error',
+      message: '台账列身份必须是 ds:台账编码:列标识',
+    })
+    expect(result.get('ds:only')?.slot.state).toBe('error')
+    expect(requestMock).not.toHaveBeenCalled()
+  })
+
+  /** 验证最新行时间戳无法解析时返回格式错误。 */
+  it('时间戳格式非法时返回明确错误', async () => {
+    requestMock.mockResolvedValueOnce({
+      items: [batchItem({ ts: 'not-a-timestamp', values: { heat: 1 } })],
+    })
+    const result = await readDatasetLatest(
+      ['ds:demo_heat_recovery:heat'],
+      controller.signal,
+    )
+    expect(result.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
+      state: 'error',
+      message: '台账最新行的时间格式不正确',
+    })
+  })
 })
 
 /** 验证读取失败时保留陈旧值的判定规则。 */

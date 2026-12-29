@@ -4,7 +4,6 @@ import type {
   ModelingConfigurationDetail,
   ModelingInstance,
   ModelingInstanceConfigureInput,
-  ModelingInstanceCreateInput,
   ModelingInstanceDeployInput,
   ModelingRun,
   ModelingTemplate,
@@ -112,29 +111,6 @@ export const listBuiltinTemplates = (
 export const publishTemplate = (body: ModelingTemplateCreateInput) =>
   write<ModelingTemplate>('/modeling-templates', body)
 /**
- * 获取指定模板的配置详情。
- * @param id 模板标识
- * @param signal 请求中止信号
- */
-export const getTemplateConfiguration = (id: string, signal?: AbortSignal) =>
-  read<ModelingConfigurationDetail>(
-    `/modeling-templates/${id}/configuration`,
-    signal,
-    undefined,
-    MODELING_CANVAS_HEADERS,
-  )
-/**
- * 切换指定模板的启用状态。
- * @param id 模板标识
- * @param isEnabled 是否启用
- */
-export const setTemplateEnabled = (id: string, isEnabled: boolean) =>
-  write<ModelingTemplate>(
-    `/modeling-templates/${id}`,
-    { is_enabled: isEnabled },
-    'PATCH',
-  )
-/**
  * 删除指定建模模板。
  * @param id 模板标识
  * @param signal 请求中止信号
@@ -156,12 +132,6 @@ export async function deleteTemplate(
  */
 export const listInstances = (query: InstanceQuery, signal?: AbortSignal) =>
   read<Page<ModelingInstance>>('/modeling-instances', signal, query)
-/**
- * 基于模板创建新实例。
- * @param body 实例创建参数
- */
-export const createInstance = (body: ModelingInstanceCreateInput) =>
-  write<ModelingInstance>('/modeling-instances', body)
 /**
  * 获取指定模板实例详情。
  * @param id 实例标识

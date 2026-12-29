@@ -166,13 +166,14 @@ function timeoutError(status: number): TransportError {
  * 校验响应体是否符合统一信封契约。
  * @param body 已解析的响应 JSON 对象
  */
-function isEnvelope(body: unknown): body is ApiEnvelope<unknown> {
-  if (typeof body !== 'object' || body === null) return false
-  const shape: Record<string, unknown> = { ...body }
+function isEnvelope<T>(body: unknown): body is ApiEnvelope<T> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return false
+  }
   return (
-    typeof shape.code === 'number' &&
-    typeof shape.message === 'string' &&
-    typeof shape.trace_id === 'string'
+    typeof Reflect.get(body, 'code') === 'number' &&
+    typeof Reflect.get(body, 'message') === 'string' &&
+    typeof Reflect.get(body, 'trace_id') === 'string'
   )
 }
 
@@ -214,8 +215,8 @@ async function readEnvelope<T>(
     if (isTimeout(error)) throw timeoutError(response.status)
     throw malformedError(response.status)
   }
-  if (!isEnvelope(body)) throw malformedError(response.status)
-  return { ...body, data: body.data as T }
+  if (!isEnvelope<T>(body)) throw malformedError(response.status)
+  return body
 }
 
 /**

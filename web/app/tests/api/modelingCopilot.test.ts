@@ -108,20 +108,7 @@ it('从终态接收完整候选图及具名端口', async () => {
 it.each([
   { name: '候选图缺失', answer: { reply: result.reply } },
   { name: '缺少回复', answer: { proposal } },
-  {
-    name: '算子缺少配置',
-    answer: {
-      ...result,
-      proposal: { ...proposal, nodes: [{ id: 'input', operator: 'source' }] },
-    },
-  },
-  {
-    name: '连线缺少具名端口',
-    answer: {
-      ...result,
-      proposal: { ...proposal, edges: [{ id: 'input-to-split' }] },
-    },
-  },
+  { name: '候选图为数组', answer: { reply: result.reply, proposal: [] } },
 ])('拒收格式异常的终态（$name）', async ({ answer }) => {
   mockStream([`event: turn.done\ndata: ${JSON.stringify(answer)}\n\n`])
   await expect(

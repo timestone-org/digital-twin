@@ -172,12 +172,10 @@ export interface ProjectPatchInput {
  * 更新指定大屏项目配置。
  * @param projectId 项目标识
  * @param patch 待更新字段
- * @param key 幂等键
  */
 export async function updateProject(
   projectId: string,
   patch: ProjectPatchInput,
-  key: string = newIdempotencyKey(),
 ): Promise<ProjectSummary> {
   const body: Record<string, unknown> = {}
   if (patch.name !== undefined) body.name = patch.name
@@ -186,7 +184,7 @@ export async function updateProject(
   if (patch.brandJson !== undefined) body.brand_json = patch.brandJson
   const wire = await requestData<ProjectWire>(
     `/dashboard-projects/${projectId}`,
-    onPlatform({ method: 'PATCH', body, headers: idempotent(key) }),
+    onPlatform({ method: 'PATCH', body }),
   )
   return toProject(wire)
 }
@@ -267,12 +265,10 @@ export async function createDashboard(
  * 更新指定大屏属性与外观配置。
  * @param dashboardId 大屏标识
  * @param patch 待更新字段
- * @param key 幂等键
  */
 export async function updateDashboard(
   dashboardId: string,
   patch: DashboardPatchInput,
-  key: string = newIdempotencyKey(),
 ): Promise<DashboardPayload> {
   const body: Record<string, unknown> = {}
   if (patch.name !== undefined) body.name = patch.name
@@ -285,7 +281,7 @@ export async function updateDashboard(
     body.expected_version = patch.expectedVersion
   const wire = await requestData<DashboardWire>(
     `/dashboards/${dashboardId}`,
-    onPlatform({ method: 'PATCH', body, headers: idempotent(key) }),
+    onPlatform({ method: 'PATCH', body }),
   )
   return toDashboard(wire)
 }
@@ -305,19 +301,16 @@ export async function deleteDashboard(dashboardId: string): Promise<void> {
  * 整体替换指定大屏的节点树与绑定配置。
  * @param dashboardId 大屏标识
  * @param input 期望版本号与完整节点列表
- * @param key 幂等键
  */
 export async function replaceLayout(
   dashboardId: string,
   input: ReplaceLayoutInput,
-  key: string = newIdempotencyKey(),
 ): Promise<DashboardPayload> {
   const wire = await requestData<DashboardWire>(
     `/dashboards/${dashboardId}:replace-layout`,
     onPlatform({
       method: 'POST',
       body: { expected_version: input.expectedVersion, nodes: input.nodes },
-      headers: idempotent(key),
     }),
   )
   return toDashboard(wire)

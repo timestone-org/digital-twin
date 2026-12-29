@@ -1,7 +1,6 @@
 /** @fileoverview 模型服务的账号调用说明、启停与版本状态。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
-  ModelApiKey,
   ModelCallStat,
   ModelDeployment,
   ModelingVersionSummary,
@@ -13,7 +12,7 @@ import { DtInput, DtSelect, useConfirm, useToast } from '@dt/ui'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { BizError } from '@/api/client'
+import * as client from '@/api/client'
 import * as modeling from '@/api/modeling'
 import * as serving from '@/api/modelingServing'
 import ServicesPage from '@/pages/Modeling/Services/index.vue'
@@ -85,25 +84,6 @@ function deployment(over: Partial<ModelDeployment> = {}): ModelDeployment {
   }
 }
 
-/**
- * 构造模型 API 密钥测试夹具。
- * @param over 需要覆盖的密钥字段
- */
-function apiKey(over: Partial<ModelApiKey> = {}): ModelApiKey {
-  return {
-    id: 'k1',
-    deployment_id: 'd1',
-    name: 'MES 生产系统',
-    key_prefix: 'dtmk_abc123',
-    expires_at: null,
-    revoked_at: null,
-    last_used_at: null,
-    created_by_name: '张三',
-    created_at: STAMP,
-    ...over,
-  }
-}
-
 /** 构造模型版本摘要测试夹具。 */
 function version(): ModelingVersionSummary {
   return {
@@ -152,19 +132,16 @@ function signIn(permissions: string[]): void {
 /**
  * 为模型服务相关接口配置默认模拟返回值。
  * @param rows 部署列表数据
- * @param keys API 密钥列表数据
  * @param versions 模型版本摘要列表
  */
 function stub(
   rows: ModelDeployment[],
-  keys: ModelApiKey[] = [],
   versions: ModelingVersionSummary[] = [],
 ): void {
   vi.spyOn(modeling, 'listModelDeploymentsPage').mockResolvedValue(page(rows))
   vi.spyOn(modeling, 'getModelDeployment').mockResolvedValue(
     rows[0] ?? deployment(),
   )
-  vi.spyOn(modeling, 'listModelApiKeys').mockResolvedValue(keys)
   vi.spyOn(modeling, 'listModelCallStats').mockResolvedValue([])
   vi.spyOn(modeling, 'listModelingVersions').mockResolvedValue(page(versions))
   vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue({
@@ -236,8 +213,9 @@ describe('模型服务', () => {
 
   /** 验证调用说明采用用户 APIKey 且不获取或签发部署密钥。 */
   it('调用说明使用用户 APIKey，且不获取或签发部署密钥', async () => {
-    stub([deployment()], [apiKey()])
-    const createKey = vi.spyOn(modeling, 'createModelApiKey')
+    stub([deployment()])
+    const requestSpy = vi.spyOn(client, 'request')
+    const requestDataSpy = vi.spyOn(client, 'requestData')
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     open()
     await flushPromises()
@@ -263,15 +241,18 @@ describe('模型服务', () => {
             item.element.value === 'Authorization: Bearer <用户 APIKey>',
         ),
     ).toBe(true)
-    expect(modeling.listModelApiKeys).not.toHaveBeenCalled()
-    expect(createKey).not.toHaveBeenCalled()
+    expect(
+      [...requestSpy.mock.calls, ...requestDataSpy.mock.calls].some(([path]) =>
+        path.includes('/api-keys'),
+      ),
+    ).toBe(false)
     expect(document.body.textContent ?? '').not.toContain('铸一把')
     expect(document.body.textContent ?? '').not.toContain(PLAINTEXT)
   })
 
   /** 验证只读权限账号不显示新建服务入口。 */
   it('只读账号看不到开通与撤销的入口', async () => {
-    stub([deployment()], [apiKey()])
+    stub([deployment()])
     signIn([PERMISSION_CODES.modelingView])
 
     open()
@@ -313,7 +294,7 @@ describe('模型服务', () => {
 
   /** 验证编辑既有部署配置时可选择模型版本并查看配额说明。 */
   it('既有部署的配置仍可选择训练版本', async () => {
-    stub([deployment()], [], [version()])
+    stub([deployment()], [version()])
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     open()
     await flushPromises()
@@ -438,7 +419,7 @@ it('调用统计失败显示错误，关闭后中止请求', async () => {
 
 /** 验证部署服务支持修改配置、停用与删除操作。 */
 it('使用账号鉴权的服务仍可修改配置、启停并删除', async () => {
-  stub([deployment()], [], [version()])
+  stub([deployment()], [version()])
   signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
   const update = vi
     .spyOn(modeling, 'updateModelDeployment')
@@ -480,12 +461,12 @@ it.each([false, true])(
   async (accepted) => {
     const row = deployment({ revision: 7 })
     const target = { ...version(), id: 'v2', name: '新模型', version: 4 }
-    stub([row], [], [version(), target])
+    stub([row], [version(), target])
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const update = vi
       .spyOn(modeling, 'updateModelDeployment')
       .mockRejectedValueOnce(
-        new BizError(41435, '模型输入输出签名已改变', 409, 'test'),
+        new client.BizError(41435, '模型输入输出签名已改变', 409, 'test'),
       )
       .mockResolvedValue(row)
     const wrapper = open()
@@ -529,7 +510,7 @@ it.each([false, true])(
 /** 验证列表缺少修订号时补读详情并阻止无修订号的换版提交。 */
 it('缺少部署修订号时补读详情，只用可核验的修订换版', async () => {
   const old = deployment()
-  stub([old], [], [version()])
+  stub([old], [version()])
   signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
   const update = vi
     .spyOn(modeling, 'updateModelDeployment')
@@ -557,7 +538,7 @@ it('缺少部署修订号时补读详情，只用可核验的修订换版', asyn
 
 /** 验证卡片视图下可打开与关闭调用说明抽屉。 */
 it('固定发布入口仍可查看与关闭调用说明', async () => {
-  stub([deployment()], [], [version()])
+  stub([deployment()], [version()])
   signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
   open()
   await flushPromises()
@@ -615,7 +596,7 @@ it('调用说明展示部署返回的调用与签名地址', async () => {
 
 /** 验证刷新得到新部署版本时同步更新调用说明中的输入签名。 */
 it('刷新到新部署版本时同步调用说明与输入签名', async () => {
-  stub([deployment()], [], [version()])
+  stub([deployment()], [version()])
   signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
   vi.spyOn(modeling, 'updateModelDeployment').mockResolvedValue(deployment())
   let finish: ((rows: Page<ModelDeployment>) => void) | undefined

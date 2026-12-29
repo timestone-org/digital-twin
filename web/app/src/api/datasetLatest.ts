@@ -18,6 +18,12 @@ export interface DatasetLatestValue {
   canRetain?: boolean
 }
 
+/** 归属同一台账的绑定键与已解析列标识。 */
+interface WantedColumn {
+  key: string
+  columnKey: string
+}
+
 /** 按绑定键批量读取台账最新值的函数类型。 */
 export type DatasetLatestReader = (
   keys: readonly string[],
@@ -47,7 +53,7 @@ export async function readDatasetLatest(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, DatasetLatestValue>> {
   const found = new Map<string, DatasetLatestValue>()
-  const groups = new Map<string, string[]>()
+  const groups = new Map<string, WantedColumn[]>()
   for (const key of keys) {
     const parts = parseDatasetBindingKey(key)
     if (parts === null) {
@@ -55,7 +61,7 @@ export async function readDatasetLatest(
       continue
     }
     const group = groups.get(parts.code) ?? []
-    group.push(key)
+    group.push({ key, columnKey: parts.columnKey })
     groups.set(parts.code, group)
   }
   const codes = [...groups.keys()]
@@ -85,13 +91,13 @@ function chunkCodes(codes: readonly string[], size: number): string[][] {
 /**
  * 拉取一批台账的最新值并将各列结果写入目标映射。
  * @param codes 本批台账编码列表
- * @param groups 按台账编码分组的绑定键列表
+ * @param groups 按台账编码分组的绑定键与列标识列表
  * @param found 结果写入映射
  * @param signal 请求取消信号
  */
 async function fetchBatch(
   codes: readonly string[],
-  groups: ReadonlyMap<string, readonly string[]>,
+  groups: ReadonlyMap<string, readonly WantedColumn[]>,
   found: Map<string, DatasetLatestValue>,
   signal: AbortSignal,
 ): Promise<void> {
@@ -110,7 +116,8 @@ async function fetchBatch(
       const wanted = groups.get(code) ?? []
       const item = byCode.get(code)
       if (item === undefined || item.is_missing) {
-        for (const key of wanted) found.set(key, failure(`台账不存在：${code}`))
+        for (const entry of wanted)
+          found.set(entry.key, failure(`台账不存在：${code}`))
         continue
       }
       absorbTable(item, wanted, found)
@@ -120,8 +127,8 @@ async function fetchBatch(
     const message = caught instanceof Error ? caught.message : String(caught)
     const canRetain = canRetainDatasetLatest(caught)
     for (const code of codes) {
-      for (const key of groups.get(code) ?? []) {
-        found.set(key, {
+      for (const entry of groups.get(code) ?? []) {
+        found.set(entry.key, {
           ...failure(`台账最新值取数失败：${message}`),
           canRetain,
         })
@@ -133,12 +140,12 @@ async function fetchBatch(
 /**
  * 将单张台账的批量最新值条目展开为各绑定键结果。
  * @param item 批量响应中的单表条目
- * @param keys 属于该台账的绑定键列表
+ * @param wanted 属于该台账的绑定键与列标识列表
  * @param found 结果写入映射
  */
 function absorbTable(
   item: DatasetBatchLatestItem,
-  keys: readonly string[],
+  wanted: readonly WantedColumn[],
   found: Map<string, DatasetLatestValue>,
 ): void {
   const values: Readonly<Record<string, unknown>> = {
@@ -146,25 +153,24 @@ function absorbTable(
     ...item.computed,
   }
   const declaredColumns = new Set(item.column_keys)
-  for (const key of keys) {
-    found.set(key, valueOf(item, values, declaredColumns, key))
+  for (const { key, columnKey } of wanted) {
+    found.set(key, valueOf(item, values, declaredColumns, columnKey))
   }
 }
 
 /**
- * 提取单个绑定键对应的最新值与陈旧时间信息。
+ * 提取单个列标识对应的最新值与陈旧时间信息。
  * @param item 单表批量最新值条目
  * @param values 合并后的列值映射
  * @param declaredColumns 已声明的列编码集合
- * @param key 目标绑定键
+ * @param column 目标列标识
  */
 function valueOf(
   item: DatasetBatchLatestItem,
   values: Readonly<Record<string, unknown>>,
   declaredColumns: ReadonlySet<string>,
-  key: string,
+  column: string,
 ): DatasetLatestValue {
-  const column = parseDatasetBindingKey(key)?.columnKey ?? ''
   if (!declaredColumns.has(column))
     return failure(`台账最新行缺少列：${column}`)
   if (item.ts === null) return { slot: { state: 'ok', value: null } }
