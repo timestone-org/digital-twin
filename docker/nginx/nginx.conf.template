@@ -410,6 +410,16 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       client_max_body_size 4m;
     }
 
+    # 模型管理 15 条公开接口直连 AI 服务，避免经 platform-server 多余中转与第三重鉴权；
+    # /api/v1/platform/llm-point-embeddings* 仍归 $platform_upstream；
+    # 无 AI 编排由 server 级 disable-ai.conf 在鉴权与 location 匹配前拦断。
+    location ~ ^/api/v1/platform/llm-(?:providers|provider-kinds|purposes)(?:[/:]|$) {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$assistant_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 4m;
+    }
+
     # ⚠ platform 完全依赖这里注入的签名头来认人：它自己不校验令牌。
     # 这个 location 漏了 auth-inject，整个业务面就是一律 401。
     # 业务写入（模型特效/建模导入/缩略图/2000 节点大屏）合法体可达 2 MiB+，
