@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_server.apps.runtime_params import store
-from knowledge_server.apps.knowledge.crud import reembedding
+from knowledge_server import vector_session
 from knowledge_server.orm import Base
 from knowledge_server.settings import DB_SCHEMA
 from lib.db import (
@@ -76,4 +76,4 @@ async def supports_width(session: AsyncSession, width: int) -> bool:
     """
     if width <= 0:
         return False
-    return await reembedding.index_dimensions(session, width) == width
+    return await vector_session.index_dimensions(session, width) == width

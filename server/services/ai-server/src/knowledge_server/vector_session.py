@@ -1,14 +1,40 @@
-"""提供知识库关系与向量会话上下文键、路由判定及配对会话工厂。"""
+"""提供知识库关系与向量会话上下文键、路由判定、维数探测及配对会话工厂。"""
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import AsyncMilvusClient, Database, register_paired_session
+from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
+from lib.db import (
+    MILVUS_CAPABILITIES,
+    AsyncMilvusClient,
+    Database,
+    register_paired_session,
+)
 
 VECTOR_SESSION_KEY = "knowledge.vector_session"  # 独立向量库会话上下文键
 MILVUS_CLIENT_KEY = "knowledge.milvus_client"  # Milvus 向量客户端上下文键
+# 查询常规向量列共同物理维数的 SQL 文本
+_VECTOR_WIDTH_SQL = """
+    SELECT CASE WHEN count(*) = 3 AND min(a.atttypmod) = max(a.atttypmod)
+                AND min(a.atttypmod) > 0 THEN min(a.atttypmod) END
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'knowledge' AND c.relkind = 'r'
+      AND a.attname = 'embedding'
+      AND NOT a.attisdropped AND c.relname IN (
+          'kb_chunk_embeddings', 'kb_generation_embeddings', 'kb_ingest_vectors'
+      )
+"""
+_VECTOR_WIDTH = text(_VECTOR_WIDTH_SQL)  # 常规向量列共同物理维数查询
+# 宽向量列共同物理维数查询
+_WIDE_VECTOR_WIDTH = text(
+    _VECTOR_WIDTH_SQL.replace("kb_chunk_embeddings", "kb_chunk_embeddings_2048")
+    .replace("kb_generation_embeddings", "kb_generation_embeddings_2048")
+    .replace("kb_ingest_vectors", "kb_ingest_vectors_2048")
+)
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -41,6 +67,23 @@ def is_split_vector(session: AsyncSession) -> bool:
     return vector_session_of(session) is not session or is_milvus_vector(
         session
     )
+
+
+async def index_dimensions(
+    session: AsyncSession, dimensions: int = 0
+) -> int | None:
+    """读取行向量、代次和摄取暂存的共同物理维数。Args: session, dimensions。"""
+    if is_milvus_vector(session):
+        if 1 <= dimensions <= MILVUS_CAPABILITIES.max_dimensions:
+            return dimensions
+        return None
+    statement = (
+        _WIDE_VECTOR_WIDTH
+        if dimensions == WIDE_EMBEDDING_DIMENSIONS
+        else _VECTOR_WIDTH
+    )
+    value = await vector_session_of(session).scalar(statement)
+    return value if isinstance(value, int) else None
 
 
 def paired_session_factory(

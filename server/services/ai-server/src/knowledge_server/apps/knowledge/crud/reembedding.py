@@ -16,7 +16,6 @@ from knowledge_server.apps.knowledge.crud.milvus_vectors import (
     milvus_sweep,
 )
 from knowledge_server.apps.knowledge.crud.session_route import (
-    is_milvus_vector,
     is_split_vector,
     milvus_client_of,
     vector_session_of,
@@ -33,8 +32,8 @@ from knowledge_server.apps.knowledge.models import (
     ReembeddingJob,
 )
 from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
+from knowledge_server.vector_session import index_dimensions
 from lib.db import (
-    MILVUS_CAPABILITIES,
     RowLockMode,
     clock_now_expr,
     count_where,
@@ -46,6 +45,29 @@ from lib.utils.ids import uuid7
 
 ACTIVE = ("pending", "running")  # 在途任务状态集合
 
+__all__ = [
+    "ACTIVE",
+    "AuditActor",
+    "Corpus",
+    "active",
+    "add_audit",
+    "chunks_are_referenceable",
+    "claim",
+    "complete_deferred_documents",
+    "corpus",
+    "count_vectors",
+    "deferred_are_writable",
+    "get_job",
+    "index_dimensions",
+    "list_jobs",
+    "lock_base",
+    "owns",
+    "previous",
+    "put_vectors",
+    "remaining",
+    "sweep",
+]
+
 
 @dataclass(frozen=True)
 class Corpus:
@@ -54,34 +76,6 @@ class Corpus:
     documents: int
     chunks: int
     unready: int
-
-
-# 查询向量列共同物理维数的 SQL 语句
-_VECTOR_WIDTH = text("""
-    SELECT CASE WHEN count(*) = 3 AND min(a.atttypmod) = max(a.atttypmod)
-                AND min(a.atttypmod) > 0 THEN min(a.atttypmod) END
-    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'knowledge' AND c.relkind = 'r'
-      AND a.attname = 'embedding'
-      AND NOT a.attisdropped AND c.relname IN (
-          'kb_chunk_embeddings', 'kb_generation_embeddings', 'kb_ingest_vectors'
-      )
-""")
-
-
-async def index_dimensions(
-    session: AsyncSession, dimensions: int = 0
-) -> int | None:
-    """读取行向量、代次和摄取暂存的共同物理维数。Args: session, dimensions。"""
-    if is_milvus_vector(session):
-        if 1 <= dimensions <= MILVUS_CAPABILITIES.max_dimensions:
-            return dimensions
-        return None
-    value = await vector_session_of(session).scalar(
-        vector_statement(_VECTOR_WIDTH, dimensions)
-    )
-    return value if isinstance(value, int) else None
 
 
 async def corpus(session: AsyncSession, base_id: uuid.UUID) -> Corpus:
