@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { computed, ref, shallowRef } from 'vue'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
-import { __resetProviders, listProviders } from '@dt/datasources'
 import { applyTheme } from '@dt/tokens'
 import type { DashboardPayload, ModuleConnectionState } from '@dt/contracts'
 
@@ -111,7 +110,6 @@ beforeEach(() => {
   connectionState.value = 'open'
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
   vi.mocked(installDashboardSeries).mockClear()
 })
@@ -122,7 +120,7 @@ afterEach(() => {
   resetEmbedContext()
 })
 
-/** 验证运行态页面挂载时自主注册模块与数据源提供器。 */
+/** 验证运行态页面挂载时自主注册模块。 */
 describe('自装配', () => {
   /** 验证注册表清空后挂载页面仍能正常渲染已注册模块。 */
   it('注册表清空后挂载，模块照常渲染而不是「未知模块」占位', async () => {
@@ -133,19 +131,6 @@ describe('自装配', () => {
       expect(wrapper.find('.dt-header').exists()).toBe(true),
     )
     expect(wrapper.text()).not.toContain('未知')
-    wrapper.unmount()
-  })
-
-  /** 验证实时、历史、静态与计算四类数据源提供器均已注册。 */
-  it('实时与历史 provider 都在场——archive 绑定不再一律拒绝取数', async () => {
-    const wrapper = mount(DashboardView)
-    await flushPromises()
-
-    const kinds = listProviders().map((provider) => provider.kind)
-    expect(kinds).toContain('opcua')
-    expect(kinds).toContain('archive')
-    expect(kinds).toContain('static')
-    expect(kinds).toContain('computed')
     wrapper.unmount()
   })
 })
@@ -304,28 +289,19 @@ describe('大屏主题', () => {
   })
 })
 
-/** 验证序列取数提供器注册与实时刷新端口装配。 */
+/** 验证序列取数与实时刷新端口装配。 */
 describe('序列取数与刷新节拍', () => {
-  /** 验证台账数据源提供器已注册可用。 */
-  it('台账 provider 也在场——dataset 绑定不再是「这一种没登记过」', async () => {
-    const wrapper = mount(DashboardView)
-    await flushPromises()
-
-    expect(listProviders().map((provider) => provider.kind)).toContain(
-      'dataset',
-    )
-    wrapper.unmount()
-  })
-
-  /** 验证装配序列取数时传入读点函数、连接态读取器与节拍函数。 */
+  /** 验证装配序列取数时传入读点函数、绑定读取器、连接态读取器与节拍函数。 */
   it('装序列取数时把快照读取器、连接态与节拍一起带上', async () => {
     const wrapper = mount(DashboardView)
     await flushPromises()
 
     const ports = vi.mocked(installDashboardSeries).mock.calls[0]?.[0]
     expect(ports?.readPoint).toBeTypeOf('function')
+    expect(ports?.readBinding).toBeTypeOf('function')
     expect(ports?.connectionState?.()).toBe('open')
     expect(ports?.seriesEpoch).toBeTypeOf('function')
+    expect(ports?.datasetEpoch).toBeTypeOf('function')
     wrapper.unmount()
   })
 })

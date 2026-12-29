@@ -1,6 +1,5 @@
 /** @fileoverview 孪生编辑器实时读数订阅、断线处理与场景值映射行为的测试。 */
 import type { PointValueListener } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
@@ -99,7 +98,6 @@ function mountLive(dashboardId = 'd1') {
 
 beforeEach(() => {
   connectionState.value = 'open'
-  __resetProviders()
   subscribed.length = 0
 })
 

@@ -1,10 +1,9 @@
 /** @fileoverview 孪生编辑器绑定操作与挑点弹窗联动行为的测试。 */
 import type { CollectPoint } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, shallowRef } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createTwinDoc, type TwinDoc } from '@/pages/TwinEditor/scripts/twinDoc'
 import {
@@ -62,10 +61,6 @@ function mountBindings(doc: TwinDoc | null) {
   if (api === null) throw new Error('composable 没装上')
   return { wrapper, api }
 }
-
-beforeEach(() => {
-  __resetProviders()
-})
 
 /** 测试绑定操作对文档态的更新。 */
 describe('接到文档态上', () => {

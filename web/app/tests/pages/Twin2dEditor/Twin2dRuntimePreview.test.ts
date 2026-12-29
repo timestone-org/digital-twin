@@ -6,7 +6,6 @@ import type {
   DashboardNodePayload,
   ModuleManifest,
 } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { getModule, registerModule } from '@dt/modules'
 import { useRuntimeData } from '@dt/runtime'
 import { TWIN_2D_CONFIG_KEY, normalizeTwin2dConfig } from '@dt/twin2d'
@@ -213,7 +212,6 @@ function rendererOf(wrapper: ReturnType<typeof mountPreview>) {
 }
 
 beforeEach(() => {
-  __resetProviders()
   emit = () => undefined
 })
 

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
-import { __resetProviders } from '@dt/datasources'
 import type { PublicDashboardPayload } from '@dt/contracts'
 
 import { __resetDashboardBootstrap } from '@/bootstrap/dashboard'
@@ -94,7 +93,6 @@ beforeEach(() => {
   push.mockClear()
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
 })
 
