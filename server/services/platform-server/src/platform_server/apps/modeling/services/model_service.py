@@ -1,11 +1,14 @@
 """提供模型版本与公式绑定的读写服务。"""
 
 import asyncio
+import sys
 import uuid
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy
+import sklearn
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_utils.compat import uuid7
@@ -40,7 +43,6 @@ from platform_server.apps.modeling.schemas import (
     ModelBindingOut,
     ModelBindingUpdateIn,
     ModelBindingUsageOut,
-    ModelFormulaOut,
     ModelVersionCreateIn,
     ModelVersionOut,
     ModelVersionSummaryOut,
@@ -54,7 +56,6 @@ from platform_server.apps.modeling.services import (
     artifact_io,
     artifact_store,
     binding_service,
-    formula_registration,
     model_folder,
     serving,
 )
@@ -84,9 +85,6 @@ from platform_server.apps.modeling.services.publish_service import (
     require_publishable_run,
     require_version,
 )
-from platform_server.apps.modeling.services.version_fingerprint import (
-    fingerprint,
-)
 from platform_server.settings import API_PREFIX
 
 if TYPE_CHECKING:
@@ -95,6 +93,7 @@ if TYPE_CHECKING:
     )
     from platform_server.apps.modeling.services.run_pool import NodePool
 
+FINGERPRINT_FORMAT_VERSION = "1.0"  # 训练指纹格式版本
 PUBLISHED_METRIC_OPERATORS = frozenset(  # 发布指标来源算子
     {
         "regression_metrics",
@@ -193,7 +192,7 @@ async def prepare_version(
             payload=payload,
             actor=actor,
             verdict=verdict,
-            metrics=_metrics_of(source.graph, source.records),
+            metrics=published_metrics_of(source.graph, source.records),
         )
     except Exception:
         await artifact_cleanup.discard(
@@ -453,22 +452,6 @@ def _artifact_row(
     )
 
 
-async def register_formula(
-    session: AsyncSession, *, version_id: uuid.UUID, fx_code: str, actor: Actor
-) -> ModelFormulaOut:
-    """将指定模型版本注册为库公式并建立绑定。
-
-    Args: session, version_id, fx_code, actor。
-    """
-    registered = await formula_registration.register_formula(
-        session, version_id=version_id, fx_code=fx_code, actor=actor
-    )
-    return ModelFormulaOut(
-        formula=registered.formula,
-        binding=to_binding_out(registered.binding, is_orphaned=False),
-    )
-
-
 async def update_version_metadata(
     session: AsyncSession,
     *,
@@ -528,12 +511,15 @@ async def get_version(
     )
 
 
-async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
-    """退役未被引用且允许移除的模型版本。Args: session, version_id。"""
-    row = await require_version(session, version_id)
-    await pipeline_crud.lock(session, row.pipeline_id)
+async def retire_locked_pipeline_version(
+    session: AsyncSession, row: ModelVersion
+) -> None:
+    """在已锁工作流事务内退役未被引用且允许移除的模型版本。
+
+    Args: session, row。
+    """
     await state_crud.lock_instance(session, row.pipeline_id)
-    locked = await state_crud.lock_version(session, row.id)
+    locked = await state_crud.lock_version(session, row.id, loaded=row)
     if locked is None:
         raise ModelVersionNotFound("模型版本不存在")
     if await state_crud.version_references(
@@ -551,6 +537,13 @@ async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
         raise ModelVersionInUse(
             "模型版本仍用于空调预测，请先解除绑定"
         ) from error
+
+
+async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
+    """退役未被引用且允许移除的模型版本。Args: session, version_id。"""
+    row = await require_version(session, version_id)
+    await pipeline_crud.lock(session, row.pipeline_id)
+    await retire_locked_pipeline_version(session, row)
 
 
 def _is_hvac_binding_fk_error(error: IntegrityError) -> bool:
@@ -576,16 +569,6 @@ async def retire_version_command(
         session, store, artifact_store.model_key(str(version_id))
     )
     return CommandResourceOut(id=version_id)
-
-
-async def bind(
-    session: AsyncSession, *, draft: binding_service.BindingDraft, actor: Actor
-) -> ModelBindingOut:
-    """创建模型版本与公式之间的绑定。Args: session, draft, actor。"""
-    row = await binding_service.create_binding(
-        session, draft=draft, actor=actor
-    )
-    return to_binding_out(row, is_orphaned=False)
 
 
 async def update_binding(
@@ -665,7 +648,18 @@ def published_metrics_of(
     return {}
 
 
-_metrics_of = published_metrics_of
+def fingerprint(
+    row_count: int | None, table_codes: list[str]
+) -> dict[str, Any]:
+    """生成模型版本的训练数据与运行环境指纹。Args: row_count, table_codes。"""
+    return {
+        "format_version": FINGERPRINT_FORMAT_VERSION,
+        "python": sys.version.split()[0],
+        "numpy": numpy.__version__,
+        "sklearn": sklearn.__version__,
+        "rows": row_count,
+        "table_codes": sorted(table_codes),
+    }
 
 
 def _table_codes_of(run: Any) -> list[str]:

@@ -3,8 +3,7 @@
 import math
 import re
 import uuid
-from collections.abc import Iterable, Mapping
-from typing import cast
+from collections.abc import Iterable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +23,7 @@ from platform_server.apps.modeling.schemas.operator_results import (
 )
 from platform_server.apps.modeling.services import presenters, run_service
 from platform_server.apps.modeling.services.graph_walk import topological_order
+from platform_server.apps.modeling.services.jsonshape import as_dict, as_list
 
 MAX_METRICS = 24  # 单步保留的指标上限
 _SAFE_INTEGER_BITS = 53  # 前端安全整数位宽
@@ -119,16 +119,6 @@ _FAILURE_GROUPS: tuple[tuple[FailureCategory, tuple[str, ...]], ...] = (
 MetricItem = tuple[str, MetricValue]
 
 
-def _mapping(raw: object) -> Mapping[str, object]:
-    """将对象收敛为只读映射视图。Args: raw。"""
-    return cast("Mapping[str, object]", raw) if isinstance(raw, dict) else {}
-
-
-def _list(raw: object) -> list[object]:
-    """将对象收敛为列表视图。Args: raw。"""
-    return cast("list[object]", raw) if isinstance(raw, list) else []
-
-
 def _number(raw: object) -> MetricValue | None:
     """提取有限且安全的数值指标。Args: raw。"""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
@@ -142,7 +132,7 @@ def _from_mapping(
     raw: object, prefix: str, keys: tuple[str, ...]
 ) -> Iterable[MetricItem]:
     """按给定键名与前缀提取数值指标。Args: raw, prefix, keys。"""
-    values = _mapping(raw)
+    values = as_dict(raw)
     for key in keys:
         number = _number(values.get(key))
         if number is not None:
@@ -151,10 +141,10 @@ def _from_mapping(
 
 def _from_preview(raw: object) -> Iterable[MetricItem]:
     """从各端口预览摘要中提取统计指标。Args: raw。"""
-    for port, payload in _mapping(raw).items():
+    for port, payload in as_dict(raw).items():
         if _PORT.fullmatch(port) is None:
             continue
-        values = _mapping(payload)
+        values = as_dict(payload)
         yield from _from_mapping(values.get("metrics"), port, _NUMBERS)
         yield from _from_mapping(values.get("shape"), port, _SHAPE)
         max_null = _max_null_ratio(values.get("columns"))
@@ -172,24 +162,24 @@ def _from_preview(raw: object) -> Iterable[MetricItem]:
 def _from_report(raw: object) -> Iterable[MetricItem]:
     """从节点报告分块中提取统计与告警指标。Args: raw。"""
     alert_count = 0
-    for raw_block in _list(_mapping(raw).get("blocks")):
-        block = _mapping(raw_block)
+    for raw_block in as_list(as_dict(raw).get("blocks")):
+        block = as_dict(raw_block)
         kind = block.get("kind")
         payload = block.get("payload")
         if not isinstance(kind, str):
             continue
         alert_count += sum(
             1
-            for note in _list(_mapping(payload).get("notes"))
-            if _mapping(note).get("level") == "alert"
+            for note in as_list(as_dict(payload).get("notes"))
+            if as_dict(note).get("level") == "alert"
         )
         yield from _from_mapping(
             payload, "report", _REPORT_COUNTERS.get(kind, ())
         )
         if kind != "breakdown":
             continue
-        for raw_item in _list(_mapping(payload).get("items")):
-            item = _mapping(raw_item)
+        for raw_item in as_list(as_dict(payload).get("items")):
+            item = as_dict(raw_item)
             key = item.get("key")
             number = _number(item.get("value"))
             if (
@@ -206,8 +196,8 @@ def _max_null_ratio(raw: object) -> MetricValue | None:
     """计算列摘要中的最大空值比例。Args: raw。"""
     ratios = [
         value
-        for column in _list(raw)
-        if (value := _number(_mapping(column).get("null_ratio"))) is not None
+        for column in as_list(raw)
+        if (value := _number(as_dict(column).get("null_ratio"))) is not None
     ]
     return max(ratios) if ratios else None
 
@@ -227,9 +217,7 @@ def _collect_metrics(
 
 def _evaluation_key(preview: object) -> str | None:
     """提取合法的评估样本摘要标识。Args: preview。"""
-    raw = _mapping(_mapping(preview).get("metrics")).get(
-        "evaluation_sample_key"
-    )
+    raw = as_dict(as_dict(preview).get("metrics")).get("evaluation_sample_key")
     return raw if isinstance(raw, str) and _DIGEST.fullmatch(raw) else None
 
 
@@ -298,7 +286,7 @@ async def read_operator_results(
     session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
 ) -> RunOperatorResultsOut:
     """读取授权运行及其逐步结果。Args: session, run_id, can_read_hvac。"""
-    run = await run_service.require_run_data_access(
+    run, graph = await run_service.require_run_graph_access(
         session, run_id, can_read_hvac=can_read_hvac
     )
     records = await node_run_crud.list_operator_results(session, run_id)
@@ -306,7 +294,7 @@ async def read_operator_results(
     steps = [_recorded_step(row) for row in records]
     steps.extend(
         _missing_steps(
-            presenters.graph_of(run.graph_snapshot),
+            graph,
             steps,
             is_active=run.status in ACTIVE_RUN_STATUSES,
         )

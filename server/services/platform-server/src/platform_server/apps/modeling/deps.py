@@ -82,24 +82,6 @@ def get_open_model_deps(
     )
 
 
-def get_run_publication_context(
-    container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require_modeling_publish)],
-    sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
-    store: Annotated[ObjectStore, Depends(get_object_store)],
-) -> PublicationContext:
-    """提供运行结果发布所需的上下文。
-
-    Args: container, caller, sessions, store。
-    """
-    return PublicationContext(
-        sessions=sessions,
-        store=store,
-        actor=Actor(user_id=str(caller.user_id), name=caller.username),
-        inference=container.model_inference,
-    )
-
-
 def get_manage_context(
     container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require_modeling_manage)],
@@ -190,6 +172,23 @@ async def get_publish_context(
         idempotency_key,
         session,
         sessions,
+    )
+
+
+def get_run_publication_context(
+    container: Annotated[Container, Depends(get_container)],
+    write: Annotated[DurableModelingGate, Depends(get_publish_context)],
+    store: Annotated[ObjectStore, Depends(get_object_store)],
+) -> PublicationContext:
+    """提供运行结果发布所需的上下文。
+
+    Args: container, write, store。
+    """
+    return PublicationContext(
+        sessions=write.sessions,
+        store=store,
+        actor=write.actor,
+        inference=container.model_inference,
     )
 
 

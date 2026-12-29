@@ -147,12 +147,12 @@ def load(
 
 
 # 合法对象键片段正则
-_SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 def run_key(run_id: str, node_id: str) -> str:
     """生成指定运行节点的产物对象键。Args: run_id, node_id。"""
-    if not _SAFE_KEY_SEGMENT.fullmatch(node_id):
+    if not SAFE_KEY_SEGMENT.fullmatch(node_id):
         raise ValueError(f"非法的节点标识：{node_id!r}")
     return f"{RUN_PREFIX}/{run_id}/{node_id}.pkl"
 

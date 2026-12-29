@@ -717,7 +717,11 @@ async def test_binding_routes_use_lightweight_publish_actor_and_keep_source_ip(
     impact = schemas.ModelBindingImpactOut(**out.model_dump(), usages=[])
     captured: list[Actor] = []
     patch = monkeypatch.setattr
-    patch(model_service, "bind", _capture_actor(captured, out))
+    patch(
+        binding_service,
+        "create_binding",
+        _capture_actor(captured, _binding_row()),
+    )
     patch(model_service, "update_binding", _capture_actor(captured, impact))
     patch(modeling_models, "delete_binding", _capture_actor(captured, None))
 
@@ -758,16 +762,16 @@ async def test_cleaned_routes_keep_decorator_status_codes_without_response_arg(
         assert route.status_code == code
         assert "response" not in inspect.signature(route.endpoint).parameters
 
-    out = _binding_out("FX_CLEAN")
-    formula_res = schemas.ModelFormulaOut(
-        formula=_formula_out("FX_CLEAN", ["温度", "负荷"]), binding=out
+    binding = _binding_row()
+    formula_res = formula_registration.RegisteredFormula(
+        formula=_formula_out("FX_CLEAN", ["温度", "负荷"]), binding=binding
     )
     ver_cmd = CommandResourceOut(id=VERSION_A_ID)
     dep_cmd = CommandResourceOut(id=DEPLOYMENT_ID)
     for target, name, value in (
-        (model_service, "register_formula", formula_res),
+        (formula_registration, "register_formula", formula_res),
         (model_service, "retire_version_command", ver_cmd),
-        (model_service, "bind", out),
+        (binding_service, "create_binding", binding),
         (deployment_service, "delete_deployment_command", dep_cmd),
     ):
         monkeypatch.setattr(target, name, AsyncMock(return_value=value))

@@ -185,8 +185,8 @@ async def test_operator_results_keeps_cross_validate_and_residual_max_abs(
     ]
     monkeypatch.setattr(
         operator_results.run_service,
-        "require_run_data_access",
-        AsyncMock(return_value=run),
+        "require_run_graph_access",
+        AsyncMock(return_value=(run, PipelineGraph())),
     )
     monkeypatch.setattr(
         operator_results.node_run_crud,

@@ -47,7 +47,9 @@ from platform_server.apps.modeling.schemas.management import (
 )
 from platform_server.apps.modeling.services import (
     Actor,
+    binding_service,
     deletion,
+    formula_registration,
     management_queries,
     model_service,
 )
@@ -139,13 +141,20 @@ async def register_formula(
 
     Args: version_id, payload, session, caller。
     """
-    created = await model_service.register_formula(
+    registered = await formula_registration.register_formula(
         session,
         version_id=version_id,
         fx_code=payload.fx_code,
         actor=Actor(user_id=str(caller.user_id), name=caller.username),
     )
-    return ok(created)
+    return ok(
+        ModelFormulaOut(
+            formula=registered.formula,
+            binding=model_service.to_binding_out(
+                registered.binding, is_orphaned=False
+            ),
+        )
+    )
 
 
 @versions.get(
@@ -260,7 +269,7 @@ async def create_binding(
 
     Args: payload, session, actor。
     """
-    created = await model_service.bind(
+    created = await binding_service.create_binding(
         session,
         draft=BindingDraft(
             fx_code=payload.fx_code,
@@ -268,7 +277,7 @@ async def create_binding(
         ),
         actor=actor,
     )
-    return ok(created)
+    return ok(model_service.to_binding_out(created, is_orphaned=False))
 
 
 @bindings.patch(
