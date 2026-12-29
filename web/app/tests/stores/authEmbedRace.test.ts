@@ -3,10 +3,10 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STORAGE_KEYS } from '@dt/security'
 
 import * as authApi from '@/api/auth'
 import { BizError, request } from '@/api/client'
+import { STORAGE_KEYS } from '@/features/auth/tokenStore'
 import { resetEmbedContext, useEmbedContext } from '@/features/embed/context'
 import { setUnauthorizedRedirect, useAuthStore } from '@/stores/auth'
 

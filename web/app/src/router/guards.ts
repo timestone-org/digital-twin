@@ -7,9 +7,10 @@ import type {
   RouteLocationRaw,
   Router,
 } from 'vue-router'
-import { isAllowed, isTokenExpired } from '@dt/security'
 
 import { REFRESH_SKEW_S } from '@/config/app'
+import { isTokenExpired } from '@/features/auth/jwt'
+import { isAllowed } from '@/features/auth/permissions'
 import {
   activateEmbed,
   clearEmbedError,

@@ -18,10 +18,10 @@ import {
   REALTIME_PUBLIC_GRANT_CLOSE_CODE,
   REALTIME_PUBLIC_SUBPROTOCOL as PUBLIC_SUBPROTOCOL,
 } from '@dt/contracts'
-import { STORAGE_KEYS } from '@dt/security'
 
 import * as authApi from '@/api/auth'
 import { TransportError } from '@/api/client'
+import { STORAGE_KEYS } from '@/features/auth/tokenStore'
 import { resetEmbedContext } from '@/features/embed/context'
 import { useAuthStore } from '@/stores/auth'
 import { createPointSubscribe } from '@/runtime/pointStream'

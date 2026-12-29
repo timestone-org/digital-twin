@@ -8,13 +8,13 @@ import {
   listModules,
   registerBuiltinModules,
 } from '@dt/modules'
-import { isAllowed } from '@dt/security'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { RouteRecordRaw, Router } from 'vue-router'
 
+import { isAllowed } from '@/features/auth/permissions'
 import { installConfigControls } from '@/features/dashboard/configControls'
 import PropertyPanel from '@/pages/DashboardEditor/components/PropertyPanel.vue'
 import { useSubEditorEntry } from '@/pages/DashboardEditor/scripts/useSubEditorEntry'
