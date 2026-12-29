@@ -18,6 +18,7 @@ from unit.modeling_fakes import (
 
 from lib.db import Database, PoolProfile
 from lib.utils.ids import uuid7
+from lib.web import Page
 from platform_server.apps.modeling.crud import (
     deployment_crud,
     model_version_crud,
@@ -38,9 +39,11 @@ from platform_server.apps.modeling.schemas import (
     ModelDeploymentUpdateIn,
     ModelVersionCreateIn,
 )
+from platform_server.apps.modeling.schemas.management import VersionListQuery
 from platform_server.apps.modeling.services import (
     Actor,
     deployment_service,
+    management_queries,
 )
 from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.workflow_publication import (
@@ -334,11 +337,11 @@ async def test_concurrent_retirement_does_not_break_version_pagination(
     try:
         await _exercise_numbering(database, pipeline_id)
         async with database.session() as session:
-            original = session.scalars
+            original = session.scalar
             did_retire = False
 
-            async def scalars(statement: Any, *args: Any, **kwargs: Any) -> Any:
-                """在首次查询时触发并发删除规则版本。
+            async def scalar(statement: Any, *args: Any, **kwargs: Any) -> Any:
+                """在总数查询时触发并发删除规则版本。
 
                 Args: statement, args, kwargs。
                 """
@@ -354,13 +357,14 @@ async def test_concurrent_retirement_does_not_break_version_pagination(
                         )
                 return result
 
-            monkeypatch.setattr(session, "scalars", scalars)
-            rows, total = await model_version_crud.page(
-                session, pipeline_id=pipeline_id, offset=0, limit=10
+            monkeypatch.setattr(session, "scalar", scalar)
+            listed = await management_queries.list_versions(
+                session, VersionListQuery(pipeline_id=pipeline_id, size=10)
             )
-            assert total == 2
-            assert len(rows) == 1
-            assert rows[0].task == "regression"
+            assert isinstance(listed, Page)
+            assert listed.total == 2
+            assert len(listed.items) == 1
+            assert listed.items[0].task == "regression"
     finally:
         await _cleanup(database, pipeline_id)
 
@@ -449,11 +453,13 @@ async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
             await asyncio.wait_for(reached_lock.wait(), timeout=5)
         await asyncio.wait_for(competing, timeout=5)
         async with database.session() as session:
-            rows, total = await model_version_crud.page(
-                session, pipeline_id=pipeline_id, offset=0, limit=10
+            listed = await management_queries.list_versions(
+                session, VersionListQuery(pipeline_id=pipeline_id, size=10)
             )
-            assert total == 1
-            assert rows[0].version == 1
+            assert isinstance(listed, Page)
+            assert listed.total == 1
+            assert len(listed.items) == 1
+            assert listed.items[0].version == 1
     finally:
         if event.contains(engine, "before_cursor_execute", observe):
             event.remove(engine, "before_cursor_execute", observe)

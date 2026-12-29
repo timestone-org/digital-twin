@@ -110,18 +110,6 @@ async def test_frame_export_releases_read_tx_before_s3_download(
     assert session.commits == 1
     assert store.observed_in_tx == [False]
 
-    session2 = _TrackingSession(is_active=True)
-    store2 = _TxAssertingStore(session2)
-    await store2.put_bytes(object_key, payload, content_type="text/csv")
-    downloaded = await frame_export.fetch(
-        cast(AsyncSession, session2),
-        store2,
-        frame_export.Wanted(uuid.uuid4(), "node-1", "frame"),
-    )
-    assert downloaded.payload == payload
-    assert session2.commits == 1
-    assert store2.observed_in_tx == [False]
-
 
 async def test_read_model_effect_definition_releases_tx_before_s3_get(
     monkeypatch: pytest.MonkeyPatch,

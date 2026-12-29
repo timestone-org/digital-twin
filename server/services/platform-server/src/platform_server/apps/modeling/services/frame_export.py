@@ -2,8 +2,6 @@
 
 import asyncio
 import csv
-import io
-import re
 import shutil
 import uuid
 from collections.abc import AsyncIterator
@@ -24,6 +22,9 @@ from platform_server.apps.modeling.errors import (
     NodeRunNotFound,
 )
 from platform_server.apps.modeling.operators import Frame
+from platform_server.apps.modeling.services.artifact_store import (
+    SAFE_KEY_SEGMENT,
+)
 from platform_server.apps.modeling.services.jsonshape import (
     as_dict,
     as_text,
@@ -52,27 +53,13 @@ class ExportedFrame:
     is_truncated: bool
 
 
-_SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")  # 安全键段
-
-
 def frame_key(run_id: str, node_id: str, port: str) -> str:
     """生成指定运行端口对应的 CSV 对象键。Args: run_id, node_id, port。"""
-    if not _SAFE_KEY_SEGMENT.fullmatch(node_id):
+    if not SAFE_KEY_SEGMENT.fullmatch(node_id):
         raise ValueError(f"非法的节点标识：{node_id!r}")
-    if not _SAFE_KEY_SEGMENT.fullmatch(port):
+    if not SAFE_KEY_SEGMENT.fullmatch(port):
         raise ValueError(f"非法的端口标识：{port!r}")
     return f"modeling/runs/{run_id}/frames/{node_id}.{port}.csv"
-
-
-def to_csv(frame: Frame) -> tuple[bytes, int, bool]:
-    """将帧序列化为 CSV 字节并返回行数与截断标记。Args: frame。"""
-    buffer = io.StringIO(newline="")
-    kept = _write_csv(buffer, frame)
-    return (
-        buffer.getvalue().encode("utf-8"),
-        kept,
-        frame.row_count > kept,
-    )
 
 
 def _write_csv(stream: TextIO, frame: Frame) -> int:
@@ -184,14 +171,6 @@ async def write_all(
     return written
 
 
-@dataclass(frozen=True)
-class Download:
-    """用于下载的端口 CSV 内容。"""
-
-    filename: str
-    payload: bytes
-
-
 _STREAM_CHUNK_BYTES = 64 * 1024  # 流式下载单块字节数
 
 
@@ -264,22 +243,6 @@ async def open_stream(
         filename=f"{wanted.node_id}.{wanted.port}.csv",
         directory=directory,
         path=path,
-    )
-
-
-async def fetch(
-    session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
-) -> Download:
-    """读取并返回指定端口 CSV 的完整下载内容。Args: session, store, wanted。"""
-    active_store, object_key = await _resolve_object_key(session, store, wanted)
-    try:
-        payload = await active_store.get_bytes(object_key)
-    except ObjectNotFound as error:
-        raise FrameExportMissing(
-            "全量结果已经过了保留期被清掉了，请重跑一遍"
-        ) from error
-    return Download(
-        filename=f"{wanted.node_id}.{wanted.port}.csv", payload=payload
     )
 
 

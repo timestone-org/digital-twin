@@ -157,6 +157,19 @@ async def get_run(
     )
 
 
+async def require_run_graph_access(
+    session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
+) -> tuple[ModelingRun, PipelineGraph]:
+    """按运行记录中的工作流来源校验数据访问权限并返回图定义。
+
+    Args: session, run_id, can_read_hvac。
+    """
+    run = await require_run(session, run_id)
+    graph = presenters.graph_of(run.graph_snapshot)
+    _require_source_access(graph, can_read_hvac=can_read_hvac)
+    return run, graph
+
+
 async def require_run_data_access(
     session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
 ) -> ModelingRun:
@@ -164,9 +177,9 @@ async def require_run_data_access(
 
     Args: session, run_id, can_read_hvac。
     """
-    run = await require_run(session, run_id)
-    graph = presenters.graph_of(run.graph_snapshot)
-    _require_source_access(graph, can_read_hvac=can_read_hvac)
+    run, _ = await require_run_graph_access(
+        session, run_id, can_read_hvac=can_read_hvac
+    )
     return run
 
 

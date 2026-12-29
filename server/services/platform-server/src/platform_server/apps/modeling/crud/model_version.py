@@ -118,61 +118,6 @@ class ModelVersionCrud:
             )
         )
 
-    async def page(
-        self,
-        session: AsyncSession,
-        *,
-        pipeline_id: uuid.UUID | None,
-        offset: int,
-        limit: int,
-    ) -> tuple[list[ModelVersion], int]:
-        """分页查询版本列表与总数。
-
-        Args: session, pipeline_id, offset, limit。
-        """
-        versions = identities_statement()
-        selected = select(versions.c.id)
-        if pipeline_id is not None:
-            selected = selected.where(versions.c.pipeline_id == pipeline_id)
-        total = await session.scalar(
-            select(func.count()).select_from(selected.subquery())
-        )
-        found = await session.scalars(
-            selected.order_by(versions.c.version.desc(), versions.c.id.desc())
-            .offset(offset)
-            .limit(limit)
-        )
-        identities = [uuid.UUID(str(item)) for item in found.all()]
-        if not identities:
-            return [], int(total or 0)
-        trained = await session.scalars(
-            select(ModelingModelVersion).where(
-                ModelingModelVersion.id.in_(identities)
-            )
-        )
-        rules = await session.scalars(
-            select(ModelingRuleVersion).where(
-                ModelingRuleVersion.id.in_(identities)
-            )
-        )
-        by_id: dict[uuid.UUID, ModelVersion] = {
-            item.id: item for item in (*trained.all(), *rules.all())
-        }
-        return [
-            by_id[identity] for identity in identities if identity in by_id
-        ], int(total or 0)
-
-    async def published_run_ids(
-        self, session: AsyncSession, pipeline_id: uuid.UUID | None
-    ) -> frozenset[uuid.UUID]:
-        """获取已发布版本的来源运行标识集合。Args: session, pipeline_id。"""
-        versions = identities_statement()
-        selected = select(versions.c.run_id)
-        if pipeline_id is not None:
-            selected = selected.where(versions.c.pipeline_id == pipeline_id)
-        rows = await session.scalars(selected)
-        return frozenset(uuid.UUID(str(item)) for item in rows.all())
-
     async def deployed_run_ids(
         self, session: AsyncSession, pipeline_id: uuid.UUID | None
     ) -> frozenset[uuid.UUID]:

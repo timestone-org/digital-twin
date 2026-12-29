@@ -46,6 +46,7 @@ from platform_server.apps.modeling.schemas import template as tpl_schemas
 from platform_server.apps.modeling.schemas import transfer as transfer_schemas
 from platform_server.apps.modeling.services import (
     Actor,
+    binding_service,
     command_gate,
     command_policy,
     deployment_service,
@@ -280,12 +281,12 @@ def _samples() -> dict[str, Any]:
         "pipeline": schemas.PipelineOut,
         "instance": tpl_schemas.ModelingInstanceOut,
         "run": schemas.RunOut,
-        "binding": schemas.ModelBindingOut,
         "impact": schemas.ModelBindingImpactOut,
         "key": schemas.ModelApiKeyOut,
     }
     return {
         **{name: cls.model_validate(shared) for name, cls in models.items()},
+        "binding": SimpleNamespace(**shared, param_map_json=[]),
         "template": tpl_schemas.ModelingTemplateOut.model_validate(
             {**shared, "id": TEMPLATE_ID}
         ),
@@ -720,7 +721,7 @@ async def test_durable_routes_drop_redundant_session_and_forward_write_actor(
         (deployment_service, "revoke_key", samples["key"]),
         (model_service, "update_version_metadata", samples["version"]),
         (model_service, "retire_version_command", cmd_out),
-        (model_service, "bind", samples["binding"]),
+        (binding_service, "create_binding", samples["binding"]),
         (model_service, "update_binding", samples["impact"]),
         (modeling_models, "delete_binding", None),
         (pipeline_service, "update_pipeline", samples["pipeline"]),

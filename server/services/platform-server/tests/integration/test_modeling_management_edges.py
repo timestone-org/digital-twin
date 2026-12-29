@@ -322,10 +322,14 @@ async def test_page_mode_keeps_real_version_and_run_relationships(
         versions
     )
     assert all(row.instance_id == uuid.UUID(identity) for row in runs.items)
-    expected_runs = frozenset(row.id for row in runs.items)
+    deployed_runs = frozenset(
+        row.id
+        for row in runs.items
+        if str(row.published_version_id) == versions[0]
+    )
     assert (
-        await model_version_crud.published_run_ids(db_session, None)
-        == expected_runs
+        await model_version_crud.deployed_run_ids(db_session, None)
+        == deployed_runs
     )
     assert (
         await model_version_crud.count_of_pipeline(

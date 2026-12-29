@@ -33,34 +33,42 @@ def _frame(rows: int, *, has_index: bool = True) -> Frame:
     )
 
 
-def test_the_moment_is_the_first_column() -> None:
-    """验证带索引的数据帧导出 CSV 时首列为时刻列。"""
-    payload, _, _ = frame_export.to_csv(_frame(2))
-    head = payload.decode("utf-8").splitlines()[0]
+def test_the_moment_is_the_first_column(tmp_path: Path) -> None:
+    """验证带索引的数据帧编码为 CSV 文件时首列为时刻列。Args: tmp_path。"""
+    target = tmp_path / "with_index.csv"
+    frame_export._encode_file(target, _frame(2))
+    head = target.read_text(encoding="utf-8").splitlines()[0]
     assert head.split(",") == [frame_export.INDEX_HEADER, TEMPERATURE, LOAD]
 
 
-def test_a_frame_without_an_index_has_no_moment_column() -> None:
-    """验证无索引的数据帧导出 CSV 时不包含时刻列。"""
-    payload, _, _ = frame_export.to_csv(_frame(2, has_index=False))
-    head = payload.decode("utf-8").splitlines()[0]
+def test_a_frame_without_an_index_has_no_moment_column(tmp_path: Path) -> None:
+    """验证无索引的数据帧编码为 CSV 文件时不包含时刻列。Args: tmp_path。"""
+    target = tmp_path / "without_index.csv"
+    frame_export._encode_file(target, _frame(2, has_index=False))
+    head = target.read_text(encoding="utf-8").splitlines()[0]
     assert head.split(",") == [TEMPERATURE, LOAD]
 
 
-def test_every_row_comes_out() -> None:
-    """验证未超上限的数据帧导出完整表头与全部数据行。"""
-    payload, kept, is_truncated = frame_export.to_csv(_frame(50))
+def test_every_row_comes_out(tmp_path: Path) -> None:
+    """验证未超上限的数据帧导出完整表头与全部数据行。Args: tmp_path。"""
+    target = tmp_path / "full.csv"
+    kept, size = frame_export._encode_file(target, _frame(50))
     assert kept == 50
-    assert len(payload.decode("utf-8").splitlines()) == 51
-    assert is_truncated is False
+    assert size == target.stat().st_size
+    assert len(target.read_text(encoding="utf-8").splitlines()) == 51
 
 
-def test_an_oversized_frame_is_cut_and_says_so() -> None:
-    """验证超出上限的数据帧按上限截断并标记截断状态。"""
+async def test_an_oversized_frame_is_cut_and_says_so(
+    pool: NodePool,
+) -> None:
+    """验证超出上限的数据帧按上限截断并标记截断状态。Args: pool。"""
+    store = FakeObjectStore()
     frame = _frame(frame_export.MAX_EXPORT_ROWS + 5)
-    _, kept, is_truncated = frame_export.to_csv(frame)
-    assert kept == frame_export.MAX_EXPORT_ROWS
-    assert is_truncated is True
+    written = await frame_export.write_all(
+        store, "run-cut", "node-1", {"frame": frame}, pool=pool
+    )
+    assert written["frame"]["row_count"] == frame_export.MAX_EXPORT_ROWS
+    assert written["frame"]["is_truncated"] is True
 
 
 @pytest.fixture
@@ -97,13 +105,18 @@ async def test_uploads_the_encoded_file_and_cleans_it(
     [path] = paths
     assert not path.exists()
     key = frame_export.frame_key("run-1", "node-1", "frame")
-    payload, kept, truncated = frame_export.to_csv(frame)
-    assert await store.get_bytes(key) == payload
+    expected = (
+        f"{frame_export.INDEX_HEADER},{TEMPERATURE},{LOAD}\r\n"
+        f"0,20.0,400.0\r\n"
+        f"{STEP_MS},21.0,401.0\r\n"
+        f"{2 * STEP_MS},22.0,402.0\r\n"
+    ).encode()
+    assert await store.get_bytes(key) == expected
     assert written["frame"] == {
         "object_key": key,
-        "row_count": kept,
-        "size_bytes": len(payload),
-        "is_truncated": truncated,
+        "row_count": 3,
+        "size_bytes": len(expected),
+        "is_truncated": False,
     }
 
 
