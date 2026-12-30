@@ -4,12 +4,14 @@ import { onBeforeUnmount, reactive, readonly, ref } from 'vue'
 const MIN_ZOOM = 0.25 // 最小缩放倍率
 const MAX_ZOOM = 2.5 // 最大缩放倍率
 export const READABLE_FIT_ZOOM = 0.65 // 适应视图的最低可读倍率
+export const INITIAL_FIT_MAX_ZOOM = 1 // 首次进入画布适应视图的最大缩放倍率
 const WHEEL_STEP = 0.0015 // 滚轮缩放步长系数
 const FIT_PADDING = 48 // 适应视图四周留白像素
 
 /** 适应视图的可选参数。 */
 export interface FitOptions {
   minZoom?: number
+  maxZoom?: number
   bottomInset?: number
 }
 
@@ -252,7 +254,9 @@ function fitViewport(
     availableWidth / Math.max(bounds.width, 1),
     availableHeight / Math.max(bounds.height, 1),
   )
-  const zoom = clamp(Math.max(rawZoom, options?.minZoom ?? MIN_ZOOM))
+  const maxZoom = clamp(options?.maxZoom ?? MAX_ZOOM)
+  const minZoom = Math.min(maxZoom, clamp(options?.minZoom ?? MIN_ZOOM))
+  const zoom = clamp(Math.min(maxZoom, Math.max(rawZoom, minZoom)))
   const fitsHorizontally = bounds.width * zoom <= availableWidth
   const fitsVertically = bounds.height * zoom <= availableHeight
   const centerY = FIT_PADDING + availableHeight / 2

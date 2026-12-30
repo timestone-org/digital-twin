@@ -14,6 +14,7 @@ import { TransportError } from '@/api/client'
 import * as hierarchy from '@/api/hierarchy'
 import * as modeling from '@/api/modeling'
 import * as workflow from '@/api/modelingWorkflow'
+import { AppShell } from '@/components/layout'
 import ModelsPage from '@/pages/Modeling/Models/index.vue'
 import {
   version as modelVersion,
@@ -380,4 +381,11 @@ it('用文件夹筛选服务器分页，也能把模型从文件夹移出', asyn
   await flushPromises()
   expect(update).toHaveBeenCalledWith('v1', { folder_id: null })
   expect(wrapper.text()).not.toContain('移出文件夹')
+})
+
+/** 校验模型库页面在窄桌面视口下自动收起主导航以完整展示时间列与操作列。 */
+it('窄桌面视口下自动收起主导航，保证模型版本表生成时间与操作列不被遮挡', async () => {
+  const wrapper = open()
+  await flushPromises()
+  expect(wrapper.getComponent(AppShell).props('compactNavigationAt')).toBe(1400)
 })

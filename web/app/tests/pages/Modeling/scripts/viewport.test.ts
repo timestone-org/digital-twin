@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
 import {
+  INITIAL_FIT_MAX_ZOOM,
   READABLE_FIT_ZOOM,
   useCanvasViewport,
 } from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
@@ -142,6 +143,25 @@ describe('视口', () => {
       centerY - (100 + 120 / 2) * view.viewport.zoom,
       6,
     )
+  })
+
+  /** 验证指定最大缩放倍率时单节点适应视图不超过 100%，避免在 720p 下过度放大裁切节点底部。 */
+  it('指定 maxZoom 上限时单节点适应视图不超过 100%，未指定时维持手动适应放大行为', () => {
+    const { view } = setupViewport(hostAt(0, 0))
+    view.observe()
+
+    view.fit([{ left: 100, top: 80, width: 256, height: 160 }], {
+      minZoom: READABLE_FIT_ZOOM,
+      maxZoom: INITIAL_FIT_MAX_ZOOM,
+      bottomInset: 56,
+    })
+    expect(view.viewport.zoom).toBe(1)
+
+    view.fit([{ left: 100, top: 80, width: 256, height: 160 }], {
+      minZoom: READABLE_FIT_ZOOM,
+      bottomInset: 56,
+    })
+    expect(view.viewport.zoom).toBeGreaterThan(1)
   })
 
   /** 验证视口缩小时未手动平移则自动重适配，已手动平移则保持视口中心锚点。 */

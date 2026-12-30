@@ -146,6 +146,12 @@ async function setup(withNavigation = false) {
         component: { template: '<p>台账详情</p>' },
         meta: { title: '详情' },
       })),
+      ...['nodes', 'sessions', 'security'].map((part) => ({
+        path: '/tools/opcua-servers/:instanceId/' + part,
+        name: 'tools-opcua-server-' + part,
+        component: { template: '<p>OPC UA 实例详情</p>' },
+        meta: { title: '实例详情' },
+      })),
       {
         path: '/',
         name: 'home',
@@ -746,6 +752,20 @@ it('趋势页签保留选择，同一台账三个分区只占一个页签', asyn
   expect(wrapper.get('input').element.value).toBe('温度和压力')
   expect(wrapper.findAll('a[href^="/datasets/t1/"]')).toHaveLength(1)
   expect(wrapper.find('a[href="/datasets/t1/trend"]').exists()).toBe(true)
+  wrapper.unmount()
+})
+
+/** 验证同一 OPC UA 实例详情在地址空间、会话与安全分区间切换时共用单个页签。 */
+it('同一 OPC UA 实例三个分区只占一个页签', async () => {
+  const { wrapper, router } = await setup()
+  for (const part of ['nodes', 'sessions', 'security'])
+    await router.push('/tools/opcua-servers/i1/' + part)
+  await router.push('/trend')
+  await flushPromises()
+  expect(wrapper.findAll('a[href^="/tools/opcua-servers/i1/"]')).toHaveLength(1)
+  expect(
+    wrapper.find('a[href="/tools/opcua-servers/i1/security"]').exists(),
+  ).toBe(true)
   wrapper.unmount()
 })
 
