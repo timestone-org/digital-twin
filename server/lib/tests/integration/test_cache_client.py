@@ -1,5 +1,6 @@
 """验证缓存客户端在真实 Redis 下的核心契约与不可达异常转换。"""
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 
@@ -185,3 +186,38 @@ async def test_recovers_transparently_when_pooled_transport_is_closed(
         await cache.set_if_absent(f"{key}:claim", "owner", ttl_s=TTL_S) is True
     )
     assert await cache.get(f"{key}:claim") == "owner"
+
+
+async def test_recovers_transparently_when_server_closes_idle_connection(
+    cache: Cache, redis_url: str, key: str
+) -> None:
+    """验证服务端主动关闭空闲连接后首次命令能感知对端 EOF 并无感重连。
+
+    Args: cache, redis_url, key。
+    """
+    await cache.set_json(key, {"step": 1}, ttl_s=TTL_S)
+    client_id = await cache._client.client_id()
+    pool = cache._client.connection_pool
+    assert pool._available_connections
+    connection = pool._available_connections[0]
+
+    killer = Cache(url=redis_url, timeout_s=2.0)
+    try:
+        killed = await killer._client.execute_command(
+            "CLIENT", "KILL", "ID", client_id
+        )
+        assert killed == 1
+    finally:
+        await killer.close()
+
+    for _ in range(20):
+        if connection._reader is not None and connection._reader.at_eof():
+            break
+        await asyncio.sleep(0.01)
+
+    assert connection.is_connected is False
+    assert (
+        await cache.set_if_absent(f"{key}:eof", "recovered", ttl_s=TTL_S)
+        is True
+    )
+    assert await cache.get(f"{key}:eof") == "recovered"
