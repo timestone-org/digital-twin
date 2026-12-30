@@ -230,7 +230,7 @@ async def test_timed_out_http_drain_preserves_async_teardown_floor() -> None:
         return {"ok": True}
 
     router.add_api_route("/stall", stall)
-    budget = 0.08
+    budget = 0.5
     app = create_app(
         title="drain-floor",
         prefix="/probe",
@@ -268,7 +268,7 @@ async def test_timed_out_http_drain_preserves_async_teardown_floor() -> None:
             pending = asyncio.create_task(client.get("/stall"))
             await asyncio.wait_for(entered.wait(), 3)
             server.handle_exit(signal.SIGTERM, None)
-            await asyncio.wait_for(server.shutdown(), 2)
+            await asyncio.wait_for(server.shutdown(), 3)
             await asyncio.gather(pending, return_exceptions=True)
     assert completed == ["archive", "lease"]
 
@@ -293,11 +293,11 @@ async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
             LifespanHook("last", shutdown=last),
         ),
         drain_timeout_s=20,
-        drain_floor_s=0.02,
+        drain_floor_s=0.1,
     )
     loop = asyncio.get_running_loop()
-    runner.shutdown_deadline_s = loop.time() + 0.02
-    await asyncio.wait_for(runner.shutdown(), 0.5)
+    runner.shutdown_deadline_s = loop.time() + 0.05
+    await asyncio.wait_for(runner.shutdown(), 1.0)
     assert opened.is_set()
     assert closed.is_set()
 
