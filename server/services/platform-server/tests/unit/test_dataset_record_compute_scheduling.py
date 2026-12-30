@@ -260,3 +260,100 @@ async def test_compute_row_converges_for_a_deep_whole_aggregate_chain(
         "c5": 6.0,
         "c6": 6.0,
     }
+
+
+async def test_recompute_flushes_dirty_rows_before_next_whole_aggregate_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证多轮重算在轮间持久化脏行以使下轮整列统计读到最新公式列值。
+
+    Args: monkeypatch。
+    """
+    table_id = uuid.uuid4()
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        DatasetRecord(
+            table_id=table_id,
+            ts=first,
+            row_id=uuid.uuid4(),
+            values_json={"x": 1},
+            computed_json={"a": 2.0, "diff": -2.0},
+        ),
+        DatasetRecord(
+            table_id=table_id,
+            ts=first + timedelta(minutes=1),
+            row_id=uuid.uuid4(),
+            values_json={"x": 3},
+            computed_json={"a": 6.0, "diff": 2.0},
+        ),
+    ]
+    persisted: dict[uuid.UUID, dict[str, object]] = {
+        row.row_id: dict(row.computed_json or {}) for row in rows
+    }
+    save_calls: list[int] = []
+
+    async def save_many(
+        _session: AsyncSession, dirty: list[DatasetRecord]
+    ) -> None:
+        """仅在显式刷写时更新持久化快照以模拟原生 SQL 或时序库读取口径。
+
+        Args: _session, dirty。
+        """
+        save_calls.append(len(dirty))
+        for record in dirty:
+            persisted[record.row_id] = dict(record.computed_json or {})
+
+    async def persisted_whole_stats(
+        _session: AsyncSession,
+        active_scope: ComputeScope,
+        _target: RowTarget,
+    ) -> dict[str, WholeStats]:
+        """仅从已刷写快照聚合整列统计底数。
+
+        Args: _session, active_scope, _target。
+        """
+        keys = {
+            ref.key
+            for ref in active_scope.plan.whole_refs
+            if ref.table_code is None
+        }
+        stats = {key: WholeStats() for key in keys}
+        for row in rows:
+            merged = {**(row.values_json or {}), **persisted[row.row_id]}
+            for key in keys:
+                stats[key] = stats[key].fold(merged.get(key))
+        return stats
+
+    plan = build_plan(
+        [
+            ColumnFormula("a", "线性放大", "{x} * 3 + 1"),
+            ColumnFormula("diff", "偏离均值", "{a} - AVG_ALL({a})"),
+        ],
+        {"x", "a", "diff"},
+    )
+    monkeypatch.setattr(
+        record_compute, "load_whole_stats", persisted_whole_stats
+    )
+    monkeypatch.setattr(record_compute.record_crud, "save_many", save_many)
+    monkeypatch.setattr(
+        record_compute.record_crud, "scan_oldest", AsyncMock(return_value=rows)
+    )
+
+    async with AsyncSession() as session:
+        outcome = await record_compute.recompute_range(
+            session,
+            ComputeScope(plan, {}, UTC),
+            table_id=table_id,
+            window=RecordWindow(table_id=table_id),
+        )
+
+    assert outcome.failed == 0
+    assert len(save_calls) == 2
+    assert [row.computed_json for row in rows] == [
+        {"a": 4.0, "diff": -3.0},
+        {"a": 10.0, "diff": 3.0},
+    ]
+    assert [persisted[row.row_id] for row in rows] == [
+        {"a": 4.0, "diff": -3.0},
+        {"a": 10.0, "diff": 3.0},
+    ]
