@@ -89,32 +89,76 @@ def _is_writer_closing(writer: Any) -> bool:
     return transport is not None and bool(transport.is_closing())
 
 
+def _is_reader_eof(reader: Any) -> bool:
+    """判断底层读取流是否已收到对端关闭信号。
+
+    Args: reader。
+    """
+    at_eof = getattr(reader, "at_eof", None)
+    return callable(at_eof) and bool(at_eof())
+
+
+def _close_writer_quietly(writer: Any) -> None:
+    """静默关闭残余写入句柄并忽略已关闭传输引发的底层异常。
+
+    Args: writer。
+    """
+    close = getattr(writer, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception as error:
+        if not is_transport_error(error):
+            raise
+
+
 class _LiveConnectionBase(Connection):
-    """在连接活性判定与空闲探活中自动隔离已关闭底层传输的连接基类。"""
+    """在连接活性判定与空闲探活中自动隔离失效底层传输的连接基类。"""
 
     @property
     def is_connected(self) -> bool:
-        """返回连接句柄存在且底层传输未关闭的状态。"""
+        """返回连接句柄存在、未收到对端关闭信号且底层传输未关闭的状态。"""
+        reader = self._reader
         writer = self._writer
         return (
-            self._reader is not None
+            reader is not None
             and writer is not None
+            and not _is_reader_eof(reader)
             and not _is_writer_closing(writer)
         )
 
+    def _clear_stale_handles(self) -> None:
+        """复位解析器并关闭处于半关闭或已关闭状态的残余流句柄。"""
+        writer = self._writer
+        self._parser.on_disconnect()
+        self.reset_should_reconnect()
+        self._reader = None
+        self._writer = None
+        if writer is not None:
+            _close_writer_quietly(writer)
+
     async def connect_check_health(self, *args: Any, **kwargs: Any) -> None:
-        """在旧传输已关闭时先清理残余连接状态再重新建连。
+        """在旧传输已关闭或对端已断连时先清理残余连接状态再重新建连。
 
         Args: args, kwargs。
         """
         if not self.is_connected and (
             self._reader is not None or self._writer is not None
         ):
-            self._parser.on_disconnect()
-            self.reset_should_reconnect()
-            self._reader = None
-            self._writer = None
+            self._clear_stale_handles()
         await super().connect_check_health(*args, **kwargs)
+
+    async def disconnect(self, *args: Any, **kwargs: Any) -> None:
+        """断开连接并在传输已半关闭或失效时确保释放残余流句柄。
+
+        Args: args, kwargs。
+        """
+        if not self.is_connected and (
+            self._reader is not None or self._writer is not None
+        ):
+            self._clear_stale_handles()
+        await super().disconnect(*args, **kwargs)
 
     async def check_health(self) -> None:
         """空闲探活检测到半开或已关闭套接字时先断开并重连一次。"""

@@ -235,6 +235,115 @@ async def test_live_connection_resets_stale_handles_before_reconnect(
     assert super_connect.await_count == 2
 
 
+async def test_live_connection_treats_reader_eof_as_disconnected_and_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证对端发来关闭信号形成半关闭连接时判定断连并释放残余写入句柄。
+
+    Args: monkeypatch。
+    """
+
+    class _FakeReader:
+        """模拟异步读取流对端关闭信号的替身对象。"""
+
+        def __init__(self, *, is_eof: bool) -> None:
+            """初始化对端关闭状态。Args: is_eof。"""
+            self._is_eof = is_eof
+
+        def at_eof(self) -> bool:
+            """返回读取流是否已到达末尾。"""
+            return self._is_eof
+
+    class _TrackableWriter:
+        """记录关闭调用并支持按需抛错的写入器替身。"""
+
+        def __init__(self, *, close_error: Exception | None = None) -> None:
+            """初始化写入器关闭行为。Args: close_error。"""
+            self._close_error = close_error
+            self.close_calls = 0
+
+        def is_closing(self) -> bool:
+            """返回写入器未处于本地关闭状态。"""
+            return False
+
+        def close(self) -> None:
+            """记录关闭次数并在配置错误时抛出。"""
+            self.close_calls += 1
+            if self._close_error is not None:
+                raise self._close_error
+
+    connection = LiveConnection(host="unused", port=6379)
+    parser = MagicMock()
+    connection._parser = parser
+
+    open_writer = _TrackableWriter()
+    connection._reader = _FakeReader(  # type: ignore[assignment]  # 测试注入
+        is_eof=False
+    )
+    connection._writer = open_writer  # type: ignore[assignment]  # 测试注入
+    assert connection.is_connected is True
+
+    super_disconnect = AsyncMock()
+    monkeypatch.setattr(AbstractConnection, "disconnect", super_disconnect)
+    await connection.disconnect(nowait=True)
+    assert open_writer.close_calls == 0
+    super_disconnect.assert_awaited_once_with(nowait=True)
+
+    eof_writer = _TrackableWriter()
+    connection._reader = _FakeReader(  # type: ignore[assignment]  # 测试注入
+        is_eof=True
+    )
+    connection._writer = eof_writer  # type: ignore[assignment]  # 测试注入
+    assert connection.is_connected is False
+
+    super_connect = AsyncMock()
+    monkeypatch.setattr(
+        AbstractConnection, "connect_check_health", super_connect
+    )
+    await connection.connect_check_health(check_health=False)
+    assert eof_writer.close_calls == 1
+    assert connection._reader is None
+    assert connection._writer is None
+    super_connect.assert_awaited_once_with(check_health=False)
+
+    transport_err_writer = _TrackableWriter(
+        close_error=RuntimeError(_CLOSED_HANDLER_ERROR)
+    )
+    connection._reader = _FakeReader(  # type: ignore[assignment]  # 测试注入
+        is_eof=True
+    )
+    connection._writer = (  # type: ignore[assignment]  # 测试注入
+        transport_err_writer
+    )
+    await connection.disconnect(nowait=True)
+    assert transport_err_writer.close_calls == 1
+    assert connection._reader is None
+    assert connection._writer is None
+
+    connection._reader = _FakeReader(  # type: ignore[assignment]  # 测试注入
+        is_eof=True
+    )
+    connection._writer = None
+    await connection.disconnect(nowait=True)
+    assert connection._reader is None
+
+    unexpected_err_writer = _TrackableWriter(
+        close_error=ValueError("unexpected close failure")
+    )
+    connection._reader = _FakeReader(  # type: ignore[assignment]  # 测试注入
+        is_eof=True
+    )
+    connection._writer = (  # type: ignore[assignment]  # 测试注入
+        unexpected_err_writer
+    )
+    with pytest.raises(ValueError, match="unexpected close failure"):
+        await connection.disconnect(nowait=True)
+
+    connection._reader = None
+    connection._writer = None
+    await connection.disconnect(nowait=True)
+
+
 async def test_live_connection_check_health_reconnects_on_transport_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
