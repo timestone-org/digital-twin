@@ -3,7 +3,7 @@
 import sys
 import unicodedata
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import UTC, timedelta
 from uuid import UUID
 
 import httpx
@@ -13,8 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from integration.dataset_helpers import create_table
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
-from platform_server.apps.dataset.crud import record_crud
+from platform_server.apps.dataset.crud import RecordWindow, record_crud
+from platform_server.apps.dataset.formula import ColumnFormula, build_plan
 from platform_server.apps.dataset.models import DatasetRecord
+from platform_server.apps.dataset.services import record_compute
+from platform_server.apps.dataset.services.record_history import ComputeScope
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -167,3 +170,52 @@ async def test_database_and_python_agree_on_unicode_digits_and_whitespace(
     assert stats.present_count == len(digits) + 1
     assert stats.total == 2 * len(digits)
     assert stats.average() == 2
+
+
+async def test_recompute_converges_whole_aggregate_over_formula_in_one_call(
+    app_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """验证单次范围重算在轮间刷写后使公式列的整列聚合在 PostgreSQL 下直接收敛。
+
+    Args: app_client, db_session。
+    """
+    table = await create_table(app_client)
+    table_id = UUID(str(table["id"]))
+    now = utcnow()
+    for offset, (x_value, old_a, old_diff) in enumerate(
+        [(1, 2.0, -2.0), (3, 6.0, 2.0)]
+    ):
+        db_session.add(
+            DatasetRecord(
+                table_id=table_id,
+                ts=now + timedelta(seconds=offset),
+                row_id=uuid7(),
+                values_json={"x": x_value},
+                computed_json={"a": old_a, "diff": old_diff},
+                source="manual",
+            )
+        )
+    await db_session.flush()
+
+    plan = build_plan(
+        [
+            ColumnFormula("a", "线性放大", "{x} * 3 + 1"),
+            ColumnFormula("diff", "偏离均值", "{a} - AVG_ALL({a})"),
+        ],
+        {"x", "a", "diff"},
+    )
+    outcome = await record_compute.recompute_range(
+        db_session,
+        ComputeScope(plan, {}, UTC),
+        table_id=table_id,
+        window=RecordWindow(table_id=table_id),
+    )
+
+    assert outcome.failed == 0
+    rows = await record_crud.scan_oldest(
+        db_session, window=RecordWindow(table_id=table_id), limit=10
+    )
+    assert [row.computed_json for row in rows] == [
+        {"a": 4.0, "diff": -3.0},
+        {"a": 10.0, "diff": 3.0},
+    ]

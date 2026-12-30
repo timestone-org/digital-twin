@@ -281,29 +281,42 @@ async def _run_passes(
         externals=await load_external_rows(session, scope, span),
         models=scope.models,
     )
-    before = [
+    persisted = [
         (record.computed_json, record.compute_error) for record in targets
     ]
     has_async = _has_async_models(batch.models)
     await _collect_predictions(session, scope, targets, batch)
     failed = 0
-    for step in range(_pass_limit(scope)):
+    pass_limit = _pass_limit(scope)
+    for step in range(pass_limit):
         if step > 0 and has_async:
             await _collect_predictions(session, scope, targets, batch)
         failed, has_changed = await _one_pass(session, scope, targets, batch)
         if not has_changed:
             break
-    dirty_targets = [
-        record
-        for record, (old_computed, old_error) in zip(
-            targets, before, strict=True
-        )
-        if record.computed_json != old_computed
-        or record.compute_error != old_error
-    ]
+        if step + 1 < pass_limit:
+            await _save_dirty(session, targets, persisted)
+    await _save_dirty(session, targets, persisted)
+    return failed
+
+
+async def _save_dirty(
+    session: AsyncSession,
+    targets: list[DatasetRecord],
+    persisted: list[tuple[dict[str, Any] | None, dict[str, str] | None]],
+) -> None:
+    """持久化自上次刷写以来计算结果或错误状态发生变化的记录。
+
+    Args: session, targets, persisted。
+    """
+    dirty_targets: list[DatasetRecord] = []
+    for index, record in enumerate(targets):
+        current = (record.computed_json, record.compute_error)
+        if current != persisted[index]:
+            dirty_targets.append(record)
+            persisted[index] = current
     if dirty_targets:
         await record_crud.save_many(session, dirty_targets)
-    return failed
 
 
 def _has_async_models(
