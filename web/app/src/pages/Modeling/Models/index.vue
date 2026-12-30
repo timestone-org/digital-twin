@@ -275,6 +275,7 @@ onBeforeUnmount(versionRead.cancel)
     title="训练模型与公式"
     subtitle="成功训练自动保存模型，可直接发布调用或绑定台账公式"
     :back-to="workflowId ? '/modeling/pipelines' : undefined"
+    :compact-navigation-at="1400"
   >
     <div
       class="dt-ml-models flex h-full min-h-0 flex-col gap-3 overflow-hidden"

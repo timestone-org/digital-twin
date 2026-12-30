@@ -40,13 +40,21 @@ export function shouldCacheRoute(route: RouteLocationNormalized): boolean {
 }
 
 /**
- * 计算路由对应的工作页签标识，同一台账下各分区共用同一页签。
+ * 计算路由对应的工作页签标识，同一台账或 OPC UA 实例下各分区共用同一页签。
  * @param route 当前业务路由
  */
 export function workspaceKey(route: RouteLocationNormalized): string {
+  const name = String(route.name)
   const tableId = route.params['tableId']
-  return typeof tableId === 'string' &&
-    String(route.name).startsWith('dataset-table-')
-    ? '/datasets/' + encodeURIComponent(tableId)
-    : route.path
+  if (typeof tableId === 'string' && name.startsWith('dataset-table-')) {
+    return '/datasets/' + encodeURIComponent(tableId)
+  }
+  const instanceId = route.params['instanceId']
+  if (
+    typeof instanceId === 'string' &&
+    name.startsWith('tools-opcua-server-')
+  ) {
+    return '/tools/opcua-servers/' + encodeURIComponent(instanceId)
+  }
+  return route.path
 }
