@@ -163,3 +163,25 @@ async def test_ping_returns_false_instead_of_raising() -> None:
     broken = Cache(url="redis://127.0.0.1:1/0", timeout_s=0.2)
     assert await broken.ping() is False
     await broken.close()
+
+
+async def test_recovers_transparently_when_pooled_transport_is_closed(
+    cache: Cache, key: str
+) -> None:
+    """验证连接池中空闲套接字底层传输已关闭时首次写命令自动重连并成功。
+
+    Args: cache, key。
+    """
+    await cache.set_json(key, {"step": 1}, ttl_s=TTL_S)
+    pool = cache._client.connection_pool
+    assert pool._available_connections
+    connection = pool._available_connections[0]
+    writer = connection._writer
+    assert writer is not None
+    writer.transport.close()
+    assert connection.is_connected is False
+
+    assert (
+        await cache.set_if_absent(f"{key}:claim", "owner", ttl_s=TTL_S) is True
+    )
+    assert await cache.get(f"{key}:claim") == "owner"

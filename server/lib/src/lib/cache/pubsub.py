@@ -8,9 +8,13 @@ from typing import Any, cast
 
 from redis.asyncio import Redis
 from redis.asyncio.client import PubSub as RedisPubSub
-from redis.exceptions import RedisError
 
-from lib.errors.base import DependencyUnavailable
+from lib.cache._redis import (
+    is_transport_error,
+    open_redis,
+    redis_unavailable,
+    run_redis,
+)
 from lib.logging.logger import get_logger
 from lib.logging.trace import current_traceparent
 
@@ -29,12 +33,7 @@ class PubSub:
 
         Args: url, timeout_s。
         """
-        self._client: Redis = Redis.from_url(
-            url,
-            decode_responses=True,
-            socket_timeout=timeout_s,
-            socket_connect_timeout=timeout_s,
-        )
+        self._client: Redis = open_redis(url, timeout_s=timeout_s)
 
     async def publish(self, channel: str, payload: dict[str, Any]) -> int:
         """向指定频道发布消息并返回当前接收到的订阅者数量。
@@ -42,14 +41,11 @@ class PubSub:
         Args: channel, payload。
         """
         envelope = {TRACEPARENT_KEY: current_traceparent(), **payload}
-        try:
-            sent = await self._client.publish(channel, json.dumps(envelope))
-            return int(sent)
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "缓存服务暂时不可用",
-                context={"dependency": "redis"},
-            ) from error
+        sent = await run_redis(
+            self._client.publish(channel, json.dumps(envelope)),
+            message="缓存服务暂时不可用",
+        )
+        return int(sent)
 
     async def listen(
         self, channels: Sequence[str]
@@ -68,11 +64,10 @@ class PubSub:
                 decoded = _decode(message)
                 if decoded is not None:
                     yield decoded
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "缓存服务暂时不可用",
-                context={"dependency": "redis"},
-            ) from error
+        except Exception as error:
+            if is_transport_error(error):
+                raise redis_unavailable("缓存服务暂时不可用") from error
+            raise
         finally:
             await pubsub.aclose()
 
