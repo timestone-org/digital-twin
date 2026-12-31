@@ -149,6 +149,7 @@ async function loadSources(
               )
             : null
         if (nextPage !== null) {
+          state.sourcePage.value = nextPage
           state.sourceTotal.value = page.total
           fallbackPage = nextPage
           return
@@ -162,7 +163,6 @@ async function loadSources(
     },
   )
   if (fallbackPage !== null) {
-    state.sourcePage.value = fallbackPage
     await loadSources(ctx, false)
   }
 }
