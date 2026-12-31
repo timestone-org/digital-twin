@@ -193,18 +193,40 @@ const confirm = useConfirm()
 /** 确认并解除当前点位绑定。 */
 async function unbind(): Promise<void> {
   if (state.value.isSaving.value || state.value.isPublishing.value) return
+  const targetId = state.value.loadedFor.value
   const agreed = await confirm.ask({
     title: '解绑点位',
     message: '解绑后将停止自动下发，点位当前值保持不变。',
     confirmText: '解绑',
     danger: true,
   })
-  if (!agreed) return
+  if (
+    !agreed ||
+    targetId === null ||
+    state.value.loadedFor.value !== targetId
+  ) {
+    return
+  }
   if (await state.value.unbind()) emit('unbound')
 }
 
-/** 立即执行一次预测结果下发。 */
+/** 确认并立即执行一次预测结果下发。 */
 async function publishNow(): Promise<void> {
+  if (state.value.isSaving.value || state.value.isPublishing.value) return
+  const targetId = state.value.loadedFor.value
+  const agreed = await confirm.ask({
+    danger: true,
+    title: '立刻下发预测结果',
+    message: '将立即向已绑定的 OPC UA 实例点位写入当前预测推荐值，是否继续？',
+    confirmText: '立刻下发',
+  })
+  if (
+    !agreed ||
+    targetId === null ||
+    state.value.loadedFor.value !== targetId
+  ) {
+    return
+  }
   if (await state.value.publishNow()) emit('published')
 }
 </script>
@@ -383,26 +405,25 @@ async function publishNow(): Promise<void> {
       <DtButton
         size="sm"
         variant="outline"
+        :loading="state.isPublishing.value"
         :disabled="
           !state.isPublicationConfirmed.value ||
           state.saved.value === null ||
           !state.saved.value.is_fully_bound ||
           (!state.hasArtifact.value &&
             !state.saved.value.shutdown_loss_node_id) ||
-          state.isPublishing.value ||
           state.isSaving.value
         "
         @click="publishNow"
       >
-        <DtSpinner v-if="state.isPublishing.value" :size="12" />
         立刻下发一次
       </DtButton>
       <DtButton
         size="sm"
+        :loading="state.isSaving.value"
         :disabled="
           !state.isPublicationConfirmed.value ||
           !state.isDirty.value ||
-          state.isSaving.value ||
           state.isPublishing.value ||
           state.draft.value.instanceId === ''
         "

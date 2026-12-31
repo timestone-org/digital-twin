@@ -7,10 +7,19 @@ import { DtButton, DtTooltip, DtIconButton } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 import { hasStartup, isModelBusy } from '@/features/hvac/modelView'
 
-const props = defineProps<{
-  model: AcModel | null
-  workflowTraining?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    model: AcModel | null
+    workflowTraining?: boolean
+    retraining?: boolean
+    deleting?: boolean
+  }>(),
+  {
+    workflowTraining: false,
+    retraining: false,
+    deleting: false,
+  },
+)
 
 const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
 </script>
@@ -29,7 +38,11 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
         intent="primary"
         size="sm"
         icon="activity"
-        :disabled="props.model === null || props.model.trained_at === null"
+        :disabled="
+          props.model === null ||
+          props.model.trained_at === null ||
+          props.deleting
+        "
         @click="emit('liveTest')"
       >
         开机组合推荐
@@ -41,7 +54,10 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
         variant="outline"
         intent="neutral"
         size="sm"
-        :disabled="props.model === null || isModelBusy(props.model)"
+        :loading="props.retraining"
+        :disabled="
+          props.model === null || isModelBusy(props.model) || props.deleting
+        "
         @click="emit('retrain')"
       >
         重训
@@ -52,6 +68,8 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
         size="sm"
         icon="trash"
         label="删除"
+        :loading="props.deleting"
+        :disabled="props.model === null || props.retraining"
         @click="emit('remove')"
       />
     </PermGuard>

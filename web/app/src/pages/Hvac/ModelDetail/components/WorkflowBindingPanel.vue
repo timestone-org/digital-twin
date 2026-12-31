@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 将房间、单机或组合预测绑定到已发布的分析模型版本。 */
 
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   PERMISSION_CODES,
   type AcModel,
@@ -9,7 +9,7 @@ import {
   type AcWorkflowBindingInput,
   type AcWorkflowCandidate,
 } from '@dt/contracts'
-import { DtButton, DtPageState, DtSelect } from '@dt/ui'
+import { DtButton, DtNotice, DtPageState, DtSelect } from '@dt/ui'
 
 import {
   listAcWorkflowBindings,
@@ -25,7 +25,10 @@ import ServingSetsPanel from './ServingSetsPanel.vue'
 import WorkflowCandidateDetails from './WorkflowCandidateDetails.vue'
 
 const props = defineProps<{ modelId: string; model?: AcModel }>()
-const emit = defineEmits<{ updated: [model: AcModel] }>()
+const emit = defineEmits<{
+  updated: [model: AcModel]
+  dirty: [value: boolean]
+}>()
 const auth = useAuthStore()
 const read = useRacedFetch()
 const mayChoose = computed(() => auth.can([PERMISSION_CODES.modelingView]))
@@ -77,9 +80,12 @@ const boundVersions = computed(() =>
 const loading = ref(false)
 const saving = ref(false)
 const editingSets = ref(false)
+const setsDirty = ref(false)
 const dirty = ref(false)
 const error = ref('')
 const saved = ref(false)
+const hasUnsaved = computed(() => dirty.value || setsDirty.value)
+watch(hasUnsaved, (value) => emit('dirty', value), { immediate: true })
 
 /**
  * 获取工作流绑定类型的显示名称。
@@ -263,7 +269,10 @@ async function save(): Promise<void> {
 }
 
 onMounted(load)
-onBeforeUnmount(read.cancel)
+onBeforeUnmount(() => {
+  read.cancel()
+  emit('dirty', false)
+})
 </script>
 
 <template>
@@ -291,12 +300,14 @@ onBeforeUnmount(read.cancel)
     </header>
     <DtPageState v-if="loading" :loading="true" :empty="false" />
     <template v-else>
-      <p v-if="error" role="alert" class="m-0 text-sm text-danger">
-        {{ error }}
-        <DtButton v-if="!dirty" size="sm" variant="outline" @click="load">
-          重试
-        </DtButton>
-      </p>
+      <DtNotice v-if="error" intent="danger">
+        <span class="inline-flex flex-wrap items-center gap-2">
+          <span>{{ error }}</span>
+          <DtButton v-if="!dirty" size="sm" variant="outline" @click="load">
+            重试
+          </DtButton>
+        </span>
+      </DtNotice>
       <p v-if="saved" role="status" class="m-0 text-sm text-text-secondary">
         工作流绑定已保存
       </p>
@@ -324,6 +335,7 @@ onBeforeUnmount(read.cancel)
           v-if="auth.can([PERMISSION_CODES.acManage]) && !dirty && !saving"
           :model="model"
           @editing="editingSets = $event"
+          @dirty="setsDirty = $event"
           @saved="updated"
         />
       </template>
@@ -419,7 +431,9 @@ onBeforeUnmount(read.cancel)
         >
           选用
         </DtButton>
-        <DtButton :disabled="saving || !dirty" @click="save">保存绑定</DtButton>
+        <DtButton :disabled="!dirty" :loading="saving" @click="save">
+          保存绑定
+        </DtButton>
       </div>
       <WorkflowCandidateDetails
         v-if="selectedVersion && maySave"

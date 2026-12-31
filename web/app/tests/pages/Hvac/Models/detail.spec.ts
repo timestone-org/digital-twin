@@ -5,11 +5,26 @@ import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { DtConfirmHost, DtToastHost, useToast } from '@dt/ui'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import {
+  DtButton,
+  DtConfirmHost,
+  DtIconButton,
+  DtNotice,
+  DtNumberInput,
+  DtSelect,
+  DtToastHost,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import { BizError, TransportError } from '@/api/client'
 import * as hvac from '@/api/hvac'
+import * as opcua from '@/api/opcua'
 import DetailActions from '@/pages/Hvac/ModelDetail/components/DetailActions.vue'
+import ServingSetsPanel from '@/pages/Hvac/ModelDetail/components/ServingSetsPanel.vue'
+import TrainingSchedulePanel from '@/pages/Hvac/ModelDetail/components/TrainingSchedulePanel.vue'
+import WorkflowBindingPanel from '@/pages/Hvac/ModelDetail/components/WorkflowBindingPanel.vue'
 import DetailPage from '@/pages/Hvac/ModelDetail/index.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -30,6 +45,8 @@ vi.mock('vue-router', () => ({
     params: detailParams,
     query: {},
   }),
+  onBeforeRouteLeave: vi.fn(),
+  onBeforeRouteUpdate: vi.fn(),
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -60,6 +77,8 @@ function signIn(codes: string[]): void {
 
 beforeEach(() => {
   detailParams.modelId = 'm1'
+  vi.mocked(onBeforeRouteLeave).mockClear()
+  vi.mocked(onBeforeRouteUpdate).mockClear()
   setActivePinia(createPinia())
   signIn(['ac:view', 'ac:manage'])
   document.body.innerHTML = ''
@@ -187,6 +206,7 @@ beforeEach(() => {
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
+  useConfirm().resolve(false)
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -843,4 +863,259 @@ it('删除确认期间路由切到其他模型时放弃删除，不误删当前�
 
   await clickConfirm()
   expect(deleteSpy).not.toHaveBeenCalled()
+})
+
+/**
+ * 构造用于路由守卫断言的目标路由对象。
+ * @param modelId 模型标识
+ */
+function routeOf(modelId: string) {
+  return {
+    params: { modelId },
+    fullPath: `/hvac/models/${modelId}`,
+    path: `/hvac/models/${modelId}`,
+    query: {},
+    hash: '',
+    name: 'hvac-model-detail',
+    matched: [],
+    meta: {},
+    redirectedFrom: undefined,
+  }
+}
+
+/** 整页未保存草稿离页守卫、防连击锁与子面板准确性测试。 */
+describe('模型详情离页守卫与子面板精度', () => {
+  /** 验证点位绑定存在未保存草稿时拦截路由跳转、模型切换与浏览器刷新。 */
+  it('点位绑定有未保存草稿时触发离页与刷新拦截，无改动直接放行', async () => {
+    vi.spyOn(opcua, 'listInstances').mockResolvedValue({
+      items: [],
+      page: 1,
+      size: 100,
+      total: 0,
+    })
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue({
+      model_id: 'm1',
+      opcua_instance_id: 'inst-1',
+      recommendation_node_id: null,
+      recommendation_identifier: null,
+      shutdown_loss_node_id: null,
+      shutdown_loss_identifier: null,
+      is_enabled: true,
+      is_fully_bound: false,
+      unbound_set_keys: [],
+      set_bindings: [],
+      last_published_at: null,
+      last_status: null,
+      last_error: null,
+    })
+    const wrapper = await open()
+    const leaveGuard = vi.mocked(onBeforeRouteLeave).mock.calls[0]?.[0]
+    const updateGuard = vi.mocked(onBeforeRouteUpdate).mock.calls[0]?.[0]
+    if (!leaveGuard || !updateGuard) throw new Error('缺少离开守卫')
+
+    expect(await leaveGuard(routeOf('m2'), routeOf('m1'), vi.fn())).toBe(true)
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '点位绑定')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper.get('[role="switch"]').trigger('click')
+    await flushPromises()
+
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+
+    expect(await updateGuard(routeOf('m1'), routeOf('m1'), vi.fn())).toBe(true)
+
+    const crossModel = updateGuard(routeOf('m2'), routeOf('m1'), vi.fn())
+    await flushPromises()
+    expect(useConfirm().pending.value?.danger).toBe(true)
+    useConfirm().resolve(false)
+    expect(await crossModel).toBe(false)
+
+    const leaving = leaveGuard(routeOf('m2'), routeOf('m1'), vi.fn())
+    await flushPromises()
+    useConfirm().resolve(true)
+    expect(await leaving).toBe(true)
+  })
+
+  /** 验证自动重训与工作流绑定子面板存在未保存改动时触发整页离开守卫。 */
+  it('自动重训与工作流绑定有未保存草稿时均上报并触发离页确认', async () => {
+    signIn(['ac:view', 'ac:manage', 'modeling:view', 'modeling:publish'])
+    vi.mocked(hvac.getAcModel).mockResolvedValue(
+      model({ training_pipeline_id: 'p1' }),
+    )
+    vi.spyOn(hvac, 'getAcTrainingSchedule').mockResolvedValue({
+      is_enabled: false,
+      interval_minutes: 1440,
+      revision: 0,
+    })
+    vi.spyOn(hvac, 'listAcWorkflowBindings').mockResolvedValue([])
+    vi.spyOn(hvac, 'listAcWorkflowCandidates').mockResolvedValue([
+      {
+        kind: 'hvac_startup',
+        serial: 'K11',
+        model_version_id: 'v1',
+        pipeline_id: 'p1',
+        evaluation_mae: 1.2,
+        evaluation_rmse: 2.1,
+        name: '开机工作流',
+        version: 1,
+      },
+    ])
+    const wrapper = await open()
+    const leaveGuard = vi.mocked(onBeforeRouteLeave).mock.calls[0]?.[0]
+    if (!leaveGuard) throw new Error('缺少离开守卫')
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '自动重训')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    const scheduleLeave = leaveGuard(routeOf('m2'), routeOf('m1'), vi.fn())
+    await flushPromises()
+    expect(useConfirm().pending.value?.title).toBe('尚有未保存的配置修改')
+    useConfirm().resolve(false)
+    expect(await scheduleLeave).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '工作流绑定')
+      ?.trigger('click')
+    await flushPromises()
+    expect(await leaveGuard(routeOf('m2'), routeOf('m1'), vi.fn())).toBe(true)
+
+    wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'v1')
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '选用')
+      ?.trigger('click')
+    await flushPromises()
+    const workflowLeave = leaveGuard(routeOf('m2'), routeOf('m1'), vi.fn())
+    await flushPromises()
+    expect(useConfirm().pending.value?.title).toBe('尚有未保存的配置修改')
+    useConfirm().resolve(false)
+    expect(await workflowLeave).toBe(false)
+  })
+
+  /** 验证重训与删除在途期间锁定并发操作并禁用头部动作按钮。 */
+  it('重训与删除在途时防连击并透传忙碌态禁用头部操作按钮', async () => {
+    vi.mocked(hvac.getAcModel).mockResolvedValue(
+      model({ training_pipeline_id: 'p1' }),
+    )
+    let resolveRetrain: ((value: ReturnType<typeof model>) => void) | undefined
+    const retrainSpy = vi.spyOn(hvac, 'retrainAcModel').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRetrain = resolve
+        }),
+    )
+    let resolveDelete: (() => void) | undefined
+    const deleteSpy = vi.spyOn(hvac, 'deleteAcModel').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve
+        }),
+    )
+    const wrapper = await open()
+    const actions = wrapper.getComponent(DetailActions)
+    const retrainBtn = actions
+      .findAllComponents(DtButton)
+      .find((item) => item.text().trim() === '重训')
+    const deleteBtn = actions.getComponent(DtIconButton)
+
+    await retrainBtn?.trigger('click')
+    await flushPromises()
+    actions.vm.$emit('retrain')
+    actions.vm.$emit('remove')
+    await flushPromises()
+    expect(retrainSpy).toHaveBeenCalledTimes(1)
+    expect(retrainBtn?.props('loading')).toBe(true)
+    expect(deleteBtn.props('disabled')).toBe(true)
+
+    resolveRetrain?.(model({ status: 'queued', training_pipeline_id: 'p1' }))
+    await flushPromises()
+    expect(retrainBtn?.props('loading')).toBe(false)
+
+    await deleteBtn.get('button').trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    actions.vm.$emit('remove')
+    actions.vm.$emit('retrain')
+    await flushPromises()
+    expect(deleteSpy).toHaveBeenCalledTimes(1)
+    expect(deleteBtn.props('loading')).toBe(true)
+    expect(retrainBtn?.props('disabled')).toBe(true)
+
+    resolveDelete?.()
+    await flushPromises()
+    expect(pushMock).toHaveBeenCalledWith(
+      '/hvac/prediction-studio?view=service&room=r1',
+    )
+  })
+
+  /** 验证自动重训周期输入强制整数精度并在非法时给出校验提示。 */
+  it('自动重训周期配置整数精度并在清空或非法取值时展示校验提示', async () => {
+    vi.spyOn(hvac, 'getAcTrainingSchedule').mockResolvedValue({
+      is_enabled: false,
+      interval_minutes: 1440,
+      revision: 0,
+    })
+    const panel = mount(TrainingSchedulePanel, { props: { modelId: 'm1' } })
+    await flushPromises()
+    const numberInput = panel.getComponent(DtNumberInput)
+    expect(numberInput.props('range')).toMatchObject({
+      min: 5,
+      max: 525600,
+      step: 1,
+      precision: 0,
+    })
+
+    const field = panel.get<HTMLInputElement>('input[role="spinbutton"]')
+    await field.setValue('12.6')
+    await field.trigger('change')
+    await flushPromises()
+    expect(field.element.value).toBe('13')
+
+    await field.setValue('')
+    await field.trigger('change')
+    await flushPromises()
+    expect(panel.text()).toContain('请输入 5 至 525600 之间的整数分钟')
+  })
+
+  /** 验证工作流绑定失败提示采用危险提示条且服务组合取消按钮为中性语义。 */
+  it('工作流绑定错误改用危险提示条，服务组合取消按钮采用中性语义', async () => {
+    vi.spyOn(hvac, 'listAcWorkflowBindings').mockRejectedValue(
+      new Error('加载失败'),
+    )
+    const workflowPanel = mount(WorkflowBindingPanel, {
+      props: { modelId: 'm1', model: model() },
+    })
+    await flushPromises()
+    expect(workflowPanel.find('.text-danger').exists()).toBe(false)
+    expect(workflowPanel.getComponent(DtNotice).props('intent')).toBe('danger')
+
+    const setsPanel = mount(ServingSetsPanel, { props: { model: model() } })
+    await setsPanel
+      .findAll('button')
+      .find((item) => item.text() === '编辑服务组合')
+      ?.trigger('click')
+    await flushPromises()
+    await setsPanel.get('button[aria-label="移除 K11"]').trigger('click')
+    await flushPromises()
+    expect(setsPanel.emitted('dirty')?.at(-1)).toEqual([true])
+    const cancelBtn = setsPanel
+      .findAllComponents(DtButton)
+      .find((item) => item.text() === '取消')
+    expect(cancelBtn?.props('intent')).toBe('neutral')
+    await cancelBtn?.trigger('click')
+    await flushPromises()
+    expect(setsPanel.emitted('dirty')?.at(-1)).toEqual([false])
+  })
 })

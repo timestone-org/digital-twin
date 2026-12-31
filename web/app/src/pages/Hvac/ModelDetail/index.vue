@@ -12,6 +12,8 @@ import { AppShell, PageWarning } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
 import { useBusyPolling } from '@/composables/useBusyPolling'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
 import DetailActions from './components/DetailActions.vue'
 import MetricsPanel from './components/MetricsPanel.vue'
 import PublicationPanel from './components/PublicationPanel.vue'
@@ -56,6 +58,11 @@ const modelId = computed(() => String(route.params['modelId'] ?? ''))
 const model = ref<AcModel | null>(null)
 const error = ref<string | null>(null)
 const isLiveTestOpen = ref(false)
+const isRetraining = ref(false)
+const isDeleting = ref(false)
+const isActionBusy = computed(() => isRetraining.value || isDeleting.value)
+const isScheduleDirty = ref(false)
+const isWorkflowDirty = ref(false)
 const tab = ref<string>(TAB_METRICS)
 const startup = computed(
   () => model.value !== null && hasStartup(model.value.prediction_mode),
@@ -83,6 +90,28 @@ const outOfFold = useOutOfFold(
 const publication = usePublication(
   () => modelId.value,
   () => model.value,
+)
+
+const hasUnsavedChanges = computed(
+  () =>
+    publication.isDirty.value || isScheduleDirty.value || isWorkflowDirty.value,
+)
+
+/** 在存在未保存配置修改时提示用户确认是否离开当前模型页。 */
+async function confirmLeave(): Promise<boolean> {
+  if (!hasUnsavedChanges.value) return true
+  return await confirm.ask({
+    title: '尚有未保存的配置修改',
+    message: '离开后将丢失当前未保存的配置草稿，是否继续离开？',
+    confirmText: '放弃修改并离开',
+    danger: true,
+  })
+}
+
+useUnsavedGuard(() => hasUnsavedChanges.value)
+useWorkspaceGuard(
+  confirmLeave,
+  (to, from) => to.params['modelId'] !== from.params['modelId'],
 )
 
 watch(tab, (value) => {
@@ -128,6 +157,8 @@ watch(
     tab.value = TAB_METRICS
     isLiveTestOpen.value = false
     setFilter.value = ''
+    isScheduleDirty.value = false
+    isWorkflowDirty.value = false
     publication.reset()
     polling.stop()
     void load()
@@ -181,13 +212,17 @@ async function load(): Promise<void> {
 
 /** 触发当前模型重新训练。 */
 async function retrain(): Promise<void> {
+  if (isActionBusy.value) return
   const targetId = modelId.value
+  isRetraining.value = true
   try {
     await hvac.retrainAcModel(targetId)
     toast.success('重训已排队')
     if (modelId.value === targetId) await load()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    isRetraining.value = false
   }
 }
 
@@ -205,21 +240,29 @@ function retrainFromDialog(): void {
 /** 确认后删除当前模型并返回工作台。 */
 async function remove(): Promise<void> {
   const found = model.value
-  if (found === null) return
+  if (found === null || isActionBusy.value) return
   const targetId = found.id
-  const accepted = await confirm.ask({
-    title: '删除模型',
-    message: `删除「${found.name}」将同时删除评估结果与逐条对比记录，且无法恢复。`,
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!accepted || modelId.value !== targetId) return
+  isDeleting.value = true
   try {
+    const accepted = await confirm.ask({
+      title: '删除模型',
+      message: `删除「${found.name}」将同时删除评估结果与逐条对比记录，且无法恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!accepted || modelId.value !== targetId) return
     await hvac.deleteAcModel(targetId)
     toast.success('已删除')
-    if (modelId.value === targetId) void router.push(backTo.value)
+    if (modelId.value === targetId) {
+      publication.reset()
+      isScheduleDirty.value = false
+      isWorkflowDirty.value = false
+      void router.push(backTo.value)
+    }
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    isDeleting.value = false
   }
 }
 </script>
@@ -237,6 +280,8 @@ async function remove(): Promise<void> {
       <DetailActions
         :model="model"
         :workflow-training="!model?.training_pipeline_id"
+        :retraining="isRetraining"
+        :deleting="isDeleting"
         @live-test="isLiveTestOpen = true"
         @retrain="retrain"
         @remove="remove"
@@ -297,6 +342,7 @@ async function remove(): Promise<void> {
           v-else-if="tab === TAB_SCHEDULE"
           :key="modelId"
           :model-id="modelId"
+          @dirty="isScheduleDirty = $event"
         />
 
         <WorkflowBindingPanel
@@ -304,6 +350,7 @@ async function remove(): Promise<void> {
           :key="modelId"
           :model-id="modelId"
           :model="model"
+          @dirty="isWorkflowDirty = $event"
           @updated="model = $event"
         />
 

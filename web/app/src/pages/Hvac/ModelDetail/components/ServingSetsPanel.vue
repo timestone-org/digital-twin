@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 管理本模型参与正式推荐的组合。 */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { AcModel } from '@dt/contracts'
 import { DtButton, DtNotice } from '@dt/ui'
 import { saveServingSets } from '@/api/hvac'
@@ -12,6 +12,7 @@ const props = defineProps<{ model: AcModel }>()
 const emit = defineEmits<{
   saved: [model: AcModel]
   editing: [value: boolean]
+  dirty: [value: boolean]
 }>()
 const groups = ref<string[][]>([])
 const editing = ref(false)
@@ -21,6 +22,13 @@ const changed = computed(
   () =>
     JSON.stringify(groups.value) !== JSON.stringify(props.model.serving_sets),
 )
+
+watch(
+  () => editing.value && changed.value,
+  (value) => emit('dirty', value),
+  { immediate: true },
+)
+onBeforeUnmount(() => emit('dirty', false))
 
 /** 进入服务组合编辑模式。 */
 function start(): void {
@@ -98,7 +106,12 @@ async function save(): Promise<void> {
     </fieldset>
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     <div class="flex flex-wrap items-center justify-end gap-2">
-      <DtButton size="sm" variant="ghost" :disabled="saving" @click="close"
+      <DtButton
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        :disabled="saving"
+        @click="close"
         >取消</DtButton
       >
       <DtButton

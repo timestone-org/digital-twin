@@ -37,6 +37,8 @@ vi.mock('vue-router', () => ({
     params: { modelId: 'm1' },
     query: {},
   }),
+  onBeforeRouteLeave: vi.fn(),
+  onBeforeRouteUpdate: vi.fn(),
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -241,6 +243,7 @@ beforeEach(() => {
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
+  useConfirm().resolve(false)
   vi.restoreAllMocks()
 })
 
@@ -346,6 +349,8 @@ describe('点位绑定页签', () => {
       is_enabled: true,
     })
     await press('立刻下发一次')
+    useConfirm().resolve(true)
+    await flushPromises()
     expect(wrapper.text()).toContain('14.5')
     expect(wrapper.text()).toContain('写进 1 个点位')
   })
@@ -652,8 +657,8 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('OPC UA 实例未运行')
   })
 
-  /** 验证手动触发即时下发并逐项展示写入值。 */
-  it('立刻下发一次：逐点位摆出写进去的值', async () => {
+  /** 验证手动触发即时下发需经危险二次确认后才写入并展示回执。 */
+  it('立刻下发一次：先危险确认，取消不发，确认后逐点位摆出写进去的值', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const publish = vi
       .spyOn(hvac, 'publishModelNow')
@@ -663,6 +668,20 @@ describe('点位绑定页签', () => {
       .findAll('button')
       .find((node) => node.text() === '立刻下发一次')
     await button?.trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).toMatchObject({
+      danger: true,
+      title: '立刻下发预测结果',
+      message: '将立即向已绑定的 OPC UA 实例点位写入当前预测推荐值，是否继续？',
+      confirmText: '立刻下发',
+    })
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(publish).not.toHaveBeenCalled()
+
+    await button?.trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
     await flushPromises()
     expect(publish).toHaveBeenCalledWith('m1')
     expect(wrapper.text()).toContain('12.4')
@@ -678,6 +697,8 @@ describe('点位绑定页签', () => {
       .findAll('button')
       .find((node) => node.text() === '立刻下发一次')
     await button?.trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
     await flushPromises()
     expect(wrapper.text()).toContain('-1')
     expect(wrapper.text()).toContain('一开机就达标')
@@ -706,6 +727,8 @@ describe('点位绑定页签', () => {
       .findAll('button')
       .find((node) => node.text() === '立刻下发一次')
     await button?.trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
     await flushPromises()
     expect(wrapper.text()).not.toContain('尚未下发')
     const unbind = wrapper
@@ -864,5 +887,90 @@ describe('点位绑定页签', () => {
     resolvePublish?.(publishResult())
     await pendingPublish
     await flushPromises()
+  })
+
+  /** 验证保存绑定与立刻下发按钮使用统一的按钮加载态呈现忙碌反馈。 */
+  it('保存绑定与立刻下发在途时均展示按钮加载态且不手插额外旋转图标', async () => {
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
+    let resolvePut: ((value: AcModelPublication) => void) | undefined
+    vi.spyOn(hvac, 'putModelPublication').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePut = resolve
+        }),
+    )
+    let resolvePublish: ((value: ModelPublishResult) => void) | undefined
+    vi.spyOn(hvac, 'publishModelNow').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePublish = resolve
+        }),
+    )
+
+    const { controller, wrapper } = await openPublication()
+    /**
+     * 按文本查找 DtButton 组件包装器。
+     * @param label 按钮显示文本
+     */
+    const actionButton = (label: string) =>
+      wrapper
+        .findAllComponents(DtButton)
+        .find((node) => node.text().trim() === label)
+
+    controller.setEnabled(false)
+    await flushPromises()
+    await actionButton('保存绑定')?.trigger('click')
+    await flushPromises()
+    expect(actionButton('保存绑定')?.props('loading')).toBe(true)
+    expect(actionButton('保存绑定')?.attributes('aria-busy')).toBe('true')
+    resolvePut?.(publication({ is_enabled: false }))
+    await flushPromises()
+    expect(actionButton('保存绑定')?.props('loading')).toBe(false)
+
+    const publishButton = actionButton('立刻下发一次')
+    await publishButton?.trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(publishButton?.props('loading')).toBe(true)
+    expect(publishButton?.attributes('aria-busy')).toBe('true')
+    expect(publishButton?.find('.dt-spinner').exists()).toBe(false)
+    resolvePublish?.(publishResult())
+    await flushPromises()
+    expect(publishButton?.props('loading')).toBe(false)
+  })
+
+  /** 验证下发或解绑确认期间切换模型重置后不再执行旧模型操作。 */
+  it('确认期间重置模型状态时放弃立刻下发与解绑', async () => {
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
+    const publish = vi
+      .spyOn(hvac, 'publishModelNow')
+      .mockResolvedValue(publishResult())
+    const remove = vi
+      .spyOn(hvac, 'deleteModelPublication')
+      .mockResolvedValue(undefined)
+    const { controller, wrapper } = await openPublication()
+
+    const publishButton = wrapper
+      .findAllComponents(DtButton)
+      .find((node) => node.text().trim() === '立刻下发一次')
+    await publishButton?.trigger('click')
+    await flushPromises()
+    controller.reset()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(publish).not.toHaveBeenCalled()
+
+    await controller.load()
+    await flushPromises()
+    const unbindButton = wrapper
+      .findAllComponents(DtButton)
+      .find((node) => node.text().trim() === '解绑')
+    await unbindButton?.trigger('click')
+    await flushPromises()
+    controller.reset()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(remove).not.toHaveBeenCalled()
   })
 })

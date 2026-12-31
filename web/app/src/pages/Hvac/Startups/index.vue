@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 开关机事件管理页面，提供事件类型切换、房间筛选、批次抽取、人工排除、预测补全与曲线查看功能。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type {
   AcDataset,
@@ -153,11 +153,21 @@ function reloadForRoom(): void {
   void backfill.load()
 }
 
+/** 关闭当前打开的排除与曲线弹窗并重置临时状态。 */
+function closeDialogs(): void {
+  excluding.value = null
+  actionError.value = null
+  inspecting.value = null
+  curve.reset()
+}
+
+/**
+ * 切换开关机事件视图并重置当前筛选条件。
+ * @param next 目标事件类型
+ */
 function switchKind(next: EventKind): void {
   if (next === eventKind.value) return
   eventKind.value = next
-  excluding.value = null
-  inspecting.value = null
   outcome.value = ''
   combination.value = ''
   const nextQuery = {
@@ -170,11 +180,29 @@ function switchKind(next: EventKind): void {
 /** 加载当前房间的空调台账列表。 */
 async function loadUnits(): Promise<void> {
   const room = picker.roomId.value
-  await units.run(() => hvac.listAcUnits({ room_id: room, size: 200 }), {
-    ok: (page) => (roomUnits.value = page.items),
-    fail: () => (roomUnits.value = []),
-    settled: () => undefined,
-  })
+  await units.run(
+    (signal) => hvac.listAcUnits({ room_id: room, size: 200 }, signal),
+    {
+      ok: (page) => (roomUnits.value = page.items),
+      fail: () => (roomUnits.value = []),
+      settled: () => undefined,
+    },
+  )
+}
+
+/**
+ * 打开人工排除弹窗并清除历史错误提示。
+ * @param row 待排除的事件行
+ */
+function openExclude(row: ActiveRow): void {
+  actionError.value = null
+  excluding.value = row
+}
+
+/** 关闭人工排除弹窗并清除错误提示。 */
+function closeExclude(): void {
+  excluding.value = null
+  actionError.value = null
 }
 
 /** 加载当前选中事件与空调的温湿度过程曲线。 */
@@ -305,6 +333,7 @@ watch(
 )
 
 watch(eventKind, () => {
+  closeDialogs()
   if (picker.roomId.value === '') return
   void batches.load()
   void activePages().reload()
@@ -313,6 +342,7 @@ watch(eventKind, () => {
 watch(
   () => picker.roomId.value,
   () => {
+    closeDialogs()
     const hadFilter = combination.value !== ''
     combination.value = ''
     if (!hadFilter) {
@@ -345,6 +375,10 @@ onMounted(() => {
     .listAcDatasets()
     .then((found) => (datasets.value = found))
     .catch(() => undefined)
+})
+
+onBeforeUnmount(() => {
+  units.cancel()
 })
 </script>
 
@@ -449,7 +483,7 @@ onMounted(() => {
               @update:size="episodeSize = $event"
               @retry="shutdownPages.reload"
               @inspect="onInspect"
-              @exclude="excluding = $event"
+              @exclude="openExclude"
               @restore="restore"
             />
             <EpisodeTable
@@ -464,7 +498,7 @@ onMounted(() => {
               @update:size="episodeSize = $event"
               @retry="startupPages.reload"
               @inspect="onInspect"
-              @exclude="excluding = $event"
+              @exclude="openExclude"
               @restore="restore"
             />
           </template>
@@ -479,7 +513,7 @@ onMounted(() => {
         :started-at="excluding?.started ?? ''"
         :busy="busy"
         :error="actionError"
-        @update:model-value="excluding = null"
+        @update:model-value="closeExclude"
         @submit="submitExclusion"
       />
     </PermGuard>

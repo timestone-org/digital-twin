@@ -82,6 +82,8 @@ async function onSaveLimits(): Promise<void> {
     :title="title"
     description="数据源和达标范围分别保存。"
     width="52rem"
+    :dirty="config.isDirty.value"
+    :prevent-close="config.busy.value"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-4">
@@ -245,6 +247,7 @@ async function onSaveLimits(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="config.busy.value"
         @click="emit('update:modelValue', false)"
       >
         关闭

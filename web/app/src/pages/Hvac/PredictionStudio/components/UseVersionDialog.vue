@@ -48,13 +48,19 @@ const offered = ref<string[][]>([])
 const chosen = ref<string[][]>([])
 const version = computed(() => props.run?.published_version_id)
 const destination = ref('')
+/**
+ * 判断房间预测配置是否兼容当前工作流推导的预测模式。
+ * @param model 房间预测配置
+ * @param startup 当前工作流是否为开机预测模式
+ */
+function supportsMode(model: AcModel, startup: boolean): boolean {
+  return model.prediction_mode !== (startup ? 'shutdown' : 'startup')
+}
+
 const options = computed(() => [
   { value: '', label: '新建预测配置' },
   ...props.models
-    .filter(
-      (m) =>
-        m.prediction_mode !== (frozen.value?.startup ? 'shutdown' : 'startup'),
-    )
+    .filter((m) => supportsMode(m, Boolean(frozen.value?.startup)))
     .map((m) => ({ value: m.id, label: m.name })),
 ])
 const read = useRacedFetch()
@@ -123,10 +129,12 @@ function load(): void {
     ok: (result) => {
       frozen.value = result.context
       const bound = props.models.filter(
-        (m) => m.training_pipeline_id === props.pipelineId,
+        (m) =>
+          m.training_pipeline_id === props.pipelineId &&
+          supportsMode(m, result.context.startup),
       )
-      if (!props.run && bound.length === 1)
-        destination.value = bound[0]?.id ?? ''
+      destination.value =
+        !props.run && bound.length === 1 ? (bound[0]?.id ?? '') : ''
       offered.value = [...result.groups]
       chosen.value = [...result.context.sets]
       warnings.value = result.warning
@@ -232,7 +240,8 @@ onBeforeUnmount(read.cancel)
     :title="run ? '采用工作流版本' : '绑定工作流并训练'"
     :description="workflowName"
     :width="!destination && offered.length > 4 ? '48rem' : '36rem'"
-    @update:model-value="!saving && emit('close')"
+    :prevent-close="saving"
+    @update:model-value="emit('close')"
   >
     <DtPageState v-if="loading" :loading="true" :empty="false" />
     <div v-else class="grid min-w-0 gap-4">

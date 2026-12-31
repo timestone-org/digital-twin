@@ -60,6 +60,7 @@ const task = ref<SpaceTask | null>(null)
 const isDialogBusy = ref(false)
 const dialogError = ref<string | null>(null)
 const isRelocating = ref(false)
+const isRemoving = ref(false)
 
 const canManage = computed(() => auth.can([PERMISSION_CODES.acManage]))
 
@@ -150,6 +151,7 @@ function continueSetup(current: SpaceTask, created: string) {
  * @param workshop 待删除的车间
  */
 async function removeWorkshop(workshop: Workshop): Promise<void> {
+  if (isRemoving.value) return
   if (workshop.room_count > 0) {
     toast.warning(
       `车间「${workshop.name}」仍有 ${workshop.room_count} 个房间。` +
@@ -157,14 +159,19 @@ async function removeWorkshop(workshop: Workshop): Promise<void> {
     )
     return
   }
-  const confirmed = await confirm.ask({
-    title: '删除车间',
-    message: `将删除车间「${workshop.name}」，且不可恢复。`,
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!confirmed) return
-  await runWrite(() => hvac.deleteWorkshop(workshop.id), '车间已删除')
+  isRemoving.value = true
+  try {
+    const confirmed = await confirm.ask({
+      title: '删除车间',
+      message: `将删除车间「${workshop.name}」，且不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!confirmed) return
+    await runWrite(() => hvac.deleteWorkshop(workshop.id), '车间已删除')
+  } finally {
+    isRemoving.value = false
+  }
 }
 
 /**
@@ -172,6 +179,7 @@ async function removeWorkshop(workshop: Workshop): Promise<void> {
  * @param room 待删除的房间
  */
 async function removeRoom(room: Room): Promise<void> {
+  if (isRemoving.value) return
   const count = board.unitsByRoom.value.get(room.id)?.length ?? 0
   if (count > 0) {
     toast.warning(
@@ -180,14 +188,19 @@ async function removeRoom(room: Room): Promise<void> {
     )
     return
   }
-  const confirmed = await confirm.ask({
-    title: '删除房间',
-    message: `将删除房间「${room.name}」，且不可恢复。`,
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!confirmed) return
-  await runWrite(() => hvac.deleteRoom(room.id), '房间已删除')
+  isRemoving.value = true
+  try {
+    const confirmed = await confirm.ask({
+      title: '删除房间',
+      message: `将删除房间「${room.name}」，且不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!confirmed) return
+    await runWrite(() => hvac.deleteRoom(room.id), '房间已删除')
+  } finally {
+    isRemoving.value = false
+  }
 }
 
 /**

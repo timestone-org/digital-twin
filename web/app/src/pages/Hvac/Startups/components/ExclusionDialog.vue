@@ -22,6 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const reason = ref('')
+const isDirty = computed(() => reason.value !== '')
 const canSubmit = computed(
   () =>
     reason.value.trim() !== '' &&
@@ -42,6 +43,8 @@ watch(
     :model-value="props.modelValue"
     :title="props.eventKind === 'shutdown' ? '排除关机事件' : '排除开机事件'"
     description="被排除的事件不参与训练，但仍留在列表里置灰显示"
+    :dirty="isDirty"
+    :prevent-close="props.busy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
@@ -53,6 +56,7 @@ watch(
         v-model="reason"
         label="排除原因"
         required
+        :disabled="props.busy"
         :maxlength="STARTUP_EXCLUSION_REASON_MAX"
         hint="请说明排除此事件的原因，例如现场检修或传感器异常。"
       />
@@ -63,6 +67,7 @@ watch(
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="props.busy"
         @click="emit('update:modelValue', false)"
       >
         取消

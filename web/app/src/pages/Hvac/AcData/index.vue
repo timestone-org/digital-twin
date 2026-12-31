@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 空调原始数据详情页，按所选数据集与时间区间提供表格和折线两种查看方式。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { AcDataset, AcUnit, DtSelectOption } from '@dt/contracts'
 import { DtNotice, DtPageState } from '@dt/ui'
@@ -186,6 +186,11 @@ watch(view, (next) => {
 onMounted(() => {
   void loadUnit()
   void loadCatalog()
+})
+
+onBeforeUnmount(() => {
+  catalog.cancel()
+  unitLoader.cancel()
 })
 </script>
 
