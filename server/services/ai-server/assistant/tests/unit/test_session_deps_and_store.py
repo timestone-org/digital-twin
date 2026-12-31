@@ -8,6 +8,7 @@ from typing import Annotated, Any, cast, get_args
 import pytest
 from fastapi import Response
 from sqlalchemy import text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -19,9 +20,11 @@ from ai_assistant.apps.chat import deps as chat_deps
 from ai_assistant.apps.chat.api import advance as advance_api
 from ai_assistant.apps.chat.api import sessions as sessions_api
 from ai_assistant.apps.chat.catalog import ASSISTANT_USE
+from ai_assistant.apps.chat.crud import session_crud
 from ai_assistant.apps.chat.models import Base as ChatBase
-from ai_assistant.apps.chat.schemas import SessionCreateIn
-from ai_assistant.apps.chat.services import model_profiles
+from ai_assistant.apps.chat.models import ChatSession
+from ai_assistant.apps.chat.schemas import SessionCreateIn, SessionUpdateIn
+from ai_assistant.apps.chat.services import model_profiles, session_service
 from ai_assistant.apps.chat.services.model_profiles import ModelDefaults
 from ai_assistant.container import build_container
 from ai_assistant.settings import Settings
@@ -205,3 +208,85 @@ async def test_assistant_runtime_params_store_reads_appends_and_locks(
     assert len(executed) == 1
     assert "pg_advisory_xact_lock" in executed[0][0]
     assert executed[0][1] == {"ns": runtime_store.LOCK_NAMESPACE, "key": 1}
+
+
+async def test_update_session_locks_row_for_update_before_applying_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证更新会话时使用行锁读取并递增版本号，且不走无锁查询。
+
+    Args: monkeypatch。
+    """
+    caller = CallerContext(
+        uuid.uuid4(), "tester", "admin", frozenset({ASSISTANT_USE})
+    )
+    lock_calls: list[uuid.UUID] = []
+    original_lock = session_crud.lock_session
+
+    async def _recording_lock(
+        session: AsyncSession, chat_session_id: uuid.UUID
+    ) -> ChatSession | None:
+        """记录行锁调用并委托原方法读取会话。Args: session, chat_session_id。"""
+        lock_calls.append(chat_session_id)
+        return await original_lock(session, chat_session_id)
+
+    async def _forbid_unlocked_get(*_args: object, **_kwargs: object) -> None:
+        """禁止更新路径调用无锁查询。Args: _args, _kwargs。"""
+        raise AssertionError("update_session must lock row with FOR UPDATE")
+
+    monkeypatch.setattr(session_crud, "lock_session", _recording_lock)
+    monkeypatch.setattr(session_crud, "get", _forbid_unlocked_get)
+
+    async with _sqlite_sessions() as maker:
+        async with maker() as session:
+            created = await session_service.create_session(
+                session,
+                caller=caller,
+                payload=SessionCreateIn(
+                    title="原标题", surface_kind="dashboard-editor"
+                ),
+                defaults=ModelDefaults(profile="default", effort="medium"),
+            )
+            await session.commit()
+
+        async with maker() as session:
+            updated = await session_service.update_session(
+                session,
+                chat_session_id=created.id,
+                caller=caller,
+                payload=SessionUpdateIn(title="新标题", is_archived=True),
+                known_profiles=("default",),
+            )
+            await session.commit()
+
+    assert lock_calls == [created.id]
+    assert updated.title == "新标题"
+    assert updated.is_archived is True
+    assert updated.row_version == created.row_version + 1
+
+
+async def test_lock_session_compiles_for_update_clause() -> None:
+    """验证会话行锁查询在 PostgreSQL 方言下生成 FOR UPDATE 子句。"""
+    captured: list[Any] = []
+
+    class _FakeResult:
+        """返回空会话结果的查询替身。"""
+
+        def scalar_one_or_none(self) -> None:
+            """返回空记录。"""
+            return
+
+    class _FakeSession:
+        """记录执行语句的异步会话替身。"""
+
+        async def execute(self, statement: Any) -> _FakeResult:
+            """记录语句并返回结果替身。Args: statement。"""
+            captured.append(statement)
+            return _FakeResult()
+
+    got = await session_crud.lock_session(
+        cast("AsyncSession", _FakeSession()), uuid.uuid4()
+    )
+    assert got is None
+    compiled = str(captured[0].compile(dialect=postgresql.dialect())).upper()
+    assert "FOR UPDATE" in compiled

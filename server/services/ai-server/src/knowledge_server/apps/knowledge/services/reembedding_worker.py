@@ -199,7 +199,6 @@ class ReembeddingSteps:
                 or source.documents != job.total_documents
                 or source.chunks != job.total_chunks
                 or actual != job.total_chunks
-                or job.completed_chunks != actual
             ):
                 _finish(session, job, MOVED)
             else:
@@ -216,6 +215,7 @@ class ReembeddingSteps:
                     base.embedding_space_id,
                     base.active_embedding_generation_id,
                 )
+                job.completed_chunks = actual
                 base.active_embedding_generation_id = job.id
                 base.embedding_space_id = job.target_space_id
                 base.embedding_model = model_label(job.target_model)
@@ -256,7 +256,13 @@ class ReembeddingSteps:
                 _finish(session, job, CONTENDED)
                 return
             await jobs.put_vectors(session, job.id, rows)
-            job.completed_chunks += len(rows)
+            actual = await jobs.count_vectors(
+                session, job.id, job.target_dimensions
+            )
+            if actual > job.total_chunks:
+                _finish(session, job, MOVED)
+                return
+            job.completed_chunks = actual
             job.lease_token = None
             job.lease_expires_at = None
 

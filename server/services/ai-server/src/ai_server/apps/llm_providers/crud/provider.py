@@ -37,13 +37,24 @@ async def list_all(session: AsyncSession) -> list[LlmProvider]:
 
 
 async def get(
-    session: AsyncSession, provider_id: uuid.UUID
+    session: AsyncSession,
+    provider_id: uuid.UUID,
+    *,
+    should_lock: bool = False,
 ) -> LlmProvider | None:
-    """按标识查询供应商记录。
+    """按标识查询供应商记录，可按需加行锁。
 
-    Args: session, provider_id。
+    Args: session, provider_id, should_lock。
     """
-    return await session.get(LlmProvider, provider_id)
+    if not should_lock:
+        return await session.get(LlmProvider, provider_id)
+    rows = await session.execute(
+        select(LlmProvider)
+        .where(LlmProvider.id == provider_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return rows.scalars().one_or_none()
 
 
 async def by_name(session: AsyncSession, name: str) -> LlmProvider | None:
