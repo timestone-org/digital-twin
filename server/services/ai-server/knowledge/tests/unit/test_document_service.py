@@ -14,7 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.errors import (
     DuplicateDocument,
+    FigureBytesGone,
     ObjectStoreDown,
+    RawBytesGone,
     UnsupportedRawItem,
     UploadNotFound,
 )
@@ -614,3 +616,100 @@ async def test_preview_rejects_an_unsupported_format(
             await document_service.read_preview(
                 session, cast(ObjectStore, _Store()), DOC
             )
+
+
+class _BrokenReadStore(_Store):
+    """按配置在读取指定键时抛出对象存储不可用异常的替身。"""
+
+    def __init__(self, *, fail_keys: frozenset[str] | None = None) -> None:
+        """初始化故障键集合。Args: fail_keys。"""
+        super().__init__()
+        self._fail_keys = fail_keys
+
+    async def get_bytes(self, key: str) -> bytes:
+        """命中故障键时抛出不可用异常，否则委托父类读取。Args: key。"""
+        if self._fail_keys is None or key in self._fail_keys:
+            raise ObjectStoreUnavailable(key)
+        return await super().get_bytes(key)
+
+
+async def test_read_figure_maps_object_store_error_to_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证插图读取遇对象存储故障返 503 且缺件仍返 410。Args: monkeypatch。"""
+    figure_id = uuid.uuid4()
+    row = SimpleNamespace(
+        object_key=f"knowledge/figures/{DOC}/{figure_id}.png",
+        media_type="image/png",
+        content_hash="f" * 64,
+    )
+
+    async def _get_figure(*_args: object) -> SimpleNamespace:
+        """返回预置插图元数据记录。Args: _args。"""
+        return row
+
+    monkeypatch.setattr(crud.figure, "get_figure", _get_figure)
+    async with AsyncSession() as session:
+        with pytest.raises(ObjectStoreDown) as outage:
+            await document_service.read_figure(
+                session, cast(ObjectStore, _BrokenReadStore()), DOC, figure_id
+            )
+        assert outage.value.http_status == 503
+        with pytest.raises(FigureBytesGone) as gone:
+            await document_service.read_figure(
+                session, cast(ObjectStore, _Store()), DOC, figure_id
+            )
+        assert gone.value.http_status == 410
+
+
+async def test_read_raw_maps_object_store_error_to_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证原件读取遇对象存储故障返 503 且缺件仍返 410。Args: monkeypatch。"""
+    _document(monkeypatch)
+    async with AsyncSession() as session:
+        with pytest.raises(ObjectStoreDown) as outage:
+            await document_service.read_raw(
+                session, cast(ObjectStore, _BrokenReadStore()), DOC
+            )
+        assert outage.value.http_status == 503
+        with pytest.raises(RawBytesGone) as gone:
+            await document_service.read_raw(
+                session, cast(ObjectStore, _Store()), DOC
+            )
+        assert gone.value.http_status == 410
+
+
+async def test_read_preview_maps_object_store_error_to_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证预览读取在派生件与回退原件遇存储故障时均返 503。
+
+    Args: monkeypatch。
+    """
+    row = _Document()
+    _document(monkeypatch, row)
+    async with AsyncSession() as session:
+        with pytest.raises(ObjectStoreDown) as preview_outage:
+            await document_service.read_preview(
+                session,
+                cast(
+                    ObjectStore,
+                    _BrokenReadStore(
+                        fail_keys=frozenset({preview_key(BASE, DOC)})
+                    ),
+                ),
+                DOC,
+            )
+        assert preview_outage.value.http_status == 503
+
+        with pytest.raises(ObjectStoreDown) as fallback_outage:
+            await document_service.read_preview(
+                session,
+                cast(
+                    ObjectStore,
+                    _BrokenReadStore(fail_keys=frozenset({row.object_key})),
+                ),
+                DOC,
+            )
+        assert fallback_outage.value.http_status == 503

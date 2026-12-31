@@ -354,10 +354,12 @@ async def test_update_provider_rejects_mrl_source_lte_model_dimensions(
         ],
     )
 
-    async def lookup(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+    async def lookup(
+        _session: object, _provider_id: uuid.UUID, **_kwargs: object
+    ) -> LlmProvider:
         """返回预置的供应商行。
 
-        Args: _session, _provider_id。
+        Args: _session, _provider_id, _kwargs。
         """
         return existing
 

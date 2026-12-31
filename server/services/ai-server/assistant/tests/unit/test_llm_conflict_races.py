@@ -72,8 +72,8 @@ def install_provider_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
         """模拟按名称查无记录。Args: _args。"""
         return None  # noqa: RET501
 
-    async def get(*_args: object) -> LlmProvider:
-        """返回预设的旧供应商记录。Args: _args。"""
+    async def get(*_args: object, **_kwargs: object) -> LlmProvider:
+        """返回预设的旧供应商记录。Args: _args, _kwargs。"""
         return LlmProvider(
             name="旧名",
             kind="openai_compatible",

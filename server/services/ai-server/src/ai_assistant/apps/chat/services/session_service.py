@@ -141,7 +141,7 @@ async def update_session(
     Args: session, chat_session_id, caller, payload,
         known_profiles（可用模型配置集合）。
     """
-    chat_session = await require_session(
+    chat_session = await require_session_for_update(
         session, chat_session_id=chat_session_id, caller=caller
     )
     ensure_known_profile(payload.model_profile, known_profiles)

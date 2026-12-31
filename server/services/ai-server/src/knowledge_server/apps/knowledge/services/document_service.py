@@ -425,6 +425,8 @@ async def read_figure(
         content = await store.get_bytes(object_key)
     except ObjectNotFound as error:
         raise FigureBytesGone("这张图的字节已不在对象存储里") from error
+    except ObjectStoreError as error:
+        raise ObjectStoreDown("对象存储暂时不可用，请稍后再试") from error
     return FigureBytes(
         content=content,
         media_type=media_type,
@@ -468,6 +470,8 @@ async def _read_raw(store: ObjectStore, row: KnowledgeDocument) -> RawBytes:
         content = await store.get_bytes(row.object_key)
     except ObjectNotFound as error:
         raise RawBytesGone("这份原件的字节已不在对象存储里") from error
+    except ObjectStoreError as error:
+        raise ObjectStoreDown("对象存储暂时不可用，请稍后再试") from error
     return RawBytes(
         content=content,
         media_type=media_type,
@@ -495,6 +499,8 @@ async def read_preview(
         content = await store.get_bytes(preview_key(row.base_id, row.id))
     except ObjectNotFound:
         return _fallback_preview(await _read_raw(store, row))
+    except ObjectStoreError as error:
+        raise ObjectStoreDown("对象存储暂时不可用，请稍后再试") from error
     if not content.startswith(b"%PDF-"):
         return _fallback_preview(await _read_raw(store, row))
     return RawBytes(

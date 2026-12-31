@@ -44,6 +44,7 @@ from lib.db import (
 from lib.utils.ids import uuid7
 
 ACTIVE = ("pending", "running")  # 在途任务状态集合
+_SPLIT_SCAN_BATCH_SIZE = 512  # 分库模式每页核对的分块主键上限
 
 __all__ = [
     "ACTIVE",
@@ -286,25 +287,29 @@ async def owns(
     )
 
 
-async def remaining(
+async def _split_remaining(
     session: AsyncSession, job: ReembeddingJob, limit: int
 ) -> list[tuple[uuid.UUID, str]]:
-    """按固定顺序读取尚无目标向量的原文。Args: session, job, limit。"""
-    client = milvus_client_of(session)
-    if client is not None:
-        return await milvus_remaining(session, client, job, limit)
-    if is_split_vector(session):
-        cursor_statement = text(
+    """分库模式下按键集扫描关系库分块并在独立向量库核对缺失项。
+
+    Args: session, job, limit。
+    """
+    if limit <= 0:
+        return []
+    vector_session = vector_session_of(session)
+    existing_sql = vector_statement(
+        text(
             "SELECT chunk_id FROM knowledge.kb_generation_embeddings "
             "WHERE generation_id = :job "
-            "ORDER BY chunk_id DESC LIMIT 1"
-        )
-        cursor_id = await vector_session_of(session).scalar(
-            vector_statement(cursor_statement, job.target_dimensions),
-            {"job": job.id},
-        )
-        query = (
-            select(KnowledgeChunk.id, KnowledgeChunk.text)
+            "AND chunk_id = ANY(CAST(:ids AS uuid[]))"
+        ),
+        job.target_dimensions,
+    )
+    cursor: uuid.UUID | None = None
+    missing_ids: list[uuid.UUID] = []
+    while len(missing_ids) < limit:
+        page_query = (
+            select(KnowledgeChunk.id)
             .join(
                 KnowledgeDocument,
                 KnowledgeDocument.id == KnowledgeChunk.document_id,
@@ -315,12 +320,52 @@ async def remaining(
                     "historical"
                 ),
             )
-            .order_by(KnowledgeChunk.id)
+            .order_by(KnowledgeChunk.id.asc())
+            .limit(_SPLIT_SCAN_BATCH_SIZE)
         )
-        if cursor_id is not None:
-            query = query.where(KnowledgeChunk.id > cursor_id)
-        rows = (await session.execute(query.limit(limit))).tuples().all()
-        return [(identity, body) for identity, body in rows]
+        if cursor is not None:
+            page_query = page_query.where(KnowledgeChunk.id > cursor)
+        page_ids = list((await session.scalars(page_query)).all())
+        if not page_ids:
+            break
+        cursor = page_ids[-1]
+        existing = set(
+            (
+                await vector_session.scalars(
+                    existing_sql, {"job": job.id, "ids": page_ids}
+                )
+            ).all()
+        )
+        for chunk_id in page_ids:
+            if chunk_id not in existing:
+                missing_ids.append(chunk_id)
+                if len(missing_ids) >= limit:
+                    break
+    if not missing_ids:
+        return []
+    rows = (
+        (
+            await session.execute(
+                select(KnowledgeChunk.id, KnowledgeChunk.text)
+                .where(KnowledgeChunk.id.in_(missing_ids))
+                .order_by(KnowledgeChunk.id.asc())
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return [(identity, body) for identity, body in rows]
+
+
+async def remaining(
+    session: AsyncSession, job: ReembeddingJob, limit: int
+) -> list[tuple[uuid.UUID, str]]:
+    """按固定顺序读取尚无目标向量的原文。Args: session, job, limit。"""
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_remaining(session, client, job, limit)
+    if is_split_vector(session):
+        return await _split_remaining(session, job, limit)
     statement = text("""
         SELECT c.id, c.text FROM knowledge.kb_chunks c
         JOIN knowledge.kb_documents d ON d.id=c.document_id

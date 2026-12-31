@@ -230,14 +230,20 @@ async def update_provider(
     actor: str,
 ) -> LlmProviderOut:
     """更新供应商配置。Args: session, provider_id, body, cipher, actor。"""
-    row = await _row(session, provider_id)
+    row = await _row(session, provider_id, should_lock=True)
     rejected = _shape_rejected(row, body)
     if rejected is not None:
         raise LlmProviderShapeRejected(rejected)
+    is_clearing_funasr_key = (
+        row.kind == PROVIDER_KIND_FUNASR
+        and "api_key" in body.model_fields_set
+        and body.api_key is None
+    )
     if (
         body.base_url is not None
         and row.api_key_enc is not None
         and body.api_key is None
+        and not is_clearing_funasr_key
         and _origin_changed(row.base_url, _stored_url(row.kind, body.base_url))
     ):
         raise LlmProviderShapeRejected(
@@ -254,6 +260,9 @@ async def update_provider(
         secret = body.api_key.get_secret_value()
         row.api_key_enc = cipher.encrypt(secret)
         row.api_key_hint = key_hint(secret)
+    elif is_clearing_funasr_key:
+        row.api_key_enc = None
+        row.api_key_hint = ""
     row.updated_by = actor
     await _flush_named(session, row.name)
     _logger.info("llm_provider_updated", "改了一路模型供应商", actor=actor)
@@ -316,10 +325,14 @@ async def stored_api_key(
         row.api_key_enc is None and row.kind != PROVIDER_KIND_FUNASR
     ):
         raise LlmProviderShapeRejected("这一路没有端点，探不了")
-    key = "" if row.api_key_enc is None else cipher.decrypt(row.api_key_enc)
-    if key is None and row.kind == PROVIDER_KIND_FUNASR:
-        raise LlmProviderShapeRejected("密钥无法解密，请重新填写 API 密钥")
-    stored = row.kind, row.base_url, key or ""
+    if row.api_key_enc is None:
+        key = ""
+    else:
+        decrypted = cipher.decrypt(row.api_key_enc)
+        if decrypted is None:
+            raise LlmProviderShapeRejected("密钥无法解密，请重新填写 API 密钥")
+        key = decrypted
+    stored = row.kind, row.base_url, key
     await session.rollback()
     return stored
 
@@ -413,19 +426,36 @@ def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
     options = (
         body.options if "options" in body.model_fields_set else row.options_json
     )
+    has_api_key = (
+        body.api_key is not None
+        if "api_key" in body.model_fields_set
+        else row.api_key_enc is not None
+    )
     return shape_mismatch(
         spec,
         base_url=body.base_url or row.base_url,
-        has_api_key=body.api_key is not None or row.api_key_enc is not None,
+        has_api_key=has_api_key,
         model_kinds=[one.kind for one in models],
         options=options,
         models=models,
     )
 
 
-async def _row(session: AsyncSession, provider_id: uuid.UUID) -> LlmProvider:
-    """按标识查询供应商记录，不存在时抛异常。Args: session, provider_id。"""
-    row = await crud.provider.get(session, provider_id)
+async def _row(
+    session: AsyncSession,
+    provider_id: uuid.UUID,
+    *,
+    should_lock: bool = False,
+) -> LlmProvider:
+    """按标识查询供应商记录，不存在时抛异常。
+
+    Args: session, provider_id, should_lock。
+    """
+    row = (
+        await crud.provider.get(session, provider_id, should_lock=True)
+        if should_lock
+        else await crud.provider.get(session, provider_id)
+    )
     if row is None:
         raise LlmProviderNotFound("没有这一路供应商")
     return row
