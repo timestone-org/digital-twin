@@ -88,17 +88,6 @@ const hasAnyFilter = computed(
     hasPageFilters.value,
 )
 
-const emptyState = computed(() =>
-  listEmptyState({
-    isFiltered: hasAnyFilter.value,
-    subject: '规则',
-    keyword: keyword.value,
-    blank: {
-      title: '暂无路由规则',
-      hint: '路由规则用于确定网关检查请求权限的顺序和条件。',
-    },
-  }),
-)
 const view = useViewMode('system-route-rules')
 
 const list = useAsyncList<RouteRule>((query) =>
@@ -111,6 +100,28 @@ const list = useAsyncList<RouteRule>((query) =>
     ...query,
   }),
 )
+
+const emptyState = computed(() => {
+  if (
+    hasPageFilters.value &&
+    list.items.value.length > 0 &&
+    list.total.value > list.items.value.length
+  ) {
+    return {
+      title: '当前页无匹配规则',
+      hint: '方法与来源筛选仅作用于当前页，可翻页查看或调整筛选条件。',
+    }
+  }
+  return listEmptyState({
+    isFiltered: hasAnyFilter.value,
+    subject: '规则',
+    keyword: keyword.value,
+    blank: {
+      title: '暂无路由规则',
+      hint: '路由规则用于确定网关检查请求权限的顺序和条件。',
+    },
+  })
+})
 
 const filteredItems = computed(() => {
   if (!hasPageFilters.value) return list.items.value
@@ -156,6 +167,7 @@ function resetFilters(): void {
 
 const editing = ref<RouteRule | null>(null)
 const formOpen = ref(false)
+const mutating = ref(false)
 
 /** 打开新增路由规则弹窗。 */
 function openCreate(): void {
@@ -186,6 +198,7 @@ async function afterWrite(message: string): Promise<void> {
  * @param rule 待删除的路由规则
  */
 async function removeRule(rule: RouteRule): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: '删除路由规则',
     message: `删除「${rule.http_method} ${rule.path_pattern}」后，将改用下一条匹配的启用规则。若无规则匹配，请求将被拒绝。此更改会影响相关路径的访问权限。`,
@@ -193,11 +206,14 @@ async function removeRule(rule: RouteRule): Promise<void> {
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.deleteRouteRule(rule.id)
     await afterWrite('规则已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
@@ -215,6 +231,7 @@ function orderOf(index: number): number {
  * @param rule 待切换状态的路由规则
  */
 async function toggleEnabled(rule: RouteRule): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: rule.is_enabled ? '停用规则' : '启用规则',
     message: `${rule.http_method} ${rule.path_pattern} 将${
@@ -224,11 +241,14 @@ async function toggleEnabled(rule: RouteRule): Promise<void> {
     danger: rule.is_enabled,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.updateRouteRule(rule.id, { is_enabled: !rule.is_enabled })
     await afterWrite(rule.is_enabled ? '规则已停用' : '规则已启用')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 

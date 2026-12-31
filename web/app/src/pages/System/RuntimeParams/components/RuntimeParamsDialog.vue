@@ -220,7 +220,8 @@ function onChange(key: string, value: number | boolean | string): void {
     :model-value="modelValue"
     :title="title"
     width="48rem"
-    :close-on-backdrop="!busy"
+    :dirty="dirty"
+    :prevent-close="busy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <DtPageState

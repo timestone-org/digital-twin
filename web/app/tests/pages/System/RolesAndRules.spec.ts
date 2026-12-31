@@ -3,7 +3,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { RoleSummary, RouteRule } from '@dt/contracts'
-import { DtConfirmHost, DtToastHost, useConfirm, useToast } from '@dt/ui'
+import {
+  DtConfirmHost,
+  DtSelect,
+  DtToastHost,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import * as admin from '@/api/admin'
 import * as authApi from '@/api/auth'
@@ -459,7 +465,12 @@ describe('路由规则页', () => {
     vi.spyOn(admin, 'listRouteRules').mockResolvedValue({
       items: [
         rule(),
-        rule({ id: 'x2', permission_codes: ['user:view'], priority: 965 }),
+        rule({
+          id: 'x2',
+          is_builtin: false,
+          permission_codes: ['user:view'],
+          priority: 965,
+        }),
       ],
       page: 1,
       size: 200,
@@ -499,11 +510,13 @@ describe('路由规则页', () => {
     expect(wrapper.find('[aria-label="删除规则"]').exists()).toBe(false)
   })
 
-  /** 验证具备管理权限时展示规则写操作入口。 */
-  it('持 route_rule:manage 才出现写入口', async () => {
+  /** 验证具备管理权限时展示规则写操作入口并对内置规则隐藏删除按钮。 */
+  it('持 route_rule:manage 才出现写入口，内置规则隐藏删除按钮', async () => {
     const wrapper = await render(['route_rule:view', 'route_rule:manage'])
     expect(wrapper.text()).toContain('新增规则')
-    expect(wrapper.findAll('[aria-label="删除规则"]')).toHaveLength(2)
+    expect(wrapper.findAll('[aria-label="编辑规则"]')).toHaveLength(2)
+    expect(wrapper.findAll('[aria-label="停用"]')).toHaveLength(2)
+    expect(wrapper.findAll('[aria-label="删除规则"]')).toHaveLength(1)
   })
 
   /** 验证路由匹配测试入口位于页面顶栏操作区。 */
@@ -938,5 +951,126 @@ describe('路由规则页 · 判定链卡片', () => {
       ?.trigger('click')
     await flushPromises()
     expect(wrapper.find('.rule-card__step').text()).toBe('#21')
+  })
+})
+
+/** 角色与路由规则页忙碌防重与分页空态测试。 */
+describe('角色与路由规则页 · 防重与分页空态', () => {
+  /** 验证确认删除角色后在请求在途期间忽略重复点击，完成后恢复操作。 */
+  it('删除角色请求在途期间拦截重复触发，完成后释放忙碌锁', async () => {
+    const gate: { release: (() => void) | null } = { release: null }
+    const remove = vi.spyOn(admin, 'deleteRole').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gate.release = resolve
+        }),
+    )
+    const wrapper = await renderRoles(
+      ['role:manage'],
+      [role({ id: 'r1', is_builtin: false, user_count: 0 })],
+    )
+
+    await wrapper.find('[aria-label="删除角色"]').trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('[aria-label="删除角色"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).toBeNull()
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    gate.release?.()
+    await flushPromises()
+
+    await wrapper.find('[aria-label="删除角色"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).not.toBeNull()
+  })
+
+  /** 验证路由规则删除与启停请求在途期间拦截重复操作，完成后释放忙碌锁。 */
+  it('路由规则删除与启停请求在途期间拦截重复触发', async () => {
+    const deleteGate: { release: (() => void) | null } = { release: null }
+    const remove = vi.spyOn(admin, 'deleteRouteRule').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          deleteGate.release = resolve
+        }),
+    )
+    const updateGate: { release: (() => void) | null } = { release: null }
+    const update = vi.spyOn(admin, 'updateRouteRule').mockImplementation(
+      () =>
+        new Promise<RouteRule>((resolve) => {
+          updateGate.release = () => resolve(rule({ is_enabled: false }))
+        }),
+    )
+    const wrapper = await renderRules(['route_rule:view', 'route_rule:manage'])
+
+    await wrapper.find('[aria-label="删除规则"]').trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('[aria-label="删除规则"]').trigger('click')
+    await wrapper.find('[aria-label="停用"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).toBeNull()
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(update).not.toHaveBeenCalled()
+
+    deleteGate.release?.()
+    await flushPromises()
+
+    await wrapper.find('[aria-label="停用"]').trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(update).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('[aria-label="停用"]').trigger('click')
+    await wrapper.find('[aria-label="删除规则"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).toBeNull()
+    expect(update).toHaveBeenCalledTimes(1)
+
+    updateGate.release?.()
+    await flushPromises()
+  })
+
+  /** 验证页内筛选使本页为空且仍有其他页数据时提示当前页无匹配并可翻页。 */
+  it('本页按方法或来源筛选为空且存在其他页数据时，明确提示当前页无匹配并可翻页', async () => {
+    vi.spyOn(admin, 'listRouteRules').mockResolvedValue({
+      items: [rule({ id: 'x1', http_method: 'GET', is_builtin: true })],
+      page: 1,
+      size: 20,
+      total: 40,
+    })
+    signIn(['route_rule:view'])
+    const wrapper = mount(RouteRulesPage)
+    await flushPromises()
+
+    const selects = wrapper.findAllComponents(DtSelect)
+    const methodSelect = selects.find((select) =>
+      select.find('[aria-label="按 HTTP 方法筛选"]').exists(),
+    )
+    const originSelect = selects.find((select) =>
+      select.find('[aria-label="按规则来源筛选"]').exists(),
+    )
+    expect(methodSelect).toBeDefined()
+    expect(originSelect).toBeDefined()
+
+    methodSelect?.vm.$emit('update:modelValue', 'POST')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前页无匹配规则')
+    expect(wrapper.text()).toContain('翻页')
+    expect(wrapper.text()).not.toContain('没有匹配的规则')
+
+    methodSelect?.vm.$emit('update:modelValue', '')
+    originSelect?.vm.$emit('update:modelValue', 'custom')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前页无匹配规则')
+    expect(wrapper.text()).toContain('翻页')
   })
 })

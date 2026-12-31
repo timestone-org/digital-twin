@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
+import { useToast } from '@dt/ui'
 
 import * as runtimeApi from '@/api/runtimeParams'
 import { runtimeGroups } from '@/config/runtimeGroups'
@@ -70,6 +71,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useToast().clear()
   vi.restoreAllMocks()
 })
 
@@ -164,5 +166,67 @@ describe('RuntimeParams 跨模块全局搜索', () => {
       .map((col) => col.attributes('style') ?? '')
     expect(colWidths).toContain('width: 9.5rem;')
     expect(colWidths).toContain('width: 4.5rem;')
+  })
+
+  /** 验证跨模块索引加载失败时展示明确错误提示与消息通知，不再误报全部模块无匹配。 */
+  it('跨模块索引加载失败时展示错误提示与通知，不误报全部模块均未找到', async () => {
+    const first = runtimeGroups[0]
+    const second = runtimeGroups[1]
+    if (!first || !second) throw new Error('runtimeGroups 至少需要两个分组')
+
+    let shouldFail = true
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockImplementation((section) => {
+      if (section === first.section) {
+        return Promise.resolve([
+          param(first.section, 'first_timeout', '首组超时', 'FIRST_TIMEOUT'),
+        ])
+      }
+      if (shouldFail) {
+        return Promise.reject(new Error('服务连接失败'))
+      }
+      if (section === second.section) {
+        return Promise.resolve([
+          param(
+            second.section,
+            'cross_token_ttl',
+            '跨模块令牌有效期',
+            'CROSS_TOKEN_TTL',
+          ),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    const wrapper = mount(RuntimeParamsPage, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+
+    const input = wrapper.get('[data-test="runtime-global-search-input"]')
+    await input.setValue('CROSS_TOKEN_TTL')
+    await flushPromises()
+
+    const errorNotice = wrapper.find(
+      '[data-test="runtime-global-search-error"]',
+    )
+    expect(errorNotice.exists()).toBe(true)
+    expect(errorNotice.text()).toContain(second.label)
+    expect(wrapper.text()).toContain('跨模块检索失败')
+    expect(wrapper.text()).not.toContain('全部模块中均未找到')
+    expect(
+      useToast().toasts.value.some(
+        (toast) =>
+          toast.intent === 'danger' && toast.message.includes(second.label),
+      ),
+    ).toBe(true)
+
+    shouldFail = false
+    await input.setValue('CROSS_TOKEN')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-test="runtime-global-search-error"]').exists(),
+    ).toBe(false)
+    expect(wrapper.findAll('[data-test="runtime-global-hit"]')).toHaveLength(1)
   })
 })

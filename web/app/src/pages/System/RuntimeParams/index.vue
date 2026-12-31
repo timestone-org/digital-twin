@@ -8,8 +8,10 @@ import {
   DtEmpty,
   DtIcon,
   DtInput,
+  DtNotice,
   DtResizableLayout,
   DtTag,
+  useToast,
 } from '@dt/ui'
 
 import { listRuntimeParams } from '@/api/runtimeParams'
@@ -37,6 +39,7 @@ const PANES = [
 ]
 
 const auth = useAuthStore()
+const toast = useToast()
 const view = useViewMode('system-runtime-params')
 const groups = computed(() =>
   runtimeGroups.filter((group) => auth.can([group.permission])),
@@ -58,6 +61,7 @@ const raced = useRacedFetch()
 const globalRaced = useRacedFetch()
 const globalQuery = ref('')
 const globalLoading = ref(false)
+const globalError = ref<string | null>(null)
 const globalCache = ref<
   Partial<Record<RuntimeParamSection, RuntimeParamItem[]>>
 >({})
@@ -107,27 +111,43 @@ async function ensureGlobalIndex(): Promise<void> {
   const missing = groups.value.filter(
     (group) => globalCache.value[group.section] === undefined,
   )
-  if (missing.length === 0) return
+  if (missing.length === 0) {
+    globalError.value = null
+    return
+  }
   globalLoading.value = true
+  globalError.value = null
   await globalRaced.run(
-    async (signal) => {
-      const settled = await Promise.allSettled(
-        missing.map(async (group) => ({
-          section: group.section,
-          items: await listRuntimeParams(group.section, signal),
-        })),
-      )
-      return settled
-    },
+    (signal) =>
+      Promise.all(
+        missing.map(async (group) => {
+          try {
+            return {
+              group,
+              items: await listRuntimeParams(group.section, signal),
+            }
+          } catch {
+            return { group, items: null }
+          }
+        }),
+      ),
     {
-      ok: (settled) => {
+      ok: (entries) => {
         const next = { ...globalCache.value }
-        for (const entry of settled) {
-          if (entry.status === 'fulfilled') {
-            next[entry.value.section] = entry.value.items
+        const failedLabels: string[] = []
+        for (const entry of entries) {
+          if (entry.items !== null) {
+            next[entry.group.section] = entry.items
+          } else {
+            failedLabels.push(entry.group.label)
           }
         }
         globalCache.value = next
+        if (failedLabels.length > 0) {
+          const message = `跨模块参数加载失败（${failedLabels.join('、')}），请稍后重试。`
+          globalError.value = message
+          toast.error(message)
+        }
       },
       fail: () => undefined,
       settled: () => {
@@ -260,7 +280,9 @@ onUnmounted(() => {
             {{
               globalLoading
                 ? '正在检索全部业务模块…'
-                : `跨模块匹配 ${globalHits.length} 项`
+                : globalError !== null && globalHits.length === 0
+                  ? '跨模块检索失败'
+                  : `跨模块匹配 ${globalHits.length} 项`
             }}
           </span>
         </div>
@@ -269,13 +291,25 @@ onUnmounted(() => {
           class="mt-2 max-h-56 overflow-y-auto rounded-md border border-border-subtle bg-surface-panel p-2 shadow-sm"
           data-test="runtime-global-search-results"
         >
+          <DtNotice
+            v-if="globalError !== null"
+            class="mb-2 last:mb-0"
+            intent="danger"
+            icon="alert-circle"
+            data-test="runtime-global-search-error"
+          >
+            {{ globalError }}
+          </DtNotice>
           <p
-            v-if="globalHits.length === 0"
+            v-if="globalHits.length === 0 && globalError === null"
             class="m-0 px-2 py-2 text-xs text-text-disabled"
           >
             全部模块中均未找到与「{{ globalQuery.trim() }}」匹配的参数。
           </p>
-          <ul v-else class="m-0 flex list-none flex-col gap-1 p-0">
+          <ul
+            v-else-if="globalHits.length > 0"
+            class="m-0 flex list-none flex-col gap-1 p-0"
+          >
             <li
               v-for="hit in globalHits"
               :key="`${hit.section}:${hit.item.key}`"

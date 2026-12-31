@@ -5,11 +5,17 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { PermissionCatalog, RoleSummary } from '@dt/contracts'
+import type {
+  PermissionCatalog,
+  RoleSummary,
+  RuntimeParamItem,
+} from '@dt/contracts'
+import { DtModal, useToast } from '@dt/ui'
 import type { RoleFormTask } from '@/pages/System/Roles/scripts/roleFormTask'
 
 import * as admin from '@/api/admin'
 import * as authApi from '@/api/auth'
+import * as runtimeApi from '@/api/runtimeParams'
 import { __resetPermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 import { BizError } from '@/api/client'
 import AssignRoleDialog from '@/pages/System/Users/components/AssignRoleDialog.vue'
@@ -18,7 +24,9 @@ import ResetPasswordDialog from '@/pages/System/Users/components/ResetPasswordDi
 import RoleFormDialog from '@/pages/System/Roles/components/RoleFormDialog.vue'
 import RolePermissionsDialog from '@/pages/System/Roles/components/RolePermissionsDialog.vue'
 import RuleFormDialog from '@/pages/System/RouteRules/components/RuleFormDialog.vue'
+import RuntimeParamsDialog from '@/pages/System/RuntimeParams/components/RuntimeParamsDialog.vue'
 import UserFormDialog from '@/pages/System/Users/components/UserFormDialog.vue'
+import { useAuthStore } from '@/stores/auth'
 
 // 测试用权限目录数据。
 const CATALOG: PermissionCatalog = {
@@ -135,6 +143,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useToast().clear()
   vi.restoreAllMocks()
 })
 
@@ -276,7 +285,7 @@ describe('DirectPermissionsDialog', () => {
       props: { user: listItem({ direct_permission_count: 1 }) },
     })
     await flushPromises()
-    expect(detail).toHaveBeenCalledWith('u1')
+    expect(detail).toHaveBeenCalledWith('u1', expect.any(AbortSignal))
     saveButton()?.click()
     await flushPromises()
     expect(save).toHaveBeenCalledWith('u1', ['user:grant'])
@@ -691,6 +700,16 @@ describe('弹窗的取消与失败路径', () => {
       props: { modelValue: true, user: null, roles: [role()] },
     })
     await flushPromises()
+    const inputs = document.querySelectorAll('input')
+    const fields = ['bob', 'bob@example.com', 'Passw0rd12']
+    for (const [index, value] of fields.entries()) {
+      const field = inputs[index]
+      if (field instanceof HTMLInputElement) {
+        field.value = value
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }
+    await flushPromises()
     clickButton('保存')
     await flushPromises()
     expect(bodyText()).toContain('用户名已存在')
@@ -834,6 +853,12 @@ describe('弹窗的取消与失败路径', () => {
       new BizError(40108, '目标账号的权限高于你', 403, 't'),
     )
     mount(ResetPasswordDialog, { props: { user: user() } })
+    await flushPromises()
+    const field = document.querySelector('input[type="password"]')
+    if (field instanceof HTMLInputElement) {
+      field.value = 'Rotated12345'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
     await flushPromises()
     clickButton('重置')
     await flushPromises()
@@ -1026,5 +1051,325 @@ describe('弹窗的字段编辑', () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ permission_codes: ['user:view'] }),
     )
+  })
+})
+
+/** 系统管理弹窗的脏守卫、提交期防关闭、字段裁剪与卸载取消行为。 */
+describe('弹窗的脏守卫、防关闭与卸载清理', () => {
+  /**
+   * 按完整文案查找当前文档中的按钮元素。
+   * @param text 目标按钮文案。
+   */
+  function findButton(text: string): HTMLButtonElement | undefined {
+    return [...document.querySelectorAll('button')].find(
+      (node) => node.textContent?.trim() === text,
+    )
+  }
+
+  /** 查找模态框头部的关闭按钮。 */
+  function findCloseButton(): HTMLButtonElement | null {
+    return document.querySelector<HTMLButtonElement>(
+      'button[aria-label="关闭"]',
+    )
+  }
+
+  /** 触发模态框遮罩层点击事件。 */
+  function clickBackdrop(): void {
+    const backdrop = document.querySelector<HTMLElement>('.dt-modal__backdrop')
+    backdrop?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  }
+
+  /** 触发表单提交事件。 */
+  function submitForm(): void {
+    const event = new Event('submit', { bubbles: true, cancelable: true })
+    document.querySelector('form')?.dispatchEvent(event)
+  }
+
+  /**
+   * 向指定索引的输入框写入文本并触发输入事件。
+   * @param index 输入框索引。
+   * @param value 待写入的文本值。
+   */
+  function fillInput(index: number, value: string): void {
+    const field = document.querySelectorAll('input')[index]
+    if (field instanceof HTMLInputElement) {
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }
+
+  /** 验证用户表单提交时裁剪文本字段空白并在提交中阻止关闭弹窗与点击取消。 */
+  it('UserFormDialog：提交时裁剪首尾空白，关联表单提交键并在提交中阻止关闭', async () => {
+    const gate: { release: (() => void) | null } = { release: null }
+    const create = vi.spyOn(admin, 'createUser').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () => resolve(user())
+        }),
+    )
+    const wrapper = mount(UserFormDialog, {
+      props: { modelValue: true, user: null, roles: [role()] },
+    })
+    await flushPromises()
+
+    const form = document.querySelector('form')
+    expect(form?.id).toBeTruthy()
+    const submitBtn = findButton('保存')
+    expect(submitBtn?.type).toBe('submit')
+    expect(submitBtn?.getAttribute('form')).toBe(form?.id)
+
+    fillInput(0, '  bob  ')
+    fillInput(1, '  bob@example.com  ')
+    fillInput(2, '  Passw0rd12  ')
+    fillInput(3, '   ')
+    fillInput(4, '  13800000000  ')
+    await flushPromises()
+
+    submitForm()
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith({
+      username: 'bob',
+      email: 'bob@example.com',
+      password: '  Passw0rd12  ',
+      role_id: 'r1',
+      full_name: undefined,
+      phone: '13800000000',
+    })
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(true)
+    expect(findButton('取消')?.disabled).toBe(true)
+    expect(findCloseButton()?.disabled).toBe(true)
+    clickBackdrop()
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    gate.release?.()
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    wrapper.unmount()
+
+    document.body.innerHTML = ''
+    const update = vi.spyOn(admin, 'updateUser').mockResolvedValue(user())
+    const editWrapper = mount(UserFormDialog, {
+      props: { modelValue: true, user: user(), roles: [role()] },
+    })
+    await flushPromises()
+    fillInput(0, '  edit@example.com  ')
+    fillInput(1, '  新姓名  ')
+    fillInput(2, '  13900000000  ')
+    await flushPromises()
+    submitForm()
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith('u1', {
+      email: 'edit@example.com',
+      full_name: '新姓名',
+      phone: '13900000000',
+    })
+    editWrapper.unmount()
+  })
+
+  /** 验证重置密码弹窗空密码禁用提交、支持表单回车提交并启用脏守卫与防关闭。 */
+  it('ResetPasswordDialog：空密码禁用重置，有输入时启用脏守卫并支持表单提交与忙碌防关闭', async () => {
+    const gate: { release: (() => void) | null } = { release: null }
+    const reset = vi.spyOn(admin, 'resetUserPassword').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gate.release = resolve
+        }),
+    )
+    const wrapper = mount(ResetPasswordDialog, { props: { user: user() } })
+    await flushPromises()
+
+    const form = document.querySelector('form')
+    expect(form?.id).toBeTruthy()
+    const submitBtn = findButton('重置')
+    expect(submitBtn?.type).toBe('submit')
+    expect(submitBtn?.getAttribute('form')).toBe(form?.id)
+    expect(submitBtn?.disabled).toBe(true)
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+
+    submitForm()
+    await flushPromises()
+    expect(reset).not.toHaveBeenCalled()
+
+    fillInput(0, 'Rotated12345')
+    await flushPromises()
+    expect(submitBtn?.disabled).toBe(false)
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(true)
+
+    clickBackdrop()
+    await flushPromises()
+    expect(document.querySelector('.dt-modal__guard')).not.toBeNull()
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    submitForm()
+    await flushPromises()
+    expect(reset).toHaveBeenCalledWith('u1', 'Rotated12345')
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(true)
+    expect(findButton('取消')?.disabled).toBe(true)
+    expect(findCloseButton()?.disabled).toBe(true)
+
+    gate.release?.()
+    await flushPromises()
+    expect(wrapper.emitted('saved')?.[0]).toEqual(['密码已重置'])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  /** 验证直权弹窗卸载时会取消进行中的详情拉取请求。 */
+  it('DirectPermissionsDialog：卸载时取消在途的用户详情请求', async () => {
+    let capturedSignal: AbortSignal | undefined
+    const gate: { release: (() => void) | null } = { release: null }
+    vi.spyOn(admin, 'getUser').mockImplementation((_userId, signal) => {
+      capturedSignal = signal
+      return new Promise((resolve) => {
+        gate.release = () => resolve(user())
+      })
+    })
+    const wrapper = mount(DirectPermissionsDialog, {
+      props: { user: listItem() },
+    })
+    await flushPromises()
+    expect(capturedSignal).toBeDefined()
+    expect(capturedSignal?.aborted).toBe(false)
+
+    wrapper.unmount()
+    expect(capturedSignal?.aborted).toBe(true)
+
+    gate.release?.()
+    await flushPromises()
+  })
+
+  /** 验证角色权限弹窗检测权限勾选脏状态并在保存期间阻止关闭与取消。 */
+  it('RolePermissionsDialog：修改勾选触发脏守卫，提交期间阻止关闭并禁用取消', async () => {
+    const gate: { release: (() => void) | null } = { release: null }
+    const save = vi.spyOn(admin, 'setRolePermissions').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () => resolve(role({ is_builtin: false }))
+        }),
+    )
+    const wrapper = mount(RolePermissionsDialog, {
+      props: { role: role({ is_builtin: false, permissions: ['user:view'] }) },
+    })
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+
+    const boxes = document.querySelectorAll<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )
+    boxes[1]?.click()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(true)
+
+    clickBackdrop()
+    await flushPromises()
+    expect(document.querySelector('.dt-modal__guard')).not.toBeNull()
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    boxes[1]?.click()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+
+    boxes[0]?.click()
+    await flushPromises()
+    boxes[1]?.click()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(true)
+
+    boxes[0]?.click()
+    await flushPromises()
+    findButton('保存')?.click()
+    await flushPromises()
+
+    expect(save).toHaveBeenCalledWith('r1', ['user:grant', 'user:view'])
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(true)
+    expect(findButton('取消')?.disabled).toBe(true)
+    expect(findCloseButton()?.disabled).toBe(true)
+
+    gate.release?.()
+    await flushPromises()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    await wrapper.setProps({ role: null })
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+    wrapper.unmount()
+  })
+
+  /** 验证运行参数弹窗将脏状态与提交中阻止关闭传递给模态框。 */
+  it('RuntimeParamsDialog：参数修改后触发脏守卫，保存期间阻止关闭并禁用取消', async () => {
+    const auth = useAuthStore()
+    auth.user = user({
+      permissions: ['collect:manage'],
+      role_permissions: ['collect:manage'],
+    })
+    auth.accessToken = 'token'
+    const paramItem: RuntimeParamItem = {
+      section: 'archive',
+      key: 'fast_probe',
+      envName: 'COLLECT_FAST_PROBE',
+      writeCode: 'collect:manage',
+      label: '快速探测',
+      hint: '开启快速探测',
+      kind: 'switch',
+      unit: '',
+      step: 1,
+      minimum: 0,
+      maximum: 1,
+      tier: 'instant',
+      danger: null,
+      value: false,
+      defaultValue: false,
+      overridden: false,
+      updatedBy: null,
+      updatedAt: null,
+      previousValue: null,
+    }
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([paramItem])
+    const gate: { release: (() => void) | null } = { release: null }
+    vi.spyOn(runtimeApi, 'saveRuntimeParams').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () => resolve([{ ...paramItem, value: true }])
+        }),
+    )
+
+    const wrapper = mount(RuntimeParamsDialog, {
+      props: {
+        modelValue: true,
+        section: 'archive',
+        title: '运行参数',
+        intro: '调整运行参数。',
+      },
+    })
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(false)
+
+    const toggle = document.querySelector<HTMLElement>(
+      '[data-test="field-fast_probe"]',
+    )
+    toggle?.click()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(true)
+
+    findCloseButton()?.click()
+    await flushPromises()
+    expect(document.querySelector('.dt-modal__guard')).not.toBeNull()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    const saveBtn = document.querySelector<HTMLButtonElement>(
+      '[data-test="runtime-params-save"]',
+    )
+    saveBtn?.click()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(true)
+    expect(findButton('取消')?.disabled).toBe(true)
+    expect(findCloseButton()?.disabled).toBe(true)
+
+    gate.release?.()
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(false)
+    wrapper.unmount()
   })
 })

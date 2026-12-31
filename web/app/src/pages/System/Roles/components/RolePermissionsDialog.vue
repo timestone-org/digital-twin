@@ -2,7 +2,7 @@
 /**
  * @fileoverview 角色权限配置弹窗，用于覆盖式设置指定角色的权限码。
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtSpinner } from '@dt/ui'
 
@@ -18,6 +18,17 @@ const catalog = usePermissionCatalog()
 const selected = ref<Set<string>>(new Set())
 const busy = ref(false)
 const error = ref<string | null>(null)
+
+const dirty = computed(() => {
+  const role = props.role
+  if (!role) return false
+  const baseline = new Set(role.permissions)
+  if (selected.value.size !== baseline.size) return true
+  for (const code of baseline) {
+    if (!selected.value.has(code)) return true
+  }
+  return false
+})
 
 watch(
   () => props.role,
@@ -51,6 +62,8 @@ async function onSubmit(): Promise<void> {
 <template>
   <DtModal
     :model-value="role !== null"
+    :dirty="dirty"
+    :prevent-close="busy"
     title="设置角色权限"
     width="52rem"
     :description="
@@ -72,7 +85,12 @@ async function onSubmit(): Promise<void> {
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         取消
       </DtButton>
       <DtButton

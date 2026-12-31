@@ -6,6 +6,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ERROR_CODES } from '@dt/contracts'
 import * as authApi from '@/api/auth'
 import { BizError } from '@/api/client'
+import { STORAGE_KEYS } from '@/features/auth/tokenStore'
 import { __resetPermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 import ProfilePage from '@/pages/Profile/index.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -19,8 +20,9 @@ vi.mock('vue-router', () => ({
 /**
  * 构造指定邮箱的测试用户资料。
  * @param email 用户邮箱地址。
+ * @param over 需要覆盖的用户字段。
  */
-function user(email: string) {
+function user(email: string, over: Record<string, unknown> = {}) {
   return {
     username: 'alice',
     full_name: '爱丽丝',
@@ -31,10 +33,12 @@ function user(email: string) {
     role_permissions: [],
     direct_permissions: [],
     permissions: [],
+    ...over,
   } as never
 }
 
 beforeEach(() => {
+  localStorage.clear()
   setActivePinia(createPinia())
   const auth = useAuthStore()
   auth.user = user('old@x.com')
@@ -64,7 +68,9 @@ describe('个人资料表单回填', () => {
   /** 验证同步新邮箱后表单回填并提交新值。 */
   it('对齐到新邮箱后表单跟着换，保存时提交的是新值', async () => {
     vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('new@x.com'))
-    const update = vi.spyOn(authApi, 'updateMe').mockResolvedValue({} as never)
+    const update = vi
+      .spyOn(authApi, 'updateMe')
+      .mockResolvedValue(user('new@x.com'))
     const wrapper = mount(ProfilePage)
     await flushPromises()
     expect(wrapper.findAll('input')[1]?.element.value).toBe('new@x.com')
@@ -95,13 +101,14 @@ describe('个人资料表单回填', () => {
   })
 
   /** 验证保存期间继续编辑时保留最新草稿。 */
-  it('保存资料请求在途期间继续编辑，syncMe 回填后保留最新草稿不被覆盖', async () => {
+  it('保存资料请求在途期间继续编辑，返回后保留最新草稿不被覆盖', async () => {
     vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('old@x.com'))
     const gate: { release: (() => void) | null } = { release: null }
     vi.spyOn(authApi, 'updateMe').mockImplementation(
       () =>
         new Promise((resolve) => {
-          gate.release = () => resolve({} as never)
+          gate.release = () =>
+            resolve(user('old@x.com', { full_name: '爱丽丝 V1' }))
         }),
     )
     const wrapper = mount(ProfilePage)
@@ -111,22 +118,62 @@ describe('个人资料表单回填', () => {
     const savePromise = wrapper.findAll('form')[0]?.trigger('submit')
     await wrapper.findAll('input')[0]?.setValue('爱丽丝 V2')
 
-    vi.spyOn(authApi, 'fetchMe').mockResolvedValue({
-      username: 'alice',
-      full_name: '爱丽丝 V1',
-      email: 'old@x.com',
-      phone: '',
-      is_active: true,
-      role: { name: 'viewer' },
-      role_permissions: [],
-      direct_permissions: [],
-      permissions: [],
-    } as never)
     gate.release?.()
     await savePromise
     await flushPromises()
 
     expect(wrapper.findAll('input')[0]?.element.value).toBe('爱丽丝 V2')
+  })
+
+  /** 验证保存资料成功后直接用接口返回的用户对象更新本地状态，不重复拉取当前用户。 */
+  it('保存成功后直接用返回的用户对象更新认证状态与本地缓存，不重复请求 fetchMe', async () => {
+    const fetchMe = vi
+      .spyOn(authApi, 'fetchMe')
+      .mockResolvedValue(user('old@x.com'))
+    const gate: { release: (() => void) | null } = { release: null }
+    const update = vi.spyOn(authApi, 'updateMe').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () =>
+            resolve(
+              user('updated@x.com', {
+                full_name: '爱丽丝（已更新）',
+                phone: '13900000000',
+              }),
+            )
+        }),
+    )
+
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+    expect(fetchMe).toHaveBeenCalledTimes(1)
+
+    await wrapper.findAll('input')[0]?.setValue('爱丽丝（已更新）')
+    await wrapper.findAll('input')[1]?.setValue('updated@x.com')
+    await wrapper.findAll('input')[2]?.setValue('13900000000')
+
+    const firstSubmit = wrapper.findAll('form')[0]?.trigger('submit')
+    const secondSubmit = wrapper.findAll('form')[0]?.trigger('submit')
+    expect(update).toHaveBeenCalledTimes(1)
+
+    gate.release?.()
+    await firstSubmit
+    await secondSubmit
+    await flushPromises()
+
+    expect(fetchMe).toHaveBeenCalledTimes(1)
+    expect(useAuthStore().user?.email).toBe('updated@x.com')
+    expect(useAuthStore().user?.full_name).toBe('爱丽丝（已更新）')
+    expect(localStorage.getItem(STORAGE_KEYS.user)).toContain('updated@x.com')
+    expect(wrapper.text()).toContain('爱丽丝（已更新）')
+    expect(wrapper.text()).toContain('资料已保存')
+
+    useAuthStore().user = null
+    update.mockResolvedValueOnce(user('fresh@x.com'))
+    await wrapper.findAll('input')[1]?.setValue('fresh@x.com')
+    await wrapper.findAll('form')[0]?.trigger('submit')
+    await flushPromises()
+    expect(useAuthStore().user?.email).toBe('fresh@x.com')
   })
 })
 

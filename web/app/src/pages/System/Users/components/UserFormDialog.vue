@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 新建用户与编辑用户资料弹窗。 */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { RoleSummary, UserBase } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect } from '@dt/ui'
 import { useFormDirty } from '@/composables/useFormDirty'
@@ -66,6 +66,7 @@ function toForm(user: UserBase | null, fallbackRoleId: string) {
 const form = ref({ ...BLANK_FORM })
 const busy = ref(false)
 const error = ref<string | null>(null)
+const formId = useId()
 
 const { isDirty } = useFormDirty(
   () => form.value,
@@ -92,22 +93,26 @@ async function onSubmit(): Promise<void> {
   if (busy.value) return
   busy.value = true
   error.value = null
+  const username = form.value.username.trim()
+  const email = form.value.email.trim()
+  const fullName = form.value.full_name.trim()
+  const phone = form.value.phone.trim()
   try {
     if (props.user) {
       await admin.updateUser(props.user.id, {
-        email: form.value.email,
-        full_name: form.value.full_name,
-        phone: form.value.phone,
+        email,
+        full_name: fullName,
+        phone,
       })
       emit('saved', '资料已更新')
     } else {
       await admin.createUser({
-        username: form.value.username,
-        email: form.value.email,
+        username,
+        email,
         password: form.value.password,
         role_id: form.value.role_id,
-        full_name: form.value.full_name || undefined,
-        phone: form.value.phone || undefined,
+        full_name: fullName || undefined,
+        phone: phone || undefined,
       })
       emit('saved', '用户已创建')
     }
@@ -125,6 +130,7 @@ async function onSubmit(): Promise<void> {
     width="44rem"
     :model-value="modelValue"
     :dirty="isDirty"
+    :prevent-close="busy"
     :title="isEdit ? '编辑资料' : '新建用户'"
     :description="
       isEdit
@@ -133,7 +139,7 @@ async function onSubmit(): Promise<void> {
     "
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <form class="dt-form-grid" @submit.prevent="onSubmit">
+    <form :id="formId" class="dt-form-grid" @submit.prevent="onSubmit">
       <DtInput
         v-if="!isEdit"
         v-model="form.username"
@@ -161,18 +167,18 @@ async function onSubmit(): Promise<void> {
       <DtInput v-model="form.full_name" label="姓名" />
       <DtInput v-model="form.phone" label="手机号" />
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
-      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" />
     </form>
 
     <template #footer>
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="busy"
         @click="emit('update:modelValue', false)"
       >
         取消
       </DtButton>
-      <DtButton :loading="busy" @click="onSubmit">保存</DtButton>
+      <DtButton type="submit" :form="formId" :loading="busy">保存</DtButton>
     </template>
   </DtModal>
 </template>
