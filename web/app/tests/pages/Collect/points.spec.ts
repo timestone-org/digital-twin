@@ -10,7 +10,11 @@ import { DtTooltip } from '@dt/ui'
 import * as collectApi from '@/api/collect'
 import * as histories from '@/api/pointHistories'
 import { BizError } from '@/api/client'
+import HttpPointMappingDialog from '@/pages/Collect/components/HttpPointMappingDialog.vue'
+import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
 import NodeTable from '@/pages/Collect/components/NodeTable.vue'
+import PointFormDialog from '@/pages/Collect/components/PointFormDialog.vue'
+import S7DbBatchDialog from '@/pages/Collect/components/S7DbBatchDialog.vue'
 import { STREAM_TIMEOUT_MS } from '@/pages/Collect/scripts/useSampleFreshness'
 import { useAuthStore } from '@/stores/auth'
 
@@ -1257,5 +1261,68 @@ describe('紧凑点位卡片', () => {
     expect(card.find('button[aria-label="删除点位"]').exists()).toBe(false)
     expect(card.find('[role="switch"]').attributes('disabled')).toBeDefined()
     expect(card.find('.point-card__name').exists()).toBe(true)
+  })
+})
+
+/** 点位增删与批量导入后向外发出点位变更事件。 */
+describe('点位变更通知', () => {
+  /** 验证新建成功、单删、批删与三类导入入口均向外发出 points-changed。 */
+  it('新建、单删、批删、CSV 导入、HTTP 映射与 S7 批量建点成功后均触发 points-changed', async () => {
+    vi.spyOn(collectApi, 'createPoints')
+      .mockRejectedValueOnce(new Error('编码冲突'))
+      .mockResolvedValueOnce({
+        items: [point({ id: 'p2', code: 'new_pt' })],
+        address_checks: [],
+      })
+    vi.spyOn(collectApi, 'deletePoint').mockResolvedValue(undefined)
+    vi.spyOn(collectApi, 'deletePoints').mockResolvedValue(undefined)
+
+    const wrapper = await render([point()])
+    const form = wrapper.findComponent(PointFormDialog)
+    const draft = {
+      code: 'new_pt',
+      name: '新点位',
+      address: 'ns=2;s=NewPt',
+    }
+    form.vm.$emit('create', draft)
+    await flushPromises()
+    expect(wrapper.emitted('points-changed')).toBeUndefined()
+
+    form.vm.$emit('create', draft)
+    await flushPromises()
+    expect(wrapper.emitted('points-changed')).toHaveLength(1)
+
+    await wrapper.get('button[aria-label="删除点位"]').trigger('click')
+    await flushPromises()
+    bodyButton('删除').click()
+    await flushPromises()
+    expect(wrapper.emitted('points-changed')).toHaveLength(2)
+
+    await selectRow(wrapper, '出口温度')
+    await clickByText(wrapper, '批量删除')
+    await flushPromises()
+    bodyButton('删除').click()
+    await flushPromises()
+    expect(wrapper.emitted('points-changed')).toHaveLength(3)
+
+    wrapper.findComponent(ImportPointsDialog).vm.$emit('imported')
+    await flushPromises()
+    expect(wrapper.emitted('points-changed')).toHaveLength(4)
+
+    const httpWrapper = await render([point()], {
+      protocol: 'http',
+      read_mode: 'poll',
+    })
+    httpWrapper.findComponent(HttpPointMappingDialog).vm.$emit('imported')
+    await flushPromises()
+    expect(httpWrapper.emitted('points-changed')).toHaveLength(1)
+
+    const s7Wrapper = await render([point()], {
+      protocol: 's7',
+      read_mode: 'poll',
+    })
+    s7Wrapper.findComponent(S7DbBatchDialog).vm.$emit('imported')
+    await flushPromises()
+    expect(s7Wrapper.emitted('points-changed')).toHaveLength(1)
   })
 })

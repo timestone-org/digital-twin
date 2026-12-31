@@ -8,6 +8,7 @@ import { ERROR_CODES } from '@dt/contracts'
 import { BizError, TransportError } from '@/api/client'
 import {
   describeError,
+  resolveFallbackPage,
   useAsyncList,
   type AsyncListPage,
 } from '@/composables/useAsyncList'
@@ -290,5 +291,50 @@ describe('useAsyncList 分页', () => {
     const list = useAsyncList(() => Promise.resolve(page(['a'], 42)), 20)
     await list.reload()
     expect(list.pager.value).toEqual({ page: 1, size: 20, total: 42 })
+  })
+
+  /** 验证末页返回空列表且总数大于零时一步回退至有效末页并重拉。 */
+  it('末页返回空列表且总数大于零时自动回退至有效末页并重新拉取', async () => {
+    const fetcher = vi
+      .fn(() => Promise.resolve(page<string>([], 0)))
+      .mockResolvedValueOnce(page<string>(['p4'], 61))
+      .mockResolvedValueOnce(page<string>([], 25))
+      .mockResolvedValueOnce(page<string>(['p2-a', 'p2-b'], 25))
+    const list = useAsyncList(fetcher, 20)
+    await list.goToPage(4)
+    await list.reload()
+
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      { page: 4, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(fetcher).toHaveBeenNthCalledWith(
+      3,
+      { page: 2, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(list.pager.value).toEqual({ page: 2, size: 20, total: 25 })
+    expect(list.items.value).toEqual(['p2-a', 'p2-b'])
+    expect(list.loading.value).toBe(false)
+  })
+
+  /** 验证首末边界、总数为零及页数未收缩时不触发额外回退请求。 */
+  it('首末边界、总数为零或末页未收缩时不触发额外回退请求', async () => {
+    expect(resolveFallbackPage(1, 0, 10, 20)).toBeNull()
+    expect(resolveFallbackPage(2, 0, 0, 20)).toBeNull()
+    expect(resolveFallbackPage(2, 0, 40, 20)).toBeNull()
+    expect(resolveFallbackPage(2, 1, 21, 20)).toBeNull()
+    expect(resolveFallbackPage(2, 0, 10, 0)).toBeNull()
+    expect(resolveFallbackPage(3, 0, 25, 20)).toBe(2)
+
+    const fetcher = vi
+      .fn(() => Promise.resolve(page<string>([], 0)))
+      .mockResolvedValueOnce(page<string>([], 40))
+    const list = useAsyncList(fetcher, 20)
+    await list.goToPage(2)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(list.pager.value).toEqual({ page: 2, size: 20, total: 40 })
   })
 })

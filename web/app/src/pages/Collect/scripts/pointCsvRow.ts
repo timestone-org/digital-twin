@@ -4,6 +4,7 @@ import type {
   CollectProtocol,
   CollectPointImportItemInput,
 } from '@dt/contracts'
+import { validateHttpPointer } from './httpPointMapping'
 import { checkModbusAddress } from './modbusAddress'
 import {
   checkS7Address,
@@ -39,6 +40,23 @@ export function checkCsvRow(
   }
   if (protocol === 'modbus_tcp') return modbusRow(row, item, stored)
   if (protocol === 's7') return s7Row(row, item, stored)
+  if (protocol === 'http') return httpRow(row, item)
+  return row
+}
+
+/**
+ * 按 HTTP 协议规则核对单行 JSON Pointer 寻址串。
+ * @param source 原始解析行
+ * @param item 待提交点位字段
+ */
+function httpRow(
+  source: ParsedRow,
+  item: CollectPointImportItemInput,
+): ParsedRow {
+  const row: ParsedRow = { ...source, item, error: null }
+  if (item.address === undefined) return row
+  const error = validateHttpPointer(item.address)
+  if (error !== null) return { ...row, item: null, error }
   return row
 }
 

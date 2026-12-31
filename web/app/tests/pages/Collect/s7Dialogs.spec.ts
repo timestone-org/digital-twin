@@ -376,4 +376,58 @@ describe('西门子 S7 配置弹窗', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('字符长度（1–200）')
   })
+
+  /** 验证 DB 块批量建点提交期间通过 prevent-close 阻断遮罩、按键与头部关闭。 */
+  it('DB 块批量建点提交进行中阻止通过遮罩、Esc 与头部关闭按钮关闭弹窗', async () => {
+    vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 200,
+    })
+    let finish: (() => void) | undefined
+    vi.spyOn(collectApi, 'createPoints').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ items: [], address_checks: [] })
+        }),
+    )
+    const wrapper = mount(S7DbBatchDialog, {
+      props: { modelValue: true, sourceId: 'src-s7-busy' },
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text() === '连续偏移阵列生成')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text() === '生成点位预览')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text().includes('创建 8 个点位'))
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.get('button[aria-label="关闭"]').attributes('disabled'),
+    ).toBeDefined()
+    await wrapper.get('.dt-modal__backdrop').trigger('click')
+    await wrapper.get('.dt-modal').trigger('keydown', { key: 'Escape' })
+    await wrapper.get('.dt-modal').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    finish?.()
+    await flushPromises()
+    expect(
+      wrapper.get('button[aria-label="关闭"]').attributes('disabled'),
+    ).toBeUndefined()
+  })
 })

@@ -83,3 +83,15 @@ it('删除数据源按钮用危险色', () => {
     .find((one) => one.attributes('aria-label') === '删除')
   expect(remove?.props('intent')).toBe('danger')
 })
+
+/** 验证刷新、编辑与删除纯图标按钮均提供悬浮提示属性。 */
+it('刷新、编辑与删除纯图标按钮均设置 title 悬浮提示', () => {
+  const wrapper = mount(SourceDetailHeader, {
+    props: { source: SOURCE, busy: null, refreshing: false },
+  })
+  expect(button(wrapper, '刷新连接状态').attributes('title')).toBe(
+    '刷新连接状态',
+  )
+  expect(button(wrapper, '编辑').attributes('title')).toBe('编辑')
+  expect(button(wrapper, '删除').attributes('title')).toBe('删除')
+})

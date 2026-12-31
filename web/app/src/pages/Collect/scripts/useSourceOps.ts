@@ -5,7 +5,7 @@ import type {
   CollectSourceCreateInput,
   CollectSourceUpdateInput,
 } from '@dt/contracts'
-import { useToast } from '@dt/ui'
+import { useConfirm, useToast } from '@dt/ui'
 
 import * as collect from '@/api/collect'
 import { BizError } from '@/api/client'
@@ -17,6 +17,7 @@ export type SourceBusyAction = 'toggle' | 'test'
 /** 数据源写操作上下文。 */
 interface Ctx {
   onCertificateRequired: (() => void) | undefined
+  confirm: ReturnType<typeof useConfirm>
   toast: ReturnType<typeof useToast>
   reload: () => Promise<void>
   busyId: Ref<string | null>
@@ -45,7 +46,21 @@ export interface SourceOps {
 }
 
 /**
- * 切换指定数据源的启用状态。
+ * 弹出断开运行中数据源的危险操作二次确认。
+ * @param ctx 写操作上下文
+ * @param source 待断开数据源
+ */
+function confirmDisconnect(ctx: Ctx, source: CollectSource): Promise<boolean> {
+  return ctx.confirm.ask({
+    danger: true,
+    title: '断开数据源',
+    message: `断开「${source.name}」将停止该数据源下全部点位的实时采集与历史归档。`,
+    confirmText: '断开',
+  })
+}
+
+/**
+ * 切换指定数据源的启用状态，断开前经危险操作二次确认。
  * @param ctx 写操作上下文
  * @param source 目标数据源
  * @param next 目标启用状态
@@ -55,6 +70,11 @@ async function setEnabled(
   source: CollectSource,
   next: boolean,
 ): Promise<void> {
+  if (ctx.busyId.value === source.id) return
+  if (!next) {
+    if (!(await confirmDisconnect(ctx, source))) return
+    if (ctx.busyId.value === source.id) return
+  }
   ctx.busyId.value = source.id
   ctx.busyAction.value = 'toggle'
   try {
@@ -75,8 +95,10 @@ async function setEnabled(
       ctx.onCertificateRequired?.()
     ctx.toast.error(describeError(caught))
   } finally {
-    ctx.busyId.value = null
-    ctx.busyAction.value = null
+    if (ctx.busyId.value === source.id) {
+      ctx.busyId.value = null
+      ctx.busyAction.value = null
+    }
   }
 }
 
@@ -86,6 +108,7 @@ async function setEnabled(
  * @param source 目标数据源
  */
 async function test(ctx: Ctx, source: CollectSource): Promise<void> {
+  if (ctx.busyId.value === source.id) return
   ctx.busyId.value = source.id
   ctx.busyAction.value = 'test'
   try {
@@ -95,8 +118,10 @@ async function test(ctx: Ctx, source: CollectSource): Promise<void> {
   } catch (caught) {
     ctx.toast.error(describeError(caught))
   } finally {
-    ctx.busyId.value = null
-    ctx.busyAction.value = null
+    if (ctx.busyId.value === source.id) {
+      ctx.busyId.value = null
+      ctx.busyAction.value = null
+    }
   }
 }
 
@@ -160,6 +185,7 @@ export function useSourceOps(
 ): SourceOps {
   const ctx: Ctx = {
     onCertificateRequired,
+    confirm: useConfirm(),
     toast: useToast(),
     reload,
     busyId: ref<string | null>(null),

@@ -300,6 +300,30 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('1 行通过字段校验')
     expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
   })
+
+  /** 验证 HTTP 协议预检拒绝非法 JSON Pointer 并放行合法指针、根标量及仅更新非地址列。 */
+  it('HTTP 协议预检校验 JSON Pointer 前导斜杠与转义规则并放行无地址更新', async () => {
+    const wrapper = await render(
+      [{ ...point('old'), address: '/data/old' }],
+      'http',
+    )
+    await select(
+      wrapper,
+      [
+        'code,name,address,deadband',
+        'ok_ptr,温度,/data/temp,',
+        'ok_root,根值,$,',
+        'bad_slash,缺斜杠,data/temp,',
+        'bad_esc,坏转义,/data/~2bad,',
+        'old,,,0.5',
+      ].join('\n'),
+    )
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('3 行通过字段校验')
+    expect(text).toContain('2 行未通过字段校验')
+    expect(text).toContain('JSON Pointer')
+    expect(bodyButton('导入 3 个点位')?.disabled).toBe(false)
+  })
 })
 
 /** 导入提交、错误处理与模板导出测试。 */
@@ -405,6 +429,30 @@ describe('提交', () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('imported')).toHaveLength(1)
     expect(document.body.textContent).toContain('已新增 1 个点位')
+  })
+
+  /** 验证导入完成后禁用提交主按钮防止重复全量导入，重选文件后恢复可提交。 */
+  it('导入完成后禁用提交主按钮以防重复提交，重选文件后恢复可用', async () => {
+    const create = vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
+      created_count: 1,
+      updated_count: 0,
+      unchanged_count: 0,
+      items: [point('t1')],
+      address_checks: [],
+    })
+    const wrapper = await render()
+    await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
+    bodyButton('导入 1 个点位')?.click()
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(bodyButton('导入 1 个点位')?.disabled).toBe(true)
+    bodyButton('导入 1 个点位')?.click()
+    await flushPromises()
+    expect(create).toHaveBeenCalledTimes(1)
+
+    await select(wrapper, `${HEADER}\nt2,压力,ns=2;s=P1`)
+    expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
   })
 
   /** 验证未经现场确认的寻址串结果单独提示。 */

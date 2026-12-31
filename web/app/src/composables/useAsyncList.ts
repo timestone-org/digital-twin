@@ -66,6 +66,26 @@ export interface AsyncList<TItem> {
 }
 
 /**
+ * 计算当前分页落到空末页时应回退的目标页码，无需回退时返回 null。
+ * @param currentPage 当前页码
+ * @param itemCount 当前页返回条目数
+ * @param total 服务端声明总条数
+ * @param pageSize 每页条数
+ */
+export function resolveFallbackPage(
+  currentPage: number,
+  itemCount: number,
+  total: number,
+  pageSize: number,
+): number | null {
+  if (currentPage <= 1 || itemCount > 0 || total <= 0 || pageSize <= 0) {
+    return null
+  }
+  const lastPage = Math.max(1, Math.ceil(total / pageSize))
+  return lastPage < currentPage ? lastPage : null
+}
+
+/**
  * 创建并管理异步分页列表状态与请求生命周期。
  * @param fetcher 按当前页码与页大小拉取一页数据
  * @param initialSize 初始每页条数
@@ -83,10 +103,14 @@ export function useAsyncList<TItem>(
   const raced = useRacedFetch()
   if (getCurrentScope() !== undefined) onScopeDispose(raced.cancel)
 
-  /** 按当前页码与页大小重新拉取列表数据。 */
-  async function reload(): Promise<void> {
+  /**
+   * 按当前页码与页大小重新拉取列表数据，落到空末页时自动回退末页重拉一次。
+   * @param allowFallback 是否允许空末页自动回退
+   */
+  async function reload(allowFallback = true): Promise<void> {
     loading.value = true
     error.value = null
+    let fallbackPage: number | null = null
     /**
      * 执行单次分页拉取任务。
      * @param signal 请求取消信号
@@ -95,6 +119,14 @@ export function useAsyncList<TItem>(
       fetcher({ page: page.value, size: size.value }, signal)
     await raced.run(task, {
       ok: ({ items: rows, total: count }) => {
+        const nextPage = allowFallback
+          ? resolveFallbackPage(page.value, rows.length, count, size.value)
+          : null
+        if (nextPage !== null) {
+          total.value = count
+          fallbackPage = nextPage
+          return
+        }
         items.value = rows
         total.value = count
       },
@@ -102,9 +134,18 @@ export function useAsyncList<TItem>(
         error.value = describeError(caught)
         items.value = []
       },
-      settled: () => (loading.value = false),
+      settled: () => {
+        if (fallbackPage === null) loading.value = false
+      },
     })
+    if (fallbackPage !== null) {
+      page.value = fallbackPage
+      await reload(false)
+    }
   }
+
+  /** 重新拉取当前页列表数据。 */
+  const reloadCurrent = (): Promise<void> => reload()
 
   const pager = computed<DtPaginationState>(() => ({
     page: page.value,
@@ -112,7 +153,11 @@ export function useAsyncList<TItem>(
     total: total.value,
   }))
   const state = { items, total, loading, error, pager }
-  return { ...state, reload, ...pageActions({ page, size, reload }) }
+  return {
+    ...state,
+    reload: reloadCurrent,
+    ...pageActions({ page, size, reload: reloadCurrent }),
+  }
 }
 
 /** 分页操作依赖的状态与重载回调。 */

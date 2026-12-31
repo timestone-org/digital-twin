@@ -90,15 +90,6 @@ watch([() => props.modelValue, () => props.source.id], ([open]) => {
   void reset(props.source.id)
 })
 
-/**
- * 响应弹窗开关状态变更，提交中阻止关闭。
- * @param open 目标开关状态
- */
-function handleModalUpdate(open: boolean): void {
-  if (!open && busy.value) return
-  emit('update:modelValue', open)
-}
-
 const batchCount = computed(() =>
   Math.ceil(submittable.value.length / COLLECT_POINT_BATCH_MAX),
 )
@@ -199,6 +190,7 @@ async function submit(): Promise<void> {
   const items = submittable.value
   if (
     busy.value ||
+    outcome.value !== null ||
     isScanning.value ||
     isReading.value ||
     scanError.value ||
@@ -229,8 +221,8 @@ async function submit(): Promise<void> {
     :description="`协议：${protocolLabel(source.protocol)} · 支持 Excel（.xlsx）与 CSV 点位表批量新增或按编码增量更新`"
     width="64rem"
     :dirty="isDirty"
-    :close-on-backdrop="!busy"
-    @update:model-value="handleModalUpdate"
+    :prevent-close="busy"
+    @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
       <div
@@ -465,12 +457,13 @@ async function submit(): Promise<void> {
       <DtButton
         variant="ghost"
         :disabled="busy"
-        @click="handleModalUpdate(false)"
+        @click="emit('update:modelValue', false)"
       >
         {{ outcome ? '关闭' : '取消' }}
       </DtButton>
       <DtButton
         :disabled="
+          outcome !== null ||
           isBlocked ||
           isScanning ||
           isReading ||

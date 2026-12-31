@@ -1,7 +1,11 @@
 <script setup lang="ts">
 /** @fileoverview 已导入点位表组件，提供点位配置、实时值展示、历史开关与批量操作。 */
 import { computed, ref, watch } from 'vue'
-import type { CollectPoint, CollectSource } from '@dt/contracts'
+import type {
+  CollectPoint,
+  CollectPointItemInput,
+  CollectSource,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -51,6 +55,7 @@ const STATUS_FILTER_HINT =
   '状态筛选覆盖当前数据源的全部点位。“全部异常”包含等待数据、数据陈旧和质量异常；状态变化后点击“刷新列表”重新查询。'
 
 const props = defineProps<{ source: CollectSource }>()
+const emit = defineEmits<{ 'points-changed': [] }>()
 
 const batchEditing = ref<CollectPoint[] | null>(null)
 const httpMappingOpen = ref(false)
@@ -91,12 +96,31 @@ const { keyword, status, setStatus, list, emptyState } = usePointList(
 
 const live = useLiveValues(sourceId)
 const ops = usePointOps(() => sourceId.value)
-const editing = usePointEditing(ops, () => list.reload())
+
+/** 点位增删或导入完成后刷新列表并通知外层同步数据源统计。 */
+async function onPointsChanged(): Promise<void> {
+  emit('points-changed')
+  await list.reload()
+}
+
+/**
+ * 创建点位并在成功后通知外层同步数据源统计。
+ * @param item 新建点位数据
+ */
+async function createPoint(item: CollectPointItemInput): Promise<boolean> {
+  const created = await ops.create(item)
+  if (created) emit('points-changed')
+  return created
+}
+
+const editing = usePointEditing({ ...ops, create: createPoint }, () =>
+  list.reload(),
+)
 const archive = useArchiveOps(() => list.reload())
 const removal = useForceDelete<CollectPoint>(
   (point, force) => collect.deletePoint(point.id, force),
   (_point, message) => `${message}。强制删除会使这些引用失效。`,
-  () => list.reload(),
+  onPointsChanged,
 )
 const batchRemoval = useForceDelete<readonly CollectPoint[]>(
   (points, force) =>
@@ -105,7 +129,7 @@ const batchRemoval = useForceDelete<readonly CollectPoint[]>(
       force,
     ),
   (_points, message) => `${message}。强制删除会使这些引用失效。`,
-  () => list.reload(),
+  onPointsChanged,
   (points) => `已删除 ${points.length} 个点位`,
 )
 const selectedRows = computed(() =>
@@ -138,11 +162,6 @@ const writeSample = computed(() =>
     ? undefined
     : live.samples.value.get(editing.writing.value.node_key),
 )
-
-/** 导入完成后刷新点位列表。 */
-async function afterImport(): Promise<void> {
-  await list.reload()
-}
 
 /** 刷新当前点位列表数据。 */
 async function reload(): Promise<void> {
@@ -460,19 +479,19 @@ watch(list.items, (rows) => {
     <ImportPointsDialog
       v-model="editing.importOpen.value"
       :source="source"
-      @imported="afterImport"
+      @imported="onPointsChanged"
     />
     <HttpPointMappingDialog
       v-if="source.protocol === 'http'"
       v-model="httpMappingOpen"
       :source-id="source.id"
-      @imported="afterImport"
+      @imported="onPointsChanged"
     />
     <S7DbBatchDialog
       v-if="source.protocol === 's7'"
       v-model="s7BatchOpen"
       :source-id="source.id"
-      @imported="afterImport"
+      @imported="onPointsChanged"
     />
 
     <ForceDeleteDialog

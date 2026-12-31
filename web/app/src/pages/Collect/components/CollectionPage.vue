@@ -244,6 +244,7 @@ function onImported(count: number): void {
                     ref="nodeTableRef"
                     class="h-full min-h-0 flex-1"
                     :source="activeSource"
+                    @points-changed="loadSources"
                   />
                 </template>
               </DtResizableLayout>
