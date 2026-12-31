@@ -132,7 +132,7 @@ function move(): void {
     :title="title"
     :width="kind === 'move' ? '34rem' : '29rem'"
     :dirty="dirty"
-    :close-on-backdrop="!busy"
+    :prevent-close="busy"
     @update:model-value="close"
   >
     <DtNotice
