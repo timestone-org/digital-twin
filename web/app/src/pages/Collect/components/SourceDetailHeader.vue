@@ -138,6 +138,7 @@ const stateUpdatedAt = computed(() =>
           size="sm"
           icon="refresh-cw"
           aria-label="刷新连接状态"
+          title="刷新连接状态"
           :loading="refreshing"
           @click="$emit('refresh')"
         />
@@ -147,6 +148,7 @@ const stateUpdatedAt = computed(() =>
             size="sm"
             icon="pencil"
             aria-label="编辑"
+            title="编辑"
             @click="$emit('edit')"
           />
           <DtButton
@@ -155,6 +157,7 @@ const stateUpdatedAt = computed(() =>
             intent="danger"
             icon="trash"
             aria-label="删除"
+            title="删除"
             @click="$emit('remove')"
           />
         </PermGuard>

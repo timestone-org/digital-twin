@@ -218,3 +218,46 @@ it('换证冲突时强制重新读取，重试不会再次发起换证', async (
   expect(replace).toHaveBeenCalledOnce()
   expect(view.text()).toContain('d'.repeat(64))
 })
+
+/** 验证签发证书进行中禁用操作按钮并阻止通过关闭动作退出弹窗。 */
+it('签发证书进行中禁用重读与关闭按钮，且阻止遮罩、Esc 与头部关闭', async () => {
+  const read = vi
+    .spyOn(collect, 'readOpcuaClientCertificate')
+    .mockResolvedValueOnce(null)
+  let finish: ((value: CollectClientCertificate) => void) | undefined
+  vi.spyOn(collect, 'createOpcuaClientCertificate').mockImplementation(
+    () =>
+      new Promise<CollectClientCertificate>((resolve) => {
+        finish = resolve
+      }),
+  )
+  const view = render()
+  await click(view, '客户端证书')
+  await click(view, '创建客户端证书')
+
+  expect(view.text()).toContain('正在签发客户端证书')
+  const reloadBtn = view
+    .findAll('button')
+    .find((item) => item.text() === '重新读取')
+  const footerCloseBtn = view
+    .findAll('button')
+    .find((item) => item.text() === '关闭')
+  const headerCloseBtn = view.get('button[aria-label="关闭"]')
+  expect(reloadBtn?.attributes('disabled')).toBeDefined()
+  expect(footerCloseBtn?.attributes('disabled')).toBeDefined()
+  expect(headerCloseBtn.attributes('disabled')).toBeDefined()
+
+  await reloadBtn?.trigger('click')
+  await view.get('.dt-modal__backdrop').trigger('click')
+  await view.get('.dt-modal').trigger('keydown', { key: 'Escape' })
+  await flushPromises()
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(view.find('.dt-modal').exists()).toBe(true)
+
+  finish?.(certificate)
+  await flushPromises()
+  expect(view.text()).toContain(certificate.sha256)
+  expect(
+    view.get('button[aria-label="关闭"]').attributes('disabled'),
+  ).toBeUndefined()
+})

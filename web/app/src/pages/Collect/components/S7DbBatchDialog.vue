@@ -349,7 +349,7 @@ async function submit(): Promise<void> {
     title="从 DB 块批量生成点位"
     description="支持导入或粘贴 TIA Portal DB 源码自动对齐偏移，或按步长批量生成连续点位阵列"
     width="68rem"
-    :close-on-backdrop="!isBusy"
+    :prevent-close="isBusy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">

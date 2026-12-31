@@ -47,7 +47,7 @@ const modalTitle = computed(() =>
     :model-value="modelValue"
     :title="modalTitle"
     width="28rem"
-    :close-on-backdrop="!isBusy"
+    :prevent-close="isBusy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">

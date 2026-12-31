@@ -42,11 +42,11 @@ defineExpose({ show })
 
   <DtModal
     :model-value="open"
-    :close-on-backdrop="!writing"
+    :prevent-close="writing"
     title="OPC UA 客户端证书"
     description="同一采集器的加密数据源共用一张证书。下载文件不含私钥。"
     width="42rem"
-    @update:model-value="!writing && (open = $event)"
+    @update:model-value="open = $event"
   >
     <p
       v-if="writing"
@@ -95,6 +95,7 @@ defineExpose({ show })
               size="sm"
               variant="outline"
               intent="neutral"
+              :disabled="writing"
               @click="copyFingerprint"
             >
               复制指纹
@@ -132,7 +133,8 @@ defineExpose({ show })
         variant="ghost"
         intent="neutral"
         icon="refresh-cw"
-        :loading="loading"
+        :loading="loading && !writing"
+        :disabled="writing"
         @click="load"
       >
         重新读取
@@ -141,6 +143,8 @@ defineExpose({ show })
         v-if="certificate?.can_replace"
         variant="outline"
         intent="danger"
+        :disabled="writing"
+        :loading="writing"
         data-test="replace-client-certificate"
         @click="replace"
         >更换证书</DtButton
@@ -155,6 +159,8 @@ defineExpose({ show })
       <DtButton
         v-if="!certificate && !loading && !error"
         icon="plus"
+        :disabled="writing"
+        :loading="writing"
         data-test="create-client-certificate"
         @click="create"
         >创建客户端证书</DtButton
@@ -162,6 +168,7 @@ defineExpose({ show })
       <DtButton
         v-if="certificate"
         icon="download"
+        :disabled="writing"
         data-test="download-client-certificate"
         @click="download"
       >

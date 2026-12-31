@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
-import { DtResizableLayout } from '@dt/ui'
+import { DtResizableLayout, useConfirm } from '@dt/ui'
 import type {
   CollectProtocol,
   CollectSource,
@@ -57,7 +57,9 @@ vi.mock('@/pages/Collect/components/NodeTable.vue', () => ({
   default: {
     name: 'NodeTable',
     props: ['source'],
-    template: '<div data-test="node-table-stub" />',
+    emits: ['points-changed'],
+    template:
+      '<div data-test="node-table-stub"><button type="button" data-test="emit-points-changed" @click="$emit(\'points-changed\')" /></div>',
   },
 }))
 
@@ -193,6 +195,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useConfirm().resolve(false)
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -342,13 +345,21 @@ describe('连接与断开（= 启停采集）', () => {
     expect(update).toHaveBeenCalledWith('s1', { is_enabled: true })
   })
 
-  /** 验证启用数据源显示断开按钮并停用该数据源。 */
-  it('启用中的源给「断开」，点下去把 is_enabled 拨成 false', async () => {
+  /** 验证启用数据源点击断开须经确认，取消不请求，确认后停用。 */
+  it('启用中的源给「断开」，经确认后才把 is_enabled 拨成 false', async () => {
     const update = vi
       .spyOn(collectApi, 'updateSource')
       .mockResolvedValue(source({ is_enabled: false }))
     const wrapper = await render([source()])
     await clickByText(wrapper, '断开')
+    expect(useConfirm().pending.value?.danger).toBe(true)
+    expect(useConfirm().pending.value?.title).toBe('断开数据源')
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(update).not.toHaveBeenCalled()
+
+    await clickByText(wrapper, '断开')
+    useConfirm().resolve(true)
     await flushPromises()
     expect(update).toHaveBeenCalledWith('s1', { is_enabled: false })
   })
@@ -437,6 +448,36 @@ describe('删除（引用守卫 + 强删）', () => {
     bodyButton('取消').click()
     await flushPromises()
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  /** 验证删除提交进行中阻止遮罩、按键与头部按钮关闭确认弹窗。 */
+  it('删除请求进行中禁止通过遮罩、Esc 或头部关闭按钮关闭弹窗', async () => {
+    let finish: (() => void) | undefined
+    vi.spyOn(collectApi, 'deleteSource').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+    await openDelete([source()])
+    bodyButton('删除').click()
+    await flushPromises()
+
+    const closeBtn =
+      document.body.querySelector<HTMLButtonElement>('[aria-label="关闭"]')
+    expect(closeBtn?.disabled).toBe(true)
+    document.body.querySelector<HTMLElement>('.dt-modal__backdrop')?.click()
+    document.body
+      .querySelector('.dt-modal')
+      ?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+
+    finish?.()
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 })
 
@@ -549,6 +590,63 @@ describe('数据源分页与查找', () => {
     await flushPromises()
     expect(collectApi.listSources).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: '二号', page: 1 }),
+    )
+  })
+
+  /** 验证点位表发生增删或导入时联动刷新左侧数据源列表。 */
+  it('点位表通知点位变更后重新拉取左侧数据源列表', async () => {
+    const wrapper = await render([source()])
+    const list = vi.mocked(collectApi.listSources)
+    const before = list.mock.calls.length
+    await wrapper.find('[data-test="emit-points-changed"]').trigger('click')
+    await flushPromises()
+    expect(list.mock.calls.length).toBe(before + 1)
+  })
+
+  /** 验证数据源列表落到空末页且总数大于零时自动回退至有效末页。 */
+  it('末页返回空列表且总数大于零时自动回退至有效末页', async () => {
+    const wrapper = await render([source()])
+    const list = vi.mocked(collectApi.listSources)
+    vi.spyOn(collectApi, 'getSource').mockRejectedValue(
+      new BizError(40401, '不存在', 404, 't'),
+    )
+    list.mockResolvedValueOnce({
+      items: [source()],
+      total: 101,
+      page: 1,
+      size: 100,
+    })
+    await wrapper.find('button[aria-label="刷新数据源列表"]').trigger('click')
+    await flushPromises()
+
+    list.mockResolvedValueOnce({
+      items: [source({ id: 's101', name: '末页源', code: 'last1' })],
+      total: 101,
+      page: 2,
+      size: 100,
+    })
+    await clickByText(wrapper, '下一页')
+    await flushPromises()
+
+    list
+      .mockResolvedValueOnce({
+        items: [],
+        total: 100,
+        page: 2,
+        size: 100,
+      })
+      .mockResolvedValueOnce({
+        items: [source()],
+        total: 100,
+        page: 1,
+        size: 100,
+      })
+    await wrapper.find('button[aria-label="刷新数据源列表"]').trigger('click')
+    await flushPromises()
+
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }))
+    expect(wrapper.find('[data-test="active-source-name"]').text()).toBe(
+      '一号车间 PLC',
     )
   })
 })

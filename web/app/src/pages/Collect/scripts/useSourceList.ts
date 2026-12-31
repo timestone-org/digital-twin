@@ -5,7 +5,7 @@ import type { CollectProtocol, CollectSource, Page } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
 import * as collect from '@/api/collect'
-import { describeError } from '@/composables/useAsyncList'
+import { describeError, resolveFallbackPage } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
 import { useActiveSource, type ActiveSource } from './useActiveSource'
@@ -108,14 +108,19 @@ function applyPage(
 }
 
 /**
- * 发起当前页数据源列表查询。
+ * 发起当前页数据源列表查询，落到空末页时自动回退末页重拉一次。
  * @param ctx 列表上下文
+ * @param allowFallback 是否允许空末页自动回退
  */
-async function loadSources(ctx: SourceListContext): Promise<void> {
+async function loadSources(
+  ctx: SourceListContext,
+  allowFallback = true,
+): Promise<void> {
   if (!isCurrentPage(ctx)) return
   const { state } = ctx
   const selectedId = ctx.selection.activeId.value
   state.sourcesLoading.value = true
+  let fallbackPage: number | null = null
   await ctx.raced.run(
     () =>
       loadSourcePage(
@@ -128,11 +133,38 @@ async function loadSources(ctx: SourceListContext): Promise<void> {
         selectedId,
       ),
     {
-      ok: (page) => applyPage(ctx, page, selectedId),
+      ok: (page) => {
+        if (!isCurrentPage(ctx)) return
+        const isRedirecting =
+          selectedId === ctx.selection.activeId.value &&
+          page.detail !== null &&
+          page.detail.protocol !== ctx.protocol
+        const nextPage =
+          allowFallback && !isRedirecting
+            ? resolveFallbackPage(
+                state.sourcePage.value,
+                page.items.length,
+                page.total,
+                SOURCE_LIST_SIZE,
+              )
+            : null
+        if (nextPage !== null) {
+          state.sourceTotal.value = page.total
+          fallbackPage = nextPage
+          return
+        }
+        applyPage(ctx, page, selectedId)
+      },
       fail: (caught) => (state.sourcesError.value = describeError(caught)),
-      settled: () => (state.sourcesLoading.value = false),
+      settled: () => {
+        if (fallbackPage === null) state.sourcesLoading.value = false
+      },
     },
   )
+  if (fallbackPage !== null) {
+    state.sourcePage.value = fallbackPage
+    await loadSources(ctx, false)
+  }
 }
 
 /**
