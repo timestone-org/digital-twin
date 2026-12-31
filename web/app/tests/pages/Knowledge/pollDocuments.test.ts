@@ -7,7 +7,12 @@ import * as api from '@/api/knowledge'
 import { useKnowledgePage } from '@/pages/Knowledge/scripts/useKnowledgePage'
 
 beforeEach(() => {
-  vi.spyOn(api, 'listDocuments').mockResolvedValue([])
+  vi.spyOn(api, 'listDocuments').mockResolvedValue({
+    items: [],
+    page: 1,
+    size: 20,
+    total: 0,
+  })
   vi.spyOn(api, 'readBase')
 })
 
@@ -35,5 +40,19 @@ describe('pollDocuments', () => {
     const running = page.pollDocuments()
     expect(page.isRefreshing.value).toBe(false)
     await running
+  })
+
+  /** 验证后台轮询沿用当前页码与每页条数。 */
+  it('后台轮询沿用当前文档页码与每页条数', async () => {
+    const page = useKnowledgePage()
+    page.selectedId.value = 'b1'
+    page.documentPage.value = 3
+    page.documentSize.value = 50
+    await page.pollDocuments()
+    expect(api.listDocuments).toHaveBeenCalledWith(
+      'b1',
+      { page: 3, size: 50 },
+      expect.any(AbortSignal),
+    )
   })
 })

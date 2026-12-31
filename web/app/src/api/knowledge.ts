@@ -49,6 +49,7 @@ export type {
 const BASES = '/knowledge-bases' // 知识库资源路径前缀
 const DOCUMENTS = '/documents' // 文档资源路径前缀
 const SOURCES = '/sources' // 来源资源路径前缀
+const DEFAULT_DOCUMENT_PAGE_SIZE = 20 // 文档列表默认每页条数
 const KNOWLEDGE_LONG_ACTION_TIMEOUT_MS = 190_000 // 检索与来源同步超时毫秒数
 
 /**
@@ -267,20 +268,40 @@ export async function syncSource(sourceId: string): Promise<{
   }
 }
 
+/** 文档列表分页查询参数。 */
+export interface KnowledgeDocumentQuery {
+  page?: number | undefined
+  size?: number | undefined
+}
+
 /**
- * 列出指定知识库下的文档。
+ * 分页列出指定知识库下的文档。
  * @param baseId 知识库标识
+ * @param query 页码与每页条数参数
  * @param signal 请求中止信号
  */
 export async function listDocuments(
   baseId: string,
+  query: KnowledgeDocumentQuery = {},
   signal?: AbortSignal,
-): Promise<KnowledgeDocument[]> {
+): Promise<Page<KnowledgeDocument>> {
   const page = await requestData<Page<KnowledgeDocumentWire>>(
     DOCUMENTS,
-    onKnowledge({ query: { base_id: baseId, page: 1, size: 200 }, signal }),
+    onKnowledge({
+      query: {
+        base_id: baseId,
+        page: query.page ?? 1,
+        size: query.size ?? DEFAULT_DOCUMENT_PAGE_SIZE,
+      },
+      signal,
+    }),
   )
-  return page.items.map(toDocument)
+  return {
+    items: page.items.map(toDocument),
+    page: page.page,
+    size: page.size,
+    total: page.total,
+  }
 }
 
 /**

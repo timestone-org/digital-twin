@@ -210,12 +210,13 @@ describe('知识库面的前缀', () => {
     requestData.mockResolvedValue({
       items: [DOCUMENT_WIRE],
       page: 1,
-      size: 200,
+      size: 20,
       total: 1,
     })
-    await knowledge.listDocuments('b1')
+    const documents = await knowledge.listDocuments('b1')
     expect(lastCall(requestData)[0]).toBe('/documents')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
+    expect(documents.total).toBe(1)
 
     requestData.mockResolvedValue(DOCUMENT_WIRE)
     await knowledge.reparseDocument('d1')
@@ -587,4 +588,63 @@ it('非零总数的中途空页拒绝伪完整列表，用户可重试', async (
     '知识库分页为空，请刷新重试',
   )
   expect(requestData).toHaveBeenCalledTimes(2)
+})
+
+/** 文档列表分页查询测试。 */
+describe('文档列表分页', () => {
+  /** 验证缺省分页参数按首页每页 20 条请求并返回完整分页元数据。 */
+  it('缺省按第 1 页每页 20 条请求并返回完整分页字段', async () => {
+    requestData.mockResolvedValue({
+      items: [DOCUMENT_WIRE],
+      page: 1,
+      size: 20,
+      total: 1,
+    })
+
+    const result = await knowledge.listDocuments('b1')
+
+    expect(lastCall(requestData)).toEqual([
+      '/documents',
+      {
+        baseUrl: KNOWLEDGE_PREFIX,
+        query: { base_id: 'b1', page: 1, size: 20 },
+        signal: undefined,
+      },
+    ])
+    expect(result.page).toBe(1)
+    expect(result.size).toBe(20)
+    expect(result.total).toBe(1)
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]?.id).toBe('d1')
+  })
+
+  /** 验证显式页码、页大小与取消信号透传并保留超过 200 的服务端总数。 */
+  it('显式页码、页大小与中止信号透传，且保留超过 200 的真实总数', async () => {
+    const signal = new AbortController().signal
+    requestData.mockResolvedValue({
+      items: [DOCUMENT_WIRE],
+      page: 3,
+      size: 50,
+      total: 235,
+    })
+
+    const result = await knowledge.listDocuments(
+      'b1',
+      { page: 3, size: 50 },
+      signal,
+    )
+
+    expect(lastCall(requestData)).toEqual([
+      '/documents',
+      {
+        baseUrl: KNOWLEDGE_PREFIX,
+        query: { base_id: 'b1', page: 3, size: 50 },
+        signal,
+      },
+    ])
+    expect(result.page).toBe(3)
+    expect(result.size).toBe(50)
+    expect(result.total).toBe(235)
+    expect(result.items.map((item) => item.id)).toEqual(['d1'])
+  })
 })

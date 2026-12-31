@@ -2,6 +2,7 @@
  * @fileoverview 知识库页面的布局、权限控制、文档管理、轮询、检索与来源配置测试。
  */
 import { reactive } from 'vue'
+import type { Page } from '@dt/contracts'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -14,6 +15,7 @@ import type {
   KnowledgeDocument,
 } from '@/api/knowledge'
 import * as reembedding from '@/api/knowledgeReembedding'
+import KnowledgeDocumentTable from '@/pages/Knowledge/components/KnowledgeDocumentTable.vue'
 import KnowledgePage from '@/pages/Knowledge/index.vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -116,6 +118,22 @@ function documentOf(patch: Partial<KnowledgeDocument>): KnowledgeDocument {
   }
 }
 
+/**
+ * 构造测试用文档分页响应对象。
+ * @param items 当前页文档列表
+ * @param total 服务端文档总数
+ * @param page 当前页码
+ * @param size 每页条数
+ */
+function documentPage(
+  items: KnowledgeDocument[],
+  total = items.length,
+  page = 1,
+  size = 20,
+): Page<KnowledgeDocument> {
+  return { items, page, size, total }
+}
+
 /** 创建一个可手动完成的异步期约对象。 */
 function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
   /** 完成挂起的异步期约。 */
@@ -153,7 +171,7 @@ beforeEach(() => {
   api.listSources.mockResolvedValue([])
   api.listBases.mockResolvedValue([BASE])
   api.readBase.mockResolvedValue(BASE)
-  api.listDocuments.mockResolvedValue([documentOf({})])
+  api.listDocuments.mockResolvedValue(documentPage([documentOf({})]))
 })
 
 enableAutoUnmount(afterEach)
@@ -584,13 +602,15 @@ describe('文档表', () => {
 
   /** 验证失败文档在列表行内直接展示失败原因。 */
   it('失败原因直接显示在行里', async () => {
-    api.listDocuments.mockResolvedValue([
-      documentOf({
-        status: 'failed',
-        failureReason: '认不出 .pdf 是什么格式',
-        chunkCount: 0,
-      }),
-    ])
+    api.listDocuments.mockResolvedValue(
+      documentPage([
+        documentOf({
+          status: 'failed',
+          failureReason: '认不出 .pdf 是什么格式',
+          chunkCount: 0,
+        }),
+      ]),
+    )
 
     const wrapper = await render()
 
@@ -600,11 +620,13 @@ describe('文档表', () => {
 
   /** 验证解析、嵌入与建索引等中间状态展示各自文案。 */
   it('中间状态各有各的说法，不都叫处理中', async () => {
-    api.listDocuments.mockResolvedValue([
-      documentOf({ id: 'd1', status: 'parsing' }),
-      documentOf({ id: 'd2', status: 'embedding' }),
-      documentOf({ id: 'd3', status: 'indexing' }),
-    ])
+    api.listDocuments.mockResolvedValue(
+      documentPage([
+        documentOf({ id: 'd1', status: 'parsing' }),
+        documentOf({ id: 'd2', status: 'embedding' }),
+        documentOf({ id: 'd3', status: 'indexing' }),
+      ]),
+    )
 
     const wrapper = await render()
 
@@ -639,9 +661,9 @@ describe('文档表', () => {
 
   /** 验证文档处理中禁用重新解析操作。 */
   it('处理中不能开启另一个摄取期次', async () => {
-    api.listDocuments.mockResolvedValue([
-      documentOf({ id: 'd1', status: 'parsing' }),
-    ])
+    api.listDocuments.mockResolvedValue(
+      documentPage([documentOf({ id: 'd1', status: 'parsing' })]),
+    )
     const wrapper = await render()
     const reparse = buttonOf(wrapper, '重新解析')
 
@@ -686,8 +708,8 @@ describe('摄取轮询', () => {
   it('有处理中的行就每 5 秒重取，全部到终态即停', async () => {
     vi.useFakeTimers()
     api.listDocuments
-      .mockResolvedValueOnce([documentOf({ status: 'parsing' })])
-      .mockResolvedValue([documentOf({})])
+      .mockResolvedValueOnce(documentPage([documentOf({ status: 'parsing' })]))
+      .mockResolvedValue(documentPage([documentOf({})]))
     signIn(ALL_CODES)
     mount(KnowledgePage, { attachTo: document.body })
     await vi.advanceTimersByTimeAsync(0)
@@ -715,7 +737,9 @@ describe('摄取轮询', () => {
   /** 验证离开页面后停止后续轮询请求。 */
   it('离开页面就停，不对着一个没人看的状态打接口', async () => {
     vi.useFakeTimers()
-    api.listDocuments.mockResolvedValue([documentOf({ status: 'parsing' })])
+    api.listDocuments.mockResolvedValue(
+      documentPage([documentOf({ status: 'parsing' })]),
+    )
     signIn(ALL_CODES)
     const wrapper = mount(KnowledgePage, { attachTo: document.body })
     await vi.advanceTimersByTimeAsync(5000)
@@ -877,8 +901,13 @@ describe('建库', () => {
       'hybrid',
     )
     expect(document.body.querySelector('.dt-modal')).toBeNull()
+    expect(toastSuccess).toHaveBeenCalledWith('知识库已创建')
     expect(wrapper.text()).toContain('新规程')
-    expect(api.listDocuments).toHaveBeenLastCalledWith('b9', expect.anything())
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b9',
+      { page: 1, size: 20 },
+      expect.any(AbortSignal),
+    )
   })
 
   /** 验证知识库名称为空时禁用创建按钮。 */
@@ -906,6 +935,7 @@ describe('建库', () => {
 
     const modal = document.body.querySelector('.dt-modal')
     expect(modal).not.toBeNull()
+    expect(toastSuccess).not.toHaveBeenCalled()
     expect(modal?.textContent).toContain('同名的库已经有了')
     const outside = wrapper.text().replace(modal?.textContent ?? '', '')
     expect(outside).not.toContain('同名的库已经有了')
@@ -983,8 +1013,10 @@ describe('编辑知识库', () => {
     await flushPromises()
     modalButton('保存').click()
     await flushPromises()
+    expect(modalButton('取消').disabled).toBe(true)
     modalButton('取消').click()
     await flushPromises()
+    expect(document.body.querySelector('.dt-modal')).not.toBeNull()
     await wrapper.get('span[title="乙库"]').trigger('click')
     await flushPromises()
     await wrapper.get('button[aria-label="编辑知识库"]').trigger('click')
@@ -1078,9 +1110,11 @@ describe('原件预览', () => {
 
   /** 验证无原件记录的文档不展示预览入口。 */
   it('没有原件的那一行不摆预览入口', async () => {
-    api.listDocuments.mockResolvedValue([
-      documentOf({ id: 'd9', title: '外部系统的一条记录', hasRaw: false }),
-    ])
+    api.listDocuments.mockResolvedValue(
+      documentPage([
+        documentOf({ id: 'd9', title: '外部系统的一条记录', hasRaw: false }),
+      ]),
+    )
     const wrapper = await render()
 
     expect(buttonOf(wrapper, '外部系统的一条记录')).toBeUndefined()
@@ -1289,6 +1323,7 @@ it('101库清单提供最早库的选择按钮，刷新后仍选中', async () =
   await flushPromises()
   expect(api.listDocuments).toHaveBeenLastCalledWith(
     'oldest',
+    { page: 1, size: 20 },
     expect.any(AbortSignal),
   )
   await wrapper.get('button[aria-label="刷新知识库列表"]').trigger('click')
@@ -1301,9 +1336,9 @@ describe('切库失败的整页业务隔离', () => {
   async function failedSwitch() {
     api.listBases.mockResolvedValue([BASE, { ...BASE, id: 'b2', name: 'B库' }])
     api.listDocuments
-      .mockResolvedValueOnce([
-        documentOf({ id: 'doc-A', title: 'A库独有文档.md' }),
-      ])
+      .mockResolvedValueOnce(
+        documentPage([documentOf({ id: 'doc-A', title: 'A库独有文档.md' })]),
+      )
       .mockRejectedValue(new Error('B库服务不可用'))
     const wrapper = await render()
     const b = wrapper
@@ -1332,5 +1367,171 @@ describe('切库失败的整页业务隔离', () => {
     if (reparse) await reparse.trigger('click')
     await flushPromises()
     expect(api.reparseDocument).not.toHaveBeenCalled()
+  })
+})
+
+/** 文档分页与服务端总数对齐相关测试。 */
+describe('文档分页与总数对齐', () => {
+  /** 验证右侧标题栏与文档表显示服务端真实总数，并支持翻页及切库重置页码。 */
+  it('右侧标题栏与文档表展示服务端真实总数，支持翻页且切库回到第 1 页', async () => {
+    const baseOne: KnowledgeBase = { ...BASE, documentCount: 25 }
+    const baseTwo: KnowledgeBase = {
+      ...BASE,
+      id: 'b2',
+      name: '二号库',
+      documentCount: 2,
+    }
+    const pageOneDocs = Array.from({ length: 20 }, (_, index) =>
+      documentOf({ id: `d${index + 1}`, title: `文档-${index + 1}.md` }),
+    )
+    const pageTwoDocs = Array.from({ length: 5 }, (_, index) =>
+      documentOf({ id: `d${index + 21}`, title: `文档-${index + 21}.md` }),
+    )
+    api.listBases.mockResolvedValue([baseOne, baseTwo])
+    api.listDocuments
+      .mockResolvedValueOnce(documentPage(pageOneDocs, 25, 1, 20))
+      .mockResolvedValueOnce(documentPage(pageTwoDocs, 25, 2, 20))
+      .mockResolvedValueOnce(
+        documentPage([documentOf({ id: 'b2-1', title: '二号库文档.md' })], 2),
+      )
+
+    const wrapper = await render()
+
+    expect(wrapper.text()).toContain('25 份文档')
+    expect(wrapper.text()).toContain('文档 25 份')
+    expect(wrapper.text()).toContain('共 25 份 · 本页 20 份（20 份已就绪）')
+
+    const docPager = wrapper
+      .getComponent(KnowledgeDocumentTable)
+      .getComponent(DtPagination)
+    const pageTwo = docPager
+      .findAll('button')
+      .find((button) => button.text() === '2')
+    if (pageTwo === undefined) throw new Error('文档第 2 页按钮缺失')
+    await pageTwo.trigger('click')
+    await flushPromises()
+
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b1',
+      { page: 2, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('文档-21.md')
+
+    await wrapper.get('span[title="二号库"]').trigger('click')
+    await flushPromises()
+
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b2',
+      { page: 1, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('文档 2 份')
+  })
+
+  /** 验证删除末页唯一文档后自动回退至前一页并展示有效数据。 */
+  it('删完第 2 页最后一条文档后自动回退至第 1 页', async () => {
+    const baseOne: KnowledgeBase = { ...BASE, documentCount: 21 }
+    const pageOneDocs = Array.from({ length: 20 }, (_, index) =>
+      documentOf({ id: `d${index + 1}`, title: `首页-${index + 1}.md` }),
+    )
+    api.listBases.mockResolvedValue([baseOne])
+    api.readBase.mockResolvedValue({ ...baseOne, documentCount: 20 })
+    api.deleteDocument.mockResolvedValue(undefined)
+    confirmSpy.mockResolvedValue(true)
+    api.listDocuments
+      .mockResolvedValueOnce(documentPage(pageOneDocs, 21, 1, 20))
+      .mockResolvedValueOnce(
+        documentPage([documentOf({ id: 'd21', title: '末页唯一.md' })], 21, 2),
+      )
+      .mockResolvedValueOnce(documentPage([], 20, 2, 20))
+      .mockResolvedValueOnce(documentPage(pageOneDocs, 20, 1, 20))
+
+    const wrapper = await render()
+    const docPager = wrapper
+      .getComponent(KnowledgeDocumentTable)
+      .getComponent(DtPagination)
+    const pageTwo = docPager
+      .findAll('button')
+      .find((button) => button.text() === '2')
+    if (pageTwo === undefined) throw new Error('文档第 2 页按钮缺失')
+    await pageTwo.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('末页唯一.md')
+
+    await wrapper.get('button[aria-label="删除文档"]').trigger('click')
+    await flushPromises()
+
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b1',
+      { page: 1, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('首页-1.md')
+    expect(wrapper.text()).toContain('文档 20 份')
+  })
+})
+
+/** 知识库与文档写操作并发防重入测试。 */
+describe('操作防重入', () => {
+  /** 验证删除知识库请求未完成时重复触发仅执行一次确认与删除。 */
+  it('删除知识库进行中重复点击仅执行一次删除', async () => {
+    confirmSpy.mockResolvedValue(true)
+    const pending = deferred<void>()
+    api.deleteBase.mockReturnValueOnce(pending.promise)
+    const wrapper = await render()
+
+    const dropButton = wrapper.get('button[aria-label="删除知识库"]')
+    await dropButton.trigger('click')
+    await dropButton.trigger('click')
+    await flushPromises()
+    await dropButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(api.deleteBase).toHaveBeenCalledTimes(1)
+
+    pending.settle(undefined)
+    await flushPromises()
+    expect(toastSuccess).toHaveBeenCalledWith('已删除知识库')
+  })
+
+  /** 验证重新解析与删除文档进行中拦截重复点击并在完成后恢复。 */
+  it('重新解析与删除文档进行中阻止重复提交，完成后恢复可点', async () => {
+    const reparsing = deferred<KnowledgeDocument>()
+    api.reparseDocument.mockReturnValueOnce(reparsing.promise)
+    const wrapper = await render()
+
+    await buttonOf(wrapper, '重新解析')?.trigger('click')
+    await buttonOf(wrapper, '重新解析')?.trigger('click')
+    await flushPromises()
+
+    expect(api.reparseDocument).toHaveBeenCalledTimes(1)
+    expect(buttonOf(wrapper, '重新解析')?.attributes('disabled')).toBeDefined()
+    expect(
+      wrapper.get('button[aria-label="删除文档"]').attributes('disabled'),
+    ).toBeDefined()
+
+    reparsing.settle(documentOf({}))
+    await flushPromises()
+    expect(toastSuccess).toHaveBeenCalledWith('已重新排队解析')
+    expect(
+      wrapper.get('button[aria-label="删除文档"]').attributes('disabled'),
+    ).toBeUndefined()
+
+    confirmSpy.mockResolvedValue(true)
+    const removing = deferred<void>()
+    api.deleteDocument.mockReturnValueOnce(removing.promise)
+    const removeButton = wrapper.get('button[aria-label="删除文档"]')
+    await removeButton.trigger('click')
+    await removeButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(api.deleteDocument).toHaveBeenCalledTimes(1)
+
+    removing.settle(undefined)
+    await flushPromises()
+    expect(toastSuccess).toHaveBeenCalledWith('已删除文档')
   })
 })

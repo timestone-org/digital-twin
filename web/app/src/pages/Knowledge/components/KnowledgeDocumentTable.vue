@@ -9,6 +9,7 @@ import type {
   KnowledgeDocumentStatus,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
+import type { DtPaginationState } from '@dt/ui'
 import { DtButton, DtCard, DtDataView, DtIconButton, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
@@ -20,12 +21,16 @@ import { formatSize } from '@/utils/filesize'
 const props = defineProps<{
   documents: readonly KnowledgeDocument[]
   loading: boolean
+  pagination?: DtPaginationState | null | undefined
+  busy?: boolean | undefined
 }>()
 
 const emit = defineEmits<{
   preview: [document: KnowledgeDocument]
   reparse: [document: KnowledgeDocument]
   remove: [document: KnowledgeDocument]
+  'update:page': [page: number]
+  'update:size': [size: number]
 }>()
 
 // 文档表格列配置
@@ -83,6 +88,19 @@ const readyCount = computed(
   () => props.documents.filter((one) => one.status === 'ready').length,
 )
 
+const totalCount = computed(
+  () => props.pagination?.total ?? props.documents.length,
+)
+
+const summaryText = computed(() => {
+  const total = totalCount.value
+  const ready = readyCount.value
+  if (total > props.documents.length) {
+    return `共 ${total} 份 · 本页 ${props.documents.length} 份（${ready} 份已就绪）`
+  }
+  return `共 ${total} 份 · ${ready} 份已就绪`
+})
+
 /**
  * 格式化文档大小与上传时间摘要。
  * @param row 文档记录
@@ -109,6 +127,7 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
       :rows="props.documents"
       :loading="props.loading"
       :empty="DOCUMENT_EMPTY"
+      :pagination="props.pagination"
       :layout="{
         minWidth: '28rem',
         fixedLayout: true,
@@ -116,10 +135,10 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
         cardMinWidth: '18rem',
         fill: true,
       }"
+      @update:page="emit('update:page', $event)"
+      @update:size="emit('update:size', $event)"
     >
-      <template #summary>
-        共 {{ props.documents.length }} 份 · {{ readyCount }} 份已就绪
-      </template>
+      <template #summary>{{ summaryText }}</template>
 
       <template #cell-title="{ row }">
         <button
@@ -172,7 +191,7 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
             <DtButton
               variant="ghost"
               size="sm"
-              :disabled="isReparseDisabled(row.status)"
+              :disabled="props.busy || isReparseDisabled(row.status)"
               :title="
                 isReparseDisabled(row.status)
                   ? '当前解析完成后才能重新解析'
@@ -186,6 +205,7 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
               intent="danger"
               icon="trash"
               label="删除文档"
+              :disabled="props.busy"
               @click="emit('remove', row)"
             />
           </PermGuard>

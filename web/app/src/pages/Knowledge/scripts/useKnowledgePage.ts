@@ -12,6 +12,8 @@ export function useKnowledgePage() {
     ...state,
     reload: (baseId?: string) => actions.reload(state, baseId),
     select: (baseId: string) => actions.select(state, baseId),
+    setDocumentPage: (page: number) => actions.setDocumentPage(state, page),
+    setDocumentSize: (size: number) => actions.setDocumentSize(state, size),
     refreshDocuments: () => refreshLibrary(state),
     pollDocuments: () => refreshDocuments(state, true),
     create: (name: string, description: string) =>

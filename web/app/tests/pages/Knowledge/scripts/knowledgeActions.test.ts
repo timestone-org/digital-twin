@@ -38,7 +38,12 @@ function pageOf() {
 }
 
 beforeEach(() => {
-  vi.spyOn(api, 'listDocuments').mockResolvedValue([])
+  vi.spyOn(api, 'listDocuments').mockResolvedValue({
+    items: [],
+    page: 1,
+    size: 20,
+    total: 0,
+  })
   vi.spyOn(api, 'deleteBase').mockResolvedValue(undefined)
   vi.spyOn(api, 'searchBase').mockResolvedValue(result('最新结果'))
 })

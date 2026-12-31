@@ -1,6 +1,7 @@
 /**
  * @fileoverview 知识库页面状态编排、竞态防护、错误处理与分页加载测试。
  */
+import type { Page } from '@dt/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { flushPromises } from '@vue/test-utils'
@@ -76,8 +77,24 @@ function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
   return { promise, settle }
 }
 
+/**
+ * 构造文档分页响应对象。
+ * @param items 当前页文档列表
+ * @param total 服务端文档总数
+ * @param page 当前页码
+ * @param size 每页条数
+ */
+function documentPage(
+  items: KnowledgeDocument[],
+  total = items.length,
+  page = 1,
+  size = 20,
+): Page<KnowledgeDocument> {
+  return { items, page, size, total }
+}
+
 beforeEach(() => {
-  vi.spyOn(api, 'listDocuments').mockResolvedValue([])
+  vi.spyOn(api, 'listDocuments').mockResolvedValue(documentPage([]))
   vi.spyOn(api, 'listBases').mockResolvedValue([])
   vi.spyOn(api, 'readBase').mockImplementation((id) =>
     Promise.resolve(baseOf(id, id)),
@@ -253,15 +270,15 @@ afterEach(() => {
 describe('切库', () => {
   /** 验证迟到的旧库文档响应不会覆盖后选中的知识库。 */
   it('慢回来的那一次不许覆盖后选的库', async () => {
-    const slow = deferred<KnowledgeDocument[]>()
+    const slow = deferred<Page<KnowledgeDocument>>()
     vi.mocked(api.listDocuments)
       .mockReturnValueOnce(slow.promise)
-      .mockResolvedValueOnce([documentOf('d2')])
+      .mockResolvedValueOnce(documentPage([documentOf('d2')]))
     const page = useKnowledgePage()
 
     const first = page.select('b1')
     await page.select('b2')
-    slow.settle([documentOf('d1')])
+    slow.settle(documentPage([documentOf('d1')]))
     await first
 
     expect(page.documents.value.map((one) => one.id)).toEqual(['d2'])
@@ -325,7 +342,7 @@ describe('报错', () => {
   it('下一次动作把上一次的错清掉', async () => {
     vi.mocked(api.listDocuments)
       .mockRejectedValueOnce(new Error('断了'))
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(documentPage([]))
     const page = useKnowledgePage()
     await page.select('b1')
     expect(page.error.value).toBe('断了')
@@ -419,7 +436,9 @@ describe('上传', () => {
       ...baseOf('b1', '甲'),
       documentCount: 1,
     })
-    vi.mocked(api.listDocuments).mockResolvedValue([documentOf('d1')])
+    vi.mocked(api.listDocuments).mockResolvedValue(
+      documentPage([documentOf('d1')]),
+    )
     const page = useKnowledgePage()
     page.bases.value = [baseOf('b1', '甲')]
     page.selectedId.value = 'b1'
@@ -449,7 +468,7 @@ describe('上传', () => {
     )
     vi.mocked(api.listDocuments).mockImplementation((baseId) =>
       Promise.resolve(
-        baseId === 'b2' ? [documentOf('d2')] : [documentOf('d1')],
+        documentPage(baseId === 'b2' ? [documentOf('d2')] : [documentOf('d1')]),
       ),
     )
     const page = useKnowledgePage()
@@ -500,7 +519,7 @@ describe('上传', () => {
     const seen: number[] = []
     vi.spyOn(api, 'listDocuments').mockImplementation(() => {
       seen.push(page.upload.value?.ratio ?? -1)
-      return Promise.resolve([])
+      return Promise.resolve(documentPage([]))
     })
 
     await page.addFiles([new File([], 'a.md', { type: 'text/markdown' })])
@@ -587,14 +606,14 @@ describe('文档动作与检索', () => {
 
   /** 验证文档刷新期间正确维护刷新中状态标记。 */
   it('重取文档时忙碌标记跟着请求走', async () => {
-    const slow = deferred<KnowledgeDocument[]>()
+    const slow = deferred<Page<KnowledgeDocument>>()
     vi.mocked(api.listDocuments).mockReturnValue(slow.promise)
     const page = useKnowledgePage()
     page.selectedId.value = 'b1'
 
     const pending = page.refreshDocuments()
     expect(page.isRefreshing.value).toBe(true)
-    slow.settle([])
+    slow.settle(documentPage([]))
     await pending
 
     expect(page.isRefreshing.value).toBe(false)
@@ -877,7 +896,7 @@ describe('切库失败的文档隔离', () => {
   /** 验证切换至新库失败时清空上一库的文档列表。 */
   it('新库请求失败后不把上一库文档留在新库名下', async () => {
     vi.mocked(api.listDocuments)
-      .mockResolvedValueOnce([documentOf('a-only')])
+      .mockResolvedValueOnce(documentPage([documentOf('a-only')]))
       .mockRejectedValueOnce(new Error('新库读取失败'))
     const page = useKnowledgePage()
     page.bases.value = [baseOf('a', '甲'), baseOf('b', '乙')]
@@ -891,7 +910,7 @@ describe('切库失败的文档隔离', () => {
   /** 验证刷新同一知识库失败时保留既有文档并提示错误。 */
   it('同一库刷新失败保留已读取文档并提示失败', async () => {
     vi.mocked(api.listDocuments)
-      .mockResolvedValueOnce([documentOf('a-only')])
+      .mockResolvedValueOnce(documentPage([documentOf('a-only')]))
       .mockRejectedValueOnce(new Error('刷新失败'))
     const page = useKnowledgePage()
     await page.select('a')
@@ -902,16 +921,118 @@ describe('切库失败的文档隔离', () => {
 
   /** 验证切换知识库期间立即清空旧文档且不受迟到响应影响。 */
   it('切库后等待请求期间立即清除旧文档，旧库迟到不回填', async () => {
-    const slow = deferred<KnowledgeDocument[]>()
+    const slow = deferred<Page<KnowledgeDocument>>()
     vi.mocked(api.listDocuments)
-      .mockResolvedValueOnce([documentOf('a-only')])
+      .mockResolvedValueOnce(documentPage([documentOf('a-only')]))
       .mockReturnValueOnce(slow.promise)
     const page = useKnowledgePage()
     await page.select('a')
     const switching = page.select('b')
     expect(page.documents.value).toEqual([])
-    slow.settle([documentOf('b-only')])
+    slow.settle(documentPage([documentOf('b-only')]))
     await switching
     expect(page.documents.value.map((one) => one.id)).toEqual(['b-only'])
+  })
+})
+
+/** 文档分页浏览与边界处理相关测试。 */
+describe('文档列表分页', () => {
+  /** 验证翻页与调整每页条数透传分页参数并保留超过 200 的服务端总数。 */
+  it('翻页与修改每页条数透传参数并保留真实总数', async () => {
+    vi.mocked(api.listDocuments)
+      .mockResolvedValueOnce(documentPage([documentOf('d1')], 235, 1, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('d21')], 235, 2, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('d1')], 235, 1, 50))
+    const page = useKnowledgePage()
+    await page.select('b1')
+
+    expect(page.documentTotal.value).toBe(235)
+    expect(page.documentPagination.value).toEqual({
+      page: 1,
+      size: 20,
+      total: 235,
+    })
+
+    await page.setDocumentPage(2)
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b1',
+      { page: 2, size: 20 },
+      expect.any(AbortSignal),
+    )
+    expect(page.documents.value.map((one) => one.id)).toEqual(['d21'])
+
+    await page.setDocumentSize(50)
+    expect(page.documentPage.value).toBe(1)
+    expect(page.documentSize.value).toBe(50)
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b1',
+      { page: 1, size: 50 },
+      expect.any(AbortSignal),
+    )
+  })
+
+  /** 验证快速连续翻页乱序返回时丢弃旧页响应并保留最新页数据。 */
+  it('快速翻页乱序返回时丢弃旧页响应，保留最新页文档', async () => {
+    const slowPage2 = deferred<Page<KnowledgeDocument>>()
+    vi.mocked(api.listDocuments)
+      .mockResolvedValueOnce(documentPage([documentOf('d1')], 60, 1, 20))
+      .mockReturnValueOnce(slowPage2.promise)
+      .mockResolvedValueOnce(documentPage([documentOf('d41')], 60, 3, 20))
+    const page = useKnowledgePage()
+    await page.select('b1')
+
+    const second = page.setDocumentPage(2)
+    await page.setDocumentPage(3)
+    slowPage2.settle(documentPage([documentOf('d21')], 60, 2, 20))
+    await second
+
+    expect(page.documentPage.value).toBe(3)
+    expect(page.documents.value.map((one) => one.id)).toEqual(['d41'])
+  })
+
+  /** 验证切换知识库时重置文档页码回第一页并清空旧库总数。 */
+  it('切换知识库重置文档页码回第 1 页并清空旧库总数', async () => {
+    vi.mocked(api.listDocuments)
+      .mockResolvedValueOnce(documentPage([documentOf('d1')], 45, 1, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('d21')], 45, 2, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('b2-1')], 3, 1, 20))
+    const page = useKnowledgePage()
+    await page.select('b1')
+    await page.setDocumentPage(2)
+    expect(page.documentPage.value).toBe(2)
+
+    await page.select('b2')
+
+    expect(page.documentPage.value).toBe(1)
+    expect(page.documentTotal.value).toBe(3)
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b2',
+      { page: 1, size: 20 },
+      expect.any(AbortSignal),
+    )
+  })
+
+  /** 验证删除末页最后一条文档时自动回退至有效末页并重新拉取。 */
+  it('删完末页最后一条文档自动回退至有效末页并重拉', async () => {
+    vi.spyOn(api, 'deleteDocument').mockResolvedValue(undefined)
+    vi.mocked(api.listDocuments)
+      .mockResolvedValueOnce(documentPage([documentOf('d1')], 21, 1, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('d21')], 21, 2, 20))
+      .mockResolvedValueOnce(documentPage([], 20, 2, 20))
+      .mockResolvedValueOnce(documentPage([documentOf('d20')], 20, 1, 20))
+    const page = useKnowledgePage()
+    await page.select('b1')
+    await page.setDocumentPage(2)
+
+    expect(await page.removeDocument('d21')).toBe(true)
+
+    expect(page.documentPage.value).toBe(1)
+    expect(page.documentTotal.value).toBe(20)
+    expect(page.documents.value.map((one) => one.id)).toEqual(['d20'])
+    expect(api.listDocuments).toHaveBeenLastCalledWith(
+      'b1',
+      { page: 1, size: 20 },
+      expect.any(AbortSignal),
+    )
   })
 })

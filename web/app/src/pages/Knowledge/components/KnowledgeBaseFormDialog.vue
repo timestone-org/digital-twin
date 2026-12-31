@@ -62,6 +62,7 @@ function onSubmit(): void {
         : '创建后可上传手册和规程，供关键词检索与语义检索使用。'
     "
     :dirty="isDirty"
+    :prevent-close="props.isBusy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
@@ -88,6 +89,7 @@ function onSubmit(): void {
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="props.isBusy"
         @click="emit('update:modelValue', false)"
       >
         取消
