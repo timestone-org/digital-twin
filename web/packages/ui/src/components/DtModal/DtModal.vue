@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 模态对话框组件，支持焦点陷阱、层级叠放、Esc 关闭与未保存更改防护。
+ * @fileoverview 模态对话框组件，支持焦点陷阱、层级叠放、关闭拦截与未保存更改防护。
  */
 import {
   type CSSProperties,
@@ -29,6 +29,8 @@ const props = withDefaults(
     closeOnBackdrop?: boolean
     /** 是否存在未提交内容。 */
     dirty?: boolean
+    /** 是否阻止遮罩、按键与头部关闭动作。 */
+    preventClose?: boolean
     /** 弹窗叠放层级。 */
     layer?: 'modal' | 'confirm'
   }>(),
@@ -37,6 +39,7 @@ const props = withDefaults(
     width: '30rem',
     closeOnBackdrop: true,
     dirty: false,
+    preventClose: false,
     layer: 'modal',
   },
 )
@@ -67,28 +70,28 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),' +
   'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
-/** 关闭对话框。 */
-function close(): void {
+/**
+ * 统一处理弹窗关闭请求，依次执行禁止关闭拦截与未提交更改守卫。
+ * @param source 触发关闭的交互来源
+ */
+function requestClose(source: 'backdrop' | 'dismiss'): void {
+  if (props.preventClose) return
+  if (source === 'backdrop' && !props.closeOnBackdrop) return
+  if (props.dirty && (source === 'backdrop' || !isGuardShown.value)) {
+    isGuardShown.value = true
+    return
+  }
   emit('update:modelValue', false)
 }
 
-/** 处理遮罩层点击事件。 */
+/** 处理遮罩层点击触发的关闭请求。 */
 function onBackdrop(): void {
-  if (!props.closeOnBackdrop) return
-  if (props.dirty) {
-    isGuardShown.value = true
-    return
-  }
-  close()
+  requestClose('backdrop')
 }
 
-/** 处理 Esc 按键关闭或触发未提交提示。 */
-function onEscape(): void {
-  if (props.dirty && !isGuardShown.value) {
-    isGuardShown.value = true
-    return
-  }
-  close()
+/** 处理 Esc 按键或头部关闭动作触发的关闭请求。 */
+function onDismiss(): void {
+  requestClose('dismiss')
 }
 
 /**
@@ -137,7 +140,7 @@ function onStrayKeydown(event: KeyboardEvent): void {
   if (active !== null && active !== document.body) return
   if (isImeKeydown(event) || topmostModal() !== root.value) return
   if (event.key === 'Escape') {
-    onEscape()
+    onDismiss()
     return
   }
   if (event.key !== 'Tab') return
@@ -154,7 +157,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (isImeKeydown(event)) return
   if (event.key === 'Escape') {
     event.stopPropagation()
-    onEscape()
+    onDismiss()
     return
   }
   if (event.key !== 'Tab') return
@@ -221,7 +224,7 @@ onBeforeUnmount(() => {
           :aria-label="title"
           tabindex="-1"
         >
-          <slot name="header" :close="close">
+          <slot name="header" :close="onDismiss">
             <header class="dt-modal__head">
               <div>
                 <h2 class="dt-modal__title" :title="title">{{ title }}</h2>
@@ -235,13 +238,14 @@ onBeforeUnmount(() => {
                 size="sm"
                 icon="close"
                 aria-label="关闭"
-                @click="close"
+                :disabled="preventClose"
+                @click="onDismiss"
               />
             </header>
           </slot>
 
           <p v-if="isGuardShown && dirty" class="dt-modal__guard" role="alert">
-            存在未提交的更改。点击窗口外部将保留当前内容，再按一次 Esc
+            存在未提交的更改。点击窗口外部将保留当前内容，再次点击关闭或按 Esc
             将放弃更改并关闭窗口。
           </p>
 
