@@ -1,8 +1,4 @@
-"""建模、重训与重算这几个长任务入口支持 `Idempotency-Key`（api-contract §7）。
-
-⚠ 守的是「超时后的一次重试」：首次其实成功了，同键重试必须拿回首次结果，
-而不是撞上「同名」「已在排队」「已有批次在跑」的 409。
-"""
+"""验证建模、重训与重建接口的幂等键重试与隔离契约。"""
 
 import uuid
 
@@ -12,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     _mark_trained,
     create_body,
@@ -19,18 +16,24 @@ from integration.ac_model_helpers import (
     seed_room,
 )
 from integration.test_ac_startup_window_api import bound_room
-from platform_server.apps.hvac.catalog import AC_MANAGE
 
 pytestmark = pytest.mark.requires_postgres
 
-ACCEPTED = 202
+ACCEPTED = 202  # 异步任务受理状态码
 
 
 async def test_a_retried_create_returns_the_first_model(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证携带相同幂等键重复创建模型返回首次结果。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "create-model-1"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "create-model-1",
+    }
     body = create_body(seeded)
     first = await app_client.post(
         f"{PREFIX}/ac-models", json=body, headers=headers
@@ -46,11 +49,22 @@ async def test_a_retried_create_returns_the_first_model(
 async def test_a_retried_retrain_is_not_a_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证携带相同幂等键重复触发重训不会产生冲突。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
-    data = await create_model(app_client, sign([AC_MANAGE]), seeded)
+    data = await create_model(
+        app_client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+    )
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "retrain-1"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "retrain-1",
+    }
     path = f"{PREFIX}/ac-models/{model_id}:retrain"
     first = await app_client.post(path, headers=headers)
     second = await app_client.post(path, headers=headers)
@@ -62,6 +76,10 @@ async def test_a_retried_retrain_is_not_a_conflict(
 async def test_a_retried_rebuild_returns_the_first_batch(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证携带相同幂等键重复触发重建返回首次批次。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "幂等重算")
     path = f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild"
     body = {
@@ -79,9 +97,12 @@ async def test_a_retried_rebuild_returns_the_first_batch(
 async def test_a_key_reused_on_another_model_is_not_replayed(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """⚠ 幂等键按路径上的模型分开：同一个键换一个模型，回放的是别人的结果。"""
+    """验证同一幂等键在不同模型上互不串用回放结果。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
-    manage = sign([AC_MANAGE])
+    manage = sign(TRAIN_PERMISSIONS)
     first_id = (await create_model(app_client, manage, seeded))["id"]
     second_id = (await create_model(app_client, manage, seeded, name="晚班"))[
         "id"

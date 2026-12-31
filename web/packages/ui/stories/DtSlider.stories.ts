@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtSlider 的展示：取值域、步长、单位、数值读出与三档尺寸。
- */
+/** @fileoverview 滑块组件的展示：取值域、步长、单位、数值读出、三档尺寸与多种状态。 */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -47,11 +45,13 @@ const meta = {
 } satisfies Meta<typeof DtSlider>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtSlider },
+    /** 初始化演练场数值。 */
     setup() {
       const value = ref(60)
       return { args, value }
@@ -65,10 +65,11 @@ export const 演练场: Story = {
   }),
 }
 
-/** 不同取值域与步长；不给 `range` 就是 0–100 步长 1。 */
+/** 不同取值域与步长展示。 */
 export const 取值域与步长: Story = {
   render: (args) => ({
     components: { DtSlider },
+    /** 初始化各取值域滑块的数值。 */
     setup() {
       const a = ref(60)
       const b = ref(2.5)
@@ -97,10 +98,11 @@ export const 取值域与步长: Story = {
   }),
 }
 
-/** 数值读出可以关掉：读数已经画在别处（比如大屏读数牌）时不必重复。 */
+/** 开启与关闭右侧数值读出的对比展示。 */
 export const 数值读出: Story = {
   render: (args) => ({
     components: { DtSlider },
+    /** 初始化数值读出对比滑块的状态。 */
     setup() {
       const a = ref(40)
       const b = ref(40)
@@ -134,7 +136,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 状态：必填、禁用、出错，以及两端极值。 */
+/** 状态：必填、禁用、出错及两端极值。 */
 export const 状态: Story = {
   render: (args) => ({
     components: { DtSlider },

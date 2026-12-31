@@ -1,28 +1,19 @@
-"""向量的编解码与余弦。纯计算，零项目名词。
-
-多个消费方都要「把一条向量压成字节存进 bytea，取回来算余弦」，那是同一段
-数学，故只留这一份（ADR-0030、ADR-0034）。
-
-⚠ 编码钉死成**小端 float32**（`<`）。用 `array.array` 的本机字节序省不了多少，
-却把「换一台不同字节序的机器读同一个库」变成一堆读得出来但算不对的数——
-而那不会报错，只表现为召回忽然全错。
-"""
+"""提供向量字节编解码与余弦相似度计算函数。"""
 
 import struct
 from collections.abc import Sequence
 from math import sqrt
 
-# 一个 float32 四字节
-_WIDTH = 4
-_ORDER = "<"
+_WIDTH = 4  # 单个向量元素占用的字节数
+_ORDER = "<"  # 序列化字节序标识
 
 
 class VectorCorrupt(ValueError):
-    """存下来的字节数不是 float32 的整数倍。"""
+    """表示向量字节数据的长度不符合解码要求。"""
 
 
 def encode(values: Sequence[float]) -> bytes:
-    """把一条向量压成字节。
+    """将数值向量序列编码为字节串。
 
     Args: values。
     """
@@ -30,10 +21,7 @@ def encode(values: Sequence[float]) -> bytes:
 
 
 def decode(raw: bytes) -> list[float]:
-    """把字节还原成一条向量。
-
-    ⚠ 长度对不上就抛，不截断也不补零：截出来的向量算得出一个余弦，
-    而那个数没有任何意义——它会排在召回里看着像一条正常结果。
+    """将字节串解码为数值向量列表，长度不合法时抛出异常。
 
     Args: raw。
     """
@@ -44,10 +32,7 @@ def decode(raw: bytes) -> list[float]:
 
 
 def cosine(left: Sequence[float], right: Sequence[float]) -> float:
-    """两条向量的余弦相似度；维数不同或有一条是零向量时给 0。
-
-    ⚠ 维数不同给 0 而不是抛：换过嵌入模型的库里两种维数会并存，而一条读不了的
-    旧记录不该让整次检索失败——它只该排不上去。
+    """计算两条向量的余弦相似度，维数不匹配或存在零向量时返回零。
 
     Args: left, right。
     """

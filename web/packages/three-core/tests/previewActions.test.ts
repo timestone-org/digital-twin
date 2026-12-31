@@ -2,6 +2,7 @@
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { expect, it } from 'vitest'
 import { previewTargetBox } from '../src/previewActions'
+/** 验证信息牌按锚点加偏移聚焦且能量流包围盒覆盖全部路径节点。 */
 it('信息牌聚焦锚点加偏移，路径取景覆盖所有节点', () => {
   const config = normalizeTwinConfig({
     anchors: [
@@ -23,6 +24,7 @@ it('信息牌聚焦锚点加偏移，路径取景覆盖所有节点', () => {
   expect(previewTargetBox(config, { kind: 'model' }, 100)).toBeNull()
   expect(previewTargetBox(config, null, 100)).toBeNull()
 })
+/** 验证无法解析路径节点的能量流不产出包围盒。 */
 it('不能解析的路径不生成错误包围盒', () => {
   const config = normalizeTwinConfig({
     flows: [{ id: 'f', pathAnchors: ['missing'] }],

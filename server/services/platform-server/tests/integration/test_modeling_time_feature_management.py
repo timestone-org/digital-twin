@@ -10,7 +10,7 @@ from integration.modeling_management_helpers import seed_versions
 from platform_server.apps.modeling.models import ModelingModelVersion
 
 pytestmark = pytest.mark.requires_postgres
-VERSIONS = "/api/v1/platform/modeling-model-versions"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
 
 
 @pytest.mark.parametrize(
@@ -50,6 +50,10 @@ async def test_management_reports_the_time_basis_of_the_version_it_read(
     steps: list[dict[str, object]],
     is_legacy: bool,
 ) -> None:
+    """验证版本详情准确报告时间特征口径且不改写原步骤。
+
+    Args: app_client, db_session, steps, is_legacy。
+    """
     _, identifiers = await seed_versions(app_client, db_session)
     identity = identifiers[0]
     version = await db_session.get(ModelingModelVersion, uuid.UUID(identity))

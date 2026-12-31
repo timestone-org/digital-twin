@@ -1,33 +1,48 @@
-/**
- * @fileoverview 运行参数：按 section 读有效值、整组写覆盖值、整组恢复默认。
- *
- * ⚠ 「恢复默认」是删掉覆盖行而不是写回一份默认值：环境变量是永久默认值，
- * 抄一份进库之后运维改 .env 就再也不生效了。
- */
+/** @fileoverview 运行参数接口封装，支持按分组读取有效值、保存覆盖值与恢复默认配置。 */
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 
-import { requestData } from './client'
-import { onPlatform } from './dashboard'
+import { ASSISTANT_BASE_URL, OPCUA_BASE_URL } from '@/config/app'
+import { requestData, type RequestOptions } from './client'
+import { onKnowledge, onPlatform } from './helpers'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
 import { toRuntimeParamItem } from './runtimeParamsWire'
 
-/**
- * 提交了目录里没有的键（领域 10），HTTP 400。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const RUNTIME_PARAM_UNKNOWN_CODE = 41020
+// 各参数分组对应的后端接口路径
+const PATHS: Record<RuntimeParamSection, string> = {
+  opcua: '/runtime-params',
+  dashboard: '/runtime-params',
+  collect: '/collect-runtime-params',
+  archive: '/collect-runtime-params',
+  dataset: '/dataset-tables/runtime-params',
+  report: '/report-schedules/runtime-params',
+  modeling: '/modeling-runtime-params',
+  hvac: '/ac-runtime-params',
+  live: '/collect-live-runtime-params',
+  assistant: '/runtime-params',
+  knowledge: '/runtime-params',
+}
+
+// 独立部署服务承载的参数分组集合
+const STANDALONE_SECTIONS: ReadonlySet<RuntimeParamSection> = new Set([
+  'opcua',
+  'assistant',
+  'knowledge',
+])
 
 /**
- * 分组落在哪条路由上。
- * ⚠ 三条路由不是冗余：写权限码各不相同（`dashboard:edit` / `collect:manage` /
- * `dataset:manage`），后端按码把分组拆开了，发错前缀就是 400。台账那条**挂在
- * `dataset-tables/` 之下**，好落进闸 1 已经铺好的那摞规则里。
+ * 按参数分组为请求补充目标服务基础地址。
  * @param section 参数分组
+ * @param options 原始请求选项
  */
-function baseOf(section: RuntimeParamSection): string {
-  if (section === 'dashboard') return '/runtime-params'
-  if (section === 'dataset') return '/dataset-tables/runtime-params'
-  return '/collect-runtime-params'
+function target(
+  section: RuntimeParamSection,
+  options: RequestOptions,
+): RequestOptions {
+  if (section === 'opcua') return { ...options, baseUrl: OPCUA_BASE_URL }
+  if (section === 'knowledge') return onKnowledge(options)
+  if (section === 'assistant')
+    return { ...options, baseUrl: ASSISTANT_BASE_URL }
+  return onPlatform(options)
 }
 
 /**
@@ -39,9 +54,12 @@ export async function listRuntimeParams(
   section: RuntimeParamSection,
   signal?: AbortSignal,
 ): Promise<RuntimeParamItem[]> {
+  const options: RequestOptions = STANDALONE_SECTIONS.has(section)
+    ? { signal }
+    : { query: { section }, signal }
   const rows = await requestData<RuntimeParamItemWire[]>(
-    baseOf(section),
-    onPlatform({ query: { section }, signal }),
+    PATHS[section],
+    target(section, options),
   )
   return rows.map(toRuntimeParamItem)
 }
@@ -56,19 +74,22 @@ export async function saveRuntimeParams(
   values: Record<string, unknown>,
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
-    `${baseOf(section)}/${section}`,
-    onPlatform({ method: 'PUT', body: { values } }),
+    `${PATHS[section]}/${section}`,
+    target(section, { method: 'PUT', body: { values } }),
   )
   return rows.map(toRuntimeParamItem)
 }
 
-/** 把一组参数整体恢复默认，此后它们重新跟随环境变量。 */
+/**
+ * 将指定分组的运行参数整体恢复为默认值。
+ * @param section 参数分组
+ */
 export async function resetRuntimeParams(
   section: RuntimeParamSection,
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
-    `${baseOf(section)}/${section}:reset`,
-    onPlatform({ method: 'POST' }),
+    `${PATHS[section]}/${section}:reset`,
+    target(section, { method: 'POST' }),
   )
   return rows.map(toRuntimeParamItem)
 }

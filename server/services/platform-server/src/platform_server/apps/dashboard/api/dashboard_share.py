@@ -1,8 +1,4 @@
-"""大屏的发布面：读发布态、发布、取消发布。一次发布换一个公开令牌。
-
-三条都归 `dashboard:manage`——公开一张屏是把它交给全互联网，与改一行配置
-不是同一类操作；**读也归 manage**，因为读到的就是那条谁拿到谁能看的链接。
-"""
+"""提供大屏发布态查询、发布与取消发布接口，均需 `dashboard:manage` 权限。"""
 
 import uuid
 from typing import Annotated
@@ -17,8 +13,8 @@ from platform_server.apps.dashboard.catalog import (
     DASHBOARD_VIEW,
 )
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_manage_context,
+    WriteGate,
+    get_manage_gate,
     get_session,
     require,
 )
@@ -32,7 +28,7 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(prefix=f"{API_PREFIX}/dashboards", tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ManagerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
 
 
@@ -44,7 +40,7 @@ ManagerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
 async def read_dashboard_publication(
     dashboard_id: uuid.UUID, session: SessionDep, manager: ManagerDep
 ) -> ApiResponse[DashboardPublicationStateOut]:
-    """读发布态与公开链接，有查看权限时附未公开的跳转目标。
+    """读取大屏发布态与公开链接；具查看权限时附带未公开的跳转目标。
 
     Args: dashboard_id, session, manager。
     """
@@ -63,14 +59,14 @@ async def read_dashboard_publication(
     summary="发布大屏",
 )
 async def publish_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, write: ManageGateDep
 ) -> ApiResponse[DashboardShareOut]:
-    """发布，并换发一个新的公开令牌。支持 `Idempotency-Key`。
+    """发布大屏并换发公开令牌，支持 `Idempotency-Key` 幂等控制。
 
     Args: dashboard_id, session, write。
     """
     published = await write.run_once(
-        endpoint="publish_dashboard",
+        endpoint=f"publish_dashboard:{dashboard_id}",
         model=DashboardShareOut,
         action=lambda: share_service.publish_dashboard(
             session, dashboard_id=dashboard_id
@@ -85,14 +81,14 @@ async def publish_dashboard(
     summary="取消发布大屏",
 )
 async def unpublish_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, write: ManageGateDep
 ) -> ApiResponse[DashboardShareOut]:
-    """撤回公开，公开链接随即失效。支持 `Idempotency-Key`。
+    """取消发布大屏并使公开链接失效，支持 `Idempotency-Key` 幂等控制。
 
     Args: dashboard_id, session, write。
     """
     withdrawn = await write.run_once(
-        endpoint="unpublish_dashboard",
+        endpoint=f"unpublish_dashboard:{dashboard_id}",
         model=DashboardShareOut,
         action=lambda: share_service.unpublish_dashboard(
             session, dashboard_id=dashboard_id

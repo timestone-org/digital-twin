@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 按动作类型出编辑面：显隐三档给目标多选，互斥切换给「值 + 目标」
- * 的组列表，弹窗给内容节点与标题，两档跳转给大屏选择器，关闭弹窗没有字段。
- * 改完整条动作上抛。
- *
- * ⚠ 跳转的目标只能从**本项目的大屏**里挑（`dashboard-ref` 控件），不是一个能填
- * 任意地址的框：能配 URL 的大屏等于一个站内跳板（开放重定向）。
+ * @fileoverview 联动动作参数编辑表单，根据动作类型展示目标节点、互斥组、弹窗或大屏跳转配置项。
  */
 import { computed } from 'vue'
 import type {
@@ -13,14 +8,7 @@ import type {
   InteractionAction,
   InteractionNavigateByValueAction,
 } from '@dt/contracts'
-import {
-  DtButton,
-  DtField,
-  DtInput,
-  DtNotice,
-  DtSelect,
-  DtIconButton,
-} from '@dt/ui'
+import { DtButton, DtInput, DtNotice, DtSelect, DtIconButton } from '@dt/ui'
 
 import DashboardRefControl from '@/features/dashboard/controls/DashboardRefControl.vue'
 import { useRowKeys } from '@/features/dashboard/rowKeys'
@@ -28,7 +16,9 @@ import InteractionTargetPicker from './InteractionTargetPicker.vue'
 import InteractionValueRoutes from './InteractionValueRoutes.vue'
 import { NAVIGATE_TARGET_FIELD } from '../scripts/interactionOptions'
 
+/** 互斥切换动作中的单组值与目标节点配置。 */
 type ActiveGroup = { value: string; targets: string[] }
+/** 按值跳转动作中的单条路由配置项。 */
 type ValueRoute = InteractionNavigateByValueAction['routes'][number]
 
 const props = defineProps<{
@@ -71,20 +61,33 @@ const groupRows = computed(() =>
   })),
 )
 
+/**
+ * 更新显隐或切换动作的目标节点列表。
+ * @param next 新的目标节点标识列表
+ */
 function setTargets(next: string[]): void {
   const type = props.action.type
   if (type !== 'show' && type !== 'hide' && type !== 'toggle') return
   emit('update', { type, targets: next })
 }
 
+/**
+ * 向上提交更新后的互斥切换分组列表。
+ * @param next 新的分组列表
+ */
 function writeGroups(next: ActiveGroup[]): void {
   emit('update', { type: 'setActive', groups: next })
 }
 
+/** 新增一组空的互斥切换规则。 */
 function addGroup(): void {
   writeGroups([...groups.value, { value: '', targets: [] }])
 }
 
+/**
+ * 按行键删除指定的互斥切换分组。
+ * @param key 分组行唯一键
+ */
 function removeGroup(key: string): void {
   const index = groupKeys.indexOf(key)
   if (index < 0) return
@@ -92,6 +95,11 @@ function removeGroup(key: string): void {
   writeGroups(groups.value.filter((_group, at) => at !== index))
 }
 
+/**
+ * 局部更新指定互斥切换分组的字段。
+ * @param key 分组行唯一键
+ * @param patch 需要合并的分组字段
+ */
 function patchGroup(key: string, patch: Partial<ActiveGroup>): void {
   const index = groupKeys.indexOf(key)
   if (index < 0) return
@@ -102,24 +110,45 @@ function patchGroup(key: string, patch: Partial<ActiveGroup>): void {
   )
 }
 
+/**
+ * 更新指定互斥切换分组的匹配触发值。
+ * @param key 分组行唯一键
+ * @param value 新的触发值
+ */
 function onGroupValue(key: string, value: string): void {
   patchGroup(key, { value })
 }
 
+/**
+ * 更新指定互斥切换分组的目标节点列表。
+ * @param key 分组行唯一键
+ * @param next 新的目标节点标识列表
+ */
 function onGroupTargets(key: string, next: string[]): void {
   patchGroup(key, { targets: next })
 }
 
+/**
+ * 向上提交更新后的按值跳转路由列表。
+ * @param next 新的跳转路由列表
+ */
 function writeRoutes(next: ValueRoute[]): void {
   emit('update', { type: 'navigateByValue', routes: next })
 }
 
+/**
+ * 更新打开弹窗动作的内容节点。
+ * @param target 目标内容节点标识
+ */
 function onModalTarget(target: string): void {
   if (props.action.type !== 'openModal') return
   emit('update', { ...props.action, target })
 }
 
-/** 标题留空 = 不渲染标题栏，故整个键删掉而不是存空串。 */
+/**
+ * 更新打开弹窗动作的标题文案，留空时移除标题。
+ * @param raw 输入的标题文本
+ */
 function onModalTitle(raw: string): void {
   if (props.action.type !== 'openModal') return
   const title = raw.trim()
@@ -130,6 +159,10 @@ function onModalTitle(raw: string): void {
   })
 }
 
+/**
+ * 更新大屏跳转动作的目标大屏标识。
+ * @param raw 选中的目标大屏值
+ */
 function onNavigateTarget(raw: unknown): void {
   emit('update', {
     type: 'navigate',
@@ -158,25 +191,27 @@ function onNavigateTarget(raw: unknown): void {
         class="flex flex-col gap-1"
         data-test="ix-group"
       >
-        <div class="flex items-end gap-2">
-          <DtInput
-            size="sm"
-            label="选中值"
-            :model-value="row.group.value"
-            placeholder="控件上抛的值"
-            data-test="ix-group-value"
-            @update:model-value="onGroupValue(row.key, $event)"
-          />
-          <DtButton
-            size="sm"
-            variant="ghost"
-            intent="danger"
-            icon="trash"
-            aria-label="删除这一组"
-            data-test="ix-group-remove"
-            @click="removeGroup(row.key)"
-          />
-        </div>
+        <DtInput
+          size="sm"
+          label="选中值"
+          :model-value="row.group.value"
+          placeholder="触发事件携带的值"
+          help="事件值与设定值一致时，显示本组所选节点。"
+          data-test="ix-group-value"
+          @update:model-value="onGroupValue(row.key, $event)"
+        >
+          <template #actions>
+            <DtButton
+              size="sm"
+              variant="ghost"
+              intent="danger"
+              icon="trash"
+              aria-label="删除这一组"
+              data-test="ix-group-remove"
+              @click="removeGroup(row.key)"
+            />
+          </template>
+        </DtInput>
         <InteractionTargetPicker
           label="选中时显示"
           :targets="row.group.targets"
@@ -194,7 +229,7 @@ function onNavigateTarget(raw: unknown): void {
         @click="addGroup"
       />
     </template>
-    <template v-else-if="action.type === 'openModal'">
+    <div v-else-if="action.type === 'openModal'" class="dt-config-grid">
       <DtSelect
         size="sm"
         label="弹窗内容节点"
@@ -211,22 +246,23 @@ function onNavigateTarget(raw: unknown): void {
         data-test="ix-modal-title"
         @update:model-value="onModalTitle"
       />
-    </template>
+    </div>
     <template v-else-if="action.type === 'navigate'">
-      <DtField label="目标大屏" size="sm">
+      <fieldset class="m-0 min-w-0 border-0 p-0">
+        <legend class="mb-1.5 text-xs text-text-secondary">目标大屏</legend>
         <DashboardRefControl
           :field="NAVIGATE_TARGET_FIELD"
           :value="navigateTarget"
           data-test="ix-navigate-target"
           @update="onNavigateTarget"
         />
-      </DtField>
+      </fieldset>
       <DtNotice
         v-if="navigateTarget === ''"
         intent="warning"
         icon="alert-triangle"
       >
-        还没挑目标，这条规则点了不会跳。
+        未选择目标大屏，触发此规则时无法跳转。
       </DtNotice>
     </template>
     <InteractionValueRoutes

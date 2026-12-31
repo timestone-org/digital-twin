@@ -1,9 +1,4 @@
-/**
- * @fileoverview 点位表上「建 / 改 / 写值 / 导出」的弹窗状态与提交编排。
- * 真正的请求与口径在 `usePointOps`；这里只管弹窗开合与成功后的刷新。
- *
- * 每个动作都是模块级函数、显式收一个 `Ctx`：composable 只负责把 ref 接起来。
- */
+/** @fileoverview 管理点位新增、编辑、写值与导出流程的弹窗状态与提交编排。 */
 import { ref, type Ref } from 'vue'
 import type {
   CollectPoint,
@@ -13,6 +8,7 @@ import type {
 
 import type { PointOps } from './usePointOps'
 
+/** 点位编辑编排上下文。 */
 interface Ctx {
   ops: PointOps
   reload: () => Promise<void>
@@ -25,6 +21,7 @@ interface Ctx {
   formBusy: Ref<boolean>
 }
 
+/** 点位编辑流程对外暴露的状态与操作接口。 */
 export interface PointEditing {
   formOpen: Ref<boolean>
   editing: Ref<CollectPoint | null>
@@ -33,7 +30,7 @@ export interface PointEditing {
   importOpen: Ref<boolean>
   exporting: Ref<boolean>
   writeBusy: Ref<boolean>
-  /** 建 / 改请求在途；在途时再点保存不再发请求。 */
+  /** 表单请求是否正在提交。 */
   formBusy: Ref<boolean>
   openCreate: () => void
   openEdit: (point: CollectPoint) => void
@@ -44,7 +41,11 @@ export interface PointEditing {
   exportCsv: (sourceCode: string) => Promise<void>
 }
 
-/** 在途守卫：同一时刻只跑一个建 / 改请求，成功才关弹窗刷新。 */
+/**
+ * 串行提交点位表单，并在成功后关闭弹窗刷新列表。
+ * @param ctx 编辑编排上下文
+ * @param send 执行提交的异步回调
+ */
 async function submitForm(
   ctx: Ctx,
   send: () => Promise<boolean>,
@@ -60,16 +61,31 @@ async function submitForm(
   await ctx.reload()
 }
 
+/**
+ * 提交新建点位请求。
+ * @param ctx 编辑编排上下文
+ * @param item 新建点位数据
+ */
 async function create(ctx: Ctx, item: CollectPointItemInput): Promise<void> {
   await submitForm(ctx, () => ctx.ops.create(item))
 }
 
+/**
+ * 提交更新当前编辑点位的请求。
+ * @param ctx 编辑编排上下文
+ * @param input 点位更新数据
+ */
 async function update(ctx: Ctx, input: CollectPointUpdateInput): Promise<void> {
   const target = ctx.editing.value
   if (target === null) return
   await submitForm(ctx, () => ctx.ops.update(target.id, input))
 }
 
+/**
+ * 提交当前目标点位的写值请求。
+ * @param ctx 编辑编排上下文
+ * @param payload 写入值与幂等键
+ */
 async function write(
   ctx: Ctx,
   payload: { value: unknown; key: string },
@@ -86,6 +102,11 @@ async function write(
   }
 }
 
+/**
+ * 导出指定数据源的点位 CSV 文件。
+ * @param ctx 编辑编排上下文
+ * @param sourceCode 数据源编码
+ */
 async function exportCsv(ctx: Ctx, sourceCode: string): Promise<void> {
   if (ctx.exporting.value) return
   ctx.exporting.value = true
@@ -97,9 +118,9 @@ async function exportCsv(ctx: Ctx, sourceCode: string): Promise<void> {
 }
 
 /**
- * 造一套点位编辑编排。
- * @param ops 点位写动作
- * @param reload 改动落库后刷新当前页
+ * 创建点位编辑编排状态与操作集合。
+ * @param ops 点位写操作集合
+ * @param reload 变更完成后的刷新回调
  */
 export function usePointEditing(
   ops: PointOps,

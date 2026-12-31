@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左侧源列表中的单个数据源条目。
- * 展示名称 / 端点 / 运行态徽标；选中高亮（左侧发光条）。
- *
- * ⚠ 「已停用」由 SourceStateTag 单独标出，不与运行态混成一个灯：
- * 停用的源与连不上的源处置完全不同。
- */
+/** @fileoverview 左侧数据源列表中的单个条目，展示名称、端点与状态徽标。 */
 import { DtIcon } from '@dt/ui'
 import type { CollectSource } from '@dt/contracts'
 
@@ -34,10 +28,11 @@ defineEmits<{ select: [] }>()
       v-if="active"
       class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r bg-accent-primary"
     />
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 items-center gap-2" data-test="source-name-row">
       <DtIcon
         name="server"
         :size="15"
+        class="shrink-0"
         :class="active ? 'text-accent-primary' : 'text-text-secondary'"
       />
       <span
@@ -48,17 +43,17 @@ defineEmits<{ select: [] }>()
         {{ source.name }}
       </span>
     </div>
-    <div class="flex items-center justify-between gap-2">
-      <span
-        class="min-w-0 flex-1 truncate font-mono text-2xs text-text-disabled"
-        :title="source.endpoint"
-      >
-        {{ source.endpoint }}
-      </span>
+    <div class="flex min-w-0 items-center" data-test="source-status-row">
       <SourceStateTag
         :runtime="source.runtime"
         :is-enabled="source.is_enabled"
       />
     </div>
+    <span
+      class="block w-full truncate font-mono text-2xs text-text-disabled"
+      :title="source.endpoint"
+    >
+      {{ source.endpoint }}
+    </span>
   </button>
 </template>

@@ -1,9 +1,8 @@
 /**
- * @fileoverview token 的运行时读取面。样式一律走 CSS 变量，这里只给需要
- * 拿到具体数值的场景（画布、图表）用。
+ * @fileoverview 提供设计令牌运行时读取与祖先节点主题变更监听能力。
  */
 
-/** 控件尺寸轴的像素值，与 tokens.css 的 --ctl-h-* 同源。 */
+// 控件各尺寸档位的标准像素高度。
 export const CONTROL_SIZE_PX = {
   sm: 32,
   md: 40,
@@ -11,10 +10,10 @@ export const CONTROL_SIZE_PX = {
 } as const
 
 /**
- * 读一个 CSS 变量的计算值；变量缺席时返回兜底值。
- * @param name 变量名，含前导 `--`
- * @param fallback 变量缺席时的取值
- * @param host 读级联的宿主元素，缺省用文档根
+ * 读取指定 CSS 变量的计算值，缺席时返回兜底值。
+ * @param name 待读取的 CSS 变量名
+ * @param fallback 变量缺失或为空时的返回值
+ * @param host 用于计算级联样式的宿主元素
  */
 export function readToken(
   name: string,
@@ -27,15 +26,18 @@ export function readToken(
   return value || fallback
 }
 
-/** 主题可能由内联样式或样式类改变。 */
-const THEME_ATTRS = ['style', 'class']
+const THEME_ATTRS = ['style', 'class'] // 监听祖先节点上可触发主题变化的属性列表。
 
+/** 主题变更监听的可选配置。 */
 interface ThemeObservation {
   themeTarget?: Element
   onLayoutChange?: () => void
 }
 
-/** 读取级联变量与图表兜底前景色。 */
+/**
+ * 采集目标元素当前生效的自定义属性与前景色快照。
+ * @param target 目标元素
+ */
 function computedTheme(target: Element): Map<string, string> {
   const style = getComputedStyle(target)
   const values = new Map([['color', style.color]])
@@ -46,7 +48,11 @@ function computedTheme(target: Element): Map<string, string> {
   return values
 }
 
-/** 比较两次级联结果，忽略属性排列顺序。 */
+/**
+ * 判断两次主题快照是否存在实质变更。
+ * @param previous 上一次主题快照
+ * @param current 当前主题快照
+ */
 function themeChanged(
   previous: Map<string, string>,
   current: Map<string, string>,
@@ -59,10 +65,10 @@ function themeChanged(
 }
 
 /**
- * 观察祖先的换肤并返回解除函数。
- * @param host 起算元素，通常是组件根
- * @param onChange 当前生效的主题变化时回调
- * @param options 读取主题的元素，以及需要复查布局时的回调
+ * 监听宿主祖先链的主题变更并返回解除监听函数。
+ * @param host 监听起点元素
+ * @param onChange 生效主题变化时触发的回调
+ * @param options 主题读取目标与布局复查回调配置
  */
 export function observeThemeChange(
   host: Element,

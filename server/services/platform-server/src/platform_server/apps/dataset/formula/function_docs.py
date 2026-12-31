@@ -1,16 +1,11 @@
-"""函数目录里每个函数的说明、签名与样例。
-
-⚠ **元数不在这里手写**：`catalog.build_catalog()` 从 `signatures` 注入。前端按
-`min_args` 生成模板空位数，这里手抄错一个数，症状是「点一下函数就报元数不对」
-——在界面上几乎归因不到（docs/DATASET_DESIGN.md §5.3）。
-"""
+"""定义公式编辑器展示的内置函数说明、签名与示例条目。"""
 
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class FunctionDoc:
-    """一个函数在面板里的说明。`args` 是各参数的中文名，用来标模板空位。"""
+    """描述单个内置函数在编辑器面板中的说明条目。"""
 
     name: str
     category: str
@@ -20,7 +15,7 @@ class FunctionDoc:
     args: tuple[str, ...]
 
 
-FUNCTION_DOCS: tuple[FunctionDoc, ...] = (
+FUNCTION_DOCS: tuple[FunctionDoc, ...] = (  # 内置函数说明条目
     # 数学
     FunctionDoc(
         name="ABS",

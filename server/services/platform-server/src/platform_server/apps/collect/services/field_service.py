@@ -1,8 +1,4 @@
-"""要往现场跑一趟的四件事：连通性测试、浏览一层、一次收齐一棵子树、下发写值。
-
-⚠ 四件都由 collector 执行，platform 只发命令（ADR-0001 理由三）。每一件都先
-把要用的行读出来、放掉只读事务，再去总线上等——事务里禁止外部 IO。
-"""
+"""提供数据源连通性测试、地址空间浏览、子树遍历与写值业务能力。"""
 
 import asyncio
 import uuid
@@ -48,7 +44,7 @@ from platform_server.apps.collect.services.transactions import (
 from timeseries import compose_node_key
 
 _logger = get_logger("platform.collect.field")
-HTTP_PROBE_RESERVE_S = 1.0
+HTTP_PROBE_RESERVE_S = 1.0  # HTTP 探测命令传输预留时长（秒）
 
 
 async def test_source(
@@ -90,6 +86,18 @@ def _http_probe_budget(source: CollectSource, bus: CommandBus) -> float | None:
     return max(bus.command_timeout_s, options.timeout_s + HTTP_PROBE_RESERVE_S)
 
 
+def _require_browsable(source: CollectSource) -> None:
+    """校验数据源协议是否支持在线浏览地址空间。Args: source。"""
+    if source.protocol == "modbus_tcp":
+        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
+    if source.protocol == "s7":
+        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
+    if source.protocol == "http":
+        raise BrowseUnsupported(
+            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
+        )
+
+
 async def browse_source(
     session: AsyncSession,
     *,
@@ -97,17 +105,9 @@ async def browse_source(
     source_id: uuid.UUID,
     request: BrowseIn,
 ) -> BrowseOut:
-    """浏览地址空间。协议不支持就明确报错，**不回空列表**。
-
-    Args: session, bus, source_id, request。
-    """
+    """浏览数据源指定节点的地址空间。Args: session, bus, source_id, request。"""
     source = await source_service.require_source(session, source_id)
-    if source.protocol == "modbus_tcp":
-        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
-    if source.protocol == "http":
-        raise BrowseUnsupported(
-            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
-        )
+    _require_browsable(source)
     resolved = source.id
     await release_read_transaction(session)
     outcome = await bus.browse(
@@ -134,18 +134,12 @@ async def browse_subtree(
     source_id: uuid.UUID,
     parent: str | None,
 ) -> SubtreeOut:
-    """一次收齐一棵子树，勾上层节点用。
+    """遍历并返回数据源指定节点的子树。
 
-    ⚠ 达到时间或节点预算时标 `is_truncated`，界面必须如实提示。
     Args: session, bus, source_id, parent。
     """
     source = await source_service.require_source(session, source_id)
-    if source.protocol == "modbus_tcp":
-        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
-    if source.protocol == "http":
-        raise BrowseUnsupported(
-            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
-        )
+    _require_browsable(source)
     resolved = source.id
     await release_read_transaction(session)
     outcome = await bus.browse_subtree(resolved, parent)
@@ -170,17 +164,16 @@ async def write_point(
     value: object,
     actor: AuditActor,
 ) -> WriteOut:
-    """向现场下发一个写值。
+    """向指定点位下发写值并记录审计意图。
 
-    ⚠ 这条链路上**没有任何一层重试**：写超时不代表没写成功，重试可能向 PLC
-    下发两次。调用方要重试就必须带同一个幂等键，由幂等层挡住
-    （runtime-resilience §2 与 api-contract §7）。
     Args: session, bus, point_id, value, actor。
     """
     point = await point_service.require_point(session, point_id)
     source = await source_service.require_source(session, point.source_id)
     if source.protocol == "modbus_tcp":
         raise WriteUnsupported("Modbus TCP 采集驱动只读")
+    if source.protocol == "s7":
+        raise WriteUnsupported("西门子 S7 采集驱动当前仅支持只读")
     if source.protocol == "http":
         raise WriteUnsupported("HTTP 采集驱动只读")
     source_id, code = point.source_id, point.code
@@ -188,8 +181,6 @@ async def write_point(
     intent = await write_audit.begin(session, actor, point_id, source_id)
     await _send_write(session, bus, intent, code, value)
     node_key = compose_node_key(source_id, code)
-    # ⚠ 只记「谁写了哪个点位」（谁 = 写上下文绑进日志的 user_id），不记值：
-    # 写值载荷可能是配方参数一类的敏感数据，请求体禁入日志（observability §3）
     _logger.info("collect_point_written", "写值已下发", point_id=str(point_id))
     return WriteOut(point_id=point_id, node_key=node_key, is_written=True)
 
@@ -238,6 +229,7 @@ async def _settle_write_error(
 
 
 def _unconfirmed_settlement() -> CollectorWriteUnconfirmed:
+    """构造写值审计结算未确认错误。"""
     return CollectorWriteUnconfirmed("写值结算未确认，请先核对现场值")
 
 

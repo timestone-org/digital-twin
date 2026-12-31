@@ -14,7 +14,7 @@ from platform_server.apps.modeling.schemas.graph import GraphNode, PipelineGraph
 from platform_server.apps.modeling.services import configuration
 from unit.anomaly_fakes import training_pair
 
-MODEL_TASKS = {
+MODEL_TASKS = {  # 模型产出算子到任务类型的预期映射
     "regression_model": "regression",
     "classification_model": "classification",
     "anomaly_model": "anomaly_detection",
@@ -27,6 +27,7 @@ MODEL_TASKS = {
 
 
 def _supervised_frame() -> Frame:
+    """构造带特征与目标列的监督学习测试数据帧。"""
     return Frame(
         columns=(
             FrameColumn(
@@ -39,6 +40,7 @@ def _supervised_frame() -> Frame:
 
 
 def _inputs(code: str) -> dict[str, Frame]:
+    """按算子编码构造对应的测试输入帧字典。Args: code。"""
     if code in {"anomaly_distance", "anomaly_model"}:
         return training_pair()
     if code == "energy_rules":
@@ -56,6 +58,7 @@ def _inputs(code: str) -> dict[str, Frame]:
 
 
 def test_every_model_producer_has_a_declared_task() -> None:
+    """验证每个产出模型的算子都声明了预期任务类型。"""
     producers = {
         code
         for code in registry.codes()
@@ -71,6 +74,7 @@ def test_every_model_producer_has_a_declared_task() -> None:
 
 
 def test_non_model_operators_have_no_task() -> None:
+    """验证非模型产出算子未声明任务类型。"""
     assert all(
         registry.get(code).MODEL_TASK is None
         for code in registry.codes()
@@ -84,6 +88,10 @@ def test_non_model_operators_have_no_task() -> None:
 def test_model_without_a_task_declaration_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证缺少任务声明的模型图会被拒绝。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(registry.get("linear_regression"), "MODEL_TASK", None)
     graph = PipelineGraph(
         nodes=[GraphNode(id="model", operator="linear_regression")]
@@ -94,6 +102,10 @@ def test_model_without_a_task_declaration_is_rejected(
 
 @pytest.mark.parametrize(("code", "task"), list(MODEL_TASKS.items()))
 def test_graph_task_matches_the_trained_payload(code: str, task: str) -> None:
+    """验证图任务判定与模型运行产出载荷的任务类型一致。
+
+    Args: code, task。
+    """
     config = {"kind": "hvac_compliance"} if code == "energy_rules" else {}
     operator, _ = registry.build(code, config)
     payload = operator.run(_inputs(code))["model"]
@@ -108,6 +120,10 @@ def test_graph_task_matches_the_trained_payload(code: str, task: str) -> None:
 def test_graph_without_exactly_one_model_cannot_claim_a_task(
     operators: list[str],
 ) -> None:
+    """验证模型节点数量不为一时拒绝推断图任务类型。
+
+    Args: operators。
+    """
     graph = PipelineGraph(
         nodes=[
             GraphNode(id=f"node-{index}", operator=code)

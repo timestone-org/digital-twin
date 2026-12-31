@@ -1,10 +1,11 @@
-/** @fileoverview 信息牌状态显示方式的选择、文案配色与字段写回契约。 */
+/** @fileoverview 验证信息牌状态显示方式切换、映射校验、配色编辑与字段写回契约。 */
 import type { TwinPanelField, TwinPanelState } from '@dt/twin-config'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import PanelFieldGraph from '@/pages/TwinEditor/components/fields/PanelFieldGraph.vue'
 
+// 默认状态映射配置
 const STATE = {
   onValue: '1',
   offValue: '0',
@@ -15,6 +16,10 @@ const STATE = {
   offTone: 'neutral',
 } as const
 
+/**
+ * 构造包含显式状态列表的测试状态配置。
+ * @param over 需要覆盖的状态配置字段
+ */
 function stateWithItems(over: Partial<TwinPanelState> = {}): TwinPanelState {
   const state = { ...STATE, ...over }
   return {
@@ -36,6 +41,10 @@ function stateWithItems(over: Partial<TwinPanelState> = {}): TwinPanelState {
   }
 }
 
+/**
+ * 构造信息牌字段测试数据。
+ * @param over 需要覆盖的字段属性
+ */
 function field(over: Partial<TwinPanelField> = {}): TwinPanelField {
   return {
     key: 'run',
@@ -52,6 +61,10 @@ function field(over: Partial<TwinPanelField> = {}): TwinPanelField {
   }
 }
 
+/**
+ * 挂载信息牌字段图形配置组件。
+ * @param value 待编辑的信息牌字段配置
+ */
 function render(value: TwinPanelField) {
   return mount(PanelFieldGraph, {
     props: { field: value },
@@ -59,8 +72,13 @@ function render(value: TwinPanelField) {
   })
 }
 
+/** 字段图形配置组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof render>
 
+/**
+ * 读取最近一次更新事件中的状态配置载荷。
+ * @param wrapper 组件挂载包装器
+ */
 function latestState(wrapper: Wrapper): TwinPanelState {
   const state = wrapper
     .emitted<[Partial<TwinPanelField>]>('update')
@@ -69,6 +87,12 @@ function latestState(wrapper: Wrapper): TwinPanelState {
   return state
 }
 
+/**
+ * 通过下拉控件选择指定标签的选项。
+ * @param wrapper 组件挂载包装器
+ * @param label 下拉触发按钮的可访问名称
+ * @param optionLabel 目标选项文本
+ */
 async function select(
   wrapper: Wrapper,
   label: string,
@@ -87,7 +111,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证信息牌字段状态显示方式的选择与映射保留契约。 */
 describe('状态显示方式', () => {
+  /** 验证选择状态徽标或开关指示时写入默认映射。 */
   it.each([
     ['状态徽标', 'status'],
     ['开关指示', 'switch'],
@@ -100,6 +126,7 @@ describe('状态显示方式', () => {
     wrapper.unmount()
   })
 
+  /** 验证状态型显示方式展示映射输入并隐藏数值阈值。 */
   it.each(['status', 'switch'] as const)(
     '%s显示状态映射并隐藏数值阈值',
     (kind) => {
@@ -119,6 +146,7 @@ describe('状态显示方式', () => {
     },
   )
 
+  /** 验证非状态显示方式不渲染状态映射配置。 */
   it('非状态显示方式没有无效的状态配置', () => {
     const wrapper = render(field())
 
@@ -127,6 +155,7 @@ describe('状态显示方式', () => {
     wrapper.unmount()
   })
 
+  /** 验证不同状态显示方式之间切换时保留现有映射。 */
   it('状态显示方式之间切换保留自定义映射', async () => {
     const state = { ...STATE, onValue: 'running', onLabel: '运行' }
     const wrapper = render(field({ kind: 'status', state }))
@@ -139,7 +168,9 @@ describe('状态显示方式', () => {
   })
 })
 
+/** 验证状态列表增删改、编码去重校验与兼容字段同步契约。 */
 describe('状态配置', () => {
+  /** 验证支持新增第三状态、修改值文案颜色及删除中间状态。 */
   it('可添加第三个状态、编辑其值文案颜色并删除中间状态', async () => {
     const original = field({ kind: 'status', state: { ...STATE } })
     const wrapper = render(original)
@@ -182,6 +213,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证缺失初始映射时可直接编辑默认状态文案。 */
   it('缺少映射配置的状态字段可直接编辑默认值', async () => {
     const wrapper = render(field({ kind: 'switch' }))
 
@@ -193,6 +225,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证编辑单个状态输入项时保留其余映射配置。 */
   it.each([
     ['状态1值', 'onValue', 'running'],
     ['状态2值', 'offValue', 'stopped'],
@@ -212,6 +245,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证通过下拉交互修改状态配色并完整写回映射。 */
   it.each([
     ['状态1颜色', 'onTone', '红色', 'danger'],
     ['状态2颜色', 'offTone', '绿色', 'success'],
@@ -226,6 +260,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭值导致空编码或重合时展示校验提示。 */
   it.each(['1', '', 'true', '1.00'])(
     '关闭值为%s导致空编码或状态重合时明确提示',
     (offValue) => {
@@ -238,6 +273,7 @@ describe('状态配置', () => {
     },
   )
 
+  /** 验证编辑未知文案时保留全部自定义状态及原有字段。 */
   it('编辑未知文案保留所有自定义状态以及未出现在列表中的旧字段', async () => {
     const state: TwinPanelState = {
       ...STATE,
@@ -256,6 +292,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证显式状态列表优先于兼容字段并在编辑时保持同步。 */
   it('已保存状态列表优先于旧字段，编辑时同步开启关闭兼容字段', async () => {
     const state: TwinPanelState = {
       ...STATE,
@@ -291,6 +328,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证新增状态值空值或规范化重复时展示校验提示。 */
   it.each(['', '2.00', ' 2 '])(
     '第三状态的%s为空或与另一状态编码规范化重复时明确提示',
     (value) => {
@@ -309,6 +347,7 @@ describe('状态配置', () => {
     },
   )
 
+  /** 验证显式空状态列表保持空态且新增时仅生成单条状态。 */
   it('显式空列表保留空态，编辑未知文案不会重新添加开启关闭状态', async () => {
     const state: TwinPanelState = { ...STATE, states: [] }
     const wrapper = render(field({ kind: 'status', state }))
@@ -327,6 +366,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证可逐一删除全部状态并维持显式空列表状态。 */
   it('可删除所有状态并保持显式空列表', async () => {
     const wrapper = render(field({ kind: 'switch', state: { ...STATE } }))
 
@@ -345,6 +385,7 @@ describe('状态配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证新增状态生成不与现有状态冲突的唯一标识。 */
   it('添加状态的标识不会与现有状态重复', async () => {
     const state: TwinPanelState = {
       ...STATE,

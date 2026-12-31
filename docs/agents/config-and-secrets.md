@@ -194,4 +194,3 @@ storage = ObjectStore(endpoint=settings.OSS_ENDPOINT, bucket=settings.OSS_BUCKET
 - **密钥写进 URL query**：进访问日志与浏览器历史。
 - **配置校验推迟到第一次使用**：故障暴露在已经接流量之后。
 - **环境变量只在首次启动播种**：改了配置重启却没有任何变化，也没有任何提示。
-</content>

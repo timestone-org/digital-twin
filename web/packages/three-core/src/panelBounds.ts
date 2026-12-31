@@ -1,12 +1,17 @@
-/** @fileoverview 原生信息牌的局部覆盖范围，包含引线与阴影。 */
+/** @fileoverview 原生信息牌局部覆盖范围测量工具，计算包含引线与阴影在内的包围矩形。 */
+/** 信息牌局部包围矩形。 */
 export interface PanelBounds {
   x: number
   y: number
   width: number
   height: number
 }
-const BLEED_PX = 48
+const BLEED_PX = 48 // 为引线与阴影预留的外扩像素边距
 
+/**
+ * 测量信息牌挂载元素及其子节点的局部覆盖范围。
+ * @param element 信息牌根容器元素
+ */
 export function measurePanelBounds(element: HTMLElement): PanelBounds | null {
   const points: DOMPoint[] = []
   for (const child of element.children) {

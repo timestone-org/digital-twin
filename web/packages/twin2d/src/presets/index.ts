@@ -1,8 +1,7 @@
-// ⚠ 要发货的那份节点样式是 `TWIN_2D_BUILTIN_NODE_STYLES`。`TWIN_2D_SOURCE_STYLES`
-// 与 `TWIN_2D_TERMINAL_STYLES` 是**不带子类变体**的原始那份，拿它渲染只会让 25 种
-// 子类组合一条都不生效，而这一步零报错。
+/** @fileoverview 汇总导出预置节点、连线、调色板、传感器与子类定义。 */
 export {
   TWIN_2D_BADGE_PRIM_ID,
+  TWIN_2D_BADGE_SHAPE_VARIANTS,
   TWIN_2D_LABEL_NATURAL_WHEN,
   TWIN_2D_LABEL_OUTER_PRIM_ID,
   TWIN_2D_LABEL_VARIANTS,
@@ -38,6 +37,7 @@ export { TWIN_2D_TERMINAL_STYLES } from './nodesTerminal'
 export { TWIN_2D_VESSEL_STYLES } from './nodesVessel'
 export { TWIN_2D_PALETTE, TWIN_2D_PALETTE_RGB, mixTransparent } from './palette'
 export type { Twin2dPaletteKey } from './palette'
+export { TWIN_2D_NODE_VARS } from './primKit'
 export {
   TWIN_2D_PRESET_MIN_FONT_SIZE,
   TWIN_2D_PRESET_SCALE,

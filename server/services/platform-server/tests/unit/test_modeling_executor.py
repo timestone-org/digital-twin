@@ -1,8 +1,4 @@
-"""执行引擎的用例：跑通、失败即停、取消在节点边界、逐节点落库。
-
-⚠ 引擎不认识进程池也不认识数据库，用例注入一个进程内的假跑法与两个假回调
-就能验完整套状态机——这是把三件协作件做成注入项换来的。
-"""
+"""流水线执行引擎的正常执行、失败即停、节点边界取消与逐节点落库测试。"""
 
 import json
 
@@ -37,16 +33,13 @@ from unit.modeling_fakes import (
 
 
 async def run_linear(rows: int = 200) -> RunOutcome:
-    """跑一遍最小闭环。
-
-    Args: rows。
-    """
+    """运行最小线性流水线并返回执行结果。Args: rows。"""
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(rows)})
     return await execute_graph(linear_graph(), execution=execution)
 
 
 async def test_the_minimal_pipeline_runs_end_to_end() -> None:
-    """六个节点全部成功，每个节点都留下了结果摘要。"""
+    """验证最小流水线全部节点执行成功且输出摘要。"""
     outcome = await run_linear()
     assert outcome.status == "succeeded"
     assert [item.status for item in outcome.nodes] == ["succeeded"] * 6
@@ -54,24 +47,21 @@ async def test_the_minimal_pipeline_runs_end_to_end() -> None:
 
 
 async def test_every_node_is_persisted_as_it_finishes() -> None:
-    """逐节点落库，不是攒到最后一次性写。
-
-    ⚠ 攒到最后的话，一次长运行在界面上会一直显示零进度，而它其实跑了大半。
-    """
+    """验证每个节点完成后均会被持久化记录。"""
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(50)})
     await execute_graph(linear_graph(), execution=execution)
     assert len(PERSISTED[id(execution)]) == 6
 
 
 async def test_the_run_reports_the_source_facts() -> None:
-    """取数的两个第一手事实要如实往上传。"""
+    """验证运行结果如实上报源数据行数与截断标记。"""
     outcome = await run_linear(150)
     assert outcome.row_count == 150
     assert outcome.is_source_truncated is False
 
 
 async def test_previews_are_dispatched_by_kind() -> None:
-    """每种负载的摘要都带 `kind`，前端按它显式派发而不是嗅探结构。"""
+    """验证各端口摘要均携带对应的类型标识。"""
     kinds = {
         port: preview["kind"]
         for item in (await run_linear(50)).nodes
@@ -83,7 +73,7 @@ async def test_previews_are_dispatched_by_kind() -> None:
 
 
 async def test_the_model_preview_carries_the_true_coefficients() -> None:
-    """整条链路跑下来，模型摘要里的系数就是造数时那三个。"""
+    """验证模型摘要包含与造数参数一致的回归系数与截距。"""
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(100)})
     outcome = await execute_graph(_without_standardize(), execution=execution)
     fitted = _preview_of(outcome, "linear_regression", "model")["fitted"]
@@ -93,12 +83,7 @@ async def test_the_model_preview_carries_the_true_coefficients() -> None:
 
 
 async def test_every_fitting_step_hands_back_what_it_learned() -> None:
-    """带拟合的算子学到的东西必须跟着记录回来，不能留在子进程里。
-
-    ⚠ 留在子进程里就再也拿不回来：算子实例用完即弃，它学到的东西不跟着输出走。
-    没落下来的表现是推理期拿请求里的单行重新拟合，标准化当场除零
-    （docs/MODELING_PLATFORM_DESIGN.md 缺陷 A）。
-    """
+    """验证带拟合算子返回拟合参数，非拟合算子返回空值。"""
     outcome = await run_linear(100)
     fills = _node_of(outcome, "fill_missing").fitted or {}
     scales = _node_of(outcome, "standardize").fitted or {}
@@ -109,7 +94,7 @@ async def test_every_fitting_step_hands_back_what_it_learned() -> None:
 
 
 async def test_each_step_records_the_columns_it_actually_saw() -> None:
-    """逐端口的真实列集要记下来，发布时的输入契约按它算（D3）。"""
+    """验证各节点记录实际输入与输出端口的列名列表。"""
     outcome = await run_linear(100)
     standardize = _node_of(outcome, "standardize").io
     assert standardize["inputs"]["frame"] == ["温度", "负荷", "能耗"]
@@ -119,7 +104,7 @@ async def test_each_step_records_the_columns_it_actually_saw() -> None:
 
 
 async def test_a_failing_node_stops_the_run_and_skips_the_rest() -> None:
-    """失败即停：失败的那个落 failed，其余**显式**落 skipped，序号接着排。"""
+    """验证节点失败后终止运行并将后续节点标记为跳过且序号连续。"""
     graph = linear_graph()
     graph.nodes[3].config = {"target_column": "没有这一列"}
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(50)})
@@ -132,7 +117,7 @@ async def test_a_failing_node_stops_the_run_and_skips_the_rest() -> None:
 
 
 async def test_skipped_nodes_are_persisted_too() -> None:
-    """跳过的节点也要落库——留空的话界面分不清「没跑」与「记录丢了」。"""
+    """验证被跳过的节点同样被持久化。"""
     graph = linear_graph()
     graph.nodes[3].config = {"target_column": "没有这一列"}
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(50)})
@@ -142,7 +127,7 @@ async def test_skipped_nodes_are_persisted_too() -> None:
 
 
 async def test_the_failure_reason_is_human_readable() -> None:
-    """算子自己判定得出的错误原样透给用户，不带 traceback。"""
+    """验证算子错误原因以可读文本透出。"""
     graph = linear_graph()
     graph.nodes[3].config = {"target_column": "没有这一列"}
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(50)})
@@ -151,7 +136,7 @@ async def test_the_failure_reason_is_human_readable() -> None:
 
 
 async def test_a_timeout_becomes_a_readable_node_failure() -> None:
-    """超时被掐断时给一句人话，不是一坨 traceback。"""
+    """验证节点超时转为可读的失败原因。"""
     execution = execution_of(
         BoomRunner(on="standardize", error=TimeoutError()),
         frames={"s": linear_frame(50)},
@@ -162,7 +147,7 @@ async def test_a_timeout_becomes_a_readable_node_failure() -> None:
 
 
 async def test_a_source_failure_becomes_that_node_failing() -> None:
-    """取数取不到时是**那个源节点**失败，不是整条链路无声消失。"""
+    """验证源节点取数失败时该节点状态为失败并上报错误文本。"""
     execution = execution_of(DirectRunner(), failures={"s": "台账不存在"})
     outcome = await execute_graph(linear_graph(), execution=execution)
     assert outcome.status == "failed"
@@ -171,7 +156,7 @@ async def test_a_source_failure_becomes_that_node_failing() -> None:
 
 
 async def test_cancelling_stops_at_the_next_node_boundary() -> None:
-    """取消在**下一个节点边界**生效，剩下的显式落 skipped。"""
+    """验证取消操作在下一节点边界生效并跳过其余节点。"""
     execution = execution_of(
         DirectRunner(), frames={"s": linear_frame(50)}, cancel_after=2
     )
@@ -183,7 +168,7 @@ async def test_cancelling_stops_at_the_next_node_boundary() -> None:
 
 
 async def test_a_cancel_during_the_last_node_still_cancels_the_run() -> None:
-    """最后一个节点跑着时点的取消，不能落成 succeeded 再走自动发布。"""
+    """验证最后一个节点执行期间收到取消仍将运行置为已取消。"""
     graph = linear_graph()
     execution = execution_of(
         DirectRunner(),
@@ -196,7 +181,7 @@ async def test_a_cancel_during_the_last_node_still_cancels_the_run() -> None:
 
 
 async def test_run_previews_stay_within_the_budget() -> None:
-    """一次运行的全部摘要合计不超过预算。"""
+    """验证单次运行所有摘要总字节数不超过预算上限。"""
     total = sum(
         len(json.dumps(item.preview, ensure_ascii=False).encode())
         for item in (await run_linear(500)).nodes
@@ -205,11 +190,7 @@ async def test_run_previews_stay_within_the_budget() -> None:
 
 
 async def test_the_run_budget_counts_the_bytes_it_really_wrote() -> None:
-    """运行级预算按实际字节记账，不是每个端口一律记满单份摘要的上限。
-
-    ⚠ 按上限记账时一次运行只有前 32 路端口有摘要：第 33 路起写的是一个只有
-    `kind` 与一句说明的桩，既没有列统计也没有形状，而界面看着一切正常。
-    """
+    """验证运行级摘要预算按实际写入字节累计。"""
     ids = _source_ids(40)
     frames = {node_id: linear_frame(3) for node_id in ids}
     execution = execution_of(DirectRunner(), frames=frames)
@@ -222,10 +203,7 @@ async def test_the_run_budget_counts_the_bytes_it_really_wrote() -> None:
 
 
 async def test_a_run_that_fills_the_budget_stubs_the_rest() -> None:
-    """预算真被填满时剩下的端口只留桩，且全部摘要合计**不超过**预算。
-
-    ⚠ 一份 200 行 60 列的帧摘要就是十几万字节，62 路端口装不进 8MB。
-    """
+    """验证摘要超出预算时后续端口降级为桩且总量不超限。"""
     ids = _source_ids(62)
     execution = execution_of(
         DirectRunner(), frames=dict.fromkeys(ids, _wide_frame())
@@ -245,7 +223,7 @@ async def test_a_run_that_fills_the_budget_stubs_the_rest() -> None:
 
 
 async def test_a_frame_preview_reports_column_statistics() -> None:
-    """帧摘要里每列都带空值率与四个统计量。"""
+    """验证帧摘要包含每列的空值率与最值统计。"""
     frame = Frame(
         columns=(FrameColumn(key="温度", name="温度", dtype="number"),),
         rows=((1.0,), (None,), (3.0,)),
@@ -259,7 +237,7 @@ async def test_a_frame_preview_reports_column_statistics() -> None:
 
 
 def _without_standardize() -> PipelineGraph:
-    """去掉标准化那一步，让系数留在原始尺度上便于手算核对。"""
+    """构造移除标准化节点的线性流水线。"""
     graph = linear_graph()
     graph.nodes = [item for item in graph.nodes if item.id != "z"]
     graph.edges = [edge for edge in graph.edges if edge.id not in {"e2", "e3"}]
@@ -276,18 +254,12 @@ def _without_standardize() -> PipelineGraph:
 
 
 def _source_ids(count: int) -> tuple[str, ...]:
-    """一串取数节点 id。⚠ 补零是为了让拓扑序与数字序一致。
-
-    Args: count。
-    """
+    """生成固定宽度的取数节点 ID 元组。Args: count。"""
     return tuple(f"s{index:02d}" for index in range(count))
 
 
 def _many_sources(ids: tuple[str, ...]) -> PipelineGraph:
-    """每个 id 一个互不相连的取数节点，于是端口数就是 id 的个数。
-
-    Args: ids。
-    """
+    """构造由多个独立取数节点组成的流水线。Args: ids。"""
     return PipelineGraph(
         nodes=[
             node(node_id, "ledger_source", table_code="energy_h")
@@ -297,7 +269,7 @@ def _many_sources(ids: tuple[str, ...]) -> PipelineGraph:
 
 
 def _wide_frame() -> Frame:
-    """一份 200 行 60 列的帧，摘要落到上限量级。"""
+    """构造 200 行 60 列的宽数据帧。"""
     return Frame(
         columns=tuple(
             FrameColumn(key=f"c{index}", name=f"列{index}", dtype="number")
@@ -311,7 +283,7 @@ def _wide_frame() -> Frame:
 
 
 def _source_only() -> PipelineGraph:
-    """只有一个取数节点的图。"""
+    """构造仅含单个取数节点的流水线。"""
     return PipelineGraph(
         nodes=[node("s", "ledger_source", table_code="energy_h")]
     )
@@ -320,18 +292,12 @@ def _source_only() -> PipelineGraph:
 def _preview_of(
     outcome: RunOutcome, operator: str, port: str
 ) -> dict[str, object]:
-    """从运行结果里取某个算子某个端口的摘要。
-
-    Args: outcome, operator, port。
-    """
+    """提取指定算子指定端口的摘要字典。Args: outcome, operator, port。"""
     return _node_of(outcome, operator).preview[port]
 
 
 def _node_of(outcome: RunOutcome, operator: str) -> NodeOutcome:
-    """从运行结果里取某个算子那一条记录。
-
-    Args: outcome, operator。
-    """
+    """提取指定算子的节点运行记录。Args: outcome, operator。"""
     for item in outcome.nodes:
         if item.operator == operator:
             return item

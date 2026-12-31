@@ -1,34 +1,36 @@
-/**
- * @fileoverview 实例上的写动作：建、改、起停、删。页面只管摆，编排收在这里。
- *
- * 起停与详情页共用 `useInstanceActions`（确认文案与在途守卫都在那里）。
- * ⚠ 改完要如实报「哪些字段没立刻生效」：端口一类的改动要重启才吃得到，报一句
- * 「已保存」会让人以为现在连的就是新端口。
- * ⚠ 每个动作都是模块级函数、只收一份 `deps`：写在 composable 里会让它涨成一个
- * 谁也不敢动的大函数，而这几件事彼此并不相关。
- */
+/** @fileoverview OPC UA 实例列表页的创建、编辑、启停与删除操作编排。 */
 import { useConfirm, useToast } from '@dt/ui'
 import { ref, type Ref } from 'vue'
 import type { OpcuaInstance } from '@dt/contracts'
 
 import * as opcua from '@/api/opcua'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace, type Workspace } from '@/features/workspace/context'
 
 import { pendingSummary } from '../../scripts/pendingFields'
 import type { InstanceVerb } from '../../scripts/useInstanceActions'
 import { useInstanceActions } from '../../scripts/useInstanceActions'
 
+/** 实例写操作所需的依赖与共享状态。 */
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
+  workspace: Workspace | null
   reload: () => Promise<void>
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
+  saving: Ref<boolean>
+  removing: Ref<boolean>
 }
 
+/** 实例写操作对外暴露的状态与动作集合。 */
 export interface InstanceOps {
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
+  /** 有创建或更新在途。 */
+  saving: Ref<boolean>
+  /** 有删除操作在途。 */
+  removing: Ref<boolean>
   openCreate: () => void
   openEdit: (instance: OpcuaInstance) => void
   create: (input: Parameters<typeof opcua.createInstance>[0]) => Promise<void>
@@ -39,7 +41,11 @@ export interface InstanceOps {
   remove: (instance: OpcuaInstance) => Promise<void>
 }
 
-/** 跑一次写动作，失败只吐一条原因——写失败不该把整页带走。 */
+/**
+ * 执行写操作并在失败时展示错误提示。
+ * @param deps 共享依赖与状态
+ * @param run 要执行的异步写操作
+ */
 async function guarded(deps: Deps, run: () => Promise<void>): Promise<void> {
   try {
     await run()
@@ -48,74 +54,121 @@ async function guarded(deps: Deps, run: () => Promise<void>): Promise<void> {
   }
 }
 
+/**
+ * 在写操作成功后关闭弹窗、提示消息并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param message 成功提示文案
+ */
 async function afterWrite(deps: Deps, message: string): Promise<void> {
   deps.formOpen.value = false
   deps.toast.success(message)
   await deps.reload()
 }
 
+/**
+ * 创建新实例并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param input 实例创建参数
+ */
 async function create(
   deps: Deps,
   input: Parameters<typeof opcua.createInstance>[0],
 ): Promise<void> {
-  await guarded(deps, async () => {
-    await opcua.createInstance(input)
-    await afterWrite(deps, '实例已创建')
-  })
+  if (deps.saving.value) return
+  deps.saving.value = true
+  try {
+    await guarded(deps, async () => {
+      await opcua.createInstance(input)
+      await afterWrite(deps, '实例已创建')
+    })
+  } finally {
+    deps.saving.value = false
+  }
 }
 
+/**
+ * 更新当前编辑的实例并提示待重启生效字段。
+ * @param deps 共享依赖与状态
+ * @param input 实例更新参数
+ */
 async function update(
   deps: Deps,
   input: Parameters<typeof opcua.updateInstance>[1],
 ): Promise<void> {
   const target = deps.editing.value
-  if (target === null) return
-  await guarded(deps, async () => {
-    const saved = await opcua.updateInstance(target.id, input)
-    await afterWrite(
-      deps,
-      saved.pending_fields.length > 0
-        ? pendingSummary(saved.pending_fields)
-        : '实例已保存',
-    )
-  })
-}
-
-async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
-  const ok = await deps.confirm.ask({
-    title: '删除实例',
-    message:
-      `删除「${instance.name}」会一并删掉它的 ${instance.node_count} 个节点、` +
-      '接入凭据与信任证书，且端口会退回池中。此操作不可恢复。',
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!ok) return
-  await guarded(deps, async () => {
-    await opcua.deleteInstance(instance.id)
-    deps.toast.success('实例已删除')
-    await deps.reload()
-  })
+  if (target === null || deps.saving.value) return
+  deps.saving.value = true
+  try {
+    await guarded(deps, async () => {
+      const saved = await opcua.updateInstance(target.id, input)
+      await afterWrite(
+        deps,
+        saved.pending_fields.length > 0
+          ? pendingSummary(saved.pending_fields)
+          : '实例已保存',
+      )
+    })
+  } finally {
+    deps.saving.value = false
+  }
 }
 
 /**
- * 装上实例的写动作。
- * @param reload 写成功后重取列表
+ * 确认后删除指定实例、驱逐已打开的详情页签并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param instance 目标实例
+ */
+async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
+  if (deps.removing.value) return
+  deps.removing.value = true
+  try {
+    const ok = await deps.confirm.ask({
+      title: '删除实例',
+      message:
+        `删除实例「${instance.name}」将同时删除其 ${instance.node_count} 个节点、` +
+        '接入凭据和信任证书，并释放占用的端口。此操作不可撤销。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    await guarded(deps, async () => {
+      await opcua.deleteInstance(instance.id)
+      deps.workspace?.evict(
+        (tab) => tab.route.params['instanceId'] === instance.id,
+      )
+      deps.toast.success('实例已删除')
+      await deps.reload()
+    })
+  } finally {
+    deps.removing.value = false
+  }
+}
+
+/**
+ * 提供实例列表页的创建、编辑、启停与删除操作。
+ * @param reload 写操作成功后重新加载列表的回调
  */
 export function useInstanceOps(reload: () => Promise<void>): InstanceOps {
   const formOpen = ref(false)
   const editing = ref<OpcuaInstance | null>(null)
+  const saving = ref(false)
+  const removing = ref(false)
   const deps: Deps = {
     toast: useToast(),
     confirm: useConfirm(),
+    workspace: useWorkspace(),
     reload,
     formOpen,
     editing,
+    saving,
+    removing,
   }
   const actions = useInstanceActions(reload)
   return {
     formOpen,
     editing,
+    saving,
+    removing,
     openCreate: () => {
       editing.value = null
       formOpen.value = true

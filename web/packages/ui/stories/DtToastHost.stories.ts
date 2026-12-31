@@ -1,7 +1,4 @@
-/**
- * @fileoverview DtToastHost 与 useToast 的展示：四种语义、标题、时长与手动关闭。
- * 宿主全应用只挂一次（App.vue），业务侧只管入队——这里为了能看见，story 里各挂一个。
- */
+/** @fileoverview 消息条宿主与提示方法的展示：四种语义、标题、显示时长与堆叠清空。 */
 import { onUnmounted } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtToastHost, useToast } from '../src'
@@ -27,15 +24,16 @@ const meta = {
 } satisfies Meta<typeof DtToastHost>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
-/** 四种语义各推一条。右上角出现的就是宿主渲染的消息条。 */
+/** 四种语义类型的消息条展示。 */
 export const 四种语义: Story = {
   render: () => ({
     components: { DtButton, DtToastHost },
+    /** 获取消息提示控制实例并在卸载时清空队列。 */
     setup() {
       const toast = useToast()
-      // story 之间不互相污染：离开这一页就清空队列
       onUnmounted(() => toast.clear())
       return { toast }
     },
@@ -54,10 +52,11 @@ export const 四种语义: Story = {
   }),
 }
 
-/** 标题：一行标题 + 一行正文，用于「做了什么 + 结果怎样」。 */
+/** 带标题与正文的消息条展示。 */
 export const 带标题: Story = {
   render: () => ({
     components: { DtButton, DtToastHost },
+    /** 获取消息提示控制实例并在卸载时清空队列。 */
     setup() {
       const toast = useToast()
       onUnmounted(() => toast.clear())
@@ -80,10 +79,11 @@ export const 带标题: Story = {
   }),
 }
 
-/** 时长：可以更短、更长，或者干脆不自动消失。 */
+/** 不同停留时长与常驻消息条展示。 */
 export const 时长: Story = {
   render: () => ({
     components: { DtButton, DtToastHost },
+    /** 获取消息提示控制实例并在卸载时清空队列。 */
     setup() {
       const toast = useToast()
       onUnmounted(() => toast.clear())
@@ -108,12 +108,14 @@ export const 时长: Story = {
   }),
 }
 
-/** 多条堆叠与整队清空：队列是单例，clear() 会把所有人的消息一起清掉。 */
+/** 多条消息堆叠与清空队列展示。 */
 export const 堆叠与清空: Story = {
   render: () => ({
     components: { DtButton, DtToastHost },
+    /** 获取消息提示控制实例并注册批量触发与卸载清理。 */
     setup() {
       const toast = useToast()
+      /** 连续推入四条不同语义的示例消息。 */
       function pushMany(): void {
         toast.info('① 正在校验证书')
         toast.success('② 证书有效')

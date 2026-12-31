@@ -1,8 +1,4 @@
-/**
- * @fileoverview 锁住闸 1 判定在前端的复刻，用例与后端 `test_matching.py` 同构。
- * ⚠ 这份实现只用于「试一条路径」的预演；它与后端漂移不会报错，
- * 只会让运维照着一个错误的预演结果去改真实的鉴权矩阵。
- */
+/** @fileoverview 前端路由规则路径归一化、匹配优先级与访问判定逻辑测试。 */
 import { describe, expect, it } from 'vitest'
 import type { RouteRule } from '@dt/contracts'
 
@@ -12,6 +8,11 @@ import {
   normalizePath,
 } from '@/pages/System/RouteRules/scripts/matcher'
 
+/**
+ * 构造路由规则测试数据。
+ *
+ * @param over 需要覆盖的规则字段。
+ */
 function rule(over: Partial<RouteRule>): RouteRule {
   return {
     id: over.path_pattern ?? 'r',
@@ -29,7 +30,9 @@ function rule(over: Partial<RouteRule>): RouteRule {
   }
 }
 
+/** 路径归一化测试。 */
 describe('normalizePath', () => {
+  /** 验证不同输入路径的归一化结果。 */
   it.each([
     ['/a/b?x=1', '/a/b'],
     ['/a/b/', '/a/b'],
@@ -41,7 +44,9 @@ describe('normalizePath', () => {
   })
 })
 
+/** 路由规则匹配测试。 */
 describe('findRule', () => {
+  /** 验证通配符支持跨斜杠匹配多级路径。 */
   it('* 跨斜杠匹配', () => {
     const rules = [
       rule({ path_pattern: '/api/v1/auth/users*', http_method: 'GET' }),
@@ -51,6 +56,7 @@ describe('findRule', () => {
     ).not.toBeNull()
   })
 
+  /** 验证高优先级规则优先命中。 */
   it('高优先级胜出，哪怕它更宽', () => {
     const rules = [
       rule({ path_pattern: '/u/*', priority: 10, permission_codes: ['a'] }),
@@ -59,6 +65,7 @@ describe('findRule', () => {
     expect(findRule(rules, '/u/me', 'GET')?.priority).toBe(99)
   })
 
+  /** 验证相同优先级下模式更长的规则优先命中。 */
   it('同 priority 时模式更长的先命中', () => {
     const rules = [
       rule({ path_pattern: '/a*', priority: 5 }),
@@ -67,16 +74,19 @@ describe('findRule', () => {
     expect(findRule(rules, '/a/b', 'GET')?.path_pattern).toBe('/a/b*')
   })
 
+  /** 验证 HTTP 方法不匹配时不会命中规则。 */
   it('方法不符不命中', () => {
     const rules = [rule({ path_pattern: '/x', http_method: 'POST' })]
     expect(findRule(rules, '/x', 'GET')).toBeNull()
   })
 
+  /** 验证已停用的规则不参与匹配。 */
   it('停用的规则不参与判定', () => {
     const rules = [rule({ path_pattern: '/x', is_enabled: false })]
     expect(findRule(rules, '/x', 'GET')).toBeNull()
   })
 
+  /** 验证路径模式中的正则元字符按字面量匹配。 */
   it('模式里的正则元字符按字面量处理', () => {
     const rules = [rule({ path_pattern: '/a.b' })]
     expect(findRule(rules, '/axb', 'GET')).toBeNull()
@@ -84,11 +94,14 @@ describe('findRule', () => {
   })
 })
 
+/** 路由访问判定测试。 */
 describe('decide', () => {
+  /** 验证无命中规则时返回拒绝结果。 */
   it('无规则一律拒绝', () => {
     expect(decide([], '/x', 'GET', new Set(['a'])).outcome).toBe('no_rule')
   })
 
+  /** 验证首条命中规则决定最终判定结果。 */
   it('首条命中即终局，不再找更宽松的规则', () => {
     const rules = [
       rule({
@@ -103,11 +116,13 @@ describe('decide', () => {
     )
   })
 
+  /** 验证空权限码规则对已登录用户放行。 */
   it('空码放行任意已登录用户', () => {
     const rules = [rule({ path_pattern: '/open' })]
     expect(decide(rules, '/open', 'GET', new Set()).outcome).toBe('granted')
   })
 
+  /** 验证全匹配模式要求同时持有全部权限码。 */
   it('all 要求全部持有', () => {
     const rules = [rule({ path_pattern: '/x', permission_codes: ['a', 'b'] })]
     expect(decide(rules, '/x', 'GET', new Set(['a'])).outcome).toBe(
@@ -118,6 +133,7 @@ describe('decide', () => {
     )
   })
 
+  /** 验证任一匹配模式满足单个权限码即可放行。 */
   it('any 命中其一即可', () => {
     const rules = [
       rule({
@@ -130,8 +146,8 @@ describe('decide', () => {
   })
 })
 
+/** 路径通配符与后端匹配规则一致性测试。 */
 describe('glob 与后端 fnmatch 的一致性', () => {
-  // 取值逐条对过 Python 的 fnmatch.fnmatchcase；不一致就是预演在骗人
   const CASES: ReadonlyArray<[string, string, boolean]> = [
     ['/api/v1/[ab]/x', '/api/v1/a/x', true],
     ['/api/v1/[ab]/x', '/api/v1/c/x', false],
@@ -141,12 +157,11 @@ describe('glob 与后端 fnmatch 的一致性', () => {
     ['/api/v1/[!a]/x', '/api/v1/a/x', false],
     ['/api/v1/u?', '/api/v1/u5', true],
     ['/api/v1/u?', '/api/v1/u55', false],
-    // 没有配对的 ']'，'[' 按字面量处理
     ['/api/v1/[abc', '/api/v1/[abc', true],
-    // '*' 跨斜杠
     ['/api/v1/*', '/api/v1/auth/users', true],
   ]
 
+  /** 验证通配符模式与预期匹配结果一致。 */
   it.each(CASES)('%s vs %s', (pattern, path, expected) => {
     const target = rule({ path_pattern: pattern, permission_codes: [] })
     const hit = findRule([target], path, 'GET')

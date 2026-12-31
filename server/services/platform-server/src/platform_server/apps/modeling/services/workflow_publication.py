@@ -1,7 +1,9 @@
-"""工作流训练模型的冻结与单一稳定入口发布。"""
+"""提供工作流训练模型版本的封存与稳定入口发布协调能力。"""
 
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,18 +25,22 @@ from platform_server.apps.modeling.management_errors import (
     DeploymentRevisionConflict,
     WorkflowDeploymentConflict,
 )
+from platform_server.apps.modeling.models import ModelVersion
 from platform_server.apps.modeling.schemas import (
     ModelDeploymentCreateIn,
     ModelDeploymentOut,
     ModelVersionCreateIn,
     ModelVersionOut,
+    ModelVersionUpdateIn,
 )
 from platform_server.apps.modeling.schemas.management import DeploymentSwitchIn
 from platform_server.apps.modeling.schemas.run import RunDeployIn
 from platform_server.apps.modeling.services import (
+    artifact_cleanup,
     deployment_service,
     deployment_switch,
     model_service,
+    promotion_validation,
 )
 from platform_server.apps.modeling.services.pipeline_service import (
     Actor,
@@ -43,18 +49,89 @@ from platform_server.apps.modeling.services.pipeline_service import (
 from platform_server.apps.modeling.services.sessions import Sessions
 from platform_server.apps.modeling.services.template_service import record_audit
 
+if TYPE_CHECKING:
+    from platform_server.apps.modeling.services.command_gate import (
+        DurableModelingGate,
+    )
+    from platform_server.apps.modeling.services.inference_pool import (
+        InferencePool,
+    )
+    from platform_server.apps.modeling.services.run_pool import NodePool
+
 _logger = get_logger("platform.modeling.publication")
 
 
 @dataclass(frozen=True)
 class PublicationContext:
+    """封装模型版本保存与发布所需的外部依赖上下文。"""
+
     sessions: Sessions
     actor: Actor
     store: ObjectStore | None
+    inference: "InferencePool | None" = None
+    pool: "NodePool | None" = None
+
+
+@dataclass
+class VersionPublicationCommand:
+    """协调模型版本产物准备与事务内封存的幂等命令。"""
+
+    session: AsyncSession
+    payload: ModelVersionCreateIn
+    context: PublicationContext
+    _prepared: model_service.PreparedVersion | None = field(
+        default=None, init=False
+    )
+
+    async def run(self, write: "DurableModelingGate") -> ModelVersionOut:
+        """执行并确认模型版本发布命令。Args: write。"""
+        return await write.run_once(
+            endpoint="modeling.publish_version",
+            model=ModelVersionOut,
+            action=self.execute,
+            prepare=self.prepare,
+            transaction=partial(
+                artifact_cleanup.publication_transaction,
+                self.session,
+                self.context.store,
+                lambda: _key_of(self._prepared),
+            ),
+        )
+
+    async def prepare(self) -> None:
+        """在写事务前准备待封存的模型产物。"""
+        self._prepared = await _prepare_version(
+            self.context, self.payload.run_id, self.payload
+        )
+
+    async def execute(self) -> ModelVersionOut:
+        """保存新模型版本或更新已有版本元数据。"""
+        if self._prepared is not None:
+            return await model_service.save_prepared_version(
+                self.session,
+                self._prepared,
+                is_reusing_existing=True,
+                store=self.context.store,
+            )
+        existing = await model_version_crud.get_by_run(
+            self.session, self.payload.run_id
+        )
+        if existing is None:
+            raise RunNotPublishable("模型版本已变更，请重新发起发布")
+        return await model_service.update_version_metadata(
+            self.session,
+            version_id=existing.id,
+            payload=ModelVersionUpdateIn(
+                name=self.payload.name, description=self.payload.description
+            ),
+            loaded=existing,
+        )
 
 
 @dataclass
 class RunDeploymentCommand:
+    """协调训练产物准备与工作流稳定入口发布的幂等命令。"""
+
     session: AsyncSession
     run_id: uuid.UUID
     payload: RunDeployIn
@@ -63,17 +140,30 @@ class RunDeploymentCommand:
         default=None, init=False
     )
 
-    async def prepare(self) -> None:
-        self._prepared = await prepare_training_version(
-            self.context.sessions,
-            self.run_id,
-            self.context.actor,
-            self.context.store,
+    async def run(self, write: "DurableModelingGate") -> ModelDeploymentOut:
+        """执行并确认工作流模型部署命令。Args: write。"""
+        return await write.run_once(
+            endpoint=f"modeling.deploy_run.{self.run_id}",
+            model=ModelDeploymentOut,
+            action=self.execute,
+            prepare=self.prepare,
+            transaction=partial(
+                artifact_cleanup.publication_transaction,
+                self.session,
+                self.context.store,
+                lambda: _key_of(self._prepared),
+            ),
         )
 
+    async def prepare(self) -> None:
+        """在写事务前准备部署所需的模型产物。"""
+        self._prepared = await _prepare_version(self.context, self.run_id)
+
     async def execute(self) -> ModelDeploymentOut:
+        """按需保存模型版本并将工作流部署切换至该版本。"""
+        saved: ModelVersion | None = None
         if self._prepared is not None:
-            await model_service.save_prepared_version(
+            saved = await model_service.save_prepared_row(
                 self.session,
                 self._prepared,
                 is_reusing_existing=True,
@@ -84,7 +174,7 @@ class RunDeploymentCommand:
             self.run_id,
             self.payload,
             self.context.actor,
-            self.context.store,
+            version=saved,
         )
 
 
@@ -93,25 +183,36 @@ async def deploy_run(
     run_id: uuid.UUID,
     payload: RunDeployIn,
     actor: Actor,
-    store: ObjectStore | None = None,
+    *,
+    version: ModelVersion | None = None,
 ) -> ModelDeploymentOut:
-    """发布到工作流入口；Args: session, run_id, payload, actor, store。"""
-    version = await ensure_version(session, run_id, actor, store)
-    result = await _deploy_version(session, version, payload, actor)
+    """将已封存的训练版本发布至工作流稳定入口。
+
+    Args: session, run_id, payload, actor, version。
+    """
+    resolved = (
+        version
+        if version is not None
+        else await model_version_crud.get_by_run(session, run_id)
+    )
+    if resolved is None:
+        raise RunNotPublishable("模型版本已变更，请重新发起发布")
+    result = await _deploy_version(session, resolved, payload, actor)
     run = await run_crud.get(session, run_id)
     if run is not None:
         run.publication_status = "published"
         run.publication_error = None
+        run.promotion_validation = None
     record_audit(
         session,
         actor,
         "workflow_model_published",
-        version.pipeline_id,
+        resolved.pipeline_id,
         (
             None,
             {
                 "run_id": str(run_id),
-                "model_version_id": str(version.id),
+                "model_version_id": str(resolved.id),
                 "deployment_id": str(result.id),
             },
         ),
@@ -121,11 +222,15 @@ async def deploy_run(
 
 async def _deploy_version(
     session: AsyncSession,
-    version: ModelVersionOut,
+    version: ModelVersion,
     payload: RunDeployIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
-    if not version.is_servable:
+    """创建或切换工作流唯一部署入口至指定版本。
+
+    Args: session, version, payload, actor。
+    """
+    if not version.servable:
         raise ModelVersionUnservable(
             version.unservable_reason or "该训练模型不能部署"
         )
@@ -136,7 +241,7 @@ async def _deploy_version(
             "此工作流存在多个历史部署，请先清理至一个发布入口"
         )
     if rows:
-        result = await deployment_switch.switch_deployment(
+        return await deployment_switch.switch_deployment_locked(
             session,
             rows[0].id,
             DeploymentSwitchIn(
@@ -145,41 +250,20 @@ async def _deploy_version(
                 is_signature_change_confirmed=payload.is_signature_change_confirmed,
             ),
             actor,
+            target=version,
         )
-    else:
-        pipeline = await require_pipeline(session, version.pipeline_id)
-        result = await deployment_service.create_deployment(
-            session,
-            payload=ModelDeploymentCreateIn(
-                code=f"workflow-{pipeline.id.hex}",
-                name=pipeline.name,
-                model_version_id=version.id,
-                description=pipeline.description,
-            ),
-            actor=actor,
-        )
-    return result
-
-
-async def ensure_version(
-    session: AsyncSession,
-    run_id: uuid.UUID,
-    actor: Actor,
-    store: ObjectStore | None = None,
-) -> ModelVersionOut:
-    """冻结训练模型；Args: session, run_id, actor, store。"""
-    existing = await model_version_crud.get_by_run(session, run_id)
-    if existing is not None:
-        return await model_service.get_version(session, existing.id)
-    run = await run_crud.get(session, run_id)
-    if run is None:
-        raise RunNotFound("训练记录不存在")
-    pipeline = await require_pipeline(session, run.pipeline_id)
-    return await model_service.publish_version(
+    pipeline = await require_pipeline(session, version.pipeline_id)
+    return await deployment_service.create_deployment_locked(
         session,
-        payload=ModelVersionCreateIn(run_id=run_id, name=pipeline.name),
+        payload=ModelDeploymentCreateIn(
+            code=f"workflow-{pipeline.id.hex}",
+            name=pipeline.name,
+            model_version_id=version.id,
+            description=pipeline.description,
+        ),
         actor=actor,
-        store=store,
+        version=version,
+        should_check_existing=False,
     )
 
 
@@ -187,8 +271,13 @@ async def complete_training(
     sessions: Sessions,
     run_id: uuid.UUID,
     store: ObjectStore | None = None,
+    *,
+    pool: "NodePool | None" = None,
 ) -> None:
-    """保存模型并按需发布；Args: sessions, run_id, store。"""
+    """在训练成功后保存模型版本并按配置触发自动发布。
+
+    Args: sessions, run_id, store, pool。
+    """
     async with sessions.session() as session:
         run = await run_crud.get(session, run_id)
         if run is None or run.publication_status != "pending":
@@ -203,15 +292,12 @@ async def complete_training(
         )
         should_publish = bool(run.auto_publish)
     try:
-        await _save_training_version(sessions, run_id, actor, store)
-        async with sessions.session() as session:
-            if should_publish:
-                if await _require_expected_deployment(session, run_id):
-                    await deploy_run(
-                        session, run_id, RunDeployIn(), actor, store
-                    )
-            else:
-                await _set_result(session, run_id, "not_requested", None)
+        context = PublicationContext(sessions, actor, store, pool=pool)
+        await _save_training_version(context, run_id)
+        if should_publish:
+            await _auto_deploy(context, run_id, pool)
+        else:
+            await _record_failure(sessions, run_id, "not_requested", None)
     except RunNotPublishable as error:
         await _record_failure(sessions, run_id, "skipped", error.message)
     except AppError as error:
@@ -231,22 +317,42 @@ async def complete_training(
         )
 
 
-async def _save_training_version(
-    sessions: Sessions,
-    run_id: uuid.UUID,
-    actor: Actor,
-    store: ObjectStore | None,
+async def _auto_deploy(
+    context: PublicationContext, run_id: uuid.UUID, pool: "NodePool | None"
 ) -> None:
-    prepared = await prepare_training_version(sessions, run_id, actor, store)
+    """校验上线条件并执行训练后自动发布。Args: context, run_id, pool。"""
+    reason = await promotion_validation.rejection_reason(
+        context.sessions, run_id, context.store, pool
+    )
+    async with context.sessions.session() as session:
+        if not await _require_expected_deployment(session, run_id):
+            return
+        if reason:
+            await _set_result(session, run_id, "skipped", reason)
+        else:
+            await deploy_run(session, run_id, RunDeployIn(), context.actor)
+
+
+async def _save_training_version(
+    context: PublicationContext,
+    run_id: uuid.UUID,
+) -> None:
+    """为训练结果准备产物并保存模型版本记录。Args: context, run_id。"""
+    prepared = await _prepare_version(context, run_id)
     if prepared is None:
         return
-    async with sessions.session() as session:
-        version = await model_service.save_prepared_version(
-            session, prepared, is_reusing_existing=True, store=store
+    async with (
+        context.sessions.session() as session,
+        artifact_cleanup.publication_transaction(
+            session, context.store, lambda: prepared.object_key
+        ),
+    ):
+        version = await model_service.save_prepared_row(
+            session, prepared, is_reusing_existing=True, store=context.store
         )
         record_audit(
             session,
-            actor,
+            context.actor,
             "training_model_saved",
             version.pipeline_id,
             (
@@ -256,25 +362,44 @@ async def _save_training_version(
         )
 
 
-async def prepare_training_version(
-    sessions: Sessions,
+def _key_of(prepared: model_service.PreparedVersion | None) -> str:
+    """读取待封存产物的对象键，空对象时返回空串。Args: prepared。"""
+    return "" if prepared is None else prepared.object_key
+
+
+async def _prepare_version(
+    context: PublicationContext,
     run_id: uuid.UUID,
-    actor: Actor,
-    store: ObjectStore | None,
+    payload: ModelVersionCreateIn | None = None,
 ) -> model_service.PreparedVersion | None:
-    async with sessions.session() as session:
+    """若运行尚未生成版本则准备待保存的模型产物。
+
+    Args: context, run_id, payload。
+    """
+    async with context.sessions.session() as session:
         if await model_version_crud.get_by_run(session, run_id) is not None:
             return None
-        source = await model_service.load_version_source(session, run_id)
-        pipeline = await require_pipeline(session, source.run.pipeline_id)
-        payload = ModelVersionCreateIn(run_id=run_id, name=pipeline.name)
-    return await model_service.prepare_version(source, payload, actor, store)
+        source = await model_service.load_version_source(
+            session, run_id, should_check_existing=False
+        )
+        if payload is None:
+            pipeline = await require_pipeline(session, source.run.pipeline_id)
+            payload = ModelVersionCreateIn(run_id=run_id, name=pipeline.name)
+    return await model_service.prepare_version(
+        source,
+        payload,
+        context.actor,
+        context.store,
+        inference=context.inference,
+        pool=context.pool,
+    )
 
 
 async def _require_expected_deployment(
     session: AsyncSession,
     run_id: uuid.UUID,
 ) -> bool:
+    """校验发布入口在训练期间未被并发修改。Args: session, run_id。"""
     run = await run_crud.get(session, run_id)
     if run is None:
         raise RunNotFound("训练记录不存在")
@@ -305,8 +430,12 @@ async def _record_failure(
     sessions: Sessions,
     run_id: uuid.UUID,
     status: str,
-    message: str,
+    message: str | None,
 ) -> None:
+    """在独立会话中写入训练发布状态与说明。
+
+    Args: sessions, run_id, status, message。
+    """
     async with sessions.session() as session:
         await _set_result(session, run_id, status, message)
 
@@ -317,7 +446,12 @@ async def _set_result(
     status: str,
     message: str | None,
 ) -> None:
+    """更新待处理运行记录的发布结果状态。
+
+    Args: session, run_id, status, message。
+    """
     run = await run_crud.get(session, run_id)
     if run is not None and run.publication_status == "pending":
         run.publication_status = status
         run.publication_error = message
+        run.promotion_validation = None

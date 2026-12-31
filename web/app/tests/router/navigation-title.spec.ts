@@ -11,6 +11,7 @@ import {
 import { resetEmbedContext } from '@/features/embed/context'
 import { installAuthGuard } from '@/router/guards'
 
+/** 创建用于验证页面标题更新的路由实例。 */
 function createTitleRouter() {
   const component = { render: () => null }
   const router = createRouter({
@@ -33,6 +34,7 @@ function createTitleRouter() {
   return router
 }
 
+/** 创建一个可由外部手动完成的延迟 Promise。 */
 function deferred() {
   let settle: (() => void) | null = null
   const promise = new Promise<void>((resolve) => {
@@ -40,6 +42,7 @@ function deferred() {
   })
   return {
     promise,
+    /** 完成当前延迟 Promise。 */
     resolve() {
       if (settle === null) throw new Error('deferred 尚未初始化')
       settle()
@@ -61,7 +64,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 验证不同导航结果下的页面标题行为。 */
 describe('导航后的页面标题', () => {
+  /** 验证离页守卫中止导航时保留原页面标题。 */
   it('离页守卫中止时保留当前页面标题', async () => {
     const router = createTitleRouter()
     await router.push('/source')
@@ -76,6 +81,7 @@ describe('导航后的页面标题', () => {
     expect(document.title).toBe('孪生编辑器 · 数字孪生平台')
   })
 
+  /** 验证被后续导航取消的慢导航不会覆盖最终标题。 */
   it('被后续导航取消的慢导航不能覆盖最终页面标题', async () => {
     const router = createTitleRouter()
     await router.push('/source')
@@ -101,6 +107,7 @@ describe('导航后的页面标题', () => {
     expect(document.title).toBe('数字孪生平台')
   })
 
+  /** 验证重复导航同一路由时保留当前标题。 */
   it('重复导航保留当前页面标题', async () => {
     const router = createTitleRouter()
     await router.push('/source')
@@ -113,6 +120,7 @@ describe('导航后的页面标题', () => {
     expect(document.title).toBe('孪生编辑器 · 数字孪生平台')
   })
 
+  /** 验证成功导航应用路由标题并在缺省时回落平台名称。 */
   it('成功导航应用目标标题，无标题路由回落平台名', async () => {
     const router = createTitleRouter()
     await router.push('/source')

@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MODELING_TASKS } from '@dt/contracts'
 
-// happy-dom 的 import.meta.url 使用浏览器地址。
 const spec: {
   components: {
     schemas: Record<string, { properties?: Record<string, unknown> }>
@@ -90,7 +89,9 @@ const pairs = [
   ],
 ] as const
 
+/** 校验模板建模相关线形与枚举契约。 */
 describe('模板与实例契约', () => {
+  /** 校验模板关联的来源工作流字段允许为空。 */
   it('模板来源工作流可为空，保留独立快照身份', () => {
     expect(
       spec.components.schemas['ModelingTemplateOut']?.properties?.[
@@ -103,6 +104,7 @@ describe('模板与实例契约', () => {
     expect(source).toBeNull()
   })
 
+  /** 校验模板与实例模型均声明与版本一致的任务类型枚举。 */
   it.each(['ModelingTemplateOut', 'ModelingInstanceOut'])(
     '%s 必需声明与模型版本一致的任务类型',
     (name) => {
@@ -115,6 +117,7 @@ describe('模板与实例契约', () => {
     },
   )
 
+  /** 校验各模板建模模型的字段集合与规范一致。 */
   it.each(pairs)('%s 字段一致', (name, fields) => {
     expect(Object.keys(fields).sort()).toEqual(
       Object.keys(spec.components.schemas[name]?.properties ?? {}).sort(),

@@ -8,6 +8,10 @@ import { createTwin2dSurface } from '@/pages/Twin2dEditor/scripts/aiSurface'
 import { createTwin2dSelection } from '@/pages/Twin2dEditor/scripts/editorSelection'
 import { createTwin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 
+/**
+ * 创建二维配置工具测试夹具与执行器。
+ * @param input 可选的初始配置输入
+ */
 function setup(input?: unknown) {
   const config = normalizeTwin2dConfig(
     input ?? {
@@ -40,6 +44,11 @@ function setup(input?: unknown) {
     save: () => Promise.resolve({ isSaved: true, message: null }),
     savedVersion: () => 1,
   })
+  /**
+   * 调用指定的助手配置工具。
+   * @param name 工具名称
+   * @param arguments_ 工具参数
+   */
   const run = (name: string, arguments_: Record<string, unknown> = {}) => {
     const call: AssistantToolCall = {
       call_id: 'test',
@@ -51,7 +60,9 @@ function setup(input?: unknown) {
   return { doc, surface, run, binding }
 }
 
+/** 验证二维助手配置读写与诊断工具契约。 */
 describe('二维配置工具', () => {
+  /** 验证拒绝新增悬空图元槽引用且不产生撤销记录。 */
   it('拒绝新增悬空图元槽引用且不新增撤销帧', async () => {
     const { doc, run } = setup(slotConfig('value'))
     const before = doc.config.value
@@ -70,6 +81,7 @@ describe('二维配置工具', () => {
     expect(doc.canUndo.value).toBe(false)
   })
 
+  /** 验证既有悬空槽警告允许分步修复与撤销。 */
   it('悬空槽警告允许分步修改与撤销', async () => {
     const { doc, run } = setup(slotConfig('MISSING'))
     const before = doc.config.value
@@ -97,6 +109,7 @@ describe('二维配置工具', () => {
       ]),
     })
   })
+  /** 验证工具列表声明读配置、修改与诊断三个工具。 */
   it('声明读配置、修改与诊断三个真实执行工具', () => {
     expect(setup().surface.tools).toEqual(
       expect.arrayContaining([
@@ -107,6 +120,7 @@ describe('二维配置工具', () => {
     )
   })
 
+  /** 验证分页查询摘要与按 ID 读取完整配置。 */
   it('按关键词分页读取名片并按稳定 id 读取完整配置', async () => {
     const { run } = setup()
     await expect(
@@ -126,6 +140,7 @@ describe('二维配置工具', () => {
     ).resolves.toMatchObject({ config: { id: 'n2', label: '2号水箱' } })
   })
 
+  /** 验证修改可撤销、返回归一化结果并保留既有绑定。 */
   it('修改进入真实撤销栈，回执报告实际归一化结果且绑定保留', async () => {
     const { doc, run } = setup()
     const originalBindings = doc.bindings.value
@@ -148,6 +163,7 @@ describe('二维配置工具', () => {
     expect(doc.bindings.value).toEqual(originalBindings)
   })
 
+  /** 验证各类非法补丁均被拒绝且不修改草稿。 */
   it.each([
     ['未知字段', { section: 'nodes', id: 'n1', patch: { imaginary: true } }],
     ['稳定身份', { section: 'nodes', id: 'n1', patch: { id: 'n3' } }],
@@ -171,6 +187,7 @@ describe('二维配置工具', () => {
     expect(doc.canUndo.value).toBe(false)
   })
 
+  /** 验证画布读写保留其余字段且诊断识别预置样式。 */
   it('画布读写保持已有字段，诊断识别预置样式', async () => {
     const { doc, run } = setup()
     await expect(
@@ -187,6 +204,7 @@ describe('二维配置工具', () => {
     })
   })
 
+  /** 验证连线端点深合并及幂等操作不增加撤销帧。 */
   it('深合并连线端点，保留端点其它字段，重复操作不增加撤销帧', async () => {
     const { doc, run } = setup()
     await run('twin2d.patch_config', {
@@ -211,6 +229,7 @@ describe('二维配置工具', () => {
     expect(doc.config.value.edges[0]?.from.nodeId).toBe('n1')
   })
 
+  /** 验证末页与空列表返回准确的续查状态。 */
   it('列表末页与空列表给出真实续查状态', async () => {
     const { run } = setup()
     await expect(
@@ -225,6 +244,7 @@ describe('二维配置工具', () => {
     ).resolves.toMatchObject({ items: [], total: 0, has_more: false })
   })
 
+  /** 验证各类非法读写参数均被拒绝。 */
   it.each([
     ['非法 section', 'twin2d.read_config', { section: 'production' }],
     ['非法 id', 'twin2d.read_config', { section: 'nodes', id: 42 }],
@@ -260,6 +280,10 @@ describe('二维配置工具', () => {
   })
 })
 
+/**
+ * 构造含单个槽位引用文本图元的测试配置。
+ * @param slot 图元引用的槽位键
+ */
 function slotConfig(slot: string) {
   return {
     nodes: [

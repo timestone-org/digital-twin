@@ -1,7 +1,6 @@
-"""闸 2：每条台账面端点自己判权限码，绕过边缘直连端口时它照样生效。
+"""台账端点权限码校验测试。
 
-守的是五档不许互相顶替：能看 / 能改结构 / 能录一行 / 能改自动值 / 能重算全表。
-划分依据是**爆炸半径**而不是「读 / 写」（docs/DATASET_DESIGN.md §9）。
+验证查看、结构管理、记录录入、自动值修正与历史回填五档权限互不顶替。
 """
 
 import httpx
@@ -28,12 +27,13 @@ from platform_server.apps.dataset.catalog import (
 
 pytestmark = pytest.mark.requires_postgres
 
-HTTP_FORBIDDEN = 403
+HTTP_FORBIDDEN = 403  # 权限不足状态码
 
 
 async def test_reading_tables_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有表管理权限不能读取台账列表。Args: app_client, sign。"""
     response = await app_client.get(TABLES, headers=sign([DATASET_MANAGE]))
 
     assert response.status_code == HTTP_FORBIDDEN
@@ -42,6 +42,7 @@ async def test_reading_tables_needs_the_view_code(
 async def test_the_view_code_alone_cannot_create_a_table(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有查看权限不能创建台账。Args: app_client, sign。"""
     response = await app_client.post(
         TABLES, json=table_body(), headers=sign([DATASET_VIEW])
     )
@@ -52,6 +53,7 @@ async def test_the_view_code_alone_cannot_create_a_table(
 async def test_the_view_code_alone_cannot_delete_a_table(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有查看权限不能删除台账。Args: app_client, sign。"""
     table = await create_table(app_client)
 
     response = await app_client.delete(
@@ -64,7 +66,7 @@ async def test_the_view_code_alone_cannot_delete_a_table(
 async def test_the_view_code_alone_cannot_reorder_columns(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 重排是动作端点，是 POST 却真的改数据，不该随「读面动作」放行
+    """验证仅持有查看权限不能重排列顺序。Args: app_client, sign。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -80,6 +82,7 @@ async def test_the_view_code_alone_cannot_reorder_columns(
 async def test_reading_columns_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有表管理权限不能读取列定义。Args: app_client, sign。"""
     table = await create_table(app_client)
 
     response = await app_client.get(
@@ -89,15 +92,14 @@ async def test_reading_columns_needs_the_view_code(
     assert response.status_code == HTTP_FORBIDDEN
 
 
-NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
-MOMENT = "2026-08-23T10:00:00.000Z"
+NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"  # 示例点位键
+MOMENT = "2026-08-23T10:00:00.000Z"  # 示例记录时刻
 
 
 async def test_reading_records_needs_only_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 记录写的闸 1 规则用的是 `records*` 前缀，`*` 跨斜杠：读面不单独压回来
-    # 的话，只读用户连一行数据都翻不出来
+    """验证仅持有查看权限即可读取台账记录。Args: app_client, sign。"""
     table = await create_table(app_client)
 
     response = await app_client.get(
@@ -110,8 +112,7 @@ async def test_reading_records_needs_only_the_view_code(
 async def test_the_table_manage_code_alone_cannot_enter_a_row(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 改表结构与改一行数据是两档：合成一个码就等于把「能配表」的人一并
-    # 授权成「能改账」
+    """验证仅持有表管理权限不能录入记录行。Args: app_client, sign。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
 
@@ -127,8 +128,7 @@ async def test_the_table_manage_code_alone_cannot_enter_a_row(
 async def test_the_record_write_code_alone_cannot_correct_a_point_value(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 修正值优先于自动采集值，等同于篡改台账：能录一行数据的人不该顺手
-    # 就能改掉现场采回来的数
+    """验证仅持有记录写权限不能修正点位采集值。Args: app_client, sign。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -147,7 +147,7 @@ async def test_the_record_write_code_alone_cannot_correct_a_point_value(
 async def test_the_override_code_alone_cannot_recompute_the_whole_table(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 重算一次改写大批历史行并吃满数据库，与改一格不是同一类风险
+    """验证仅持有修正权限不能触发全表重算。Args: app_client, sign。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -162,6 +162,7 @@ async def test_the_override_code_alone_cannot_recompute_the_whole_table(
 async def test_the_backfill_code_alone_cannot_delete_a_row(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有回填权限不能删除记录行。Args: app_client, sign。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     created = await create_record(

@@ -1,39 +1,50 @@
-/**
- * @fileoverview 距离基准点：牌的落点怎么解析、能量流的中点落在哪。
- *
- * ⚠ 这一份是运行态判显隐与编辑器「量当前距离」共用的那一处口径。
- * 两处对不上的表现只是「量出来的数填进去不生效」，不报错也没有别的痕迹。
- */
+/** @fileoverview 信息牌落点与能量流中点的距离基准解析契约。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinConfig, TwinFlowLink, TwinPanel } from '@dt/twin-config'
 import { describe, expect, it } from 'vitest'
 
 import { flowMidpointOf, panelPositionOf } from '../src/distanceBasis'
 
-/** 归一化一遍再取，省得在测试里手拼一份与生产不同形的配置。 */
+/**
+ * 归一化原始配置对象并返回完整孪生配置。
+ * @param raw 原始配置数据
+ */
 function configOf(raw: Record<string, unknown>): TwinConfig {
   return normalizeTwinConfig(raw)
 }
 
+/**
+ * 按 ID 查找配置中的信息牌条目。
+ * @param config 场景配置
+ * @param id 信息牌 ID
+ */
 function panelOf(config: TwinConfig, id: string): TwinPanel {
   const found = config.panels.find((item) => item.id === id)
   if (found === undefined) throw new Error(`没有 ${id} 这张牌`)
   return found
 }
 
+/**
+ * 按 ID 查找配置中的能量流条目。
+ * @param config 场景配置
+ * @param id 能量流 ID
+ */
 function flowOf(config: TwinConfig, id: string): TwinFlowLink {
   const found = config.flows.find((item) => item.id === id)
   if (found === undefined) throw new Error(`没有 ${id} 这条流`)
   return found
 }
 
+// 示例锚点列表
 const ANCHORS = [
   { id: 'a1', position: [0, 0, 0] },
   { id: 'a2', position: [10, 0, 0] },
   { id: 'a3', position: [10, 10, 0] },
 ]
 
+/** 验证信息牌空间落点解析逻辑。 */
 describe('信息牌的落点', () => {
+  /** 验证绑定锚点时落点由锚点坐标叠加偏移量组成。 */
   it('挂了锚点就跟着锚点走，再叠自己的偏移', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -45,7 +56,7 @@ describe('信息牌的落点', () => {
     ])
   })
 
-  // 锚点被删了那张牌不该整个消失，用户只会觉得「我的牌哪去了」
+  /** 验证锚点不存在时回退使用信息牌自身坐标。 */
   it('锚点悬空时退回自带坐标，不是给不出落点', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -58,7 +69,9 @@ describe('信息牌的落点', () => {
   })
 })
 
+/** 验证能量流中点坐标解析逻辑。 */
 describe('能量流的落点', () => {
+  /** 验证两点直线能量流的中点位于线段中点。 */
   it('两点一条直线时落在中点上', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -71,8 +84,7 @@ describe('能量流的落点', () => {
     expect(midpoint?.y).toBeCloseTo(0)
   })
 
-  // ⚠ 走的是铺管线那条曲线而不是端点均值：拐弯的管子上两者不是一个点，
-  // 而 `self` 参考系量的必须是管子本身
+  /** 验证多点折线能量流的中点落在拟合曲线上而非端点均值。 */
   it('多点拐弯时落在曲线上，不是端点的平均', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -91,6 +103,7 @@ describe('能量流的落点', () => {
     ).toBeGreaterThan(0.5)
   })
 
+  /** 验证无效途经锚点会被跳过且不影响剩余路径计算。 */
   it('悬空的途经点只跳过那一个，剩下的照样铺得出来', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -100,6 +113,7 @@ describe('能量流的落点', () => {
     expect(flowMidpointOf(flowOf(config, 'f1'), config.anchors)).not.toBeNull()
   })
 
+  /** 验证有效途经点不足两个时返回 null。 */
   it('解析下来不足两点时给 null——那条流本来就画不出线', () => {
     const config = configOf({
       anchors: ANCHORS,
@@ -109,7 +123,7 @@ describe('能量流的落点', () => {
     expect(flowMidpointOf(flowOf(config, 'f1'), config.anchors)).toBeNull()
   })
 
-  // 重合点上 CatmullRom 的切线是零向量，管线会整根变 NaN 顶点后消失
+  /** 验证相邻重合锚点会去重合并，不足两有效点时返回 null。 */
   it('连着的重合点并成一个，不当成两点', () => {
     const config = configOf({
       anchors: [...ANCHORS, { id: 'dup', position: [0, 0, 0] }],

@@ -2,11 +2,20 @@
 import { DomainError } from './graph'
 import { required } from './required'
 import type { GraphDocument, GraphNode, Issue } from './types'
+/**
+ * 计算文本在标准图中的等效字符宽度单位。
+ * @param value 待测量的文本
+ */
 export const units = (value: string): number =>
   [...value].reduce(
     (sum, char) => sum + (required(char.codePointAt(0)) < 128 ? 0.53 : 1),
     0,
   )
+/**
+ * 按行宽容量将名称拆分为多行文本。
+ * @param name 节点名称
+ * @param capacity 单行字符容量
+ */
 export function labelLines(name: string, capacity: number): string[] {
   const lines: string[] = []
   for (const paragraph of name.split('\n')) {
@@ -26,6 +35,11 @@ export function labelLines(name: string, capacity: number): string[] {
   }
   return lines
 }
+/**
+ * 校验图纸节点与文字容量是否满足出图要求并返回告警。
+ * @param document 层级图文档
+ * @param depth 各节点的逻辑层级
+ */
 export function preflight(
   document: GraphDocument,
   depth: Map<string, number>,
@@ -56,6 +70,11 @@ export function preflight(
     throw new DomainError('请修正以下问题后生成图纸', 'DRAWING_INVALID', issues)
   return warnings
 }
+/**
+ * 检查单个计量节点的名称与圆内文字是否超出容量限制。
+ * @param node 计量节点
+ * @param depth 节点所在逻辑层级
+ */
 function textIssues(node: GraphNode, depth: number): Issue[] {
   const issues: Issue[] = []
   if (labelLines(node.name, depth < 3 ? 8 : 7).length > 2)
@@ -71,6 +90,11 @@ function textIssues(node: GraphNode, depth: number): Issue[] {
   return issues
 }
 
+/**
+ * 计算各计量节点的换行文本并在同层内统一名称框尺寸。
+ * @param document 层级图文档
+ * @param depth 各节点的逻辑层级
+ */
 export function metricsFor(
   document: GraphDocument,
   depth: Map<string, number>,

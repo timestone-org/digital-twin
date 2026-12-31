@@ -25,6 +25,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--text-secondary')
 })
 
+/** 验证报告图表随主题文本颜色更新并在卸载后释放观察器与实例。 */
 it('使用当前主题文本颜色且不固定为深色图表', async () => {
   document.documentElement.style.setProperty(
     '--text-secondary',
@@ -35,7 +36,11 @@ it('使用当前主题文本颜色且不固定为深色图表', async () => {
     attachTo: document.body,
   })
   await flushPromises()
-  expect(initialize.mock.calls[0]).toHaveLength(1)
+  expect(initialize).toHaveBeenCalledWith(
+    expect.any(HTMLElement),
+    undefined,
+    expect.objectContaining({ devicePixelRatio: expect.any(Number) }),
+  )
   expect(chart.setOption).toHaveBeenCalledWith(
     expect.objectContaining({
       textStyle: { color: 'rgb(30, 40, 50)' },

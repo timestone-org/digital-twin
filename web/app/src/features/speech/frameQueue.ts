@@ -1,20 +1,19 @@
 /**
- * @fileoverview 服务端说 ready 之前先攒着的 PCM 帧：有字节上限，满了丢最旧。
- * 浏览器开麦比中继连上 FunASR 快是常态，不攒会丢开头的字；攒而不设上限，
- * 中继卡住时内存会一直涨。
+ * @fileoverview 语音会话就绪前的有界音频帧缓冲队列；超出容量上限时丢弃最旧帧并至少保留最新一帧。
  */
 
+/** 有容量上限的音频帧缓冲队列。 */
 export interface FrameQueue {
   push: (frame: ArrayBuffer) => void
-  /** 按序取走全部，队列随之清空。 */
+  /** 按序取出全部帧并清空队列。 */
   drain: () => ArrayBuffer[]
   clear: () => void
   byteLength: () => number
 }
 
 /**
- * 造一个有上限的帧队列。
- * @param maxBytes 最多攒多少字节；超了从最旧的丢起，但至少留最新那一帧
+ * 创建有容量上限的音频帧队列。
+ * @param maxBytes 缓冲容量上限（字节），超出时从最旧帧开始丢弃且至少保留最新一帧
  */
 export function createFrameQueue(maxBytes: number): FrameQueue {
   let frames: ArrayBuffer[] = []

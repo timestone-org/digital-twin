@@ -7,7 +7,7 @@ import pytest
 
 from platform_server.apps.assets.kinds import spec_of
 
-ROOT = Path(__file__).resolve().parents[5]
+ROOT = Path(__file__).resolve().parents[5]  # 仓库根目录
 
 
 @pytest.mark.parametrize(
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[5]
 def test_the_gateway_accepts_the_largest_model_and_form_fields(
     filename: str,
 ) -> None:
+    """验证网关配置允许最大模型文件及表单开销上传。Args: filename。"""
     source = (ROOT / "docker" / "nginx" / filename).read_text(encoding="utf-8")
     location = re.search(
         r"location \^~ /oss/ \{(?P<body>.*?)^\s*\}",

@@ -3,7 +3,7 @@
 知识库和 AI 助手共用 `llmcore.skills` 的 [Agent Skills](https://agentskills.io/specification)
 包格式与工具校验机制。知识库只有一个对话入口，使用固定技能目录，
 模型根据用户问题与技能简介按需加载正文；不采集页面信息或配置 URL 映射。
-边界见 [知识库 ADR-0001](../server/services/knowledge-server/docs/adr/0001-知识库对话使用标准技能且保留检索边界.md)。
+边界见 [知识库 ADR-0001](../server/services/ai-server/knowledge/docs/adr/0001-知识库对话使用标准技能且保留检索边界.md)。
 
 ## 目录与接入
 
@@ -13,7 +13,7 @@ server/domain/llmcore/src/llmcore/
 ├── tools/execution.py      # JSON Schema 校验、元数据工具、可恢复错误
 └── turn/                   # 通用回合循环；模型输入投影与持久化消息分离
 
-server/services/knowledge-server/src/knowledge_server/apps/chat/
+server/services/ai-server/src/knowledge_server/apps/chat/
 ├── skills/
 │   ├── library/
 │   │   ├── knowledge-retrieval/SKILL.md
@@ -64,7 +64,7 @@ KNOWLEDGE_SKILLS_DIRECTORY=/opt/digitaltwin/knowledge-skills
 
 ```yaml
 services:
-  knowledge-server:
+  ai-server:
     volumes:
       - ./knowledge-skills:/opt/digitaltwin/knowledge-skills:ro
 ```

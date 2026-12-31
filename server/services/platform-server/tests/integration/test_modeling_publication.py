@@ -21,9 +21,9 @@ from platform_server.apps.modeling.models import ModelingNodeRun
 
 pytestmark = pytest.mark.requires_postgres
 
-VERSIONS = "/api/v1/platform/modeling-model-versions"
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-OPEN = "/api/v1/platform/open-models"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署接口路径
+OPEN = "/api/v1/platform/open-models"  # 开放模型预测接口路径
 
 
 async def _trained(
@@ -31,6 +31,10 @@ async def _trained(
     session: AsyncSession,
     sessions: MakerSessions,
 ) -> dict[str, Any]:
+    """训练并返回无预处理缩放节点的成功运行。
+
+    Args: client, session, sessions。
+    """
     await _seed_ledger(client, session, "publication_energy")
     graph = linear_graph("publication_energy")
     graph["nodes"] = [
@@ -55,6 +59,7 @@ async def _trained(
 async def _predict(
     client: httpx.AsyncClient, version_id: str
 ) -> httpx.Response:
+    """为指定版本创建部署并发起一次预测请求。Args: client, version_id。"""
     response = await client.post(
         DEPLOYMENTS,
         json={
@@ -75,6 +80,10 @@ async def test_model_only_chain_publishes_and_serves_predictions(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证仅含建模节点的链路可发布并正常预测。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     run = await _trained(app_client, db_session, worker_sessions)
     response = await app_client.post(
         VERSIONS, json={"run_id": run["id"], "name": "能耗"}
@@ -94,6 +103,10 @@ async def test_missing_io_publishes_unservable_version_with_model_identity(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证缺失列记录时仍可发布但标记为不可服务。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     run = await _trained(app_client, db_session, worker_sessions)
     assert (
         await app_client.delete(f"{VERSIONS}/{run['published_version_id']}")
@@ -124,6 +137,10 @@ async def test_run_without_model_returns_domain_error(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证无建模算子的运行发布时返回领域错误。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "no_model_energy")
     graph = linear_graph("no_model_energy")
     graph["nodes"] = [graph["nodes"][0]]

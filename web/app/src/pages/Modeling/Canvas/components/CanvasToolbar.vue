@@ -18,7 +18,12 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="dt-ml-tools" role="toolbar" aria-label="画布工具">
+  <div
+    class="dt-ml-tools"
+    role="toolbar"
+    aria-label="画布工具"
+    data-dt-toast-avoid="bottom"
+  >
     <DtIconButton
       variant="ghost"
       size="sm"
@@ -57,7 +62,7 @@ const emit = defineEmits<{
       size="sm"
       icon="distribute-horizontal"
       label="一键整理"
-      tooltip="按数据流方向整理节点"
+      tooltip="按依赖分列，尽量减少连线交叉，支持撤销"
       :disabled="isReadonly || !hasNodes"
       @click="emit('autoLayout')"
     />

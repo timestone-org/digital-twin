@@ -1,49 +1,46 @@
-"""Redis 归档流：一个数据源一条 Stream，采集侧写、落库侧读完即删。
-
-零业务逻辑——准入与编码归 apps/collect/archive，本模块只搬 JSON 并统一
-收敛 Redis 异常。
-"""
+"""提供采集归档流的写入、发现、读取与清理能力。"""
 
 import json
+import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from uuid import UUID
 
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
+from collector_server.redis_client import resolve_redis_client, run_redis
 from collectwire import TRACEPARENT_KEY
-from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("collect.stream")
+_UNAVAILABLE_MESSAGE = "归档流暂时不可用"  # 归档流不可用错误提示
 
-KEY_PREFIX = "collect:archive"
-# 条目载荷的字段名，与 writer 的解码一一对应
-ROWS_FIELD = "rows"
-# SCAN 一次取多少键。采集自己的键只有数据源那么多，不必调大
-SCAN_CHUNK = 100
-# 防止 SCAN 在异常的键空间里无限转下去
-MAX_SCAN_ROUNDS = 1000
+KEY_PREFIX = "collect:archive"  # 归档流键名前缀
+ACTIVE_STREAMS_KEY = f"{KEY_PREFIX}:active"  # 活跃归档流键集合
+ROWS_FIELD = "rows"  # 归档条目载荷字段名
+SCAN_CHUNK = 100  # 单次扫描归档键的建议数量
+MAX_SCAN_ROUNDS = 1000  # 单次发现最多执行的扫描轮数
+_SURROGATES = re.compile(r"[\ud800-\udfff]")  # 孤立 UTF-16 代理字符正则
+_FAST_INT_BITS = 2000  # 整数快速序列化位宽阈值
+# 流为空时移出活跃集合的脚本
+_PRUNE_IF_EMPTY_SCRIPT = """
+if redis.call('XLEN', KEYS[1]) == 0 then
+    redis.call('SREM', KEYS[2], ARGV[1])
+    return 1
+end
+return 0
+"""
 
 
 def stream_key(source_id: UUID) -> str:
-    """一个数据源的归档流键。
-
-    Args: source_id。
-    """
+    """生成指定数据源对应的归档流键名。Args: source_id。"""
     return f"{KEY_PREFIX}:{source_id}"
 
 
 def source_of(key: str) -> UUID | None:
-    """从流键取回数据源 id；不是本服务的键就给 None。
-
-    ⚠ source_id 只存在于**键名**里，不在每一行里重复：一行历史只有六列，
-    多一列就多一份写放大（COLLECT_DESIGN.md §6）。
-
-    Args: key。
-    """
+    """从归档流键名中解析数据源标识。Args: key。"""
     prefix, separator, tail = key.partition(f"{KEY_PREFIX}:")
     if prefix or not separator:
         return None
@@ -53,67 +50,82 @@ def source_of(key: str) -> UUID | None:
         return None
 
 
+def replace_surrogates(text: str) -> str:
+    """替换文本中的孤立代理字符以确保 UTF-8 兼容。Args: text。"""
+    return _SURROGATES.sub("\ufffd", text)
+
+
+def safe_json_default(value: object) -> str:
+    """将非原生 JSON 对象转为不含孤立代理字符的文本。Args: value。"""
+    return replace_surrogates(str(value))
+
+
+def _sanitize_int(value: int) -> int | None:
+    """保留可安全序列化的整数，超限时返回空值。Args: value。"""
+    if value.bit_length() <= _FAST_INT_BITS:
+        return value
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return None
+    return value
+
+
+def sanitize_json_value(value: object) -> object:
+    """将采集值规范化为严格 JSON 兼容值。Args: value。"""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, int):
+        return _sanitize_int(value)
+    if isinstance(value, str):
+        return replace_surrogates(value)
+    try:
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            default=safe_json_default,
+            allow_nan=False,
+        )
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return cast("object", json.loads(replace_surrogates(encoded)))
+
+
 def envelope_with_traceparent(
     rows: Sequence[Mapping[str, object]],
 ) -> dict[str, str]:
-    """把一批行编成条目的字段表。
-
-    ⚠ 链路必须随信封一起走：落库发生在另一拍、可能在另一个副本上，漏了它
-    链路就在异步处齐断（observability §4.2）。
-
-    Args: rows。
-    """
+    """将一批归档行封装为带链路追踪上下文的条目载荷。Args: rows。"""
+    sanitized = [
+        {
+            replace_surrogates(str(field)): sanitize_json_value(item)
+            for field, item in row.items()
+        }
+        for row in rows
+    ]
+    serialized = json.dumps(
+        sanitized,
+        ensure_ascii=False,
+        default=safe_json_default,
+        allow_nan=False,
+    )
     return {
-        ROWS_FIELD: json.dumps(list(rows), ensure_ascii=False, default=str),
+        ROWS_FIELD: serialized,
         TRACEPARENT_KEY: current_traceparent(),
     }
 
 
 @dataclass(frozen=True)
 class StreamEntry:
-    """一条 Stream 条目：一批行加它的 id。id 是 XDEL 的凭据。"""
+    """表示一条归档流条目及其携带的数据行。"""
 
     entry_id: str
     rows: tuple[Mapping[str, Any], ...]
 
 
 class ArchiveStream(Protocol):
-    """归档流的读写面。真实现打 Redis，测试用进程内假件。"""
-
-    async def append(
-        self,
-        source_id: UUID,
-        rows: Sequence[Mapping[str, object]],
-        *,
-        maxlen: int,
-    ) -> int: ...
-
-    async def keys(self) -> list[str]: ...
-
-    async def read(self, key: str, *, count: int) -> list[StreamEntry]: ...
-
-    async def delete(self, key: str, entry_ids: Sequence[str]) -> int: ...
-
-    async def close(self) -> None: ...
-
-
-class RedisArchiveStream:
-    """Redis Stream 实现。生产端与消费端共用一个连接池。"""
-
-    def __init__(self, *, url: str, timeout_s: float = 1.0) -> None:
-        """按连接串初始化。
-
-        Args: url, timeout_s。
-        """
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
-        )
+    """定义归档流读写与清理协议。"""
 
     async def append(
         self,
@@ -122,97 +134,161 @@ class RedisArchiveStream:
         *,
         maxlen: int,
     ) -> int:
-        """追加一批行，返回追加后的流长度。
+        """向指定数据源归档流追加一批数据行。Args: source_id, rows, maxlen。"""
+        ...
 
-        ⚠ 必须带 traceparent：落库发生在另一拍、可能在另一个副本上，信封里
-        漏了它链路就在异步处齐断（observability §4.2）。
-        ⚠ `MAXLEN ~` 裁掉的是**最旧**的条目：长度顶到上限就等于在丢历史，
-        所以这里把长度回给调用方去告警。
+    async def keys(self) -> list[str]:
+        """列举当前待消费的归档流键名。"""
+        ...
+
+    async def read(self, key: str, *, count: int) -> list[StreamEntry]:
+        """从指定归档流最旧端读取若干条目。Args: key, count。"""
+        ...
+
+    async def delete(self, key: str, entry_ids: Sequence[str]) -> int:
+        """删除指定归档流中已消费完成的条目。Args: key, entry_ids。"""
+        ...
+
+    async def close(self) -> None:
+        """关闭归档流连接资源。"""
+        ...
+
+
+class RedisArchiveStream:
+    """提供归档流的远程队列读写实现。"""
+
+    def __init__(
+        self,
+        *,
+        url: str | None = None,
+        client: Redis | None = None,
+        timeout_s: float = 1.0,
+    ) -> None:
+        """初始化归档流客户端。Args: url, client, timeout_s。"""
+        self._client, self._owns_client = resolve_redis_client(
+            url=url, client=client, timeout_s=timeout_s
+        )
+        self._scan_cursor = 0
+
+    async def append(
+        self,
+        source_id: UUID,
+        rows: Sequence[Mapping[str, object]],
+        *,
+        maxlen: int,
+    ) -> int:
+        """追加一批归档数据行并登记活跃流，返回当前流长度。
 
         Args: source_id, rows, maxlen。
         """
         payload = envelope_with_traceparent(rows)
         key = stream_key(source_id)
         pipeline = self._client.pipeline()
-        # cast 的理由 —— redis-py 的 fields 形参用了自己的编码类型变量
         pipeline.xadd(
             key, cast("Any", payload), maxlen=maxlen, approximate=True
         )
+        pipeline.sadd(ACTIVE_STREAMS_KEY, key)
         pipeline.xlen(key)
-        outcome = cast("Sequence[Any]", await self._run(pipeline.execute()))
+        outcome = cast(
+            "Sequence[Any]",
+            await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE),
+        )
         return int(outcome[-1])
 
     async def keys(self) -> list[str]:
-        """扫出此刻存在的全部归档流键。
-
-        ⚠ 用扫描而不是照计划列举：数据源从计划里删掉之后，它留在流里的行
-        仍然必须落库——按计划列举会让那些行永远排不出去。
-        """
-        found: list[str] = []
-        cursor = 0
+        """返回当前待检查的活跃及续扫归档流键列表。"""
+        found: dict[str, None] = dict.fromkeys(await self._active_keys())
+        cursor = self._scan_cursor
         for _ in range(MAX_SCAN_ROUNDS):
             cursor, batch = await self._scan(cursor)
-            found.extend(batch)
+            self._scan_cursor = cursor
+            for key in batch:
+                if key != ACTIVE_STREAMS_KEY:
+                    found[key] = None
             if cursor == 0:
                 break
-        return found
+        return list(found)
 
     async def read(self, key: str, *, count: int) -> list[StreamEntry]:
-        """从最旧的一端取若干条目，不消费也不加锁。
+        """从归档流最旧端读取条目并在流为空时清理活跃标记。
 
         Args: key, count。
         """
-        raw = await self._run(
+        raw = await run_redis(
             self._client.xrange(
                 key, count=count
-            )  # pyright: ignore[reportUnknownMemberType]
+            ),  # pyright: ignore[reportUnknownMemberType]
+            _UNAVAILABLE_MESSAGE,
         )
         entries = cast("Sequence[Any]", raw)
+        if not entries:
+            await self._prune_if_empty(key)
+            return []
         return [entry for item in entries if (entry := decode_entry(item))]
 
     async def delete(self, key: str, entry_ids: Sequence[str]) -> int:
-        """删掉已经落库的条目。
-
-        ⚠ 只允许在**写库成功之后**调用：反过来会在库写失败时丢数据
-        （COLLECT_DESIGN.md §4.3 ⑦）。
+        """删除已落库的归档条目并在流排空时移出活跃集合。
 
         Args: key, entry_ids。
         """
         if not entry_ids:
             return 0
-        deleted = await self._run(self._client.xdel(key, *entry_ids))
-        return int(cast("int", deleted))
+        pipeline = self._client.pipeline()
+        pipeline.xdel(key, *entry_ids)
+        # pyright: ignore 的理由 —— redis-py 的 eval 形参标成 Unknown
+        pipeline.eval(  # pyright: ignore[reportUnknownMemberType]
+            _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
+        )
+        outcome = cast(
+            "Sequence[Any]",
+            await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE),
+        )
+        return int(outcome[0])
 
     async def close(self) -> None:
-        """关闭连接池。"""
-        await self._client.aclose()
+        """在独占客户端连接时关闭归档流连接资源。"""
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def _active_keys(self) -> list[str]:
+        """读取活跃归档流集合中的有效键名列表。"""
+        raw = await run_redis(
+            self._client.smembers(  # pyright: ignore[reportUnknownMemberType]
+                ACTIVE_STREAMS_KEY
+            ),
+            _UNAVAILABLE_MESSAGE,
+        )
+        members = cast("Sequence[Any] | set[Any]", raw)
+        return sorted(
+            text
+            for item in members
+            if (text := str(item)) != ACTIVE_STREAMS_KEY
+        )
+
+    async def _prune_if_empty(self, key: str) -> None:
+        """在归档流为空时原子移除其活跃集合登记。Args: key。"""
+        await run_redis(
+            # pyright: ignore 的理由 —— redis-py 的 eval 形参标成 Unknown
+            self._client.eval(  # pyright: ignore[reportUnknownMemberType]
+                _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
+            ),
+            _UNAVAILABLE_MESSAGE,
+        )
 
     async def _scan(self, cursor: int) -> tuple[int, list[str]]:
-        raw = await self._run(
+        """执行单轮归档流键扫描并返回新游标与键列表。Args: cursor。"""
+        raw = await run_redis(
             self._client.scan(  # pyright: ignore[reportUnknownMemberType]
                 cursor=cursor, match=f"{KEY_PREFIX}:*", count=SCAN_CHUNK
-            )
+            ),
+            _UNAVAILABLE_MESSAGE,
         )
         cursor_and_keys = cast("tuple[int, Sequence[Any]]", raw)
         return int(cursor_and_keys[0]), [str(key) for key in cursor_and_keys[1]]
 
-    @staticmethod
-    async def _run(awaitable: Any) -> Any:
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "归档流暂时不可用", context={"dependency": "redis"}
-            ) from error
-
 
 def decode_entry(item: object) -> StreamEntry | None:
-    """把 XRANGE 的一项解成条目，损坏的载荷保留条目 id 供落库端删除。
-
-    ⚠ 丢掉 id 会让 XRANGE 一直读到同一批坏条目，堵住后面的历史。
-
-    Args: item。
-    """
+    """将原始流条目解码为结构化归档条目。Args: item。"""
     if not isinstance(item, list | tuple):
         return None
     pair = cast("Sequence[object]", item)
@@ -232,10 +308,7 @@ def decode_entry(item: object) -> StreamEntry | None:
 
 
 def _rows(body: str) -> tuple[Mapping[str, Any], ...]:
-    """解出条目里的行；解不出就是空批。
-
-    Args: body。
-    """
+    """解析条目载荷中的数据行列表。Args: body。"""
     try:
         decoded: object = json.loads(body)
     except (ValueError, RecursionError):
@@ -246,7 +319,6 @@ def _rows(body: str) -> tuple[Mapping[str, Any], ...]:
     if not isinstance(decoded, list):
         return ()
     rows = cast("Sequence[object]", decoded)
-    # JSON 的边界：未知类型在这里收敛成有类型的行，不许流进落库层
     return tuple(
         cast("Mapping[str, Any]", row) for row in rows if isinstance(row, dict)
     )

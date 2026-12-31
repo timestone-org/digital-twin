@@ -1,7 +1,4 @@
-"""绑定校验：槽键属于该模块、数组索引连续、来源闭合、点位真实存在。
-
-⚠ 来源种类是闭合集合——放开成任意字符串的话 `opuca` 会照常入库、永不产数据。
-"""
+"""验证大屏绑定的槽键、数组索引、来源与引用点位校验契约。"""
 
 import uuid
 from typing import Any
@@ -23,11 +20,11 @@ from platform_server.apps.dashboard.services.module_catalog import (
 )
 from platform_server.apps.dashboard.source_kinds import SOURCE_KINDS
 
-SIZE = ModuleDefaultSizeOut(width=100, height=100)
+SIZE = ModuleDefaultSizeOut(width=100, height=100)  # 测试模块默认尺寸
 
 
 def _list_style_module() -> ModuleTypeOut:
-    """一标量槽 + 一个**列表式**数组槽：行由用户增删，索引必须连续。"""
+    """构造含标量槽与列表式数组槽的测试模块。"""
     return ModuleTypeOut(
         type="probe-view",
         display_name="试验件",
@@ -54,7 +51,7 @@ def _list_style_module() -> ModuleTypeOut:
 
 
 def _entity_pinned_module() -> ModuleTypeOut:
-    """行钉在实体上的那一类：行数由配置里的实体数决定，索引不必连续。"""
+    """构造含实体钉死数组槽的测试模块。"""
     return ModuleTypeOut(
         type="probe-scene",
         display_name="带实体的试验件",
@@ -78,11 +75,7 @@ def _entity_pinned_module() -> ModuleTypeOut:
 
 
 def _fixture_catalog() -> ModuleCatalog:
-    """两种数组槽各一个模块，外加一个不取数的模块。
-
-    ⚠ 刻意不读提交进仓的目录：校验规则与「此刻恰好注册了哪些模块」无关，
-    读真目录会让这批用例随模块增删莫名其妙地红。
-    """
+    """构造覆盖列表槽、实体槽与无槽模块的测试目录。"""
     return ModuleCatalog(
         catalog_version=1,
         modules=(
@@ -98,12 +91,11 @@ def _fixture_catalog() -> ModuleCatalog:
     )
 
 
-CATALOG = _fixture_catalog()
-SOURCE_ID = "0192f0c0-0000-7000-8000-00000000abcd"
-KNOWN_KEY = f"{SOURCE_ID}:outlet_temp"
-KNOWN = frozenset({KNOWN_KEY})
-# 台账列身份 `ds:{台账code}:{列key}`，与点位身份不是同一套形状
-DATASET_KEY = "ds:pv_daily:yield_kwh"
+CATALOG = _fixture_catalog()  # 测试模块目录
+SOURCE_ID = "0192f0c0-0000-7000-8000-00000000abcd"  # 测试数据源 ID
+KNOWN_KEY = f"{SOURCE_ID}:outlet_temp"  # 已知点位标识
+KNOWN = frozenset({KNOWN_KEY})  # 已知点位集合
+DATASET_KEY = "ds:pv_daily:yield_kwh"  # 台账列测试标识
 
 
 def binding(
@@ -113,9 +105,9 @@ def binding(
     source_kind: str = "static",
     payload: dict[str, Any] | None = None,
 ) -> BindingDraft:
-    """造一条绑定的校验形态；`static` 默认已给出值。
+    """构造绑定校验草稿。
 
-    Args: node_id, field_key, source_kind, payload（来源特有的那一件）。
+    Args: node_id, field_key, source_kind, payload。
     """
     given = payload or {}
     return BindingDraft(
@@ -132,7 +124,7 @@ def binding(
 
 
 def codes(issues: list[Any]) -> list[str]:
-    """取问题的错误码。
+    """提取校验问题中的排序后错误码列表。
 
     Args: issues。
     """
@@ -140,6 +132,7 @@ def codes(issues: list[Any]) -> list[str]:
 
 
 def test_a_declared_scalar_slot_passes() -> None:
+    """校验已声明的标量槽绑定通过校验。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "sceneStatus")],
@@ -150,6 +143,7 @@ def test_a_declared_scalar_slot_passes() -> None:
 
 
 def test_a_slot_the_module_never_declared_is_rejected() -> None:
+    """校验未声明的槽键被拒绝。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "title")],
@@ -160,6 +154,7 @@ def test_a_slot_the_module_never_declared_is_rejected() -> None:
 
 
 def test_a_module_without_slots_rejects_every_binding() -> None:
+    """校验无绑定槽的模块拒绝所有绑定。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "sceneStatus")],
@@ -170,6 +165,7 @@ def test_a_module_without_slots_rejects_every_binding() -> None:
 
 
 def test_array_slots_accept_declared_sub_keys() -> None:
+    """校验数组槽接受已声明的子键。"""
     node_id = uuid7()
     issues = check_field_keys(
         [
@@ -184,6 +180,7 @@ def test_array_slots_accept_declared_sub_keys() -> None:
 
 
 def test_an_array_sub_key_outside_the_manifest_is_rejected() -> None:
+    """校验未声明的数组槽子键被拒绝。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "hotspots[0].pressure")],
@@ -194,6 +191,7 @@ def test_an_array_sub_key_outside_the_manifest_is_rejected() -> None:
 
 
 def test_an_array_index_that_skips_zero_is_rejected() -> None:
+    """校验列表数组槽未从零开始时报错。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "hotspots[7].value")],
@@ -204,6 +202,7 @@ def test_an_array_index_that_skips_zero_is_rejected() -> None:
 
 
 def test_a_gap_inside_an_array_run_is_rejected() -> None:
+    """校验列表数组槽存在索引缺口时报错。"""
     node_id = uuid7()
     issues = check_field_keys(
         [
@@ -217,6 +216,7 @@ def test_a_gap_inside_an_array_run_is_rejected() -> None:
 
 
 def test_binding_one_slot_twice_conflicts() -> None:
+    """校验重复绑定同一槽键时报错。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "sceneStatus"), binding(node_id, "sceneStatus")],
@@ -227,6 +227,7 @@ def test_binding_one_slot_twice_conflicts() -> None:
 
 
 def test_a_field_key_that_does_not_parse_is_rejected() -> None:
+    """校验无法解析的槽键被拒绝。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "hotspots.value")],
@@ -237,6 +238,7 @@ def test_a_field_key_that_does_not_parse_is_rejected() -> None:
 
 
 def test_bindings_on_an_unknown_node_are_left_to_the_node_rules() -> None:
+    """校验未知节点的绑定跳过槽键检查。"""
     issues = check_field_keys(
         [binding(uuid7(), "sceneStatus")],
         module_types={},
@@ -246,6 +248,7 @@ def test_bindings_on_an_unknown_node_are_left_to_the_node_rules() -> None:
 
 
 def test_a_misspelled_source_kind_is_rejected() -> None:
+    """校验未注册的数据来源类型被拒绝。"""
     issues = check_sources(
         [binding(uuid7(), "sceneStatus", source_kind="opuca")],
         known_node_keys=KNOWN,
@@ -254,6 +257,7 @@ def test_a_misspelled_source_kind_is_rejected() -> None:
 
 
 def test_a_realtime_binding_without_a_point_is_rejected() -> None:
+    """校验缺少点位标识的实时绑定被拒绝。"""
     issues = check_sources(
         [binding(uuid7(), "sceneStatus", source_kind="opcua")],
         known_node_keys=KNOWN,
@@ -262,6 +266,7 @@ def test_a_realtime_binding_without_a_point_is_rejected() -> None:
 
 
 def test_a_realtime_binding_on_a_known_point_passes() -> None:
+    """校验引用已知点位的实时绑定通过校验。"""
     issues = check_sources(
         [
             binding(
@@ -277,6 +282,7 @@ def test_a_realtime_binding_on_a_known_point_passes() -> None:
 
 
 def test_a_point_outside_the_catalog_is_rejected() -> None:
+    """校验引用不存在点位的实时绑定被拒绝。"""
     issues = check_sources(
         [
             binding(
@@ -292,6 +298,7 @@ def test_a_point_outside_the_catalog_is_rejected() -> None:
 
 
 def test_a_point_identity_without_a_source_uuid_is_rejected() -> None:
+    """校验缺少数据源前缀的点位标识被拒绝。"""
     issues = check_sources(
         [
             binding(
@@ -307,6 +314,7 @@ def test_a_point_identity_without_a_source_uuid_is_rejected() -> None:
 
 
 def test_a_history_binding_reads_its_point_out_of_the_detail() -> None:
+    """校验历史绑定从详情载荷中读取并校验点位标识。"""
     issues = check_sources(
         [
             binding(
@@ -327,6 +335,7 @@ def test_a_history_binding_reads_its_point_out_of_the_detail() -> None:
 
 
 def test_a_history_binding_pointing_nowhere_is_rejected() -> None:
+    """校验引用不存在点位的历史绑定被拒绝。"""
     issues = check_sources(
         [
             binding(
@@ -344,6 +353,7 @@ def test_a_history_binding_pointing_nowhere_is_rejected() -> None:
 
 
 def test_a_dataset_binding_with_a_detail_passes() -> None:
+    """校验包含详情载荷的台账绑定通过校验。"""
     issues = check_sources(
         [
             binding(
@@ -364,8 +374,7 @@ def test_a_dataset_binding_with_a_detail_passes() -> None:
 
 
 def test_a_dataset_binding_without_a_detail_is_rejected() -> None:
-    # 缺取数说明是用户填错，要落成一条 FieldError（400 档）；漏登记这一档来源
-    # 的话这里撞的是 KeyError，整个保存变成 500
+    """校验缺少详情载荷的台账绑定返回字段错误。"""
     issues = check_sources(
         [binding(uuid7(), "sceneStatus", source_kind="dataset")],
         known_node_keys=KNOWN,
@@ -376,8 +385,7 @@ def test_a_dataset_binding_without_a_detail_is_rejected() -> None:
 
 
 def test_a_dataset_column_is_not_looked_up_as_a_point() -> None:
-    # ⚠ 台账列身份不是点位身份：混进来会被 `split_node_key` 判成畸形串，
-    # 报出一条说点位不存在的错，而用户绑的根本不是点位
+    """校验台账绑定不计入点位引用集合。"""
     keys = referenced_node_keys(
         [
             binding(
@@ -397,8 +405,7 @@ def test_a_dataset_column_is_not_looked_up_as_a_point() -> None:
 
 
 def test_every_registered_source_kind_asks_for_its_payload() -> None:
-    # ⚠ 来源集合与「每种来源必须带的那一件」是两张表：`SourceKind` 里加一档而
-    # 载荷表漏登记，表现不是校验放行而是下标 KeyError——保存整个变成 500
+    """校验每种已注册来源类型缺少载荷时均报缺失错误。"""
     for kind in SOURCE_KINDS:
         issues = check_sources(
             [
@@ -415,6 +422,7 @@ def test_every_registered_source_kind_asks_for_its_payload() -> None:
 
 
 def test_a_derived_binding_needs_a_registered_operator() -> None:
+    """校验计算绑定使用未注册算子时被拒绝。"""
     issues = check_sources(
         [
             binding(
@@ -430,6 +438,7 @@ def test_a_derived_binding_needs_a_registered_operator() -> None:
 
 
 def test_a_derived_binding_needs_an_inputs_array() -> None:
+    """校验计算绑定输入非数组时被拒绝。"""
     issues = check_sources(
         [
             binding(
@@ -445,6 +454,7 @@ def test_a_derived_binding_needs_an_inputs_array() -> None:
 
 
 def test_a_well_formed_derived_binding_passes() -> None:
+    """校验格式合法的计算绑定通过校验。"""
     issues = check_sources(
         [
             binding(
@@ -460,6 +470,7 @@ def test_a_well_formed_derived_binding_passes() -> None:
 
 
 def test_only_point_backed_sources_are_looked_up() -> None:
+    """校验仅提取依赖点位的绑定标识。"""
     node_id = uuid7()
     keys = referenced_node_keys(
         [
@@ -476,9 +487,7 @@ def test_only_point_backed_sources_are_looked_up() -> None:
 
 
 def test_an_entity_pinned_slot_may_skip_rows() -> None:
-    # ⚠ 行钉在实体上时，「只绑第 4 个锚点」是正常配法：行数由配置里的实体数
-    # 决定，空出来的那几行只表示那些实体没接数据源。套连续性会让这条存不下去，
-    # 而错误文案说的是索引不连续，与用户做的事对不上号
+    """校验实体钉死数组槽允许跳过起始索引。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "anchorValues[3].value")],
@@ -489,6 +498,7 @@ def test_an_entity_pinned_slot_may_skip_rows() -> None:
 
 
 def test_an_entity_pinned_slot_may_leave_a_hole_in_the_middle() -> None:
+    """校验实体钉死数组槽允许中间留空索引。"""
     node_id = uuid7()
     issues = check_field_keys(
         [
@@ -502,7 +512,7 @@ def test_an_entity_pinned_slot_may_leave_a_hole_in_the_middle() -> None:
 
 
 def test_an_entity_pinned_slot_still_rejects_a_duplicate_row() -> None:
-    # 免掉的只有连续性这一条，撞键照拦
+    """校验实体钉死数组槽仍拒绝重复键。"""
     node_id = uuid7()
     issues = check_field_keys(
         [
@@ -516,8 +526,7 @@ def test_an_entity_pinned_slot_still_rejects_a_duplicate_row() -> None:
 
 
 def test_an_unknown_module_type_keeps_the_contiguity_check() -> None:
-    # ⚠ 认不出模块就按列表式处理：宁可多拦一条，也不要因为清单读不出来
-    # 就把这道闸整个放掉
+    """校验未知模块类型保留数组索引连续性检查。"""
     node_id = uuid7()
     issues = check_field_keys(
         [binding(node_id, "anchorValues[3].value")],

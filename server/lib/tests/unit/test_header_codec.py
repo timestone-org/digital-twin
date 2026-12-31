@@ -1,6 +1,4 @@
-"""锁住签名头编解码的三条契约：空集非空编码、任意 Unicode 可进 latin-1 头、
-非法输入一律 fail-closed。这三条错了都是静默的安全洞。
-"""
+"""验证签名头编解码契约：空集编码、Unicode 安全编码及非法输入拒绝。"""
 
 from dataclasses import replace
 
@@ -10,15 +8,18 @@ from lib.auth import header_codec as codec
 
 
 def test_empty_permission_set_encodes_to_non_empty_string() -> None:
+    """验证空权限集合会被编码为非空字符串。"""
     assert codec.encode_permissions([]) == "W10"
 
 
 def test_permission_roundtrip_is_order_independent() -> None:
+    """验证权限编码解码往返与输入顺序无关并自动去重。"""
     encoded = codec.encode_permissions(["b:x", "a:y", "b:x"])
     assert codec.decode_permissions(encoded) == frozenset({"a:y", "b:x"})
 
 
 def test_encoded_permissions_use_only_url_safe_alphabet() -> None:
+    """验证编码后的权限串仅包含 URL 安全字符。"""
     encoded = codec.encode_permissions(["中文:码", "a/b+c=d"])
     assert set(encoded) <= set(
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "abcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -33,14 +34,17 @@ def test_encoded_permissions_use_only_url_safe_alphabet() -> None:
 def test_malformed_permission_header_yields_empty_set(
     raw: str | None,
 ) -> None:
+    """验证非法权限头输入会被解码为空权限集合。Args: raw。"""
     assert codec.decode_permissions(raw) == frozenset()
 
 
 def test_ascii_identity_encoding_is_identity() -> None:
+    """验证纯 ASCII 身份字段编码后保持不变。"""
     assert codec.encode_identity("admin") == "admin"
 
 
 def test_non_ascii_identity_survives_latin1_header_encoding() -> None:
+    """验证非 ASCII 身份字段可安全通过 latin-1 头编码并无损还原。"""
     encoded = codec.encode_identity("张三")
     assert encoded == "%E5%BC%A0%E4%B8%89"
     encoded.encode("latin-1")
@@ -48,6 +52,7 @@ def test_non_ascii_identity_survives_latin1_header_encoding() -> None:
 
 
 def context(**overrides: str | int) -> codec.SignedContext:
+    """构造测试用签名上下文并允许覆盖字段。Args: overrides。"""
     fields: dict[str, str | int] = {
         "user_id": "u1",
         "role": "admin",
@@ -59,6 +64,7 @@ def context(**overrides: str | int) -> codec.SignedContext:
 
 
 def test_signature_verifies_only_with_matching_fields() -> None:
+    """验证签名仅在字段完全一致时通过校验。"""
     signed = context(permissions_b64=codec.encode_permissions(["a"]))
     signature = codec.sign_context("secret", signed)
     assert codec.verify_context("secret", signed, signature=signature, now=1000)
@@ -71,6 +77,7 @@ def test_signature_verifies_only_with_matching_fields() -> None:
 
 
 def test_expired_signature_is_rejected() -> None:
+    """验证已过期的上下文签名会被拒绝。"""
     signed = context()
     signature = codec.sign_context("secret", signed)
     assert not codec.verify_context(
@@ -79,12 +86,14 @@ def test_expired_signature_is_rejected() -> None:
 
 
 def test_missing_secret_or_signature_fails_closed() -> None:
+    """验证缺少密钥或签名时校验直接失败。"""
     signed = context()
     assert not codec.verify_context("", signed, signature="x", now=1)
     assert not codec.verify_context("s", signed, signature="", now=1)
 
 
 def test_named_signature_binds_all_legitimate_account_claims() -> None:
+    """验证带用户名签名绑定全部账号声明且区别于无名签名。"""
     account = codec.SignedContext(
         user_id="00000000-0000-7000-8000-000000000001",
         role=codec.encode_identity("读者"),
@@ -125,6 +134,7 @@ def test_named_signature_binds_all_legitimate_account_claims() -> None:
 def test_named_claim_verification_accepts_only_its_matching_serialization() -> (
     None
 ):
+    """验证带用户名签名校验仅接受完全匹配的密钥、用户名与签名。"""
     account = context()
     first = codec.encode_identity("第一名")
     second = codec.encode_identity("第二名")

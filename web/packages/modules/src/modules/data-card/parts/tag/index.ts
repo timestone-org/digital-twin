@@ -1,7 +1,5 @@
 /**
- * @fileoverview 短标签部件：一段逐件配的静态短文字，如「1#」「A 区」。
- * ⚠ 它**不读槽**：标签是配置不是数据。要跟着点位变的文字用状态徽标部件接 `state` 槽，
- * 别在这里塞第二条取数路。
+ * @fileoverview 短标签部件清单，用于在数据卡片中展示固定静态文本。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -9,7 +7,7 @@ export default defineCardPart({
   kind: 'tag',
   label: '短标签',
   icon: 'paperclip',
-  hint: '一段固定的短文字，如编号或分区。不接数据源；留空则整件不画。',
+  hint: '显示编号或分区名称等固定文本，无需绑定数据。留空时不显示。',
   slots: [],
   fields: [
     {

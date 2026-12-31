@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview twin-view 的渲染壳：把配置归一成 TwinConfig、把数组绑定按文档序
- * 缝回场景，再交给 3D 宿主。
- * ⚠ three 只能异步进：静态 import 会把整个 three 焊进任何引用本模块的入口静态图，
- * 不开孪生的大屏也要为它付首屏包体（DASHBOARD_DESIGN §5.4）。
- */
+/** @fileoverview 3D 数字孪生模块渲染组件，组装场景配置、实时数据绑定、状态提示与交互事件。 */
 import type {
   InteractionEvent,
   ModuleMeta,
@@ -16,11 +11,14 @@ import {
   TWIN_ARROW_BINDING_KEY,
   TWIN_CONFIG_KEY,
   TWIN_FLOW_BINDING_KEY,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_NAVIGATION_MODES,
   TWIN_PANEL_BINDING_KEY,
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
   TWIN_PART_FIELD_BINDING_KEY,
+  animationRowFieldKey,
+  modelEffectRowFieldKey,
   partEffectRowFieldKey,
   twinBindingRows,
   normalizeTwinConfig,
@@ -28,7 +26,7 @@ import {
 } from '@dt/twin-config'
 import type { TwinBindingRow } from '@dt/twin-config'
 import { DtHelpTip, DtNotice } from '@dt/ui'
-import { computed, defineAsyncComponent, type CSSProperties } from 'vue'
+import { computed, h, defineAsyncComponent, type CSSProperties } from 'vue'
 
 import {
   readBoolean,
@@ -46,15 +44,14 @@ const props = defineProps<{
 const emit = defineEmits<{ interaction: [InteractionEvent] }>()
 
 /**
- * 点中部件时上抛联动事件，`value` 是**部件 id**。
- * ⚠ 不上抛部件名：名字随时可改，而联动规则里存的那份不会跟着改，
- * 改完名字规则就静默失配——只表现为「点了没反应」。
- * ⚠ 远近两档各自的动作（切视角 / 弹详情）在 3D 宿主里就地做完了，这里只管联动。
+ * 处理部件点击并上抛联动事件。
+ * @param part 被点击部件信息
  */
 function onPartClick(part: { partId: string }): void {
   emit('interaction', { event: 'click', value: part.partId })
 }
 
+// 标题可定位的四角枚举
 const CORNERS = [
   'top-left',
   'top-right',
@@ -62,7 +59,7 @@ const CORNERS = [
   'bottom-right',
 ] as const
 
-// 四角的偏移量与 3D 画布的边距同一套：12px 压上下、16px 压左右
+// 标题四角定位偏移量
 const CORNER_OFFSETS: Record<(typeof CORNERS)[number], CSSProperties> = {
   'top-left': { top: '12px', left: '16px' },
   'top-right': { top: '12px', right: '16px' },
@@ -70,39 +67,67 @@ const CORNER_OFFSETS: Record<(typeof CORNERS)[number], CSSProperties> = {
   'bottom-right': { bottom: '12px', right: '16px' },
 }
 
-/** 上沿有控件条时标题让到它下方：条高约 32px，加上沿 12px 与 8px 间隔。 */
-const TITLE_BELOW_BAR = '52px'
+const TITLE_LINE_HEIGHT = 1.25 // 标题行高倍数
+const TITLE_INSET_AND_GAP = 20 // 标题边距与控件间距之和
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 输入数值
+ * @param low 最小值
+ * @param high 最大值
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-const TwinScene = defineAsyncComponent(async () => {
-  const core = await import('@dt/three-core')
-  return core.TwinScene
+const TwinScene = defineAsyncComponent({
+  delay: 0,
+  loadingComponent: () =>
+    h('div', { role: 'status', class: 'dt-scene-progress' }, '正在准备场景…'),
+  loader: async () => (await import('@dt/three-core')).TwinScene,
 })
 
-// ⚠ TwinScene 按引用比对这份配置，所以只能是 normalizeTwinConfig 的输出本身：
-// 就地改字段不会重绘，而 computed 只在 config 换了对象时才产出新引用
 const scene = computed(() => normalizeTwinConfig(props.config[TWIN_CONFIG_KEY]))
 const title = computed(() => readText(props.config.title))
-const showSceneTools = computed(() => readBoolean(props.config.showSceneTools))
+const sceneTools = computed(() => {
+  const bottom = readBoolean(props.config.controlsAtBottom)
+  return {
+    enabled: readBoolean(props.config.showSceneTools),
+    bottom,
+    collapsed: readBoolean(props.config.collapseSceneTools),
+    ...(bottom && readBoolean(props.config.centerSceneControls)
+      ? { centered: true }
+      : {}),
+  }
+})
 const showStructureTree = computed(() =>
   readBoolean(props.config.showStructureTree),
+)
+const showEffectControls = computed<boolean>(() =>
+  typeof props.config.showEffectControls === 'boolean'
+    ? props.config.showEffectControls
+    : scene.value.model.effect.showControls,
 )
 const navigationMode = computed(() =>
   readEnum(props.config.navigationMode, TWIN_NAVIGATION_MODES, 'orbit'),
 )
 
-/** 状态效果只消费有效值，断线时保留未带采样时刻的明确常量槽。 */
-function effectRows(raw: unknown): unknown {
+/**
+ * 过滤不可用、过期或断线受影响的实时绑定行。
+ * @param raw 原始绑定数组
+ * @param rowKey 生成行字段键的函数
+ */
+function liveFilteredRows(
+  raw: unknown,
+  rowKey: (index: number) => string,
+): unknown {
   if (!Array.isArray(raw)) return undefined
   const source: unknown[] = raw
   const disconnected =
     props.meta?.connectionState !== undefined &&
     props.meta.connectionState !== 'open'
   return source.map((row, index) => {
-    const slot = props.meta?.slots?.[partEffectRowFieldKey(index)]
+    const slot = props.meta?.slots?.[rowKey(index)]
     if (slot?.isStale === true || (slot !== undefined && slot.state !== 'ok'))
       return undefined
     if (disconnected && dependsOnConnection(slot)) return undefined
@@ -110,7 +135,10 @@ function effectRows(raw: unknown): unknown {
   })
 }
 
-/** 台账采样的时刻不表示其依赖 WebSocket。 */
+/**
+ * 判断槽位读数是否依赖实时连接。
+ * @param slot 槽位元信息
+ */
 function dependsOnConnection(slot: ModuleSlotMeta | undefined): boolean {
   return (
     slot === undefined ||
@@ -118,21 +146,19 @@ function dependsOnConnection(slot: ModuleSlotMeta | undefined): boolean {
   )
 }
 
-/**
- * 本模块消费的八个槽。
- * ⚠ 键在这里显式列一遍、不把整袋直接递下去：清单声明的槽键与渲染侧真正消费的
- * 槽键由契约测试逐一对上，而它只看得见本文件里的 `values[...]` 取法。
- * 少列一个键的表现是「那一路读数永远不来」，两边都不报错。
- */
 const rows = computed(() => ({
-  [TWIN_ANIMATION_BINDING_KEY]:
-    props.meta?.connectionState !== undefined &&
-    props.meta.connectionState !== 'open'
-      ? undefined
-      : props.values[TWIN_ANIMATION_BINDING_KEY],
+  [TWIN_ANIMATION_BINDING_KEY]: liveFilteredRows(
+    props.values[TWIN_ANIMATION_BINDING_KEY],
+    animationRowFieldKey,
+  ),
+  [TWIN_MODEL_EFFECT_BINDING_KEY]: liveFilteredRows(
+    props.values[TWIN_MODEL_EFFECT_BINDING_KEY],
+    modelEffectRowFieldKey,
+  ),
   [TWIN_PART_BINDING_KEY]: props.values[TWIN_PART_BINDING_KEY],
-  [TWIN_PART_EFFECT_BINDING_KEY]: effectRows(
+  [TWIN_PART_EFFECT_BINDING_KEY]: liveFilteredRows(
     props.values[TWIN_PART_EFFECT_BINDING_KEY],
+    partEffectRowFieldKey,
   ),
   [TWIN_ANCHOR_BINDING_KEY]: props.values[TWIN_ANCHOR_BINDING_KEY],
   [TWIN_PANEL_BINDING_KEY]: props.values[TWIN_PANEL_BINDING_KEY],
@@ -141,10 +167,11 @@ const rows = computed(() => ({
   [TWIN_PART_FIELD_BINDING_KEY]: props.values[TWIN_PART_FIELD_BINDING_KEY],
 }))
 
-// ⚠ 缝合只走 `twinSceneValues` 这一处：对齐顺序在编辑视口那边也要用同一份，
-// 各写各的就会「编辑器里核对过的对应关系，到大屏上全接错对象」
-const live = computed(() => twinSceneValues(scene.value, rows.value))
+const live = computed(() =>
+  twinSceneValues(scene.value, rows.value, props.meta),
+)
 
+/** 场景角标汇总状态展示数据。 */
 interface TwinStatusReadout {
   tone: 'error' | 'pending' | 'empty'
   intent: 'danger' | 'warning' | 'neutral'
@@ -152,11 +179,15 @@ interface TwinStatusReadout {
   detail: string
 }
 
+/** 槽位字段键与元信息键值对。 */
 type SlotEntry = [string, ModuleSlotMeta]
 
 const bindingRows = computed(() => twinBindingRows(scene.value))
 
-/** 查找 fieldKey 所属的实体行，含能量流的第二子槽。 */
+/**
+ * 查找绑定字段键所属的实体绑定行。
+ * @param fieldKey 绑定字段键
+ */
 function rowOf(fieldKey: string): TwinBindingRow | undefined {
   return bindingRows.value.find(
     (row) =>
@@ -165,13 +196,20 @@ function rowOf(fieldKey: string): TwinBindingRow | undefined {
   )
 }
 
-/** 把绑定 fieldKey 翻成孪生编辑器中可核对的实体名。 */
+/**
+ * 生成绑定字段键对应的实体显示标签。
+ * @param fieldKey 绑定字段键
+ */
 function slotLabel(fieldKey: string): string {
   const row = rowOf(fieldKey)
   return row === undefined ? fieldKey : `${row.label}（${row.entityId}）`
 }
 
-/** 将局部状态整理为按需展开的定位说明。 */
+/**
+ * 将槽位异常条目整理为可读的详情文本。
+ * @param entries 槽位条目列表
+ * @param fallback 缺少具体原因时的默认提示
+ */
 function slotDetails(entries: readonly SlotEntry[], fallback: string): string {
   return entries
     .map(([fieldKey, slot]) => {
@@ -181,7 +219,10 @@ function slotDetails(entries: readonly SlotEntry[], fallback: string): string {
     .join('；')
 }
 
-/** 优先交代可定位到实体的逐槽状态。 */
+/**
+ * 根据逐槽状态生成优先展示的绑定状态摘要。
+ * @param slots 全部槽位条目列表
+ */
 function bindingReadout(slots: readonly SlotEntry[]): TwinStatusReadout | null {
   const errors = slots.filter((entry) => entry[1].state === 'error')
   if (errors.length > 0) {
@@ -204,14 +245,14 @@ function bindingReadout(slots: readonly SlotEntry[]): TwinStatusReadout | null {
   return null
 }
 
-/** 没有逐槽细节时，仍交代整个模块的非正常状态。 */
+/** 在缺少逐槽详情时生成模块整体状态摘要。 */
 function overallReadout(): TwinStatusReadout | null {
   switch (props.meta?.status) {
     case 'error':
       return {
         tone: 'error',
         intent: 'danger',
-        text: props.meta.errorMessage ?? '孪生数据取不到',
+        text: props.meta.errorMessage ?? '孪生数据读取失败',
         detail: '',
       }
     case 'loading':
@@ -238,35 +279,38 @@ const statusReadout = computed<TwinStatusReadout | null>(() => {
   return bindingReadout(slots) ?? overallReadout()
 })
 
-/** 3D 宿主自己钉在上沿的那两条控件：场景工具条在左、视点条在右。 */
-const hasViewpointBar = computed(
-  () => scene.value.viewpoints.enabled && scene.value.cameras.length > 0,
+const titleCorner = computed(() =>
+  readEnum(props.config.titlePosition, CORNERS, 'top-left'),
 )
-
-const titleStyle = computed<CSSProperties>(() => {
-  const corner = readEnum(props.config.titlePosition, CORNERS, 'top-left')
-  // ⚠ 标题与工具条、视点条同在上沿 12px：不让开就叠在它们上面
-  const blocked =
-    (corner === 'top-left' && showSceneTools.value) ||
-    (corner === 'top-right' && hasViewpointBar.value)
-  return {
-    ...CORNER_OFFSETS[corner],
-    ...(blocked ? { top: TITLE_BELOW_BAR } : {}),
-    fontSize: `${clamp(readNumber(props.config.titleFontSize, 16), 8, 72)}px`,
-  }
-})
+const titleSize = computed(() =>
+  clamp(readNumber(props.config.titleFontSize, 16), 8, 72),
+)
+const titleStyle = computed<CSSProperties>(() => ({
+  ...CORNER_OFFSETS[titleCorner.value],
+  fontSize: `${titleSize.value}px`,
+  lineHeight: TITLE_LINE_HEIGHT,
+}))
+const edgeInset = computed(() =>
+  title.value === ''
+    ? undefined
+    : {
+        [`--twin-${titleCorner.value.startsWith('top-') ? 'top' : 'bottom'}-inset`]: `${TITLE_INSET_AND_GAP + TITLE_LINE_HEIGHT * titleSize.value}px`,
+      },
+)
 </script>
 
 <template>
-  <div class="dt-twin">
+  <div class="dt-twin" :style="edgeInset">
     <TwinScene
       :config="scene"
       :values="live"
-      :show-scene-tools="showSceneTools"
+      :show-scene-tools="sceneTools"
       :show-structure-tree="showStructureTree"
+      :show-effect-controls="showEffectControls"
       :navigation-mode="navigationMode"
       :scene-title="title"
       @part-click="onPartClick"
+      @roam-complete="emit('interaction', { event: 'roamComplete' })"
     />
     <p v-if="title !== ''" class="dt-twin__title" :style="titleStyle">
       {{ title }}
@@ -290,18 +334,22 @@ const titleStyle = computed<CSSProperties>(() => {
 
 <style scoped lang="scss">
 .dt-twin {
+  --twin-dock-control-height: 40px;
+  --twin-dock-padding: 5px;
+
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
 }
 
-// 四角定位与字号由内联样式给，其余观感跟主题走
 .dt-twin__title {
   position: absolute;
   margin: 0;
-  // ⚠ 标题压在 3D 画面上，必须让指针穿过去：不让的话标题那一小块吃掉 pointerdown，
-  // 表现是「在标题上按住转不动模型」，而这跟一行文字看起来毫无关系
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
   color: var(--text-primary);
   font-family: var(--font-display);
@@ -309,16 +357,30 @@ const titleStyle = computed<CSSProperties>(() => {
   text-shadow: var(--fx-glow-title);
 }
 
-// ⚠ 只占右下一角、不拦指针：横贯底边的话会盖住结构树的底几行，还吃掉那一条上的拖拽
 .dt-twin__readout {
   position: absolute;
   right: 16px;
-  bottom: 12px;
+  bottom: var(--twin-bottom-inset, 12px);
   max-width: min(60%, 28rem);
   pointer-events: none;
 }
 
 .dt-twin__readout :deep(.dt-help-tip) {
   pointer-events: auto;
+}
+
+.dt-twin:has(:deep(.twin-scene__navigation--dock)) .dt-twin__readout {
+  bottom: calc(
+    var(--twin-bottom-inset, 12px) + var(--twin-dock-control-height) + 2 *
+      var(--twin-dock-padding) + 10px
+  );
+}
+
+.dt-twin:has(:deep(.twin-effect-ctl:not(.twin-effect-ctl--inline)))
+  .dt-twin__readout {
+  bottom: calc(
+    max(var(--twin-bottom-inset, 12px), var(--twin-public-bottom-inset, 12px)) +
+      44px
+  );
 }
 </style>

@@ -1,4 +1,4 @@
-"""建模的数据访问层。只 flush，不提交——事务边界在 `services`。"""
+"""建模数据访问层统一导出，事务边界由服务层控制。"""
 
 from platform_server.apps.modeling.crud.artifact import (
     ModelArtifactCrud,

@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 from unit.source_fakes import FakeAcSource
 
+from integration.legacy_ac_trainer import (
+    load_training_inputs,
+)
 from integration.test_ac_startup_api import PREFIX, at, make_batch
 from integration.test_ac_startup_window_api import bound_room
 from platform_server.apps.hvac.crud import ac_startup_episode_crud
@@ -18,7 +21,6 @@ from platform_server.apps.hvac.models import AcStartupBatch, AcStartupEpisode
 from platform_server.apps.hvac.rooms import MetricBand, RoomUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.seasons import WinterPeriod
-from platform_server.apps.hvac.services.ac_model_trainer import _load_inputs
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     restore_configuration,
@@ -40,6 +42,10 @@ pytestmark = pytest.mark.requires_postgres
 def _zero_episode(
     batch: AcStartupBatch, started: datetime, serial: str
 ) -> AcStartupEpisode:
+    """构造一条零分钟达标的开机事件实体。
+
+    Args: batch, started, serial。
+    """
     return AcStartupEpisode(
         batch_id=batch.id,
         room_id=batch.room_id,
@@ -56,6 +62,10 @@ def _zero_episode(
 async def _legacy_zero(
     db_session: AsyncSession, *, is_frozen: bool
 ) -> AcStartupEpisode:
+    """写入历史版本零分钟事件并按需保留配置快照。
+
+    Args: db_session, is_frozen。
+    """
     room = await bound_room(db_session, "旧启动评估")
     batch = await make_batch(db_session, room)
     batch.logic_version = 3
@@ -70,6 +80,10 @@ async def _legacy_zero(
 async def test_legacy_zero_without_ranges_is_projected_without_mutation(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证缺少达标范围的历史零分钟事件按未评估展示且不改写原记录。
+
+    Args: app_client, db_session。
+    """
     row = await _legacy_zero(db_session, is_frozen=True)
     prefix = f"{PREFIX}/rooms/{row.room_id}"
     episodes = prefix + "/startup-episodes"
@@ -87,7 +101,7 @@ async def test_legacy_zero_without_ranges_is_projected_without_mutation(
     assert usable.json()["data"]["items"] == []
     batches = await app_client.get(prefix + "/startup-batches")
     assert batches.json()["data"]["coverage"] == []
-    training = await _load_inputs(
+    training = await load_training_inputs(
         db_session, row.room_id, timezone="Asia/Shanghai"
     )
     assert training.samples == []
@@ -100,6 +114,10 @@ async def test_legacy_zero_without_ranges_is_projected_without_mutation(
 async def test_legacy_zero_without_a_reliable_snapshot_is_left_as_it_was(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证缺少配置快照的历史零分钟事件保持原有口径。
+
+    Args: app_client, db_session。
+    """
     row = await _legacy_zero(db_session, is_frozen=False)
     prefix = f"{PREFIX}/rooms/{row.room_id}"
     response = await app_client.get(prefix + "/startup-episodes")
@@ -116,6 +134,10 @@ async def test_legacy_zero_without_a_reliable_snapshot_is_left_as_it_was(
 async def test_legacy_projection_uses_the_frozen_local_season(
     app_client: httpx.AsyncClient, db_session: AsyncSession, logic_version: int
 ) -> None:
+    """验证历史事件投影依据冻结配置与本地时区季节判定。
+
+    Args: app_client, db_session, logic_version。
+    """
     room = await bound_room(db_session, "本地季节")
     batch = await make_batch(db_session, room)
     assert batch.configuration_snapshot is not None
@@ -162,6 +184,10 @@ async def test_legacy_projection_uses_the_frozen_local_season(
 async def test_default_rebuild_persists_an_unassessed_cold_start(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
+    """验证默认重算会将无达标范围的冷启动记录为未评估。
+
+    Args: db_session, worker_sessions。
+    """
     room = await bound_room(db_session, "默认未评估")
     zone = ZoneInfo("Asia/Shanghai")
     ems = FakeAcSource(
@@ -197,5 +223,7 @@ async def test_default_rebuild_persists_an_unassessed_cold_start(
     assert row.complied_at is None
     assert row.duration_minutes is None
     assert await ac_startup_episode_crud.coverage(db_session, batch_id) == []
-    trained = await _load_inputs(db_session, room, timezone=reader.timezone)
+    trained = await load_training_inputs(
+        db_session, room, timezone=reader.timezone
+    )
     assert not trained.samples

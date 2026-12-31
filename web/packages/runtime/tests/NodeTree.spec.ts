@@ -1,8 +1,4 @@
-/**
- * @fileoverview 守节点树的渲染：节点按设计像素恒等定位、**不可见节点根本不挂载**、
- * 容器的子层渲染进容器组件的默认插槽且坐标系正好是内容区（内缩绝不加第二次）、
- * 非容器节点不接子节点、入场延迟按视觉序错峰且子层拿父格接力，以及递归到深度上限就停。
- */
+/** @fileoverview 验证节点树定位、不可见节点剔除、入场错峰接力、容器子层坐标系及递归深度上限。 */
 import type { DashboardNodePayload } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -18,12 +14,10 @@ import {
   fakeNode,
 } from '../src/testing/fixtures'
 
-/** 会渲染默认插槽的模块壳：子节点进不进得来，看它插槽里有没有东西。 */
+/** 支持标题条开关与默认插槽的容器测试清单。 */
 const shell = fakeManifest({
   type: 'shell',
   isContainer: true,
-  // ⚠ 标题条那 28px 只在**清单声明了这个开关**时才留：页头页脚一类壳里没有条的
-  //   容器，配置里遗留的 showTitle 不该把子节点整体顶下去
   configSchema: [
     { key: 'showTitle', label: '显示标题条', type: 'boolean', default: false },
   ],
@@ -50,19 +44,30 @@ const leaf = fakeManifest({ type: 'leaf' })
 
 const catalog = fakeCatalog([shell, barless, slotLeaf, leaf])
 
-const STAGE: DesignSize = { width: 1920, height: 1080 }
+const STAGE: DesignSize = { width: 1920, height: 1080 } // 默认测试画布尺寸
 
+/**
+ * 将节点载荷列表构建为根节点树。
+ * @param nodes 节点载荷列表
+ */
 function toRoots(
   nodes: readonly DashboardNodePayload[],
 ): readonly RuntimeNode[] {
   return buildNodeTree(nodes, catalog).roots
 }
 
+/**
+ * 挂载测试用节点树组件。
+ * @param nodes 根节点列表
+ * @param design 画布设计尺寸
+ */
 function mountTree(nodes: readonly RuntimeNode[], design: DesignSize = STAGE) {
   return mount(NodeTree, { props: { nodes, design, getManifest: catalog } })
 }
 
+/** 验证单层节点定位与可见性渲染规则。 */
 describe('一层的定位', () => {
+  /** 验证层容器尺寸与画布设计尺寸一致。 */
   it('本层坐标系尺寸就是这一层的画布大小', () => {
     const wrapper = mountTree(
       toRoots([fakeNode({ id: 'a', moduleType: 'leaf' })]),
@@ -73,6 +78,7 @@ describe('一层的定位', () => {
     )
   })
 
+  /** 验证节点样式保留亚像素坐标与层级信息。 */
   it('节点按设计像素恒等定位，亚像素照原样落进 style', () => {
     const wrapper = mountTree(
       toRoots([
@@ -95,10 +101,10 @@ describe('一层的定位', () => {
     expect(style).toContain('z-index: 3')
   })
 
+  /** 验证入场错峰延迟按视觉顺序而非渲染顺序递增。 */
   it('入场延迟按视觉序错峰：版面靠上的格子先出现，与渲染序无关', () => {
     const wrapper = mountTree(
       toRoots([
-        // zIndex 让 lower 先渲染，但版面上 upper 在上——观众按版面看
         fakeNode({ id: 'lower', moduleType: 'leaf', y: 400, zIndex: 1 }),
         fakeNode({ id: 'upper', moduleType: 'leaf', y: 0, zIndex: 9 }),
       ]),
@@ -111,6 +117,7 @@ describe('一层的定位', () => {
     expect(styles[1]).toContain('--dt-node-enter-delay: 0ms')
   })
 
+  /** 验证容器子节点入场延迟在父节点基础上接力递增。 */
   it('容器子层的入场延迟拿父格接力，不与顶层从零齐跑', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -129,10 +136,10 @@ describe('一层的定位', () => {
     await flushPromises()
     const kidStyle = wrapper.get('.shell .dt-node').attributes('style') ?? ''
 
-    // 父格 box 排第二拍（45ms），子层起拍 = 父格延迟 + 一拍
     expect(kidStyle).toContain('--dt-node-enter-delay: 90ms')
   })
 
+  /** 验证不可见节点不会被挂载渲染。 */
   it('不可见的节点根本不挂载，它的模块一次都没跑起来', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -147,6 +154,7 @@ describe('一层的定位', () => {
   })
 })
 
+/** 验证容器子层挂载、坐标系计算与深度上限。 */
 describe('容器的子层', () => {
   const container = fakeNode({
     id: 'root',
@@ -156,6 +164,7 @@ describe('容器的子层', () => {
     configJson: { showTitle: true, __container: { pad: 10 } },
   })
 
+  /** 验证子层渲染于容器默认插槽并使用内容区尺寸。 */
   it('子层渲染进容器组件的默认插槽，坐标系正好是内容区', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -178,7 +187,7 @@ describe('容器的子层', () => {
     expect(childLayer.attributes('style')).toContain('height: 252px')
   })
 
-  // 页头页脚删掉标题条之后，存量大屏的 config_json 里还留着这个 true
+  /** 验证未声明标题条开关的容器忽略遗留标题配置。 */
   it('壳里没有标题条开关时，遗留的 showTitle 不给子层留那 28px', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -207,6 +216,7 @@ describe('容器的子层', () => {
     ).toContain('height: 280px')
   })
 
+  /** 验证子节点坐标相对内容区原点不再重复叠加内缩。 */
   it('子节点坐标相对内容区原点，内缩不许再加一次', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -230,6 +240,7 @@ describe('容器的子层', () => {
     expect(style).toContain('width: 380px')
   })
 
+  /** 验证未声明容器能力的模块不接收子节点渲染。 */
   it('清单没声明是容器的模块拿不到子节点，哪怕它的组件画了插槽', async () => {
     const wrapper = mountTree(
       toRoots([
@@ -242,6 +253,7 @@ describe('容器的子层', () => {
     expect(wrapper.find('.shell .dt-node-layer').exists()).toBe(false)
   })
 
+  /** 验证嵌套层数达到上限后停止继续递归渲染。 */
   it('递归到深度上限就停，异常深的树不会一路挂到底', async () => {
     const chain = Array.from({ length: 30 }, (_, index) =>
       fakeNode({

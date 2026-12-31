@@ -1,4 +1,5 @@
 /** @fileoverview 工作流定时训练与训练后发布契约。 */
+/** 工作流定时训练计划。 */
 export interface ModelingSchedule {
   pipeline_id: string
   is_enabled: boolean
@@ -12,6 +13,7 @@ export interface ModelingSchedule {
   updated_at: string | null
 }
 
+/** 更新工作流定时训练计划的请求参数。 */
 export interface ModelingScheduleInput {
   is_enabled: boolean
   interval_minutes: number
@@ -20,5 +22,6 @@ export interface ModelingScheduleInput {
   expected_revision: number
 }
 
+/** 训练完成后的模型发布状态。 */
 export type ModelingPublicationStatus =
   'not_requested' | 'pending' | 'published' | 'failed' | 'skipped'

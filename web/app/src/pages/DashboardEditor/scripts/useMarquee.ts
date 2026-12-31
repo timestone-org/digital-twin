@@ -1,35 +1,33 @@
-/**
- * @fileoverview 空白处拖出的框选：框是设计坐标系里的矩形，松手时把相交的节点交出去。
- * ⚠ window 监听同样由 `AbortController` 持有，`pointercancel` 与卸载都要能收干净——
- * 只在 `pointerup` 里摘会留下一副永远跟着鼠标画框的监听。
- */
+/** @fileoverview 管理画布空白处的矩形框选交互并回调命中节点集合或清空选中。 */
 import { onUnmounted, ref, type Ref } from 'vue'
 
 import type { NodeBox } from '@dt/runtime'
 
-/** 起手多少设计像素之内还算「单击」而不是框选。 */
-const MARQUEE_START_PX = 4
+const MARQUEE_START_PX = 4 // 判定为框选的最小起手位移像素
 
+/** 框选交互配置选项。 */
 export interface MarqueeOptions {
-  /** 指针的设计坐标；算不出来就不起手。 */
+  /** 将指针位置换算为设计坐标，无法换算时返回 null。 */
   pointerDesign: (at: {
     clientX: number
     clientY: number
   }) => { x: number; y: number } | null
-  /** 与框相交的节点 id。 */
+  /** 计算与指定矩形相交的节点 ID 列表。 */
   hitIds: (box: NodeBox) => string[]
   onMarquee: (ids: string[], additive: boolean) => void
-  /** 原地单击空白：清空选中；按住修饰键时不清，免得误触丢掉整批选中。 */
+  /** 单击空白区域时清空选中的回调。 */
   onClear: () => void
 }
 
+/** 画布框选状态与控制接口。 */
 export interface CanvasMarquee {
-  /** 正在拖的框（设计坐标）；没在框选时为 null。 */
+  /** 当前框选矩形，未进行框选时为 null。 */
   box: Ref<NodeBox | null>
   start: (event: PointerEvent) => void
   stop: () => void
 }
 
+/** 单次框选拖拽的起手状态。 */
 interface MarqueeSession {
   x: number
   y: number
@@ -37,6 +35,7 @@ interface MarqueeSession {
   isActive: boolean
 }
 
+/** 框选交互运行时上下文。 */
 interface MarqueeRuntime {
   options: MarqueeOptions
   box: Ref<NodeBox | null>
@@ -44,6 +43,10 @@ interface MarqueeRuntime {
   listeners: AbortController | null
 }
 
+/**
+ * 中止当前框选会话并清理监听与选框状态。
+ * @param runtime 框选运行时上下文
+ */
 function stopMarquee(runtime: MarqueeRuntime): void {
   runtime.listeners?.abort()
   runtime.listeners = null
@@ -51,6 +54,11 @@ function stopMarquee(runtime: MarqueeRuntime): void {
   runtime.box.value = null
 }
 
+/**
+ * 根据指针移动更新当前框选矩形。
+ * @param runtime 框选运行时上下文
+ * @param event 指针移动事件
+ */
 function onMarqueeMove(runtime: MarqueeRuntime, event: PointerEvent): void {
   const current = runtime.session
   const at = runtime.options.pointerDesign(event)
@@ -69,7 +77,11 @@ function onMarqueeMove(runtime: MarqueeRuntime, event: PointerEvent): void {
   }
 }
 
-/** 松手收尾：拖出过框就交出命中集，没拖出来就是一次「点空白」。 */
+/**
+ * 结束框选会话并回调命中节点集合或清空选中。
+ * @param runtime 框选运行时上下文
+ * @param isCancelled 本次交互是否被取消
+ */
 function finishMarquee(runtime: MarqueeRuntime, isCancelled: boolean): void {
   const current = runtime.session
   const rect = runtime.box.value
@@ -86,6 +98,11 @@ function finishMarquee(runtime: MarqueeRuntime, isCancelled: boolean): void {
   stopMarquee(runtime)
 }
 
+/**
+ * 启动一次新的框选会话并开始跟踪指针事件。
+ * @param runtime 框选运行时上下文
+ * @param event 指针按下事件
+ */
 function startMarquee(runtime: MarqueeRuntime, event: PointerEvent): void {
   const at = runtime.options.pointerDesign(event)
   if (at === null) return
@@ -99,6 +116,10 @@ function startMarquee(runtime: MarqueeRuntime, event: PointerEvent): void {
   const controller = new AbortController()
   runtime.listeners = controller
   const { signal } = controller
+  /**
+   * 转发指针移动事件以更新框选矩形。
+   * @param moved 指针移动事件
+   */
   const move = (moved: PointerEvent): void => onMarqueeMove(runtime, moved)
   window.addEventListener('pointermove', move, { signal })
   window.addEventListener('pointerup', () => finishMarquee(runtime, false), {
@@ -109,6 +130,10 @@ function startMarquee(runtime: MarqueeRuntime, event: PointerEvent): void {
   })
 }
 
+/**
+ * 创建画布空白处框选交互控制器并在卸载时自动清理。
+ * @param options 框选交互配置选项
+ */
 export function useMarquee(options: MarqueeOptions): CanvasMarquee {
   const runtime: MarqueeRuntime = {
     options,

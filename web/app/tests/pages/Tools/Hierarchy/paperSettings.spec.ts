@@ -12,6 +12,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.resetAllMocks()
 })
+/** 挂载纸张设置组件并初始化编辑与保存状态。 */
 function setup() {
   const { state, wrapper: host } = harness(() => {
     const editor = useHierarchyDocument()
@@ -30,6 +31,7 @@ function setup() {
   })
   return { ...state, host, wrapper }
 }
+/** 验证输入停顿触发自动保存且保留末尾空格。 */
 it('输入中停顿触发自动保存，也不删掉光标前的空格', async () => {
   const { wrapper, host } = setup()
   const input = wrapper.get('input')
@@ -45,6 +47,7 @@ it('输入中停顿触发自动保存，也不删掉光标前的空格', async (
   wrapper.unmount()
   host.unmount()
 })
+/** 验证清空名称并重填后自动保存正常恢复。 */
 it('清空名称再重填，自动保存照常恢复，不出保存失败', async () => {
   const { wrapper, host, saving } = setup()
   const input = wrapper.get('input')

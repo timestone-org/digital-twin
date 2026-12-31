@@ -1,7 +1,7 @@
 <script setup lang="ts">
-/** @fileoverview 以原规则的行版本更新名称和延迟，保留周期与启停状态。 */
+/** @fileoverview 定时生成规则名称与延迟小时数的编辑弹窗。 */
 import type { ReportSchedule, ReportTemplateSummary } from '@dt/contracts'
-import { DtButton, DtInput, DtModal, DtNotice, DtTag } from '@dt/ui'
+import { DtButton, DtInput, DtModal, DtNotice, DtTag, useToast } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import * as api from '@/api/reports'
@@ -27,6 +27,7 @@ const delay = ref('')
 const error = ref('')
 const fieldErrors = ref(emptyScheduleErrors())
 const isSaving = ref(false)
+const toast = useToast()
 const dirty = useFormDirty([name, delay], () => props.modelValue)
 const templateLabel = computed(
   () =>
@@ -45,9 +46,14 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 响应弹窗关闭请求，保存期间阻止关闭。
+ * @param open 目标开关状态
+ */
 function close(open: boolean): void {
   if (!isSaving.value) emit('update:modelValue', open)
 }
+/** 校验并保存当前定时规则的修改。 */
 async function save(): Promise<void> {
   const row = props.record
   if (!row || isSaving.value) return
@@ -63,6 +69,7 @@ async function save(): Promise<void> {
       is_enabled: row.is_enabled,
       expected_version: row.row_version,
     })
+    toast.success('定时规则已更新')
     emit('update:modelValue', false)
     emit('saved')
   } catch (caught) {
@@ -79,7 +86,7 @@ async function save(): Promise<void> {
     :model-value="modelValue"
     title="编辑定时规则"
     :dirty="dirty.isDirty.value"
-    :close-on-backdrop="!isSaving"
+    :prevent-close="isSaving"
     @update:model-value="close"
   >
     <div class="dt-form-grid">
@@ -115,13 +122,13 @@ async function save(): Promise<void> {
     <template #footer>
       <DtButton
         variant="ghost"
-        size="sm"
+        intent="neutral"
         :disabled="isSaving"
         @click="close(false)"
       >
         取消
       </DtButton>
-      <DtButton size="sm" :loading="isSaving" @click="save">保存规则</DtButton>
+      <DtButton :loading="isSaving" @click="save">保存规则</DtButton>
     </template>
   </DtModal>
 </template>

@@ -1,27 +1,35 @@
-"""realtime-hub 内部端点的瘦客户端：登记 / 列出 / 注销主题、推送。
+"""实时推送中心内部端点客户端，提供主题登记、授权管理与推送能力。"""
 
-主题名与它要求的权限码是**业务口径**，不在这里——本模块只认「一个不透明的
-主题字符串」，与 hub 对主题的态度一致（ADR-0007）。
-⚠ 每一处失败都只记日志并回 False（取清单回 None）：hub 不可达降级为「没有
-实时通道」，绝不降级为「大屏打不开」（DASHBOARD_DESIGN §6）。
-"""
-
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from lib.logging import current_traceparent, get_logger
+from lib.web import SUCCESS_CODE, ApiResponse
 
 _logger = get_logger("platform.realtime")
 
-TOPICS_PATH = "/internal/v1/realtime/topics"
-PUBLISH_PATH = "/internal/v1/realtime/publish"
-GRANTS_PATH = "/internal/v1/realtime/public-grants"
+TOPICS_PATH = "/internal/v1/realtime/topics"  # 主题管理内部接口路径
+PUBLISH_PATH = "/internal/v1/realtime/publish"  # 消息推送内部接口路径
+PUBLISH_BATCH_PATH = "/internal/v1/realtime/publish:batch"  # 批量推送路径
+GRANTS_PATH = "/internal/v1/realtime/public-grants"  # 匿名授权内部接口路径
+
+
+@dataclass(frozen=True)
+class PublishFrame:
+    """表示批量内部推送中的单帧载荷。"""
+
+    topic: str
+    items: list[dict[str, Any]]
+    target_connections: tuple[uuid.UUID, ...] | None = None
 
 
 class FramePublisher(Protocol):
-    """推送面的最小契约。业务侧只认它，不认 httpx。"""
+    """实时帧推送协议。"""
 
     async def publish(
         self,
@@ -29,59 +37,85 @@ class FramePublisher(Protocol):
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
-    ) -> bool: ...
+        target_connections: Sequence[uuid.UUID] | None = None,
+    ) -> bool:
+        """推送一批主题数据，支持可选定向连接投递。
+
+        Args: topic, items, traceparent, target_connections。
+        """
+        ...
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """一次请求批量发送多帧实时数据。Args: frames, traceparent。"""
+        ...
 
 
 class TopicRegistrar(Protocol):
-    """主题登记面的最小契约。对账只需要这三件。"""
+    """主题登记与对账协议。"""
 
     async def declare(
         self, *, topic: str, required_code: str, publisher: str
-    ) -> bool: ...
+    ) -> bool:
+        """登记主题及订阅所需权限码。Args: topic, required_code, publisher。"""
+        ...
 
-    async def topics(self, publisher: str) -> list[str] | None: ...
+    async def topics(self, publisher: str) -> list[str] | None:
+        """列出推送方已登记的主题。Args: publisher。"""
+        ...
 
-    async def revoke(self, topic: str) -> bool: ...
+    async def revoke(self, topic: str) -> bool:
+        """注销指定主题。Args: topic。"""
+        ...
 
 
 class PublicGrantRegistrar(Protocol):
-    """匿名授权面的最小契约。发布态对账只需要这三件。"""
+    """公开票据匿名授权管理协议。"""
 
     async def declare_grant(
         self, *, ticket_hash: str, topic: str, publisher: str
-    ) -> bool: ...
+    ) -> bool:
+        """登记匿名订阅授权。Args: ticket_hash, topic, publisher。"""
+        ...
 
-    async def grants(self, publisher: str) -> list[str] | None: ...
+    async def grants(self, publisher: str) -> list[str] | None:
+        """列出推送方已登记的匿名授权指纹。Args: publisher。"""
+        ...
 
-    async def revoke_grant(self, ticket_hash: str) -> bool: ...
+    async def revoke_grant(self, ticket_hash: str) -> bool:
+        """注销指定票据的匿名授权。Args: ticket_hash。"""
+        ...
 
 
 class RealtimeClient:
-    """打 hub 内部端点的瘦客户端。构造不连网。"""
+    """实时推送中心内部端点客户端。"""
 
     def __init__(
-        self, *, base_url: str, service_key: str, timeout_s: float
+        self,
+        *,
+        base_url: str,
+        service_key: str,
+        timeout_s: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        """按地址与服务级密钥初始化。
+        """初始化实时推送客户端。
 
-        Args: base_url, service_key, timeout_s。
+        Args: base_url, service_key, timeout_s, transport。
         """
         self._base_url = base_url.rstrip("/")
         self._service_key = service_key
         self._timeout_s = timeout_s
-        # 传输层留成可替换的：用例验的是调用形状与失败处置，不是 httpx 本身
-        self._transport: httpx.AsyncBaseTransport | None = None
+        self._transport = transport
         self._http: httpx.AsyncClient | None = None
 
     async def declare(
         self, *, topic: str, required_code: str, publisher: str
     ) -> bool:
-        """登记一个主题并声明订阅它所需的权限码。返回是否登记成功。
-
-        同码重复登记在 hub 那边是幂等的，故对账可以放心重登。
-
-        Args: topic, required_code, publisher。
-        """
+        """登记主题及订阅所需权限码。Args: topic, required_code, publisher。"""
         return await self._post(
             TOPICS_PATH,
             {
@@ -93,15 +127,7 @@ class RealtimeClient:
         )
 
     async def topics(self, publisher: str) -> list[str] | None:
-        """列出本推送方在 hub 上登记的全部主题，取不到回 None。对账用。
-
-        ⚠ 取不到不抛：对账跑在发布循环里，hub 不可达时应当安静跳过这一轮，而
-        不是让整个循环出错。
-        ⚠ None 不能折成空列表：对账会把空清单读成「全部缺失」，hub 卡死时逐条
-        重登记、每条等满超时，一拍就拖过租约 TTL。
-
-        Args: publisher。
-        """
+        """列出推送方已登记的主题清单。Args: publisher。"""
         try:
             client = self._client()
             response = await client.get(
@@ -110,8 +136,8 @@ class RealtimeClient:
                 headers=self._headers(),
             )
             response.raise_for_status()
-            envelope = _TopicsEnvelope.model_validate(response.json())
-            return list(envelope.data.topics)
+            envelope = ApiResponse[_TopicsData].model_validate(response.json())
+            return list(_require_data(envelope).topics)
         except (httpx.HTTPError, ValidationError, ValueError) as error:
             _logger.warning(
                 "topic_list_failed",
@@ -121,13 +147,7 @@ class RealtimeClient:
             return None
 
     async def revoke(self, topic: str) -> bool:
-        """注销一个主题。返回是否注销成功。
-
-        ⚠ 注销是 at-least-once：hub 那边重复注销不报错，失败的那次由下一轮
-        对账补上。返回值必须被用上，否则「注销失败」就是静默的。
-
-        Args: topic。
-        """
+        """注销指定主题。Args: topic。"""
         try:
             client = self._client()
             response = await client.delete(
@@ -147,10 +167,7 @@ class RealtimeClient:
     async def declare_grant(
         self, *, ticket_hash: str, topic: str, publisher: str
     ) -> bool:
-        """登记一枚公开票据对某个主题的匿名订阅授权。返回是否登记成功。
-
-        ⚠ 送的是**指纹**不是令牌：令牌是可直接使用的凭据，本方法的调用方
-        （`public_grants.py`）已经算好指纹，这里不认识原文。
+        """登记公开票据对主题的匿名订阅授权。
 
         Args: ticket_hash, topic, publisher。
         """
@@ -165,12 +182,7 @@ class RealtimeClient:
         )
 
     async def grants(self, publisher: str) -> list[str] | None:
-        """列出本推送方在 hub 上登记的全部匿名授权指纹，取不到回 None。对账用。
-
-        ⚠ 与 `topics` 同口径：None 表示这一轮问不到，不是「一条都没有」。
-
-        Args: publisher。
-        """
+        """列出推送方已登记的匿名授权指纹清单。Args: publisher。"""
         try:
             client = self._client()
             response = await client.get(
@@ -179,8 +191,8 @@ class RealtimeClient:
                 headers=self._headers(),
             )
             response.raise_for_status()
-            envelope = _GrantsEnvelope.model_validate(response.json())
-            return list(envelope.data.ticket_hashes)
+            envelope = ApiResponse[_GrantsData].model_validate(response.json())
+            return list(_require_data(envelope).ticket_hashes)
         except (httpx.HTTPError, ValidationError, ValueError) as error:
             _logger.warning(
                 "grant_list_failed",
@@ -190,12 +202,7 @@ class RealtimeClient:
             return None
 
     async def revoke_grant(self, ticket_hash: str) -> bool:
-        """注销一枚票据的匿名授权。返回是否注销成功。
-
-        ⚠ 失败必须被看见：注销失败等于一条已经撤回的公开链接还能收实时值。
-
-        Args: ticket_hash。
-        """
+        """注销公开票据的匿名订阅授权。Args: ticket_hash。"""
         try:
             client = self._client()
             response = await client.delete(
@@ -217,18 +224,48 @@ class RealtimeClient:
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> bool:
-        """推一批条目。返回是否推送成功。
+        """向指定主题推送一批条目，支持可选定向连接投递。
 
-        ⚠ **seq 归 hub**：本方法不带任何序号，也不读它的回执里的 seq——推送方
-        自己编号就会在副本切换时倒退，而客户端把倒退读成丢帧。
-
-        Args: topic, items, traceparent。
+        Args: topic, items, traceparent, target_connections。
         """
+        payload: dict[str, Any] = {"topic": topic, "items": items}
+        if target_connections:
+            payload["target_connections"] = [
+                str(item) for item in target_connections
+            ]
         return await self._post(
             PUBLISH_PATH,
-            {"topic": topic, "items": items},
+            payload,
             action="publish",
+            traceparent=traceparent,
+        )
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """一次请求批量向实时推送中心发送多帧数据。
+
+        Args: frames, traceparent。
+        """
+        if not frames:
+            return True
+        entries: list[dict[str, Any]] = []
+        for frame in frames:
+            entry: dict[str, Any] = {"topic": frame.topic, "items": frame.items}
+            if frame.target_connections:
+                entry["target_connections"] = [
+                    str(item) for item in frame.target_connections
+                ]
+            entries.append(entry)
+        return await self._post(
+            PUBLISH_BATCH_PATH,
+            {"entries": entries},
+            action="publish_batch",
             traceparent=traceparent,
         )
 
@@ -240,10 +277,8 @@ class RealtimeClient:
         action: str,
         traceparent: str | None = None,
     ) -> bool:
-        """打一次 hub，失败只记日志不抛。
+        """发送内部 POST 请求并在失败时返回假。
 
-        ⚠ `ValueError` / `TypeError` 来自 httpx 的严格 JSON 编码：一份发不出去的
-        载荷只算这一批失败，不许带走同一拍里排在后面的主题。
         Args: path, payload, action, traceparent。
         """
         try:
@@ -265,14 +300,7 @@ class RealtimeClient:
         return True
 
     def _client(self) -> httpx.AsyncClient:
-        """取那份长活的客户端；第一次要用时才建。
-
-        ⚠ **一个进程一份，不是一次调用一份**：`httpx.AsyncClient` 自带连接池，
-        每次调用现造一个再关掉，等于每次调用都重新握一次 TCP 手，keep-alive
-        一次都用不上。
-        ⚠ 懒建而不是在 `__init__` 里建：装配跑在事件循环之外，而且传输层是
-        构造之后才被替换的（用例注入假件那一步）。
-        """
+        """获取或初始化复用 HTTP 客户端。"""
         if self._http is None:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,
@@ -282,49 +310,33 @@ class RealtimeClient:
         return self._http
 
     async def close(self) -> None:
-        """关掉连接池。关停钩子里调，关完再用会现建一份新的。"""
+        """关闭客户端并释放资源。"""
         http, self._http = self._http, None
         if http is not None:
             await http.aclose()
 
     def _headers(self, *, traceparent: str | None = None) -> dict[str, str]:
-        """服务级密钥 + traceparent。
-
-        ⚠ traceparent 必须带：hub 会把它原样放进扇出信封，不带的话链路在
-        「推送方 → hub → 订阅方」这一跳断开。
-
-        Args: traceparent。
-        """
+        """构造内部服务调用请求头。Args: traceparent。"""
         return {
             "X-Service-Key": self._service_key,
             "traceparent": traceparent or current_traceparent(),
         }
 
 
+def _require_data[DataT](envelope: ApiResponse[DataT]) -> DataT:
+    """校验响应信封业务码与非空载荷并返回数据。Args: envelope。"""
+    if envelope.code != SUCCESS_CODE or envelope.data is None:
+        raise ValueError("realtime-hub 响应信封异常")
+    return envelope.data
+
+
 class _GrantsData(BaseModel):
-    """信封里的 data 段。"""
+    """匿名授权清单响应载荷。"""
 
     ticket_hashes: list[str]
 
 
-class _GrantsEnvelope(BaseModel):
-    """hub 的统一信封，本地只取 data。理由同 `_TopicsEnvelope`。"""
-
-    data: _GrantsData
-
-
 class _TopicsData(BaseModel):
-    """信封里的 data 段。"""
+    """主题清单响应载荷。"""
 
     topics: list[str]
-
-
-class _TopicsEnvelope(BaseModel):
-    """hub 的统一信封，本地只取 data。
-
-    ⚠ 用模型收口而不是逐层下标：信封变形时抛校验错，由 `topics` 记一条告警后
-    按「这一轮问不到」处理。逐层 `.get` 则连告警都没有，而对账把空清单读成
-    「hub 上一个主题都没有」，于是每一轮都把全量大屏重登记一遍。
-    """
-
-    data: _TopicsData

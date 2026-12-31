@@ -1,4 +1,4 @@
-"""工作流训练、发布和删除入口的权限契约。"""
+"""验证工作流训练、发布与删除入口的权限契约。"""
 
 from fastapi import FastAPI
 
@@ -9,6 +9,7 @@ from platform_server.apps.modeling.api import modeling_pipelines, modeling_runs
 def test_training_and_publication_routes_require_their_own_permissions() -> (
     None
 ):
+    """验证工作流训练、部署与删除路由各自要求独立权限码。"""
     app = FastAPI()
     app.include_router(modeling_pipelines.router)
     app.include_router(modeling_runs.router)

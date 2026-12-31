@@ -1,7 +1,6 @@
-"""回填的三条端点：起 / 查 / 取消，以及它们各自的权限码与幂等。
+"""台账历史回填端点集成测试。
 
-⚠ 起与取消要 `dataset:backfill`，查进度只要 `dataset:view`（§9）：看一眼进度
-的人不该顺带拿到改写历史的权限。
+验证回填启动、进度查询、取消、幂等键与权限控制契约。
 """
 
 import uuid
@@ -36,18 +35,17 @@ from platform_server.apps.dataset.services.backfill_jobs import KEY_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-HTTP_ACCEPTED = 202
-HTTP_BAD_REQUEST = 400
-HTTP_FORBIDDEN = 403
-HTTP_UNAVAILABLE = 503
-# 回填区间不合法（`errors.DatasetBackfillInvalid`）
-INVALID_RANGE_CODE = 41230
+HTTP_ACCEPTED = 202  # 已受理状态码
+HTTP_BAD_REQUEST = 400  # 请求无效状态码
+HTTP_FORBIDDEN = 403  # 权限不足状态码
+HTTP_UNAVAILABLE = 503  # 服务不可用状态码
+INVALID_RANGE_CODE = 41230  # 回填区间无效错误码
 
 
 def a_range(*, first: int, last: int) -> dict[str, str]:
-    """几个桶之前到几个桶之前的那一段。
+    """构造从更早桶到较近桶的回填区间载荷。
 
-    Args: first（更早的那一头）, last。
+    Args: first（起始偏移桶数）, last（结束偏移桶数）。
     """
     return {
         "since": format_rfc3339(bucket_ago(first)),
@@ -56,9 +54,8 @@ def a_range(*, first: int, last: int) -> dict[str, str]:
 
 
 async def a_table_with_a_point(context: AppContext) -> str:
-    """一张绑了一个点位的按小时台账，回它的 id。
+    """创建绑定点位的按小时聚合台账并返回其标识。
 
-    ⚠ 绑的点位不必真有数据：这一批用例验的是端点与任务态，不是折算出来的值。
     Args: context。
     """
     table = await aggregate_table(context.client)
@@ -77,6 +74,7 @@ async def a_table_with_a_point(context: AppContext) -> str:
 async def test_starting_a_backfill_answers_with_the_whole_job(
     app_context: AppContext,
 ) -> None:
+    """验证启动回填返回完整任务状态与说明。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_context.client.post(
@@ -88,8 +86,6 @@ async def test_starting_a_backfill_answers_with_the_whole_job(
     assert job["status"] == "running"
     assert job["total_buckets"] == 3
     assert job["done_buckets"] == 0
-    # ⚠ 本仓的点位历史没有连续聚合视图，回执要如实说出来而不是留一个永远
-    # 填不上的「快路」字段
     assert job["fast_path"] == "raw"
     assert any("原始表" in note for note in job["notes"])
     await app_context.backfill.drain(timeout_s=30)
@@ -98,8 +94,7 @@ async def test_starting_a_backfill_answers_with_the_whole_job(
 async def test_the_requested_range_is_echoed_next_to_the_clamped_one(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 只给实际区间的话，被裁掉的那一段在界面上无从对比，用户看到的只是
-    # 「它补的比我要的少」，而少在哪一头看不出来
+    """验证回填回执同时返回请求区间与裁剪后区间。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     until = format_rfc3339(current_bucket() + timedelta(hours=1))
 
@@ -119,6 +114,7 @@ async def test_the_requested_range_is_echoed_next_to_the_clamped_one(
 async def test_a_range_with_no_backfillable_bucket_is_a_bad_request(
     app_context: AppContext,
 ) -> None:
+    """验证无可回填桶的区间会被拒绝。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_context.client.post(
@@ -132,8 +128,7 @@ async def test_a_range_with_no_backfillable_bucket_is_a_bad_request(
 async def test_a_second_backfill_on_a_busy_table_is_refused(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 单飞锁在 Redis 上而不是进程内：起任务的副本与受理这一次的副本可以是
-    # 两个进程
+    """验证同一台账已有回填任务时会拒绝并发启动。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     await app_context.backfill.jobs.claim(uuid.UUID(table_id), "someone-else")
 
@@ -147,8 +142,7 @@ async def test_a_second_backfill_on_a_busy_table_is_refused(
 async def test_the_same_idempotency_key_does_not_start_a_second_job(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 长任务必须支持幂等键（§6.3）：不支持的话，客户端的一次重试撞上的是
-    # 自己刚起的那个任务留下的单飞锁，用户看到一句莫名其妙的 409
+    """验证相同幂等键重试不会启动第二个回填任务。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     body = a_range(first=8, last=6)
     headers = {"Idempotency-Key": "backfill-once"}
@@ -171,8 +165,7 @@ async def test_the_same_idempotency_key_does_not_start_a_second_job(
 async def test_a_table_with_no_job_answers_null_rather_than_404(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 「没有任务」与「表不存在」是两件事：合成一个 404 的话，界面无从分辨
-    # 「这张表还没回填过」与「这张表被人删了」
+    """验证从未回填的台账查询进度返回空值。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_context.client.get(backfill_url(table_id))
@@ -184,8 +177,7 @@ async def test_a_table_with_no_job_answers_null_rather_than_404(
 async def test_the_progress_endpoint_gives_back_the_whole_job(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 起任务与查进度共用一个形状：两个形状的话，界面要为「刚起」与「查回来」
-    # 各写一遍渲染，而其中一份迟早跟不上另一份
+    """验证进度查询端点返回与启动响应一致的任务信息。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     started = await app_context.client.post(
         backfill_url(table_id), json=a_range(first=8, last=6)
@@ -199,6 +191,7 @@ async def test_the_progress_endpoint_gives_back_the_whole_job(
 async def test_cancelling_when_nothing_runs_is_a_404(
     app_context: AppContext,
 ) -> None:
+    """验证无运行中任务时取消请求返回未找到。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_context.client.delete(backfill_url(table_id))
@@ -209,8 +202,7 @@ async def test_cancelling_when_nothing_runs_is_a_404(
 async def test_cancelling_a_running_job_raises_the_flag_the_worker_reads(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 取消是协作式的：写一个 Redis 标志，worker 在下一个批边界停下。
-    # `task.cancel()` 只停得了本进程手上那个任务
+    """验证取消运行中任务会记录取消标记。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     await app_context.client.post(
         backfill_url(table_id), json=a_range(first=8, last=6)
@@ -225,11 +217,8 @@ async def test_cancelling_a_running_job_raises_the_flag_the_worker_reads(
 
 
 async def _mark_running_again(context: AppContext, table_id: str) -> None:
-    """把刚跑完那份任务态改回「在跑」，好让取消端点有活可干。
+    """将最近一次回填任务状态置回运行中。
 
-    ⚠ 直接改任务态而不是去起一个真的长任务：这条用例验的是端点与标志，
-    而「批边界上真的停下来」由 `test_dataset_backfill.py` 对着真库验——
-    靠一个跑得够久的任务来卡住时序，换来的是一条会看运气的用例。
     Args: context, table_id。
     """
     jobs = context.backfill.jobs
@@ -244,6 +233,10 @@ async def _mark_running_again(context: AppContext, table_id: str) -> None:
 async def test_reading_progress_needs_only_the_view_code(
     app_client: httpx.AsyncClient, app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证仅持有查看权限即可查询回填进度。
+
+    Args: app_client, app_context, sign。
+    """
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_client.get(
@@ -256,7 +249,7 @@ async def test_reading_progress_needs_only_the_view_code(
 async def test_the_view_code_alone_cannot_start_a_backfill(
     app_client: httpx.AsyncClient, app_context: AppContext, sign: SignHeaders
 ) -> None:
-    # ⚠ 一次回填按点位历史重算一大段时间的台账行，爆炸半径与全表重算同级
+    """验证仅持有查看权限不能启动回填。Args: app_client, app_context, sign。"""
     table_id = await a_table_with_a_point(app_context)
 
     response = await app_client.post(
@@ -271,6 +264,7 @@ async def test_the_view_code_alone_cannot_start_a_backfill(
 async def test_the_backfill_code_alone_cannot_read_the_table_list(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅持有回填权限不能读取台账列表。Args: app_client, sign。"""
     response = await app_client.get(
         "/api/v1/platform/dataset-tables", headers=sign([DATASET_BACKFILL])
     )
@@ -281,8 +275,7 @@ async def test_the_backfill_code_alone_cannot_read_the_table_list(
 async def test_a_start_that_cannot_record_its_progress_frees_the_lock(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 抢下的锁必须放掉：留着它等于让这张表的下一次回填白等一个 TTL，
-    # 而界面上只会说「已经有一个回填在跑」——其实一个都没起来
+    """验证启动阶段记录进度失败会释放占用以便重试。Args: app_context。"""
     table_id = await a_table_with_a_point(app_context)
     app_context.backfill.jobs = BackfillJobs(store=HalfBrokenStore())
 

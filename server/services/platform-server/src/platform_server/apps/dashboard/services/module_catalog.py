@@ -1,12 +1,7 @@
-"""模块清单的读取面 —— Agent 生成大屏时的地图，也是服务端校验的依据。
-
-⚠ 清单的**唯一真源在前端**（渲染组件与它同处一地才不会漂）；`module_types.json`
-是前端在构建期导出的产物，进版本库、由 tests/contract 锁死两侧一致。漏了那道
-测试，Agent 会按过期清单生成配置，而配置在前端渲染成空白（ADR-0012 五）。
-"""
+"""提供大屏模块清单、外观键词汇表与绑定槽键解析能力。"""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -20,13 +15,10 @@ from platform_server.apps.dashboard.schemas.module_type import (
     ModuleTypeOut,
 )
 
+# 模块清单文件路径
 CATALOG_FILE = Path(__file__).resolve().parent.parent / "module_types.json"
-# 数组槽的 `field_key` 形状：`anchorValues[0].value`
-ARRAY_KEY_SEPARATOR = "]."
-# 槽名随前端清单，是 camelCase；首字母仍限小写，好把类型名一类的东西挡在外面。
-# ⚠ 收成纯 snake_case 会把 `anchorValues` 判成非法槽，而表现是绑定保存被拒、
-# 拒的理由却写成「模块没有这个绑定槽」——看着像清单缺声明，其实是解析器不认。
-_SLOT_NAME = re.compile(r"^[a-z][A-Za-z0-9_]*$")
+ARRAY_KEY_SEPARATOR = "]."  # 数组绑定槽键分隔符
+_SLOT_NAME = re.compile(r"^[a-z][A-Za-z0-9_]*$")  # 合法绑定槽名匹配规则
 
 
 @dataclass(frozen=True)
@@ -35,9 +27,27 @@ class ModuleSlots:
 
     scalar_keys: frozenset[str]
     array_fields: dict[str, frozenset[str]]
-    # 行钉在实体上的那些数组槽。⚠ 只有它们允许索引留空：行数由配置里的实体数
-    # 决定，绑一部分实体是常态，空出来的行只表示那个实体没接数据源
+    # 按实体固定行的数组槽名称
     entity_pinned: frozenset[str] = frozenset()
+
+
+def _build_module_slots(module: ModuleTypeOut) -> ModuleSlots:
+    """根据模块清单声明构建只读绑定槽索引。Args: module。"""
+    return ModuleSlots(
+        scalar_keys=frozenset(
+            spec.key for spec in module.bindings if not spec.is_array
+        ),
+        array_fields={
+            spec.key: _array_field_keys(spec)
+            for spec in module.bindings
+            if spec.is_array
+        },
+        entity_pinned=frozenset(
+            spec.key
+            for spec in module.bindings
+            if spec.is_array and spec.is_entity_pinned
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -46,38 +56,70 @@ class ModuleCatalog:
 
     catalog_version: int
     modules: tuple[ModuleTypeOut, ...]
-    # 「配置字段的 type / 绑定槽的 data_type 各是什么形状的值」这两张图例。
-    # ⚠ 与模块表同一份产物、同一次装载：分开维护的话，前端加一档类型而这里
-    # 没跟上时，Agent 读到的是一个它不认识的 `type`，只能猜值的形状
+    # 配置字段类型说明列表
     field_types: tuple[CatalogTypeDocOut, ...] = ()
+    # 绑定槽数据类型说明列表
     binding_data_types: tuple[CatalogTypeDocOut, ...] = ()
-    # 卡片外壳的键词汇表。⚠ 它对所有模块通用，不在任何模块的 `config_schema`
-    # 里，故服务端校验一条卡片样式的外壳段只有这一处依据
+    # 卡片外壳外观键词汇表
     chrome_keys: tuple[ChromeKeyOut, ...] = ()
+    _known_types: frozenset[str] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _modules_by_type: dict[str, ModuleTypeOut] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _chrome_key_names: frozenset[str] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _chrome_keys_by_name: dict[str, ChromeKeyOut] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _slots_by_type: dict[str, ModuleSlots] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+
+    def __post_init__(self) -> None:
+        """预构建模块类型、外观键与绑定槽的只读查找索引。"""
+        modules_by_type: dict[str, ModuleTypeOut] = {}
+        for item in self.modules:
+            modules_by_type.setdefault(item.type, item)
+        chrome_keys_by_name: dict[str, ChromeKeyOut] = {}
+        for spec in self.chrome_keys:
+            chrome_keys_by_name.setdefault(spec.key, spec)
+        slots_by_type = {
+            module_type: _build_module_slots(module)
+            for module_type, module in modules_by_type.items()
+        }
+        object.__setattr__(self, "_known_types", frozenset(modules_by_type))
+        object.__setattr__(self, "_modules_by_type", modules_by_type)
+        object.__setattr__(
+            self, "_chrome_key_names", frozenset(chrome_keys_by_name)
+        )
+        object.__setattr__(self, "_chrome_keys_by_name", chrome_keys_by_name)
+        object.__setattr__(self, "_slots_by_type", slots_by_type)
 
     def known_types(self) -> frozenset[str]:
         """全部已注册的模块类型。"""
-        return frozenset(module.type for module in self.modules)
+        return self._known_types
 
     def find(self, module_type: str) -> ModuleTypeOut | None:
         """按类型取一个模块清单，没有就给 None。
 
         Args: module_type。
         """
-        return next(
-            (item for item in self.modules if item.type == module_type), None
-        )
+        return self._modules_by_type.get(module_type)
 
     def chrome_key_names(self) -> frozenset[str]:
         """外壳词汇表里的全部键名。"""
-        return frozenset(spec.key for spec in self.chrome_keys)
+        return self._chrome_key_names
+
+    def chrome_key(self, key: str) -> ChromeKeyOut | None:
+        """按键名取单个外壳外观键定义，不存在返回 None。Args: key。"""
+        return self._chrome_keys_by_name.get(key)
 
     def look_keys(self, module_type: str) -> frozenset[str]:
-        """一个模块的**观感键**：顶层配置键减去它自己声明的内容键。
+        """获取指定模块的观感配置键集合。
 
-        ⚠ 没声明内容键的模块，顶层键就全是观感键——这是清单的字面语义。
-        未注册的类型给空集，调用方须先确认类型在目录里，否则「键一个都不许写」
-        会被读成「这个模块没有观感键」。
         Args: module_type。
         """
         module = self.find(module_type)
@@ -92,27 +134,17 @@ class ModuleCatalog:
 
         Args: module_type。
         """
-        module = self.find(module_type)
-        if module is None:
-            return ModuleSlots(scalar_keys=frozenset(), array_fields={})
-        return ModuleSlots(
-            scalar_keys=frozenset(
-                spec.key for spec in module.bindings if not spec.is_array
-            ),
-            array_fields={
-                spec.key: _array_field_keys(spec)
-                for spec in module.bindings
-                if spec.is_array
-            },
-            entity_pinned=frozenset(
-                spec.key
-                for spec in module.bindings
-                if spec.is_array and spec.is_entity_pinned
-            ),
-        )
+        cached = self._slots_by_type.get(module_type)
+        if cached is not None:
+            return cached
+        return ModuleSlots(scalar_keys=frozenset(), array_fields={})
 
 
 def _array_field_keys(spec: BindingSpecOut) -> frozenset[str]:
+    """提取数组绑定槽声明的全部子字段键。
+
+    Args: spec。
+    """
     return frozenset(field.key for field in spec.array_fields or ())
 
 
@@ -126,7 +158,7 @@ class ParsedFieldKey:
 
 
 def parse_field_key(field_key: str) -> ParsedFieldKey | None:
-    """把 `anchorValues[0].value` 拆成槽名、索引与子槽；形状不符给 None。
+    """将字段键解析为槽名、数组序号与子槽名，不合法时返回空值。
 
     Args: field_key。
     """

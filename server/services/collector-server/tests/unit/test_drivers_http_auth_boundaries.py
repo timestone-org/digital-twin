@@ -1,4 +1,4 @@
-"""HTTP 不接 Cookie 会话，Digest 挑战失败必须停止当前认证轮询。"""
+"""验证 HTTP 驱动不持久化 Cookie 会话且 Digest 质询失败立即停止轮询。"""
 
 import httpx
 import pytest
@@ -31,6 +31,10 @@ from unit.http_driver_fakes import (
 async def test_digest_challenge_failure_records_auth_error_and_stops_reads(
     challenge: str,
 ) -> None:
+    """验证非法 Digest 质询记录认证错误并阻止后续请求。
+
+    Args: challenge。
+    """
     handler = RecordingHandler(
         [httpx.Response(401, headers={"WWW-Authenticate": challenge})]
     )
@@ -55,6 +59,7 @@ async def test_digest_challenge_failure_records_auth_error_and_stops_reads(
 
 
 async def test_digest_challenge_cookie_is_never_forwarded() -> None:
+    """验证 Digest 质询响应返回的 Cookie 不会被后续请求转发。"""
     handler = RecordingHandler(
         [
             httpx.Response(
@@ -90,6 +95,10 @@ async def test_digest_challenge_cookie_is_never_forwarded() -> None:
 async def test_response_cookie_does_not_create_ambient_authentication(
     kind: str,
 ) -> None:
+    """验证服务端返回的 Cookie 不会在后续请求中隐式生效。
+
+    Args: kind。
+    """
     options = {"auth_type": kind}
     if kind == "oauth2_client_credentials":
         options["token_endpoint"] = TOKEN_ENDPOINT

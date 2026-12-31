@@ -2,7 +2,7 @@
 
 采集运行时：唯一持有现场连接的进程。按采集计划建会话、订阅采样、写实时快照与历史归档，并执行来自 platform 的浏览与读写命令。数据在 `collect` schema，写独占（[ADR-0003](../../../docs/adr/0003-一库多schema且写独占读放行.md)）。切线与驱动分层见 [ADR-0001](../../../docs/adr/0001-采集运行时独立成服务而配置面留在平台.md)。
 
-⚠ 与 platform 之间的四条线形口径（计划、命令信封、快照键、运行态列名）**不在本服务里声明**，两侧 import `domain/collectwire` 的同一份（ADR-0001）。本服务只留传输实现与驱动适配。
+采集计划、命令信封、快照键与运行态列名共用 [`domain/collectwire`](../../domain/collectwire/README.md#内容)。采集器负责传输实现与驱动适配，配置面的校验规则见[平台上下文](../platform-server/CONTEXT.md)。
 
 ---
 
@@ -16,7 +16,7 @@
 | **驱动**（driver） | 一种协议的实现 | ~~适配器~~（前端取数那侧才叫 provider） |
 | **会话**（session） | 一个数据源的一生：连 → 订阅/轮询 → 心跳 → 退避 → 拆 | |
 | **快照**（snapshot） | 点位的当前值，在 Redis 哈希里 | |
-| **归档**（archive） | 点位的历史值，在 TimescaleDB 超表里 | |
+| **归档**（archive） | 点位的历史值，在时序库里（TimescaleDB 超表或 TDengine 超级表） | |
 | **准入**（admission） | 一条读数够不够格进历史：首值 / 心跳 / 超死区 / 质量翻转 | |
 | **心跳补发**（heartbeat） | 在线订阅着却很久没变的点位，由归档缓冲每秒扫一遍主动补一行；时间戳落在「锚 + 整数个心跳」的网格上 | ~~结转~~（那是台账层被否掉的 LOCF，DATASET_DESIGN D3） |
 
@@ -25,7 +25,7 @@
 ## 2. 不变式
 
 1. **协议知识只在 `apps/collect/drivers/<协议>/` 里。** 缝在 `ValueSink` 上：值一旦离开驱动就是协议无关的四元组 `(point_code, value, ts_ms, quality)`。
-2. **`asyncua` / `pymodbus` 只允许出现在各自的 `drivers/opcua/` / `drivers/modbus_tcp/` 下。** 这是「协议知识不外泄」唯一可机器执行的表述，由 `tests/contract/test_driver_isolation.py` 守住。
+2. **`asyncua` / `pymodbus` / `snap7` 只允许出现在各自的 `drivers/opcua/` / `drivers/modbus_tcp/` / `drivers/s7/` 下。** 这是「协议知识不外泄」唯一可机器执行的表述，由 `tests/contract/test_driver_isolation.py` 守住。
    HTTP 认证、受限请求与响应解析只在 `drivers/http/`；共享静态配置形状在 `collectwire.http`，见 ADR-0057。
 3. **`ValueSink` 是纯同步、零 `await` 的回调。** 它跑在协议库的回调里，两万个点位的回调里有一个 `await` 就会压垮事件循环。也正因为零 await，缓冲的原子交换不需要锁。
 4. **`browse` 不支持时抛 `BrowseNotSupported`，绝不返回空列表**——空列表与「这台设备确实没有点位」分不开。
@@ -40,17 +40,11 @@
 
 ## 3. 驱动接口
 
-签名逐条照 [`COLLECT_DESIGN.md` §4.1](../../../docs/COLLECT_DESIGN.md)。两处与设计文档的字面差异，都是被闸门逼出来的、语义不变：
+[驱动协议](src/collector_server/apps/collect/drivers/base.py)定义能力、连接、点位登记、订阅、轮询、写入和分页浏览。[注册表](src/collector_server/apps/collect/drivers/registry.py)装配 OPC UA、只读 Modbus TCP、只读西门子 S7 和只读 HTTP JSON 驱动。
 
-| 设计文档 | 本仓实现 | 为什么 |
-|---|---|---|
-| `capabilities.supports_subscribe` | `capabilities.is_subscribe_supported` | 命名闸要求布尔带 `is_/has_/should_` 前缀（`browse` / `write` 同理） |
-| （未列） | `load_points(points)` | 轮询模式不订阅，而 `read_many` / `write` 只认已登记的 `point_code`。这不是给未来协议预留的字段，是 OPC UA 今天就需要的能力 |
-| `fingerprint()` | （不实现） | 重连判据在计划层：supervisor 比较 `without_points(旧) != without_points(新)`，驱动不参与。留一个没人调用的指纹方法只会让人以为重连靠它 |
+运行时按能力选择订阅或轮询。轮询前用 `load_points` 登记点位，`read_many` 和 `write` 按编码寻址。浏览分页与游标释放见[采集设计](../../../docs/COLLECT_DESIGN.md#52-接口)。
 
-计划到驱动那一步的换手在 `apps/collect/plan/adapt.py`：`to_connection` / `specs_of` / `without_points`。**共享的计划形状上不许挂驱动方法**——那会让协议知识出现在协议无关的那一侧。
-
-**不为未来协议预留字段。** 接口只覆盖 OPC UA 已经需要的能力；第二个驱动进来时按实测差异改接口——那时有两个实现可以互相校验，改漏了会编译失败。
+计划通过 [adapt.py](src/collector_server/apps/collect/plan/adapt.py) 转换成连接与点位定义。共享计划只携带跨进程配置，协议操作保留在驱动内部。
 
 ## 4. 关停顺序
 
@@ -58,7 +52,7 @@
 
 ```
 命令总线（停收新活） → 计划通知 → supervisor（拆会话 → 快照冲尾窗 → 让租约） → sink（停循环）
-  → 归档缓冲（冲尾帧进 Stream） → 归档 writer（把 Stream 排干进库） → 数据库 → Redis
+  → 归档缓冲（冲尾帧进 Stream） → 归档 writer（把 Stream 排干进库） → 数据库（及独立时序存储） → Redis
 ```
 
 ⚠ **让租约排在拆会话之后**，与通例的「先让位」相反：先让位会让热备在我们还握着现场会话时连上去，而**重复会话击穿设备的会话上限**正是本服务的头号故障（ARCHITECTURE §1）。多等的那一小会儿远比双份会话便宜。
@@ -91,7 +85,7 @@ renew-or-die 停止继续请求；归档依靠主键去重。
 ## 6. 命令总线的不变量
 
 - **只有当前租约持有者能取出请求。** Redis 在同一操作内核对租约令牌并按入队顺序取出请求。
-- **只对计划里的数据源执行。** 浏览一台还没保存的数据源会被拒（`source_offline`）：凭据因此永远不必经过 Redis，配置面必须先保存再浏览。
+- **现场会话命令只对计划里的数据源执行。** 保存前的 OPC UA 证书发现仅查询公开端点元数据，无会话、无凭据。浏览一台还没保存的数据源会被拒（`source_offline`）：凭据因此永远不必经过 Redis，配置面必须先保存再浏览。
 - **超期请求直接丢弃、不应答。** 请求体里带的是**绝对墙钟** `deadline_ms`；发起方早已超时走人，这时再问现场只是白白占一次设备往返。
 
 ## 7. 非目标
@@ -101,10 +95,10 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 
 | 不做 | 原因 |
 |---|---|
-| Modbus TCP 之外的新 PLC 驱动 | 首个 PLC 直连协议限定为只读 Modbus TCP（ADR-0056） |
+| Modbus TCP / 西门子 S7 之外的新 PLC 驱动 | 已支持只读 Modbus TCP（ADR-0056）与只读西门子 S7（ADR-0071），其余品牌协议按阶段扩展 |
 | 业务 HTTP 面 | 配置面留在 platform，这里只有探针 |
-| 归档的 continuous aggregate | 先让原始表跑起来，聚合查询直接扫原始表（COLLECT_DESIGN §8） |
-| 按点位的保留期执行 | 全局压缩策略在迁移里，按点位的清理归 `platform-worker` 夜间批处理——迁移里禁止回填与删数据 |
+| 归档的 continuous aggregate | 先让原始表跑起来，聚合查询直接扫原始表（COLLECT_DESIGN §6） |
+| 按点位的保留期执行 | 压缩与保留期分开。点位配置影响台账回填下界，`platform-worker` 尚未按点位自动删除历史，详见[归档表](../../../docs/COLLECT_DESIGN.md#6-归档表) |
 | 采集侧的 consumer group | 单活租约已经保证单消费者 |
 | 命令总线的 `validate` 动作 | 线上已有这个动作（platform 会发），本服务一期不实现，回 `unknown_action`；发起方据此记「未校验」而不是「通过」（ADR-0001）。实现集是 `SUPPORTED_ACTIONS`，它是 `collectwire.ACTIONS` 的真子集 |
 | 直接推 WebSocket | 只写 Redis 快照，推送归 `platform-publisher`（ADR-0005） |
@@ -125,7 +119,15 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 | `compress_segmentby = 'source_id, point_code'` | 21.56× 压缩，且按点位删除退化成丢弃整段、零解压。**永远不要从段键里拿掉 `point_code`** |
 | 主键 `(source_id, point_code, ts)` | Timescale 要求分区列进每个唯一约束；这个键一物三用——幂等去重 / 主查询索引 / 分区约束 |
 
-压缩策略是 `add_compression_policy(…, INTERVAL '7 days')`：热区盖住迟到数据，比它更老的块自动压缩。**保留期不设**——静默删历史是不可逆的，按点位的清理归 `platform-worker`（COLLECT_DESIGN §6）。
+压缩策略是 `add_compression_policy(…, INTERVAL '7 days')`：热区盖住迟到数据，比它更老的块自动压缩。**迁移不设全局保留期**。按点位的处理边界见 §7。
 
 ⚠ 归档表里**不加 `protocol` 列**：它会破坏段键，而协议是数据源的属性，查得到，不必在每一行里重复。
 ⚠ 建表要求库里能装 `timescaledb` 扩展（迁移里 `CREATE EXTENSION IF NOT EXISTS`）。装不上就该响亮失败——退化成一张普通大表要等到几亿行才会被发现。
+
+### TDengine 归档引擎（`TIMESERIES_ENGINE=tdengine`）
+
+按 [ADR-0072](../../../docs/adr/0072-时序数据库扩展支持TDengine.md)，采集归档支持独立 TDengine 3.3 引擎，既可与 MySQL 组合部署，也可与 PostgreSQL 独立分库部署：
+
+- **超级表与确定性子表**：数据写入超级表 `collect_point_history`（列 `ts TIMESTAMP, value_num DOUBLE, value_text VARCHAR(65000), quality VARCHAR(16)`；标签 `source_id VARCHAR(36), point_code NCHAR(512)`）。子表名由 `timeseries.point_subtable_name(source_id, point_code)` 生成确定性、大小写敏感的 `cph_<sha256[:32]>`，安全兼容特殊符号与大小写区分。
+- **Keep-First 幂等与 STMT2 批写**：`TdenginePointHistoryStore` 实现 `HistoryStore` 协议。每批先严格校验 `source_id`/`point_code`/`ts`/`quality`/`value_text`（UTF-8 ≤ 65000 字节），批内按到达顺序 Keep-First 去重；随后通过 L1 超级表 `LAST(ts)` 缓存分片并发查询跳过单调新写子表，仅对 `min(batch_ts) <= last_ts` 的碰撞子表执行 L2 精确判重（窄窗按超级表区间分片查询，宽跨度回退单子表 `WHERE ts IN (...)`），过滤后按 `ts ASC` 排序经 STMT2 多子表批量落库并返回真实新增行数。
+- **毒行隔离与连接生命周期**：数据类异常（`ValueError` 及 `TdengineError.is_data_error`）触发 `ArchiveWriter` 逐行隔离丢弃；连接/超时异常保留条目在 Redis Stream 下拍重试。`container.py` 在 TDengine 模式下装配 `AsyncTdengineClient`（不建 SQLAlchemy `timeseries_database`），`app.py` 挂接 `timeseries` 就绪探针、启动自检与 `timeseries_client` 关停钩子（排在 `archive_writer` 之后、`redis` 之前）。建库与超级表 DDL 由 `server/deploy/tier_bootstrap.py` 幂等自举（[ADR-0058](../../../docs/adr/0058-数据库迁移由单一部署作业调度.md)）。

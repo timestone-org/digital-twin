@@ -1,15 +1,17 @@
-"""标准技能包的已校验元数据、正文与宿主集成声明。"""
+"""定义技能包的已校验清单与宿主集成声明。"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
 class SkillInstructionsMissing(ValueError):
-    """技能缺少可用正文。"""
+    """技能缺少可用指令正文时抛出的异常。"""
 
 
 @dataclass(frozen=True)
 class SkillManifest:
+    """表示单个已校验技能的元数据、正文与资源清单。"""
+
     name: str
     title: str
     summary: str
@@ -23,7 +25,7 @@ class SkillManifest:
     resources: tuple[str, ...] = ()
 
     def instructions(self) -> str:
-        """返回启动时校验的正文，模型调用期间不做同步文件 IO。"""
+        """返回技能的可用指令正文。"""
         if not self.body:
             raise SkillInstructionsMissing(f"{self.name} 缺少指令正文")
         return self.body

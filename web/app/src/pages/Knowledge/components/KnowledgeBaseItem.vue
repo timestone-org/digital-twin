@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏里的一个知识库条目：名 + 一行 meta，选中时左侧亮一道竖条。
- *
- * ⚠ 嵌入档为 `null` 是「这个库还没建索引」，要单独标出来：不标的话，用户会对着
- * 一个永远搜不到东西的库反复上传。
+ * @fileoverview 知识库列表项：展示名称、文档数量与索引状态，支持选中交互。
  */
 import { DtIcon, DtTag } from '@dt/ui'
 

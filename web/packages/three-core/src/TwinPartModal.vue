@@ -1,16 +1,14 @@
 <script setup lang="ts">
-/**
- * @fileoverview 部件详情弹窗：装配导航、独立模型预览与自适应读数卡片。
- * 场景生命周期与字段契约见 docs/TWIN_PART_INTERACTION_DESIGN.md。
- */
+/** @fileoverview 部件详情弹窗组件，集成装配导航、独立模型预览、视角调整与读数卡片。 */
 import type {
   TwinPart,
+  TwinPanel,
   TwinPartFieldValues,
   TwinPartValues,
   TwinFocusView,
 } from '@dt/twin-config'
 import { detailPanelOf, partAssembly } from '@dt/twin-config'
-import { DtButton, DtModal } from '@dt/ui'
+import { DtButton, DtModal, useOverlayChrome } from '@dt/ui'
 import type * as THREE from 'three'
 import {
   computed,
@@ -22,11 +20,7 @@ import {
 } from 'vue'
 
 import { createFrameClock } from './frameClock'
-import {
-  buildPanelCard,
-  paintPanelField,
-  type PanelFieldView,
-} from './panelCard'
+import TwinPanelPreview from './TwinPanelPreview.vue'
 import { createPartPreview, type PartPreview } from './partPreview'
 import type { SceneRendererFactory } from './sceneCore'
 import TwinPartAssemblyRail from './TwinPartAssemblyRail.vue'
@@ -36,6 +30,7 @@ const props = defineProps<{
   /** 打开的那个部件，也是装配的顶；null = 弹窗关着。 */
   part: TwinPart | null
   /** 全部部件；装配清单按它建。 */
+  panels?: readonly TwinPanel[]
   parts: readonly TwinPart[]
   /** 装配栏里正看着谁；空串 = 看打开的那个自己。 */
   currentId: string
@@ -45,10 +40,12 @@ const props = defineProps<{
   partValues: TwinPartValues
   /** 取这个部件在模型里的对象；模型没加载时给空数组。 */
   objectsOf: (partId: string) => readonly THREE.Object3D[]
-  /** 渲染器工厂；测试里换成 headless 替身。 */
+  /** 模型预览渲染器工厂。 */
   rendererFactory?: SceneRendererFactory
   /** 在编辑器里直接调整并应用独立模型视角。 */
   editable?: boolean
+  /** 模型与材质重建版本号。 */
+  revision?: number
 }>()
 
 const emit = defineEmits<{
@@ -58,9 +55,6 @@ const emit = defineEmits<{
 }>()
 
 const stageRef = ref<HTMLDivElement | null>(null)
-const cardRef = ref<HTMLDivElement | null>(null)
-/** 当前这张卡片的字段落点；换部件时整批换掉。 */
-let views: PanelFieldView[] = []
 let preview: PartPreview | null = null
 let observer: ResizeObserver | null = null
 let frameHandle = 0
@@ -77,11 +71,7 @@ const assembly = computed(() =>
 )
 const hasAssembly = computed(() => assembly.value.length > 1)
 
-/**
- * 现在看的是哪个部件。
- * ⚠ 找不到就退回打开的那一个，绝不给 null：弹窗开着而当前件是空的话，卡片与
- * 画布整份不建，而屏幕上只是一块空白。
- */
+/** 当前查看的装配部件；未命中时回退到打开的根部件。 */
 const current = computed<TwinPart | null>(() => {
   const root = props.part
   if (root === null) return null
@@ -96,67 +86,118 @@ const title = computed(() => {
   return part.detail.title === '' ? part.name : part.detail.title
 })
 
-/** 主题色空着就跟随大屏，不在这里塞一个默认色。 */
+const dataPanel = computed(
+  () => current.value && detailPanelOf(current.value, props.panels),
+)
+const dashboardTable = computed(
+  () => current.value?.detail.tableLayout === true,
+)
+const overlayChrome = useOverlayChrome()
+const viewportScale = ref(1)
+watch(
+  isOpen,
+  (open, _, onCleanup) => {
+    if (!open) return
+    /** 根据当前窗口尺寸更新弹窗缩放比例。 */
+    const measureViewport = () => {
+      viewportScale.value = Math.min(
+        window.innerWidth / 1920,
+        window.innerHeight / 1080,
+      )
+    }
+    measureViewport()
+    window.addEventListener('resize', measureViewport)
+    onCleanup(() => window.removeEventListener('resize', measureViewport))
+  },
+  { immediate: true },
+)
+const scaledTable = computed(
+  () => dashboardTable.value && props.part?.detail.scaleWithViewport === true,
+)
+
 const bodyStyle = computed<CSSProperties>(() => {
-  const root = props.part
-  const detail = current.value?.detail
-  if (root === null || detail === undefined) return {}
-  const accent = detail.accent
+  const detail = props.part?.detail
+  if (!detail) return {}
   return {
-    '--tp-stage-height': `${root.detail.modelHeight}px`,
-    ...(accent === ''
-      ? {}
-      : {
-          '--tp-accent': accent.startsWith('--') ? `var(${accent})` : accent,
-        }),
+    ...(scaledTable.value
+      ? { '--tp-preview-height': `${detail.modelHeight}px` }
+      : {}),
+    '--tp-stage-height':
+      detail.scaleWithViewport && !scaledTable.value
+        ? `${detail.modelHeight / 10.8}dvh`
+        : `${detail.modelHeight}px`,
   }
 })
 
-const width = computed(() => `${props.part?.detail.width ?? 0}px`)
+const shellStyle = computed<CSSProperties>(() => {
+  const style = dataPanel.value?.style
+  if (!style) return {}
+  if (dashboardTable.value)
+    return {
+      '--card-title-ribbon': 'block',
+      '--card-title-rule-display': 'block',
+      '--card-title-text-flex': '0 1 auto',
+      '--card-title-size': '17px',
+      '--card-bg': 'var(--surface-panel)',
+      '--tp-accent': 'var(--accent-primary)',
+      '--tp-bg': 'var(--card-bg)',
+      ...overlayChrome(),
+      ...(scaledTable.value ? { zoom: viewportScale.value } : {}),
+    }
+  /**
+   * 将颜色配置值解析为可用的 CSS 颜色。
+   * @param value 配置的颜色值或令牌名
+   * @param fallback 默认兜底颜色
+   */
+  const color = (value: string, fallback: string) =>
+    value.startsWith('--') ? `var(${value})` : value || fallback
+  return {
+    '--tp-accent': color(style.accent, 'var(--accent-primary)'),
+    '--tp-bg': color(style.background, 'var(--surface-overlay)'),
+    borderColor:
+      'color-mix(in srgb,var(--tp-accent) 40%,var(--border-default))',
+    background:
+      'linear-gradient(150deg,color-mix(in srgb,var(--tp-accent) 6%,transparent),transparent 50%),var(--tp-bg)',
+  }
+})
+const width = computed(() => {
+  const detail = props.part?.detail
+  if (!detail) return '0px'
+  return detail.scaleWithViewport && !scaledTable.value
+    ? `clamp(320px,${detail.width / 19.2}vw,100%)`
+    : `${detail.width}px`
+})
 const showModel = computed(() => current.value?.detail.showModel === true)
 const noFields = computed(() => current.value?.detail.fields.length === 0)
 
-/** 舞台上克隆哪些对象：当前件自己，加上它收着的全部后代。 */
+/**
+ * 获取当前部件及其后代在场景中对应的模型对象列表。
+ * @param part 目标部件配置
+ */
 function stageObjects(part: TwinPart): readonly THREE.Object3D[] {
   return partAssembly(props.parts, part.id).flatMap((node) =>
     props.objectsOf(node.part.id),
   )
 }
 
-function paint(): void {
-  for (const view of views) paintPanelField(view, props.values)
-}
-
-function clearCard(): void {
-  cardRef.value?.replaceChildren()
-  views = []
-}
-
-function buildCard(): void {
-  const host = cardRef.value
-  const part = current.value
-  clearCard()
-  if (host === null || part === null || part.detail.fields.length === 0) return
-  const card = buildPanelCard(detailPanelOf(part))
-  views = card.fields
-  host.append(card.card)
-  paint()
-}
-
+/** 同步预览画布尺寸。 */
 function measure(): void {
   const stage = stageRef.value
   if (stage === null) return
   preview?.measure(stage.clientWidth, stage.clientHeight)
 }
 
+/**
+ * 推进一帧独立模型预览渲染。
+ * @param now 当前帧时间戳
+ */
 function tick(now: number): void {
   preview?.frame(clock.tick(now))
   frameHandle = requestAnimationFrame(tick)
 }
 
+/** 停止并释放当前独立模型预览。 */
 function stopPreview(): void {
-  // ⚠ 没在跑就别叫：`cancelAnimationFrame(0)` 虽然无害，但会让「卸载时到底停了
-  //   几个循环」这类断言数不清是谁停的
   if (frameHandle !== 0) cancelAnimationFrame(frameHandle)
   frameHandle = 0
   observer?.disconnect()
@@ -167,6 +208,7 @@ function stopPreview(): void {
   stageEmpty.value = false
 }
 
+/** 按当前部件配置启动独立模型预览。 */
 function startPreview(): void {
   const stage = stageRef.value
   const part = current.value
@@ -193,25 +235,20 @@ function startPreview(): void {
   frameHandle = requestAnimationFrame(tick)
 }
 
-/**
- * 换部件（或开关弹窗、在装配栏里换一行）时整份重来。
- * ⚠ 必须 `flush: 'post'`：弹窗的 DOM 由 `v-if` 建出来，默认时机跑的话两个 ref
- * 都还是 null，卡片与画布整份不建——而它不报任何错。
- * ⚠ 换配置时主场景会重建部件材质，预览里克隆的那份材质随之作废，所以这里按
- * **部件引用**重来而不是只在开关时重来。
- */
+/** 按最新部件与配置状态重建独立模型预览。 */
 function rebuild(): void {
   stopPreview()
-  buildCard()
   startPreview()
 }
 
+/** 将当前预览视角应用为部件详情视角草稿。 */
 function useCurrentView(): void {
   const part = current.value
   if (props.editable !== true || preview === null || part === null) return
   emit('viewChange', { partId: part.id, view: preview.snapshot() })
 }
 
+/** 恢复部件详情预览的默认视角并清空自定义视角。 */
 function restoreDefaultView(): void {
   const part = current.value
   if (props.editable !== true || preview === null || part === null) return
@@ -219,16 +256,14 @@ function restoreDefaultView(): void {
   emit('viewChange', { partId: part.id, view: null })
 }
 
-watch([current, () => props.editable], rebuild, { flush: 'post' })
-watch(() => props.values, paint)
+watch([current, () => props.editable, () => props.revision], rebuild, {
+  flush: 'post',
+})
 
-// ⚠ 不用 `immediate: true` 代替这一句：那一档是在 setup 里同步跑的，那时弹窗的
-// DOM 还没建出来，两个 ref 都是 null，卡片与画布整份不建——而它不报任何错
 onMounted(rebuild)
 
 onBeforeUnmount(() => {
   stopPreview()
-  clearCard()
 })
 </script>
 
@@ -238,9 +273,16 @@ onBeforeUnmount(() => {
     :title="title"
     :description="current?.detail.subtitle ?? ''"
     :width="width"
+    :panel-style="shellStyle"
+    :variant="dashboardTable ? 'dashboard' : 'dialog'"
+    inherit-theme
     @update:model-value="emit('close')"
   >
-    <div class="twin-part-modal" :style="bodyStyle">
+    <div
+      class="twin-part-modal"
+      :class="{ 'twin-part-modal--table': dashboardTable }"
+      :style="bodyStyle"
+    >
       <div
         class="twin-part-modal__grid"
         :class="{ 'is-split': hasAssembly }"
@@ -280,6 +322,7 @@ onBeforeUnmount(() => {
           </div>
           <section v-show="showModel" class="twin-part-modal__preview">
             <TwinPartSectionHead
+              :table-layout="dashboardTable"
               title="部件模型"
               :hint="
                 stageEmpty
@@ -305,17 +348,21 @@ onBeforeUnmount(() => {
           </section>
           <section class="twin-part-modal__readings">
             <TwinPartSectionHead
+              :table-layout="dashboardTable"
               title="部件读数"
               :hint="`${current?.detail.fields.length ?? 0} 项参数`"
             />
-            <div
+            <TwinPanelPreview
+              v-if="dataPanel"
               v-show="!noFields"
-              ref="cardRef"
+              :tabindex="noFields ? -1 : 0"
+              :detail-layout="true"
+              :table-layout="dashboardTable"
+              :panel="dataPanel"
+              :values="values"
               class="twin-part-modal__data"
               data-test="part-modal-data"
-              role="region"
               aria-label="部件读数"
-              :tabindex="noFields ? -1 : 0"
             />
             <p
               v-if="noFields"

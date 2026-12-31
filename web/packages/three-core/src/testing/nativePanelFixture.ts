@@ -1,6 +1,7 @@
 /** @fileoverview 原生卡片的可测尺寸夹具。 */
 import { PanelSurface } from '../panelSurface'
 
+/** 创建具备固定尺寸与变换矩阵的原生信息牌测试夹具。 */
 export function nativeSurface(): { surface: PanelSurface; card: HTMLElement } {
   const mount = document.createElement('div')
   const card = document.createElement('div')

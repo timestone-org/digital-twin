@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtTag —— 行内徽标。自成一轴（20/24px 高）：撑到控件的 32/40px
- * 会把每一行表格都拉高一截。
+ * @fileoverview DtTag 行内状态标签组件，按意图、尺寸与等宽选项呈现紧凑徽标。
  */
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const props = withDefaults(
   defineProps<{ intent?: DtIntent; size?: 'sm' | 'md'; mono?: boolean }>(),
@@ -12,15 +12,8 @@ const props = withDefaults(
 )
 
 const accent = computed(() => {
-  const table: Record<DtIntent, string> = {
-    primary: '--accent-primary-rgb',
-    success: '--state-success-rgb',
-    warning: '--state-warning-rgb',
-    danger: '--state-danger-rgb',
-    info: '--state-info-rgb',
-    neutral: '--neutral-fg-rgb',
-  }
-  return { '--_t-rgb': `var(${table[props.intent]})` }
+  const { tintRgb, foreground } = INTENT_COLORS[props.intent]
+  return { '--_t-rgb': tintRgb, '--_foreground': foreground }
 })
 </script>
 
@@ -42,8 +35,7 @@ const accent = computed(() => {
   border: 1px solid rgba(var(--_t-rgb), 0.35);
   background: rgba(var(--_t-rgb), 0.12);
   border-radius: var(--radius-pill);
-  color: rgb(var(--_t-rgb));
-  // 高度由 height 定死；行高等于字号的话，里面再包一层 truncate 会裁掉下划线
+  color: var(--_foreground);
   line-height: 1.4;
   white-space: nowrap;
 

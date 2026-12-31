@@ -1,4 +1,4 @@
-/** @fileoverview 模型族模板端口完整、数据待配置，选择后无需替换旧模型节点。 */
+/** @fileoverview 模型族模板的端口契约、默认配置与选择器筛选行为验证。 */
 import { DtSegmented } from '@dt/ui'
 import type { ModelingGraph } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -10,20 +10,25 @@ import TemplatePicker from '@/pages/Modeling/Pipelines/components/TemplatePicker
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 算子输入与输出端口类型映射。 */
 interface Ports {
   inputs: Record<string, string>
   outputs: Record<string, string>
 }
-const FRAME = 'frame@v1'
+const FRAME = 'frame@v1' // 数据帧端口类型标识
+// 监督学习算子端口契约
 const supervised: Ports = {
   inputs: { train: FRAME, test: FRAME },
   outputs: { model: 'model@v1', scored: FRAME },
 }
+// 数据集切分算子端口契约
 const split: Ports = {
   inputs: { frame: FRAME },
   outputs: { train: FRAME, test: FRAME },
 }
+// 单输入单输出算子端口契约
 const unary: Ports = { inputs: { frame: FRAME }, outputs: { frame: FRAME } }
+// 各模型与预处理算子的端口定义表
 const ports: Record<string, Ports> = {
   bdm_source: { inputs: {}, outputs: { frame: FRAME } },
   fill_missing: unary,
@@ -49,12 +54,20 @@ const ports: Record<string, Ports> = {
     outputs: { ...supervised.outputs, metrics: 'metrics@v1' },
   },
 }
+/**
+ * 按模板键构建对应的建模流程图。
+ * @param key 模板唯一标识
+ */
 function graphFor(key: string): ModelingGraph {
   const template = MODEL_FAMILY_TEMPLATES.find((item) => item.key === key)
   if (!template) throw new Error(`缺少模板 ${key}`)
   return template.build()
 }
 
+/**
+ * 断言图中节点、连线标识唯一且所有端口类型匹配。
+ * @param graph 待校验的建模流程图
+ */
 function assertGraphPorts(graph: ModelingGraph): void {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   expect(new Set(graph.nodes.map((node) => node.id)).size).toBe(
@@ -74,6 +87,7 @@ function assertGraphPorts(graph: ModelingGraph): void {
   }
 }
 
+/** 验证每个模型族模板的节点连线端口类型匹配且标识唯一。 */
 it.each(MODEL_FAMILY_TEMPLATES)(
   '$label 的全部连线具有匹配的真实端口类型和唯一标识',
   (template) => {
@@ -88,6 +102,7 @@ it.each(MODEL_FAMILY_TEMPLATES)(
     expect(graph.nodes.find((node) => node.id === 'm')?.config).toEqual({})
   },
 )
+/** 验证通用监督模板采用通用族算子且不包含预置算法参数或业务列名。 */
 it('新监督模板使用两个通用族，不复制算法参数或虚构业务列', () => {
   for (const key of ['regression_model', 'classification_model']) {
     const graph = graphFor(key)
@@ -108,6 +123,7 @@ it('新监督模板使用两个通用族，不复制算法参数或虚构业务�
     average: 'macro',
   })
 })
+/** 验证聚类与异常检测模板的节点拓扑与缺失处理流程。 */
 it('聚类只做整批分析，异常模板剔除缺失后进行训练测试切分', () => {
   const clustering = MODEL_FAMILY_TEMPLATES.find(
     (item) => item.key === 'clustering_analysis',
@@ -137,6 +153,7 @@ it('聚类只做整批分析，异常模板剔除缺失后进行训练测试切�
     false,
   )
 })
+/** 验证模板选择器支持切换模型族并按分类筛选探索分析与异常模型。 */
 it('模板选择器提供族入口，并可单独筛选探索分析与新异常模型', async () => {
   const list = vi
     .spyOn(api, 'listBuiltinTemplates')

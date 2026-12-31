@@ -1,4 +1,4 @@
-"""不依赖真库与真服务器的那部分：配置校验、幂等、节点自检。"""
+"""验证配置校验、值封装、幂等存储、节点同步补偿与广播主机规范化契约。"""
 
 import asyncio
 import logging
@@ -22,21 +22,22 @@ from opcua_server.apps.instance.services.presenter import (
 )
 from opcua_server.settings import Settings
 
-SECRET = SecretStr("x" * 32)
+SECRET = SecretStr("x" * 32)  # 测试用共享密钥
 
 
 class _Payload(BaseModel):
-    """幂等测试用的最小载荷。"""
+    """幂等测试使用的载荷模型。"""
 
     value: int
 
 
 def _store() -> IdempotencyStore:
-    """一个打进程内缓存的幂等存储。"""
+    """构造基于内存缓存的幂等存储测试实例。"""
     return IdempotencyStore(cache=InMemoryCache(), namespace="opcua")
 
 
 def _settings(**overrides: object) -> Settings:
+    """构造服务配置测试实例。Args: overrides。"""
     base: dict[str, object] = {
         "postgres_host": "h",
         "postgres_user": "u",
@@ -71,11 +72,7 @@ def test_port_pool_must_be_ascending_and_in_range() -> None:
 
 
 def test_pool_must_cover_max_instances() -> None:
-    """池比实例上限小时启动就失败。
-
-    ⚠ 这条守的是「配少了不会在启动时报错，而是建到第 N+1 个实例时才失败」
-    ——那时现场已经在用了。
-    """
+    """验证端口池容量小于实例上限时校验失败。"""
     with pytest.raises(ValidationError):
         _settings(port_pool="4840-4841", max_instances=16)
 
@@ -103,6 +100,7 @@ async def test_idempotency_without_a_key_just_runs() -> None:
     calls: list[int] = []
 
     async def action() -> _Payload:
+        """累计调用次数并返回测试载荷。"""
         calls.append(1)
         return _Payload(value=len(calls))
 
@@ -131,11 +129,13 @@ async def test_concurrent_same_key_is_a_conflict() -> None:
     release = asyncio.Event()
 
     async def slow() -> _Payload:
+        """等待外部放行后返回固定载荷。"""
         started.set()
         await release.wait()
         return _Payload(value=1)
 
     async def quick() -> _Payload:  # pragma: no cover - 冲突时不该跑到
+        """返回冲突路径占位载荷。"""
         return _Payload(value=2)
 
     first = asyncio.create_task(
@@ -153,17 +153,16 @@ async def test_concurrent_same_key_is_a_conflict() -> None:
 
 
 async def test_failed_action_releases_the_claim() -> None:
-    """失败后放开占位，同一个键可以重试。
-
-    ⚠ 不放开的话，一次偶发失败会把这个键永久钉死，而调用方无从得知该等多久。
-    """
+    """验证动作失败后释放幂等占位以允许同键重试。"""
     store = _store()
     caller = uuid.uuid4()
 
     async def failing() -> _Payload:
+        """模拟首次执行失败。"""
         raise RuntimeError("下游抖了一下")
 
     async def succeeding() -> _Payload:
+        """模拟重试执行成功并返回载荷。"""
         return _Payload(value=7)
 
     with pytest.raises(RuntimeError):
@@ -185,24 +184,23 @@ async def test_failed_action_releases_the_claim() -> None:
 
 
 class _BrokenDatabase:
-    """会话一开就炸的数据库假件，用来逼出补偿路径的失败分支。"""
+    """模拟会话创建失败的数据库测试替身。"""
 
     def session(self) -> object:
+        """抛出数据库不可达异常。"""
         raise RuntimeError("数据库不可达")
 
 
 class _EmptySupervisor:
-    """永远说「没有在跑的实例」。"""
+    """始终返回无运行中实例的监管器测试替身。"""
 
     def find(self, _instance_id: object) -> None:
-        return None
+        """返回 None 表示未找到实例。Args: _instance_id。"""
+        return None  # noqa: RET501
 
 
 def _sync(supervisor: object) -> NodeRuntimeSync:
-    """装一个数据库必炸的同步器。
-
-    Args: supervisor。
-    """
+    """构造绑定异常数据库的节点同步器。Args: supervisor。"""
     return NodeRuntimeSync(
         database=cast(Any, _BrokenDatabase()),
         supervisor=cast(Any, supervisor),
@@ -212,10 +210,7 @@ def _sync(supervisor: object) -> NodeRuntimeSync:
 async def test_compensation_failure_is_logged_not_raised(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """⚠ 补偿自己失败也不能盖住原始异常——否则调用方看到的是错的原因。
-
-    Args: caplog。
-    """
+    """验证节点补偿失败记录错误日志而不向外抛出。Args: caplog。"""
     with caplog.at_level(logging.ERROR):
         await _sync(_EmptySupervisor()).discard(uuid.uuid4())
     assert "opcua_node_compensation_failed" in caplog.text
@@ -224,19 +219,20 @@ async def test_compensation_failure_is_logged_not_raised(
 async def test_deactivate_tolerates_a_node_absent_from_the_runtime(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """运行时说它不在就按已删除继续，否则这一行永远删不掉。
-
-    ⚠ 但不一致本身要留痕：静默跳过会让两侧长期对不上而没人知道。
-
-    Args: caplog。
-    """
+    """验证运行时缺失目标节点时记录告警并继续停用。Args: caplog。"""
 
     class _Running:
+        """模拟节点不存在异常的运行中实例替身。"""
+
         async def remove_node(self, _identifier: str) -> None:
+            """抛出节点未找到异常。Args: _identifier。"""
             raise NodeNotFound("不在")
 
     class _Supervisor:
+        """返回预设运行中实例的监管器替身。"""
+
         def find(self, _instance_id: object) -> object:
+            """返回模拟运行中实例。Args: _instance_id。"""
             return _Running()
 
     with caplog.at_level(logging.WARNING):
@@ -261,6 +257,7 @@ async def test_deactivate_tolerates_a_node_absent_from_the_runtime(
     ],
 )
 def test_advertised_host_rejects_unusable_authorities(raw: str) -> None:
+    """验证非法广播主机配置被拒绝。Args: raw。"""
     with pytest.raises(ValueError, match="advertised_host"):
         _settings(advertised_host=raw)
 
@@ -275,12 +272,14 @@ def test_advertised_host_rejects_unusable_authorities(raw: str) -> None:
     ],
 )
 def test_advertised_host_is_normalized(raw: str, canonical: str | None) -> None:
+    """验证合法广播主机配置被规范化。Args: raw, canonical。"""
     assert _settings(advertised_host=raw).advertised_host == canonical
 
 
 def test_configured_ipv6_host_produces_a_bracketed_native_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 IPv6 广播主机生成带方括号的原生端点 URL。Args: monkeypatch。"""
     monkeypatch.setenv("OPCUA_ADVERTISED_HOST", "[2001:db8::45]")
     configured = _settings().advertised_host
     assert configured == "2001:db8::45"

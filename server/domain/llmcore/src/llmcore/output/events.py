@@ -1,11 +1,4 @@
-"""把回合里的东西摊成 SSE 事件。
-
-⚠ 事件种类是**闭合集合**。放开成任意字符串的话，前端遇到没见过的种类只能
-静默丢弃，而「助手做了一步但界面上没有」是这套东西最难查的一类故障。
-
-⚠ **`error` 事件不等于 HTTP 错误。** 流一旦开始就没法再改状态码了，所以
-`:advance` 的状态码只表达「这次请求受不受理」，回合内的失败走这个事件。
-"""
+"""定义回合 SSE 事件枚举与事件帧构造函数。"""
 
 import json
 from typing import Any
@@ -18,23 +11,15 @@ from llmcore.turn.types import (
     TurnStep,
 )
 
-# 闭合集合
-EVENT_DELTA = "message.delta"
-EVENT_STEP = "step"
-EVENT_CLIENT_TOOL = "client_tool.request"
-EVENT_DONE = "turn.done"
-EVENT_ERROR = "error"
-EVENT_PLAN = "plan"
-EVENT_CONTEXT = "context"
+EVENT_DELTA = "message.delta"  # 增量文本事件名
+EVENT_STEP = "step"  # 步骤完成事件名
+EVENT_CLIENT_TOOL = "client_tool.request"  # 浏览器工具请求事件名
+EVENT_DONE = "turn.done"  # 回合结束事件名
+EVENT_ERROR = "error"  # 回合内错误事件名
+EVENT_PLAN = "plan"  # 计划快照事件名
+EVENT_CONTEXT = "context"  # 上下文容量状态事件名
 
-# 六档事件的**唯一声明**：名字 + 载荷形状 + 什么时候出现。
-#
-# ⚠ 加一档要同步四处，而漏掉任何一处的表现都是「助手做了一步但界面上没有」：
-#   1. 这张表      2. `api/advance.py` 的分帧
-#   3. 前端 `contracts/assistant.ts` 的名字表
-#   4. 前端 `turnRunner.ts` 的解帧分支 ← **最容易漏的一处**，它只有一串字面量
-# 前三处由契约测试对着这张表比，第四处由 `test_event_specs.py` 扫源码比。
-EVENT_SPECS: tuple[EventSpec, ...] = (
+EVENT_SPECS: tuple[EventSpec, ...] = (  # 回合 SSE 事件规格表
     EventSpec(
         name=EVENT_CONTEXT,
         payload=payloads.ContextPayload,
@@ -72,16 +57,12 @@ EVENT_SPECS: tuple[EventSpec, ...] = (
     ),
 )
 
-# ⚠ 从声明推导，不再手写第二份：两份并存时改了一处忘了另一处，
-# 而闭合集合少一个名字的表现是那一档事件被前端静默丢弃
+# 闭合事件名集合
 EVENT_NAMES = tuple(spec.name for spec in EVENT_SPECS)
 
 
 def frame(name: str, body: dict[str, Any]) -> str:
-    """摊成一帧 SSE。
-
-    ⚠ 载荷压成一行：`data:` 里的换行会被读成「这一帧结束」，多行 JSON 于是
-    在对端被切成几帧，而每一帧都不是合法 JSON。
+    """将事件名与载荷字典编码为单帧 SSE 文本。
 
     Args: name, body。
     """
@@ -90,10 +71,7 @@ def frame(name: str, body: dict[str, Any]) -> str:
 
 
 def delta_frame(delta: TurnDelta) -> str:
-    """模型又吐了一小块。
-
-    ⚠ 一块一帧，不攒：攒起来批量发省不下几个字节，却把「逐字出现」变回
-    「一段一段地蹦」，而那正是这条链路存在的理由。
+    """构造增量文本事件的 SSE 帧。
 
     Args: delta。
     """
@@ -101,11 +79,7 @@ def delta_frame(delta: TurnDelta) -> str:
 
 
 def step_frame(step: TurnStep) -> str:
-    """一步跑完了。
-
-    ⚠ 入参与产出**带一份钳过的预览**。不带的话，界面上一步只有一句标题，
-    「它到底把什么写进去了」只能等这个会话重开之后从库里读回来——而那正是
-    出错当场最该看见的东西。钳制口径见 `step_preview`。
+    """构造步骤完成事件的 SSE 帧。
 
     Args: step。
     """
@@ -124,7 +98,7 @@ def step_frame(step: TurnStep) -> str:
 
 
 def outcome_frame(outcome: TurnOutcome) -> str:
-    """回合结束，或者停下来等浏览器。
+    """根据回合结果构造结束或待客户端执行事件的 SSE 帧。
 
     Args: outcome。
     """
@@ -146,7 +120,7 @@ def outcome_frame(outcome: TurnOutcome) -> str:
 
 
 def plan_frame(plan: dict[str, Any]) -> str:
-    """计划变了，把整份快照推出去。
+    """构造计划快照事件的 SSE 帧。
 
     Args: plan。
     """
@@ -154,7 +128,7 @@ def plan_frame(plan: dict[str, Any]) -> str:
 
 
 def error_frame(code: int, message: str, trace_id: str) -> str:
-    """回合内失败。
+    """构造回合内错误事件的 SSE 帧。
 
     Args: code, message, trace_id。
     """

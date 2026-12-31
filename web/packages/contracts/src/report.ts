@@ -5,6 +5,8 @@ export interface ReportSchemas {
     points: ReportSchemas['SeriesPoint'][]
     values?: (string | null)[]
   }
+  CollectBucket: 'raw' | 'minute' | 'hour' | 'day' | 'month'
+  CollectSourceMode: 'live' | 'archive'
   DocumentMark: {
     attrs?: Record<string, ReportSchemas['JsonValue']>
     type: string
@@ -29,6 +31,13 @@ export interface ReportSchemas {
     url: string
   }
   JsonValue: unknown
+  LatestRenderOut: {
+    render?: ReportSchemas['RenderOut'] | null
+    template_code?: string | null
+    template_id?: string | null
+    template_name?: string | null
+    watermark_text?: string | null
+  }
   Margins: { bottom?: number; left?: number; right?: number; top?: number }
   MetricDef: {
     agg?: 'avg' | 'min' | 'max' | 'last' | 'first' | 'sum' | 'count' | 'delta'
@@ -85,6 +94,7 @@ export interface ReportSchemas {
   PreviewOut: {
     api_results?: ReportSchemas['ReportApiResult'][]
     checked_at?: string | null
+    collect_results?: ReportSchemas['ReportApiResult'][]
     is_valid: boolean
     metrics: ReportSchemas['MetricValue'][]
     nodes: Record<string, ReportSchemas['NodeValue']>
@@ -129,13 +139,87 @@ export interface ReportSchemas {
     timezone: string
     warnings: string[]
   }
+  ReportApiAuthType: 'none' | 'bearer' | 'api_key' | 'basic' | 'custom_headers'
   ReportApiColumn: {
     data_type?: 'number' | 'text' | 'boolean'
     key: string
     name: string
     pointer: string
   }
+  ReportApiConnectionCreateIn: {
+    auth_header_name?: string | null
+    auth_type?: ReportSchemas['ReportApiAuthType']
+    base_url: string
+    code: string
+    credential?: string | null
+    description?: string | null
+    headers?: Record<string, string>
+    is_enabled?: boolean
+    name: string
+    username?: string | null
+  }
+  ReportApiConnectionItemOut: {
+    auth_header_name?: string | null
+    auth_type?: ReportSchemas['ReportApiAuthType']
+    base_url?: string | null
+    code: string
+    created_at?: string | null
+    description?: string | null
+    has_credential?: boolean
+    headers?: Record<string, string>
+    id?: string | null
+    is_enabled?: boolean
+    name: string
+    origin?: ReportSchemas['ReportApiConnectionOrigin']
+    row_version?: number
+    updated_at?: string | null
+    username?: string | null
+  }
+  ReportApiConnectionOrigin: 'database' | 'env' | 'bdm'
   ReportApiConnectionOut: { code: string; name: string }
+  ReportApiConnectionUpdateIn: {
+    auth_header_name?: string | null
+    auth_type?: ReportSchemas['ReportApiAuthType'] | null
+    base_url?: string | null
+    credential?: string | null
+    description?: string | null
+    expected_version: number
+    headers?: Record<string, string> | null
+    is_enabled?: boolean | null
+    name?: string | null
+    should_clear_credential?: boolean
+    username?: string | null
+  }
+  ReportApiProbeColumnOut: {
+    data_type: 'number' | 'text' | 'boolean'
+    key: string
+    name: string
+    pointer: string
+    sample?: string
+  }
+  ReportApiProbeIn: {
+    body?: Record<string, ReportSchemas['JsonValue']> | null
+    connection: string
+    granularity?: 'day' | 'month' | 'quarter' | 'year'
+    method?: 'GET' | 'POST'
+    offset?: number
+    path: string
+    period: string
+    query?: Record<string, string>
+    row_shape?: 'auto' | 'single'
+    rows_pointer?: string
+  }
+  ReportApiProbeOut: {
+    detected_row_shape: 'auto' | 'single'
+    detected_rows_pointer: string
+    duration_ms: number
+    http_status: number
+    row_count: number
+    sample_json_preview?: string
+    sample_rows?: Record<string, string>[]
+    suggested_columns?: ReportSchemas['ReportApiProbeColumnOut'][]
+    suggested_time_pointer?: string | null
+  }
   ReportApiResult: {
     columns: string[]
     error?: string | null
@@ -145,6 +229,7 @@ export interface ReportSchemas {
     source_code: string
   }
   ReportApiSource: {
+    allow_missing_fields?: boolean
     body?: Record<string, ReportSchemas['JsonValue']> | null
     code: string
     columns: ReportSchemas['ReportApiColumn'][]
@@ -157,6 +242,31 @@ export interface ReportSchemas {
     row_shape?: 'auto' | 'single'
     rows_pointer?: string
     time_pointer?: string | null
+    time_window_mode?: ReportSchemas['TimeWindowMode']
+  }
+  ReportAssetUploadOut: {
+    asset_key: string
+    content_type: string
+    height_px: number
+    size_bytes: number
+    url: string
+    width_px: number
+  }
+  ReportCollectPoint: {
+    key: string
+    name: string
+    node_key: string
+    unit?: string | null
+  }
+  ReportCollectSource: {
+    agg?: 'avg' | 'min' | 'max' | 'last' | 'first' | 'sum' | 'count' | 'delta'
+    bucket?: ReportSchemas['CollectBucket']
+    code: string
+    mode?: ReportSchemas['CollectSourceMode']
+    name: string
+    offset?: number
+    points: ReportSchemas['ReportCollectPoint'][]
+    window?: string | null
   }
   ReportRuntimeOut: {
     api_connections?: ReportSchemas['ReportApiConnectionOut'][]
@@ -166,6 +276,7 @@ export interface ReportSchemas {
   ReportTemplateCreateIn: {
     api_sources?: ReportSchemas['ReportApiSource'][]
     code: string
+    collect_sources?: ReportSchemas['ReportCollectSource'][]
     description?: string | null
     doc_json?: ReportSchemas['DocumentNode']
     granularity?: 'day' | 'month' | 'quarter' | 'year'
@@ -177,6 +288,7 @@ export interface ReportSchemas {
   ReportTemplateOut: {
     api_sources?: ReportSchemas['ReportApiSource'][]
     code: string
+    collect_sources?: ReportSchemas['ReportCollectSource'][]
     created_at: string
     description: string | null
     doc_json: ReportSchemas['DocumentNode']
@@ -229,6 +341,7 @@ export interface ReportSchemas {
   SeriesPoint: { ts: string; value: string | null }
   TemplateBody: {
     api_sources?: ReportSchemas['ReportApiSource'][]
+    collect_sources?: ReportSchemas['ReportCollectSource'][]
     description?: string | null
     doc_json?: ReportSchemas['DocumentNode']
     granularity?: 'day' | 'month' | 'quarter' | 'year'
@@ -245,6 +358,7 @@ export interface ReportSchemas {
   }
   TemplateUpdateIn: {
     api_sources?: ReportSchemas['ReportApiSource'][]
+    collect_sources?: ReportSchemas['ReportCollectSource'][]
     description?: string | null
     doc_json?: ReportSchemas['DocumentNode']
     expected_version: number
@@ -254,6 +368,7 @@ export interface ReportSchemas {
     name: string
     page_json?: ReportSchemas['PageSettings']
   }
+  TimeWindowMode: 'strict' | 'filter' | 'ignore'
   ValidationOut: { is_valid: boolean; issues: ReportSchemas['TemplateIssue'][] }
   Watermark: { font_size_pt?: number; rotation?: number; text?: string }
 }
@@ -271,3 +386,12 @@ export type ReportRenderDetail = ReportSchemas['RenderDetailOut']
 export type ReportSchedule = ReportSchemas['ScheduleOut']
 export type ReportScheduleCreate = ReportSchemas['ScheduleCreateIn']
 export type ReportScheduleUpdate = ReportSchemas['ScheduleUpdateIn']
+export type ReportApiConnectionItem =
+  ReportSchemas['ReportApiConnectionItemOut']
+export type ReportApiConnectionCreate =
+  ReportSchemas['ReportApiConnectionCreateIn']
+export type ReportApiConnectionUpdate =
+  ReportSchemas['ReportApiConnectionUpdateIn']
+export type ReportApiProbe = ReportSchemas['ReportApiProbeOut']
+export type ReportLatestRender = ReportSchemas['LatestRenderOut']
+export type ReportAssetUpload = ReportSchemas['ReportAssetUploadOut']

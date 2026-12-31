@@ -1,7 +1,4 @@
-"""运行参数的业务层，也是本模块对外的公开面。
-
-事务边界在这一层：crud 不提交，api 不写业务。
-"""
+"""运行参数业务层对外导出入口。"""
 
 from platform_server.apps.runtime_params.catalog import (
     COLLECT_SCOPE,

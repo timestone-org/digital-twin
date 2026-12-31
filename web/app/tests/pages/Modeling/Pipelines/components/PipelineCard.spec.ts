@@ -14,6 +14,7 @@ const row: ModelingPipelineSummary = {
   created_at: '2026-11-03T01:00:00Z',
   updated_at: '2026-11-03T02:00:00Z',
 }
+/** 验证工作流卡片按信息层级展示并把操作保留在底部插槽。 */
 it('卡片按标题、说明、配置、来源和更新时间分层，操作留在footer', () => {
   const wrapper = mount(PipelineCard, {
     props: { row },
@@ -42,6 +43,7 @@ it('卡片按标题、说明、配置、来源和更新时间分层，操作留�
   )
   wrapper.unmount()
 })
+/** 验证空说明、零算子与无引用台账的占位状态以及长名称完整提示。 */
 it('空说明、零算子与未引用台账有明确状态，长文本保留完整title', () => {
   const longName = '冷机能耗分析'.repeat(24)
   const wrapper = mount(PipelineCard, {

@@ -1,24 +1,28 @@
-"""层级图项目与版本的属主数据访问。"""
+"""提供层级图项目与历史版本的数据访问操作。"""
 
 from collections.abc import Mapping
+from datetime import datetime
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from hierarchy_server.apps.projects.models.projects import Project, Version
 from hierarchy_server.apps.projects.schemas.projects import HISTORY_LIMIT
+from lib.db import (
+    dialect_name_of,
+    icontains_ci,
+    insert_if_absent,
+    update_matching,
+)
 
 
 async def find_project(
     session: AsyncSession, owner: UUID, project_id: UUID
 ) -> Project | None:
-    """取属于该账号的项目，不属于则当作不存在。
-
-    Args: session, owner, project_id。
-    """
+    """按账号与项目标识查询项目。Args: session, owner, project_id。"""
     return await session.scalar(
         select(Project).where(
             Project.id == project_id, Project.owner_id == owner
@@ -26,10 +30,30 @@ async def find_project(
     )
 
 
+async def project_exists(
+    session: AsyncSession, owner: UUID, project_id: UUID
+) -> bool:
+    """检查指定账号是否拥有该项目而不加载图文档内容。
+
+    Args: session, owner, project_id。
+    """
+    return (
+        await session.scalar(
+            select(Project.id).where(
+                Project.id == project_id, Project.owner_id == owner
+            )
+        )
+        is not None
+    )
+
+
 async def list_projects(
     session: AsyncSession, owner: UUID, query: str, window: tuple[int, int]
 ) -> tuple[list[Project], int]:
-    """按账号与标题分页查询。Args: session, owner, query, window。"""
+    """按账号与标题关键词分页查询项目列表及总数。
+
+    Args: session, owner, query, window（页码, 页大小）。
+    """
     statement = (
         select(Project)
         .options(
@@ -45,9 +69,7 @@ async def list_projects(
         .where(Project.owner_id == owner)
     )
     if query:
-        statement = statement.where(
-            Project.title.icontains(query, autoescape=True)
-        )
+        statement = statement.where(icontains_ci(Project.title, query))
     total = await session.scalar(
         select(func.count()).select_from(statement.subquery())
     )
@@ -63,60 +85,88 @@ async def list_projects(
 async def insert_project(
     session: AsyncSession, values: Mapping[str, object]
 ) -> bool:
-    """插入项目，主键冲突时不动；返回是否真的插入。Args: session, values。"""
-    statement = (
-        insert(Project)
-        .values(**values)
-        .on_conflict_do_nothing(index_elements=[Project.id])
-        .returning(Project.id)
+    """插入新项目并返回是否写入成功。Args: session, values。"""
+    return await insert_if_absent(
+        session, Project, values, index_elements=[Project.id]
     )
-    return await session.scalar(statement) is not None
 
 
 async def replace_project(
     session: AsyncSession,
-    project: Project,
+    owner: UUID,
+    project_id: UUID,
     revision: int,
     values: Mapping[str, object],
-) -> bool:
-    """条件更新防止并发覆盖。Args: session, project, revision, values。"""
-    statement = (
-        update(Project)
-        .where(
-            Project.id == project.id,
-            Project.owner_id == project.owner_id,
-            Project.revision == revision,
-        )
-        .values(**values)
-        .returning(Project.id)
+) -> datetime | None:
+    """按版本号条件更新项目并返回最新更新时间。
+
+    Args: session, owner, project_id, revision, values。
+    """
+    conditions = (
+        Project.id == project_id,
+        Project.owner_id == owner,
+        Project.revision == revision,
     )
-    return await session.scalar(statement) is not None
+    if dialect_name_of(session) == "postgresql":
+        statement = (
+            update(Project)
+            .where(*conditions)
+            .values(**dict(values))
+            .returning(Project.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        return await session.scalar(statement)
+    updated = await update_matching(session, Project, conditions, values)
+    if updated == 0:
+        return None
+    return await session.scalar(
+        select(Project.updated_at).where(
+            Project.id == project_id, Project.owner_id == owner
+        )
+    )
 
 
-async def append_version(session: AsyncSession, project: Project) -> None:
-    """保存快照并裁剪历史。Args: session, project。"""
+async def append_version_snapshot(
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    revision: int,
+    document: dict[str, JsonValue],
+) -> None:
+    """按给定文档快照追加历史版本并裁剪超限版本。
+
+    Args: session, project_id, revision, document。
+    """
     session.add(
         Version(
-            project_id=project.id,
-            revision=project.revision,
-            document=project.document,
+            project_id=project_id,
+            revision=revision,
+            document=document,
         )
     )
     await session.flush()
     await session.execute(
         delete(Version).where(
-            Version.project_id == project.id,
-            Version.revision <= project.revision - HISTORY_LIMIT,
+            Version.project_id == project_id,
+            Version.revision <= revision - HISTORY_LIMIT,
         )
+    )
+
+
+async def append_version(session: AsyncSession, project: Project) -> None:
+    """追加项目当前快照并裁剪超限历史版本。Args: session, project。"""
+    await append_version_snapshot(
+        session,
+        project_id=project.id,
+        revision=project.revision,
+        document=project.document,
     )
 
 
 async def list_versions(
     session: AsyncSession, project_id: UUID, before: int | None, limit: int
 ) -> list[Version]:
-    """按版本号倒序取历史，多取一条判断是否还有下一页。
-
-    ⚠ 只加载版本号与时刻，不读整图快照；碰 `document` 会直接报错。
+    """按版本号倒序查询项目历史版本摘要。
 
     Args: session, project_id, before（游标版本号）, limit。
     """
@@ -139,7 +189,7 @@ async def list_versions(
 async def find_version(
     session: AsyncSession, project_id: UUID, revision: int
 ) -> Version | None:
-    """取某个历史版本的完整快照。Args: session, project_id, revision。"""
+    """查询指定历史版本的完整项目快照。Args: session, project_id, revision。"""
     return await session.scalar(
         select(Version).where(
             Version.project_id == project_id, Version.revision == revision
@@ -150,10 +200,7 @@ async def find_version(
 async def remove_project(
     session: AsyncSession, owner: UUID, project_id: UUID
 ) -> None:
-    """删除属于该账号的项目，不存在也不报错。
-
-    Args: session, owner, project_id。
-    """
+    """删除指定账号拥有的层级图项目。Args: session, owner, project_id。"""
     await session.execute(
         delete(Project).where(
             Project.id == project_id, Project.owner_id == owner

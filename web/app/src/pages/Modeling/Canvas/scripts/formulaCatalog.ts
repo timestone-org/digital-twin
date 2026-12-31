@@ -1,20 +1,8 @@
-/**
- * @fileoverview 建模算子的公式骨架表，按算子 code 建键。
- *
- * 骨架随算子代码走、不随运行走——公式**不进结果摘要**（§6）：放进去等于每次
- * 运行把同一串常量重传一遍还要吃字节预算。实参只从三处取：这一步的讲解块、
- * 逐路摘要里的系数与类目，以及运行时冻结下来的节点 config 快照（所以
- * `test_ratio` 这些「参数不进摘要」的量零后端解决，历史回看也正确）。
- *
- * ⚠ 后端算子花名册里的每个 code 在这张表里都要有，由
- * `tests/contract/modeling-formulas.contract.spec.ts` 单向钉住；反向允许多，
- * 前端可以先给将来的算子备好骨架。
- * ⚠ 默认展开只有六处（§6）：有实参且实参就是结论的那几条。纯口径说明一律折起
- * 来，但指标为 null 时那一条自动展开——那时它正好回答「为什么是无定义」。
- */
+/** @fileoverview 建模算子公式目录及按算子编码生成公式列表的入口。 */
 import type { FormulaNode, FormulaTerm } from './formula'
 import {
   cases,
+  columnOf,
   frac,
   nameOf,
   numOf,
@@ -55,31 +43,29 @@ import type { ModelPreview } from './preview'
 
 export type { FormulaContext, FormulaLegend, FormulaSpec }
 
-// 实得比例与配置比例差到这个数才值得说一句
-const RATIO_GAP = 0.005
+const RATIO_GAP = 0.005 // 触发比例差异提示的最小差值
 
-// 判正类的出厂阈值。⚠ 与后端 `regression.py::_DECISION_THRESHOLD` 同一个数：
-// config 快照与模型超参都没有这个键时，两边必须落在同一个值上
-const DEFAULT_THRESHOLD = 0.5
+const DEFAULT_THRESHOLD = 0.5 // 默认正类判定阈值
 
 /**
- * 代不进系数时那句话。四种「没有」措辞各不相同，合并了就分不清是哪一种。
- * Args: model。
+ * 生成无法代入模型系数时的说明文本。
+ * @param model 模型端口预览
  */
 function coefFallback(model: ModelPreview | null): string {
-  if (model === null) return '这一步的结果摘要里没有模型，代不进实参'
+  if (model === null) return '当前结果摘要未包含模型，无法代入数值。'
   if (model.servingChannel === 'binary') {
-    return '树模型的拟合结果存成一份二进制产物，公式里代不进系数——这不是出错'
+    return '树模型的拟合结果以二进制文件保存，无法直接将系数代入公式。'
   }
   if (model.isFittedTrimmed) {
-    return '这一步的结果摘要太大，系数没有一起带回来；模型本身是训好的'
+    return '结果摘要超出容量上限，未包含模型系数。模型训练已完成。'
   }
-  return '这个模型没有可读的系数'
+  return '当前模型没有可读取的系数。'
 }
 
 /**
- * 系数项。⚠ 负号拆出来当运算符：连着写会印成「+ −0.84」。
- * Args: model, isHead——第一项前面要不要省掉加号。
+ * 将模型系数列表转换为公式项序列。
+ * @param model 模型端口预览
+ * @param isHead 首项前是否省略正号
  */
 function weightTerms(model: ModelPreview, isHead: boolean): FormulaTerm[] {
   const terms: FormulaTerm[] = []
@@ -90,14 +76,15 @@ function weightTerms(model: ModelPreview, isHead: boolean): FormulaTerm[] {
     } else {
       terms.push(opOf(weight < 0 ? '−' : '+'))
     }
-    terms.push(numOf(Math.abs(weight)), opOf('·'), varOf(key))
+    terms.push(numOf(Math.abs(weight)), opOf('·'), columnOf(key))
   }
   return terms
 }
 
 /**
- * 代入了系数的那一行。截距缺席时第一项顶上来。
- * Args: model, head——等号左边那个符号。
+ * 生成代入模型系数与截距后的公式行。
+ * @param model 模型端口预览
+ * @param head 左侧目标符号
  */
 function fittedRun(model: ModelPreview, head: FormulaTerm): FormulaNode {
   const intercept = model.intercept
@@ -111,8 +98,12 @@ function fittedRun(model: ModelPreview, head: FormulaTerm): FormulaNode {
 }
 
 /**
- * 线性判别式：符号态 + 代入态。线性回归与逻辑回归共用一份。
- * Args: context, id, title, head, notes。
+ * 构建包含符号态与代入态的线性公式规格。
+ * @param context 公式上下文
+ * @param id 公式标识
+ * @param title 公式标题
+ * @param head 左侧目标符号
+ * @param notes 附加说明列表
  */
 function linearShape(
   context: FormulaContext,
@@ -137,25 +128,26 @@ function linearShape(
       { symbol: head.text, text: title },
       { symbol: 'β₀', text: '截距' },
       { symbol: 'βⱼ', text: '第 j 个特征列的系数' },
-      { symbol: 'xⱼ', text: '第 j 个特征列这一行的值' },
+      { symbol: 'xⱼ', text: '第 j 个特征在当前样本中的取值' },
       { symbol: 'p', text: '特征列的个数' },
     ],
     notes,
   }
 }
 
+/**
+ * 构建线性回归预测公式。
+ * @param context 公式上下文
+ */
 function linearPredict(context: FormulaContext): FormulaSpec {
-  return linearShape(context, 'predict', '预测值', nameOf('ŷ'), [
-    '系数的大小跟着各列的量纲走：上游没做标准化时，单位小的列天然拿到大系数，按 |β| 排出来的先后不是重要性。',
+  return linearShape(context, 'predict', '预测值', varOf('ŷ'), [
+    '回归系数受特征量纲影响。未经标准化时，不能直接按系数绝对值比较特征重要性。',
   ])
 }
 
 /**
- * 正则化方式与它的 α：先看运行时冻结的 config，再看同屏 model 端口的超参。
- *
- * ⚠ 两处都要看：config 快照只保证有建节点时种进去的键，存量运行里这两个键
- * 常常只剩超参那一份（`formulaArgs.ts::hyperAt`）。
- * Args: context。
+ * 从配置快照或模型超参读取正则化方式与系数。
+ * @param context 公式上下文
  */
 function ridgeOf(context: FormulaContext): [string, number | null] {
   const configured = textAt(context.config, 'regularization')
@@ -167,18 +159,25 @@ function ridgeOf(context: FormulaContext): [string, number | null] {
   return [kind, alpha]
 }
 
-/** 代不进 α 的两种「没有」。⚠ 分开写：一种只缺 α，另一种连正则化方式都没有。 */
+/**
+ * 生成无法代入正则化系数时的说明文本。
+ * @param kind 正则化方式
+ */
 function alphaFallback(kind: string): string {
   return kind === 'ridge'
     ? '这次运行没有记下岭回归的 α，代不进'
     : '这次运行没有记下正则化方式，代不进 α'
 }
 
+/**
+ * 构建线性回归系数估计公式。
+ * @param context 公式上下文
+ */
 function linearFit(context: FormulaContext): FormulaSpec {
   const [kind, ridgeAlpha] = ridgeOf(context)
   const alpha = kind === 'none' ? 0 : kind === 'ridge' ? ridgeAlpha : null
   const head = [
-    run(varOf('β'), opOf('='), nameOf('argmin')),
+    run(varOf('β'), opOf('='), varOf('argmin')),
     sum('i = 1', 'n', [run(varOf('eᵢ²'))]),
   ]
   const penalty: FormulaNode[] =
@@ -187,7 +186,7 @@ function linearFit(context: FormulaContext): FormulaSpec {
       : [run(opOf('+'), numOf(alpha)), sum('j = 1', 'p', [run(varOf('βⱼ²'))])]
   return {
     id: 'fit',
-    title: '系数是怎么解出来的',
+    title: '回归系数估计',
     symbolic: [
       ...head,
       run(opOf('+'), varOf('α')),
@@ -206,7 +205,12 @@ function linearFit(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 切出来的两段与配置比例。⚠ 一行都没有时不去做那次除法。 */
+/**
+ * 构建切分样本数的代入公式与差异提示。
+ * @param train 训练集行数
+ * @param test 测试集行数
+ * @param ratio 配置的测试集比例
+ */
 function splitFilled(
   train: number,
   test: number,
@@ -237,6 +241,10 @@ function splitFilled(
   }
 }
 
+/**
+ * 构建训练集与测试集样本数公式。
+ * @param context 公式上下文
+ */
 function splitSize(context: FormulaContext): FormulaSpec {
   const ratio = numberAt(context.config, 'test_ratio')
   const train = frameAt(context.ports, 'train')
@@ -247,7 +255,7 @@ function splitSize(context: FormulaContext): FormulaSpec {
       : splitFilled(train.rowCount, test.rowCount, ratio)
   return {
     id: 'size',
-    title: '两段各多少行',
+    title: '训练集与测试集样本数',
     symbolic: [
       run(
         varOf('n_test'),
@@ -261,17 +269,25 @@ function splitSize(context: FormulaContext): FormulaSpec {
     ],
     filled: body?.nodes ?? null,
     fallback:
-      body === null ? '这一步的结果摘要里没有两路的行数，代不进实参' : null,
+      body === null
+        ? '结果摘要未包含训练集与测试集的行数，无法代入数值。'
+        : null,
     isOpen: true,
     legend: [
       { symbol: 'N', text: '切分前的总行数' },
-      { symbol: 'r', text: '配置里的测试集比例' },
+      { symbol: 'r', text: '配置的测试集比例' },
     ],
     notes: body?.notes ?? [],
   }
 }
 
-/** 按切分方式代出测试集那批下标。认不出方式时给 null。 */
+/**
+ * 构建测试集样本下标划分规则的代入公式。
+ * @param method 切分方式
+ * @param seed 随机种子
+ * @param train 训练集行数
+ * @param test 测试集行数
+ */
 function orderFilled(
   method: string,
   seed: number | null,
@@ -285,7 +301,7 @@ function orderFilled(
         varOf('I_test'),
         opOf('='),
         varOf(`{${niceNumber(train)}, …, ${niceNumber(total - 1)}}`),
-        nameOf('测试段就是时间上最后的那一截'),
+        nameOf('按时间顺序选取末段样本作为测试集'),
       ),
     ]
   }
@@ -298,11 +314,15 @@ function orderFilled(
       varOf(
         `π({0, …, ${niceNumber(total - 1)}}${label}) 的最后 ${niceNumber(test)} 个`,
       ),
-      warnOf('随机切会把未来的数据泄漏进训练集'),
+      warnOf('随机划分可能将未来信息引入训练集'),
     ),
   ]
 }
 
+/**
+ * 构建测试集划分规则公式。
+ * @param context 公式上下文
+ */
 function splitOrder(context: FormulaContext): FormulaSpec {
   const train = frameAt(context.ports, 'train')
   const test = frameAt(context.ports, 'test')
@@ -317,7 +337,7 @@ function splitOrder(context: FormulaContext): FormulaSpec {
       )
   return {
     id: 'order',
-    title: '哪些行进了测试集',
+    title: '测试集划分规则',
     symbolic: [
       run(varOf('I_test'), opOf('=')),
       cases([
@@ -333,7 +353,7 @@ function splitOrder(context: FormulaContext): FormulaSpec {
     ],
     filled,
     fallback: blind
-      ? '这一步的结果摘要里没有两路的行数，代不进实参'
+      ? '结果摘要未包含训练集与测试集的行数，无法代入数值。'
       : filled === null
         ? '这次运行没有记下切分方式，代不进实参'
         : null,
@@ -346,7 +366,10 @@ function splitOrder(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 判正类的阈值：这一次运行配的那个，config 与超参都没有时才退回出厂值。 */
+/**
+ * 读取正类判定阈值，缺省时使用默认阈值。
+ * @param context 公式上下文
+ */
 function thresholdOf(context: FormulaContext): number {
   return (
     numberAt(context.config, 'positive_threshold') ??
@@ -355,6 +378,10 @@ function thresholdOf(context: FormulaContext): number {
   )
 }
 
+/**
+ * 构建逻辑回归判别式公式。
+ * @param context 公式上下文
+ */
 function logitScore(context: FormulaContext): FormulaSpec {
   const line = niceNumber(thresholdOf(context))
   return linearShape(context, 'score', '判别式 z', varOf('z'), [
@@ -362,10 +389,11 @@ function logitScore(context: FormulaContext): FormulaSpec {
   ])
 }
 
+/** 构建逻辑回归概率转换公式。 */
 function logitProbability(): FormulaSpec {
   return {
     id: 'probability',
-    title: '判别式怎么变成概率',
+    title: '逻辑回归概率转换',
     symbolic: [
       run(varOf('p(x)'), opOf('=')),
       frac([run(varOf('1'))], [run(varOf('1'), opOf('+'), varOf('exp(−z)'))]),
@@ -373,20 +401,27 @@ function logitProbability(): FormulaSpec {
     filled: null,
     fallback: null,
     isOpen: false,
-    legend: [{ symbol: 'p(x)', text: '这一行落在正类上的概率' }],
-    notes: [
-      'z 先夹到 [−700, 700] 再取指数：特征没标准化时线性部分轻易越过 exp 的溢出线。',
-    ],
+    legend: [{ symbol: 'p(x)', text: '当前样本属于正类的预测概率' }],
+    notes: ['计算指数前，将 z 限制在 [−700, 700] 内，避免数值溢出。'],
   }
 }
 
+/**
+ * 构建逻辑回归分类判定规则公式。
+ * @param context 公式上下文
+ */
 function logitDecide(context: FormulaContext): FormulaSpec {
   const model = modelAt(context.ports)
   const [low, high] = model?.classes ?? []
   const known = low !== undefined && high !== undefined
   const line = niceNumber(thresholdOf(context))
+  /**
+   * 按判定阈值生成双分支类别规则节点。
+   * @param small 负类符号
+   * @param large 正类符号
+   */
   const rule = (small: FormulaTerm, large: FormulaTerm): FormulaNode[] => [
-    run(nameOf('ŷ'), opOf('=')),
+    run(varOf('ŷ'), opOf('=')),
     cases([
       { when: `p(x) ≥ ${line}`, then: [run(large)] },
       { when: `p(x) < ${line}`, then: [run(small)] },
@@ -394,23 +429,25 @@ function logitDecide(context: FormulaContext): FormulaSpec {
   ]
   return {
     id: 'decide',
-    title: '判成哪一类',
+    title: '分类判定规则',
     symbolic: rule(varOf('c₀'), varOf('c₁')),
     filled: known ? rule(numOf(low), numOf(high)) : null,
-    fallback: known ? null : '这一步的结果摘要里没有类目，看不出哪一类算正类',
+    fallback: known ? null : '结果摘要缺少类别信息，无法确定正类。',
     isOpen: false,
     legend: [{ symbol: 'c₀ / c₁', text: '目标列的两个类目，升序；c₁ 是正类' }],
     notes: [
-      `判正类的阈值是超参，这一次配的是 ${line}：全部分类指标都只是这一个阈值上的切片，调低它换召回、调高换精确率。`,
+      `本次正类判定阈值为 ${line}，分类指标均按该阈值计算。调低阈值通常有利于提高召回率，调高阈值通常有利于提高精确率。`,
       'penalty 与 solver 用的是 sklearn 的默认值，本仓只传了截距开关与 C。',
     ],
   }
 }
 
+/** 构建逻辑回归优势比公式。 */
 function logitOdds(): FormulaSpec {
   return {
     id: 'odds',
-    title: '读成几率比',
+    title: '优势比（OR）',
+    help: '保持其他特征不变时，某项特征每增加一个单位，正类与负类的概率之比将乘以该特征的优势比。',
     symbolic: [
       frac([run(varOf('p'))], [run(varOf('1'), opOf('−'), varOf('p'))]),
       run(opOf('='), varOf('exp(z)')),
@@ -425,6 +462,10 @@ function logitOdds(): FormulaSpec {
   }
 }
 
+/**
+ * 构建树模型集成预测公式。
+ * @param context 公式上下文
+ */
 function treeEnsemble(context: FormulaContext): FormulaSpec {
   const shape = textAt(context.config, 'shape')
   const trees = numberAt(context.config, 'n_estimators')
@@ -433,18 +474,16 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
     '⚠ 两种都是分段常数：x 落在训练区间之外时，预测值恒等于边界那片叶子的值——树不外推。',
   ]
   if (isBoost) {
-    notes.push(
-      '学习率 ν = 0.1 是 sklearn 的默认值，本仓没把它做成参数：你改不了也看不见。',
-    )
+    notes.push('学习率 ν = 0.1（算法默认值），当前算子不支持调整此参数。')
   }
   if (trees !== null) notes.push(`这次配的是 M = ${niceNumber(trees)} 棵树。`)
   return {
     id: 'ensemble',
-    title: isBoost ? '梯度提升怎么给出预测值' : '随机森林怎么给出预测值',
+    title: isBoost ? '梯度提升预测值计算' : '随机森林预测值计算',
     symbolic: isBoost
       ? [
           run(
-            nameOf('ŷ(x)'),
+            varOf('ŷ(x)'),
             opOf('='),
             varOf('F₀'),
             opOf('+'),
@@ -454,7 +493,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
           sum('m = 1', 'M', [run(varOf('hₘ(x)'))]),
         ]
       : [
-          run(nameOf('ŷ(x)'), opOf('=')),
+          run(varOf('ŷ(x)'), opOf('=')),
           frac([run(varOf('1'))], [run(varOf('M'))]),
           run(opOf('·')),
           sum('m = 1', 'M', [run(varOf('Tₘ(x)'))]),
@@ -473,10 +512,11 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
   }
 }
 
+/** 构建决策树节点分裂条件公式。 */
 function treeSplit(): FormulaSpec {
   return {
     id: 'split',
-    title: '每一刀切在哪',
+    title: '决策树节点分裂条件',
     symbolic: [
       run(varOf('Δ'), opOf('='), varOf('Var(S)'), opOf('−')),
       frac([run(varOf('|S_L|'))], [run(varOf('|S|'))]),
@@ -488,13 +528,17 @@ function treeSplit(): FormulaSpec {
     fallback: null,
     isOpen: false,
     legend: [
-      { symbol: 'S', text: '落在这个节点上的那批行' },
+      { symbol: 'S', text: '当前节点包含的样本集合' },
       { symbol: 'S_L / S_R', text: '切开之后落到左右两边的行' },
     ],
-    notes: ['每一刀都挑让 Δ 最大的那个切分点。'],
+    notes: ['每次分裂选择使 Δ 最大的切分点。'],
   }
 }
 
+/**
+ * 构建无目标列样本切分数量公式。
+ * @param context 公式上下文
+ */
 function splitSamples(context: FormulaContext): FormulaSpec {
   const spec = splitSize(context)
   return {
@@ -504,6 +548,7 @@ function splitSamples(context: FormulaContext): FormulaSpec {
   }
 }
 
+// 按算子编码索引的公式生成器表
 const CATALOG: Record<string, readonly FormulaMaker[]> = {
   ...CLEAN_FORMULAS,
   ...FEATURE_FORMULAS,
@@ -523,14 +568,15 @@ const CATALOG: Record<string, readonly FormulaMaker[]> = {
   tree_regressor: [treeEnsemble, treeSplit],
 }
 
-/** 后端花名册里的每个 code 在这里都有；契约用例遍历的就是这份键集。 */
+/** 返回已登记公式的算子编码列表。 */
 export function formulaCodes(): string[] {
   return Object.keys(CATALOG).sort()
 }
 
 /**
- * 一个算子的公式清单。没登记的算子给空数组，界面上就是不摆 ④ 区。
- * Args: code, context。
+ * 按算子编码与上下文生成公式列表。
+ * @param code 算子编码
+ * @param context 公式上下文
  */
 export function formulasOf(
   code: string,

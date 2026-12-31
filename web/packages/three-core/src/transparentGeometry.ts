@@ -1,16 +1,15 @@
-/**
- * @fileoverview 配置透明静态网格的三角形索引排序与几何资源归属。
- * 范围与透明混合限制见 web/docs/TWIN_MATERIAL_RENDERING.md。
- */
+/** @fileoverview 透明静态网格的三角形索引排序与几何资源归属管理。 */
 import * as THREE from 'three'
 
-const MAX_SORTED_TRIANGLES = 20_000
+const MAX_SORTED_TRIANGLES = 20_000 // 允许排序的最大三角形数
 
+/** 索引绘制区间。 */
 interface SortRange {
   start: number
   count: number
 }
 
+/** 参与深度排序的三角形元数据。 */
 interface Triangle {
   a: number
   b: number
@@ -20,14 +19,20 @@ interface Triangle {
   depth: number
 }
 
+/** 绑定到绘制区间的三角形列表。 */
 interface TriangleRange {
   start: number
   triangles: Triangle[]
 }
 
+/** 网格顶点位置属性类型。 */
 type PositionAttribute =
   THREE.BufferAttribute | THREE.InterleavedBufferAttribute
 
+/**
+ * 判断网格是否包含变形或实例化特性。
+ * @param mesh 待检测的网格对象
+ */
 function isDeformed(mesh: THREE.Mesh): boolean {
   return (
     mesh instanceof THREE.SkinnedMesh ||
@@ -40,6 +45,11 @@ function isDeformed(mesh: THREE.Mesh): boolean {
   )
 }
 
+/**
+ * 校验网格索引数据是否合法且不越界。
+ * @param mesh 目标网格对象
+ * @param position 顶点位置属性
+ */
 function validIndices(mesh: THREE.Mesh, position: PositionAttribute): boolean {
   const index = mesh.geometry.index
   if (index === null) return true
@@ -53,6 +63,10 @@ function validIndices(mesh: THREE.Mesh, position: PositionAttribute): boolean {
   return true
 }
 
+/**
+ * 判断类型化数组是否为无符号整数索引数组。
+ * @param array 待检查的数组
+ */
 function isIndexArray(array: THREE.TypedArray): boolean {
   return (
     array instanceof Uint8Array ||
@@ -61,6 +75,10 @@ function isIndexArray(array: THREE.TypedArray): boolean {
   )
 }
 
+/**
+ * 校验顶点位置属性是否有效。
+ * @param position 待校验的位置属性
+ */
 function validPosition(
   position: PositionAttribute | undefined,
 ): position is PositionAttribute {
@@ -72,6 +90,10 @@ function validPosition(
   )
 }
 
+/**
+ * 校验绘制区间起止值是否合法。
+ * @param range 绘制区间
+ */
 function validRange(range: SortRange): boolean {
   return (
     Number.isInteger(range.start) &&
@@ -81,6 +103,11 @@ function validRange(range: SortRange): boolean {
   )
 }
 
+/**
+ * 计算网格可安全排序的绘制区间集合。
+ * @param mesh 目标网格对象
+ * @param count 顶点或索引总数
+ */
 function drawRanges(mesh: THREE.Mesh, count: number): SortRange[] | null {
   const { geometry } = mesh
   const draw = geometry.drawRange
@@ -106,6 +133,10 @@ function drawRanges(mesh: THREE.Mesh, count: number): SortRange[] | null {
   return rangesOverlap(ranges) ? null : ranges
 }
 
+/**
+ * 判断已排序的绘制区间之间是否存在重叠。
+ * @param ranges 按起点排序的区间数组
+ */
 function rangesOverlap(ranges: readonly SortRange[]): boolean {
   for (let offset = 1; offset < ranges.length; offset += 1) {
     const previous = ranges[offset - 1]
@@ -120,6 +151,11 @@ function rangesOverlap(ranges: readonly SortRange[]): boolean {
   return false
 }
 
+/**
+ * 提取指定绘制区间内的三角形记录。
+ * @param index 几何索引属性
+ * @param range 绘制区间
+ */
 function trianglesOf(
   index: THREE.BufferAttribute,
   range: SortRange,
@@ -142,12 +178,21 @@ function trianglesOf(
   return { start: range.start, triangles }
 }
 
+/**
+ * 获取顶点位置属性的当前版本号。
+ * @param position 顶点位置属性
+ */
 function positionVersion(position: PositionAttribute): number {
   return position instanceof THREE.InterleavedBufferAttribute
     ? position.data.version
     : position.version
 }
 
+/**
+ * 计算并更新单个三角形的几何中心。
+ * @param triangle 目标三角形记录
+ * @param position 顶点位置属性
+ */
 function centerOf(triangle: Triangle, position: PositionAttribute): void {
   const { a, b, c } = triangle
   triangle.center.set(
@@ -157,6 +202,12 @@ function centerOf(triangle: Triangle, position: PositionAttribute): void {
   )
 }
 
+/**
+ * 按视线方向深度重排单个区间内的三角形索引。
+ * @param range 三角形区间数据
+ * @param index 目标索引属性
+ * @param direction 模型空间视线方向
+ */
 function sortRange(
   range: TriangleRange,
   index: THREE.BufferAttribute,
@@ -175,6 +226,12 @@ function sortRange(
   return changed
 }
 
+/**
+ * 将单个三角形顶点索引写入目标缓冲区位置。
+ * @param index 目标索引属性
+ * @param start 写入起始偏移
+ * @param triangle 三角形顶点数据
+ */
 function writeTriangle(
   index: THREE.BufferAttribute,
   start: number,
@@ -192,6 +249,13 @@ function writeTriangle(
   return true
 }
 
+/**
+ * 按视线方向重排所有区间内的三角形索引。
+ * @param ranges 三角形区间集合
+ * @param index 目标索引属性
+ * @param direction 模型空间视线方向
+ * @param position 变更后的顶点位置属性
+ */
 function sortRanges(
   ranges: readonly TriangleRange[],
   index: THREE.BufferAttribute,
@@ -207,12 +271,17 @@ function sortRanges(
   return changed
 }
 
+/**
+ * 获取对象当前的渲染前回调引用。
+ * @param owner 持有渲染前回调的对象
+ */
 function beforeRenderOf(owner: {
   onBeforeRender: THREE.Mesh['onBeforeRender']
 }): THREE.Mesh['onBeforeRender'] {
   return owner.onBeforeRender
 }
 
+/** 透明静态网格索引排序器，管理克隆几何与渲染前排序生命周期。 */
 export class TransparentGeometry {
   private readonly original: THREE.BufferGeometry
   private readonly previous: THREE.Mesh['onBeforeRender']
@@ -224,16 +293,22 @@ export class TransparentGeometry {
   private lastPosition: PositionAttribute | null = null
   private lastVersion = -1
   private disposed = false
+  /**
+   * 拦截主视图渲染前回调并触发索引排序。
+   * @param parameters 渲染前回调参数
+   */
   private readonly beforeRender: THREE.Mesh['onBeforeRender'] = (
     ...parameters
   ) => {
     this.previous.call(this.mesh, ...parameters)
-    // ⚠ 画进离屏目标（底座镜面反射）的那一趟有意沿用主视图的顺序：两个视向交替的话
-    //   缓存永远不中，静止的画面也每帧排序、上传两趟索引
     if (parameters[0].getRenderTarget() !== null) return
     this.sort(parameters[2])
   }
 
+  /**
+   * 判断网格是否支持透明三角形索引排序。
+   * @param mesh 待检测的网格对象
+   */
   static supports(mesh: THREE.Mesh): boolean {
     if (isDeformed(mesh)) return false
     const position = mesh.geometry.getAttribute('position')
@@ -244,6 +319,10 @@ export class TransparentGeometry {
     return validIndices(mesh, position) && drawRanges(mesh, count) !== null
   }
 
+  /**
+   * 为支持的网格挂载透明三角形索引排序。
+   * @param mesh 目标网格对象
+   */
   constructor(private readonly mesh: THREE.Mesh) {
     this.original = mesh.geometry
     this.previous = beforeRenderOf(mesh)
@@ -264,6 +343,10 @@ export class TransparentGeometry {
     mesh.onBeforeRender = this.beforeRender
   }
 
+  /**
+   * 按相机方向更新网格索引排序。
+   * @param camera 当前渲染相机
+   */
   private sort(camera: THREE.Camera): void {
     const geometry = this.activeGeometry()
     if (geometry === null) return
@@ -286,19 +369,20 @@ export class TransparentGeometry {
       this.direction,
       positionChanged ? position : null,
     )
-    // ⚠ BindingStates 在 onBeforeRender 之后上传 index，置版本即可在当前绘制生效。
     if (changed) index.needsUpdate = true
     this.lastPosition = position
     this.lastVersion = version
     this.lastDirection.copy(this.direction)
   }
 
+  /** 获取当前仍归属本排序器的活动几何体。 */
   private activeGeometry(): THREE.BufferGeometry | null {
     return this.disposed || this.mesh.geometry !== this.cloned
       ? null
       : this.cloned
   }
 
+  /** 还原原始几何与回调并释放克隆资源。 */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true

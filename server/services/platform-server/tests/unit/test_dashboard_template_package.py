@@ -1,8 +1,4 @@
-"""模板里那份整屏包存进去与读出来必须逐字同形，而列表项不许带上它。
-
-⚠ 几何在包里叫 `x`/`y`/`w`/`h`：按字段名存下来的包读出去与 `:export` 的产出
-对不上，而两边都不会报错——前端拿到的只是一份「少了坐标」的模板。
-"""
+"""校验大屏模板整屏包的序列化往返、摘要裁剪与详情出参契约。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -21,11 +17,11 @@ from platform_server.apps.dashboard.services.template_service import (
     to_template_out,
 )
 
-STAMP = datetime(2026, 8, 14, 3, 4, 5, tzinfo=UTC)
+STAMP = datetime(2026, 8, 14, 3, 4, 5, tzinfo=UTC)  # 固定测试时间戳
 
 
 def document() -> DashboardExportOut:
-    """造一份带一棵两层树的整屏包。"""
+    """构造含两层节点树的测试导出包。"""
     return DashboardExportOut(
         schema_version=1,
         name="光伏总览",
@@ -69,7 +65,7 @@ def template(
     thumbnail: str | None = None,
     category: str | None = "光伏",
 ) -> DashboardTemplate:
-    """造一行已落库形态的模板。
+    """构造测试用大屏模板对象。
 
     Args: payload_json, thumbnail, category。
     """
@@ -87,26 +83,31 @@ def template(
 
 
 def test_the_stored_package_names_geometry_the_way_the_export_does() -> None:
+    """验证存储包中的节点几何字段使用导出短别名。"""
     stored = package_json(document())
     assert set(stored["nodes"][0]) >= {"x", "y", "w", "h"}
 
 
 def test_the_stored_package_carries_no_python_side_field_names() -> None:
+    """验证存储包中不包含内部几何字段名。"""
     stored = package_json(document())
     assert "x_px" not in stored["nodes"][0]
 
 
 def test_a_package_read_back_out_is_the_one_that_went_in() -> None:
+    """验证整屏包序列化存储后可原样还原。"""
     original = document()
     assert package_of(template(payload_json=package_json(original))) == original
 
 
 def test_reading_a_package_twice_gives_the_same_thing() -> None:
+    """验证重复读取同一模板包结果一致。"""
     row = template()
     assert package_of(row) == package_of(row)
 
 
 def test_the_package_keeps_the_tree_and_its_bindings() -> None:
+    """验证还原后的模板包保留节点层级和绑定信息。"""
     package = package_of(template())
     assert [node.parent_key for node in package.nodes] == [None, "top"]
     assert [binding.field_key for binding in package.nodes[1].bindings] == [
@@ -115,34 +116,39 @@ def test_the_package_keeps_the_tree_and_its_bindings() -> None:
 
 
 def test_a_summary_never_carries_the_package() -> None:
-    # 一页 20 条整包就是十几 MB，而模板墙上根本用不到它
+    """验证模板摘要出参不包含整屏包载荷。"""
     assert "payload" not in to_summary_out(template()).model_dump()
 
 
 def test_a_summary_carries_the_thumbnail_the_wall_renders() -> None:
+    """验证模板摘要出参携带缩略图。"""
     row = template(thumbnail="data:image/png;base64,AAA")
     assert to_summary_out(row).thumbnail == "data:image/png;base64,AAA"
 
 
 def test_a_summary_reports_a_template_without_a_thumbnail_as_empty() -> None:
+    """验证无缩略图模板的摘要缩略图字段为空。"""
     assert to_summary_out(template()).thumbnail is None
 
 
 def test_a_summary_carries_the_category_it_was_filed_under() -> None:
+    """验证模板摘要出参携带分类字段。"""
     assert to_summary_out(template()).category == "光伏"
 
 
 def test_the_detail_carries_the_package() -> None:
+    """验证模板详情出参携带完整整屏包。"""
     row = template()
     assert to_template_out(row).payload == package_of(row)
 
 
 def test_the_detail_keeps_the_template_own_name_not_the_screen_one() -> None:
-    # 包里那个名字是另存为那一刻源屏的名字，模板墙上认的是模板名
+    """验证模板详情保留模板自身名称及包内源大屏名称。"""
     detail = to_template_out(template())
     assert (detail.name, detail.payload.name) == ("光伏总览模板", "光伏总览")
 
 
 def test_the_detail_reports_where_the_template_came_from() -> None:
+    """验证模板详情出参携带来源项目 ID。"""
     row = template()
     assert to_template_out(row).source_project_id == row.source_project_id

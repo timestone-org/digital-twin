@@ -16,12 +16,13 @@ import sys
 import tokenize
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SERVER = ROOT / "server"
-SERVICES = SERVER / "services"
-WEB = ROOT / "web"
+ROOT = Path(__file__).resolve().parents[2]  # 仓库根目录
+SERVER = ROOT / "server"  # 后端根目录
+SERVICES = SERVER / "services"  # 后端服务目录
+WEB = ROOT / "web"  # 前端根目录
 
 # 依赖、构建产物与缓存不参与任何闸门
 SKIP_PARTS = frozenset(
@@ -40,17 +41,14 @@ SKIP_PARTS = frozenset(
     }
 )
 
-PY = frozenset({".py"})
-TS = frozenset({".ts", ".tsx", ".vue"})
-STYLE = frozenset({".css", ".scss", ".sass"})
+PY = frozenset({".py"})  # Python 源码后缀
+TS = frozenset({".ts", ".tsx", ".vue"})  # 前端源码后缀
+STYLE = frozenset({".css", ".scss", ".sass"})  # 样式文件后缀
+PARSE_CACHE_MAX = 4096  # AST 与注释解析缓存上限
 
 
 class GateError(RuntimeError):
-    """闸门自己没能完成判定——不是「没有违规」，是「没能判」。
-
-    ⚠ 判定所依赖的外部命令失败时必须抛这个，不许退化成空结果：
-    「遍历全部被跟踪文件」的检查一旦拿到空集合，就会无条件通过。
-    """
+    """表示闸门因依赖失败而无法完成判定。"""
 
 
 @dataclass(frozen=True)
@@ -67,14 +65,7 @@ FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 def run_git(*args: str) -> str:
-    """跑一条 git 并返回标准输出。git 失败即抛 GateError，绝不返回空结果。
-
-    ⚠ 全仓只有这一处跑外部命令，因为吞掉 git 失败的方向是**假绿**：
-    `ls-files` 挂掉时「.env 不许进版本库」变成遍历空集合、无条件通过，
-    `diff` 挂掉时 PR 规模闸算出「0 行改动」。两者都只在最需要闸门时失效。
-
-    Args: *args。
-    """
+    """执行 git 命令并返回标准输出，失败时抛出 GateError。Args: args。"""
     result = subprocess.run(
         ["git", *args],
         cwd=ROOT,
@@ -92,22 +83,30 @@ def run_git(*args: str) -> str:
 
 
 def is_skipped(path: Path) -> bool:
+    """判断路径是否位于闸门跳过的目录内。Args: path。"""
     return bool(SKIP_PARTS & set(path.parts))
 
 
 def iter_files(root: Path, suffixes: frozenset[str]) -> Iterator[Path]:
-    """遍历 root 下指定后缀的文件，跳过依赖与产物目录。
+    """遍历 root 下指定后缀的文件，提前剪枝跳过依赖与产物目录。
 
     Args: root, suffixes。
     """
-    if not root.is_dir():
+    if not root.is_dir() or is_skipped(root):
         return
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.suffix in suffixes and not is_skipped(path):
-            yield path
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_PARTS]
+        base = Path(dirpath)
+        for filename in filenames:
+            candidate = base / filename
+            if candidate.suffix in suffixes:
+                found.append(candidate)
+    yield from sorted(found)
 
 
 def read(path: Path) -> str:
+    """按 UTF-8 读取文本文件内容。Args: path。"""
     return path.read_text(encoding="utf-8")
 
 
@@ -120,15 +119,18 @@ def at(path: Path, line: int | None = None) -> str:
     return f"{text}:{line}" if line else text
 
 
-def parse(path: Path) -> ast.Module | None:
-    """解析成 AST；语法错误交给 ruff / pyright 去报，这里跳过。
-
-    Args: path。
-    """
+@lru_cache(maxsize=PARSE_CACHE_MAX)
+def _parse_text(text: str, filename: str) -> ast.Module | None:
+    """解析源码文本为 AST，语法无效时返回空。Args: text, filename。"""
     try:
-        return ast.parse(read(path), filename=str(path))
+        return ast.parse(text, filename=filename)
     except SyntaxError:
         return None
+
+
+def parse(path: Path) -> ast.Module | None:
+    """解析 Python 文件为 AST，语法错误时返回空。Args: path。"""
+    return _parse_text(read(path), str(path))
 
 
 def functions(tree: ast.AST) -> Iterator[FuncDef]:
@@ -145,7 +147,25 @@ def service_dirs() -> list[Path]:
     """全部服务目录（`server/services/<svc>/`）。"""
     if not SERVICES.is_dir():
         return []
-    return sorted(p for p in SERVICES.iterdir() if p.is_dir())
+    return sorted(
+        p
+        for p in SERVICES.iterdir()
+        if p.is_dir()
+        and ((p / "pyproject.toml").is_file() or any(p.rglob("*.py")))
+    )
+
+
+def service_artifact_dirs() -> list[Path]:
+    """服务及独立持有契约、迁移和测试的 AI 功能目录。"""
+    return [
+        directory
+        for service in service_dirs()
+        for directory in (
+            (service, service / "assistant", service / "knowledge")
+            if service.name == "ai-server"
+            else (service,)
+        )
+    ]
 
 
 def python_production_roots() -> list[Path]:
@@ -158,14 +178,14 @@ def python_production_roots() -> list[Path]:
 def python_test_roots() -> list[Path]:
     """测试代码的根。"""
     roots = [SERVER / "lib" / "tests"]
-    roots.extend(service / "tests" for service in service_dirs())
+    roots.extend(service / "tests" for service in service_artifact_dirs())
     return [root for root in roots if root.is_dir()]
 
 
 def python_tool_roots() -> list[Path]:
     """闸门与服务脚本——它们同样守本仓的风格规范。"""
     roots = [ROOT / "scripts"]
-    roots.extend(service / "scripts" for service in service_dirs())
+    roots.extend(service / "scripts" for service in service_artifact_dirs())
     return [root for root in roots if root.is_dir()]
 
 
@@ -176,6 +196,7 @@ def python_sources() -> Iterator[Path]:
 
 
 def python_tests() -> Iterator[Path]:
+    """遍历全部 Python 测试源文件。"""
     for root in python_test_roots():
         yield from iter_files(root, PY)
 
@@ -190,17 +211,19 @@ def web_members() -> list[Path]:
 
 
 def web_sources() -> Iterator[Path]:
+    """遍历前端各成员 src 下的源码文件。"""
     for member in web_members():
         yield from iter_files(member / "src", TS)
 
 
 def web_tests() -> Iterator[Path]:
+    """遍历前端各成员 tests 下的测试文件。"""
     for member in web_members():
         yield from iter_files(member / "tests", TS)
 
 
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-_LINE_COMMENT = re.compile(r"^\s*//.*$", re.M)
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)  # 块注释匹配模式
+_LINE_COMMENT = re.compile(r"^\s*//.*$", re.M)  # 单行注释匹配模式
 
 
 def strip_ts_comments(text: str) -> str:
@@ -212,15 +235,7 @@ def strip_ts_comments(text: str) -> str:
 
 
 def strip_python_comments(text: str) -> str:
-    """去掉 Python 源码里的 `#` 注释与空行，只留代码。
-
-    ⚠ 只去 `#` 注释，**不去 docstring**：docstring 会被程序读走（帮助文本、
-    契约描述），当成散文抹掉就是一处静默的假阴性。
-    ⚠ 必须连空行一起去：注释独占一行时抹掉只剩空行，加一条注释就会让两侧
-    差出一个换行，比较结果又变成「改了」。
-    ⚠ 词法分析不了就原样返回——按「有改动」处理，宁可误报不可漏报。
-    Args: text。
-    """
+    """移除 Python 源码中的注释与空行，保留有效代码与 docstring。Args: text。"""
     lines = text.splitlines()
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
@@ -233,28 +248,30 @@ def strip_python_comments(text: str) -> str:
     return "\n".join(kept for line in lines if (kept := line.rstrip()))
 
 
-def python_comments(path: Path) -> Iterator[tuple[int, str]]:
-    """产出 Python 源码里真正的注释（行号, 原文），含行尾注释。
-
-    ⚠ 必须走 tokenize 而不是扫 `#`：字符串字面量里出现 `# noqa` 这类文本
-    会被逐行扫描当成真注释，闸门于是对自己的说明文案报违规。
-    Args: path。
-    """
+@lru_cache(maxsize=PARSE_CACHE_MAX)
+def _python_comments_text(text: str) -> tuple[tuple[int, str], ...]:
+    """提取源码文本中的全部注释行号与原文。Args: text。"""
     try:
-        with path.open(encoding="utf-8") as handle:
-            for token in tokenize.generate_tokens(handle.readline):
-                if token.type == tokenize.COMMENT:
-                    yield token.start[0], token.string
-    except (SyntaxError, tokenize.TokenError, UnicodeDecodeError):
+        return tuple(
+            (token.start[0], token.string)
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+            if token.type == tokenize.COMMENT
+        )
+    except (SyntaxError, tokenize.TokenError):
+        return ()
+
+
+def python_comments(path: Path) -> Iterator[tuple[int, str]]:
+    """产出 Python 文件中的真实注释行号与原文。Args: path。"""
+    try:
+        text = read(path)
+    except UnicodeDecodeError:
         return
+    yield from _python_comments_text(text)
 
 
 def python_prose(path: Path) -> Iterator[tuple[int, str]]:
-    """产出 Python 源码里的「散文」：注释 + docstring 的每一行。
-
-    ⚠ 不能整份文件逐行扫：正则与文案本身会把闸门自己的定义算成违规。
-    Args: path。
-    """
+    """产出 Python 文件中的注释与 docstring 文本行。Args: path。"""
     yield from python_comments(path)
     tree = parse(path)
     if tree is None:
@@ -282,17 +299,13 @@ def comment_lines(path: Path) -> Iterator[tuple[int, str]]:
             yield number, stripped
 
 
-# `<脚本> <base> <head>` —— 取参数要有这么多个
-_BASE_ARG = 2
-_HEAD_ARG = 3
+# 命令行差异范围参数的最小长度
+_BASE_ARG = 2  # 基线引用参数个数阈值
+_HEAD_ARG = 3  # 目标引用参数个数阈值
 
 
 def git(*args: str) -> str:
-    """跑一条 git 命令取标准输出；跑不成给空串。
-
-    ⚠ 空串对「要基线」的闸门等于长绿，调用方必须先过 `ref_exists`，见那里。
-    Args: args。
-    """
+    """执行 git 命令并返回标准输出，失败时返回空串。Args: args。"""
     result = subprocess.run(
         ["git", *args],
         cwd=ROOT,
@@ -320,16 +333,12 @@ def diff_head() -> str:
 
 
 def diff_range() -> str:
+    """返回本次差异比较的三点引用范围。"""
     return f"{diff_base()}...{diff_head()}"
 
 
 def ref_exists(ref: str) -> bool:
-    """这个引用在本地解析得出提交吗。
-
-    ⚠ 解析不出来时 `git diff` 只是给空输出，闸门会当成「什么都没改」而长绿；
-    要基线的闸门必须先问这一句。
-    Args: ref。
-    """
+    """判断指定引用是否能在本地解析为提交。Args: ref。"""
     return bool(git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"))
 
 

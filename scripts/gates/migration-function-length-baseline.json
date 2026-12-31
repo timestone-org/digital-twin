@@ -1,0 +1,18 @@
+{
+  "server/services/auth-server/migrations/versions/2026_08_10_1150-86553681eac9_init_auth_schema.py": {
+    "upgrade": 322
+  },
+  "server/services/opcua-server/migrations/versions/2026_08_12_0823-7b9315502fce_init_opcua_schema.py": {
+    "upgrade": 392
+  },
+  "server/services/platform-server/migrations/versions/2026_08_14_0900-f1a72c3b95d4_add_dashboard_tables.py": {
+    "_create_dashboards": 83,
+    "_create_nodes": 83
+  },
+  "server/services/platform-server/migrations/versions/2026_08_14_1400-b7d419e2c85a_add_collect_config_tables.py": {
+    "_create_points": 83
+  },
+  "server/services/platform-server/migrations/versions/2026_09_06_1800-d6a92e71b403_add_report_module.py": {
+    "upgrade": 219
+  }
+}

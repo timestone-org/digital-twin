@@ -7,10 +7,19 @@ import {
   type TwinConfig,
   type TwinPart,
 } from '@dt/twin-config'
+/** 支持批量复制的部件配置项名称。 */
 export type CopySetting =
   'look' | 'tint' | 'effect' | 'detailStyle' | 'detailFields' | 'click'
+/** 支持批量处理的对象类别名称。 */
 export type BatchKind =
-  'parts' | 'panels' | 'anchors' | 'arrows' | 'flows' | 'animations'
+  | 'parts'
+  | 'panels'
+  | 'anchors'
+  | 'arrows'
+  | 'flows'
+  | 'animations'
+  | 'modelEffects'
+/** 单条点位替换预览项。 */
 export interface PointReplacement {
   bindingId: string
   fieldKey: string
@@ -18,6 +27,7 @@ export interface PointReplacement {
   before: string
   after: string
 }
+// 可批量复制的部件配置项选项列表
 export const COPY_SETTINGS: readonly { value: CopySetting; label: string }[] = [
   { value: 'look', label: '常态外观' },
   { value: 'tint', label: '状态染色规则' },
@@ -26,6 +36,12 @@ export const COPY_SETTINGS: readonly { value: CopySetting; label: string }[] = [
   { value: 'detailFields', label: '详情字段' },
   { value: 'click', label: '点击行为与距离限制' },
 ]
+/**
+ * 按选定设置项将源部件属性复制到目标部件并保留目标身份与几何字段。
+ * @param source 源部件配置
+ * @param target 目标部件配置
+ * @param settings 需要复制的配置项列表
+ */
 function copiedPart(
   source: TwinPart,
   target: TwinPart,
@@ -41,12 +57,14 @@ function copiedPart(
       title: target.detail.title,
       subtitle: target.detail.subtitle,
       fields: target.detail.fields,
+      view: target.detail.view,
     }
   if (settings.includes('detailFields'))
     next.detail = { ...next.detail, fields: source.detail.fields }
   if (settings.includes('click')) {
     next.click = {
       ...source.click,
+      viewSource: target.click.viewSource,
       view: target.click.view,
       cameraId: target.click.cameraId,
     }
@@ -54,6 +72,13 @@ function copiedPart(
   }
   return next
 }
+/**
+ * 将源部件的指定设置复制到多个目标部件，无变更时返回原配置。
+ * @param config 当前孪生配置
+ * @param sourceId 源部件标识
+ * @param targetIds 目标部件标识列表
+ * @param settings 需要复制的配置项列表
+ */
 export function copyPartSettings(
   config: TwinConfig,
   sourceId: string,
@@ -72,17 +97,40 @@ export function copyPartSettings(
   })
   return changed ? { ...config, parts } : config
 }
+/**
+ * 列出指定批量类别下可供选择的对象列表。
+ * @param config 当前孪生配置
+ * @param kind 批量处理的对象类别
+ */
 export function batchCandidates(
   config: TwinConfig,
   kind: BatchKind,
 ): { id: string; name: string }[] {
-  return kind === 'animations'
-    ? config.model.animations.controls.map((control) => ({
-        id: control.clip,
-        name: control.name || control.clip,
-      }))
-    : config[kind].map((item) => ({ id: item.id, name: item.name || item.id }))
+  if (kind === 'animations') {
+    return config.model.animations.controls.map((control) => ({
+      id: control.clip,
+      name: control.name || control.clip,
+    }))
+  }
+  if (kind === 'modelEffects') {
+    return config.model.effect.variables.map((item) => ({
+      id: item.key,
+      name: item.label || item.key,
+    }))
+  }
+  return config[kind].map((item) => ({
+    id: item.id,
+    name: item.name || item.id,
+  }))
 }
+/**
+ * 计算选定对象下点位地址查找替换的变更预览计划。
+ * @param config 当前孪生配置
+ * @param bindings 当前绑定列表
+ * @param kind 批量处理的对象类别
+ * @param ids 目标对象标识列表
+ * @param replacement 查找与替换文本
+ */
 export function replacementPlan(
   config: TwinConfig,
   bindings: readonly BindingPayload[],
@@ -121,6 +169,11 @@ export function replacementPlan(
     ]
   })
 }
+/**
+ * 根据替换计划生成更新点位地址后的绑定列表。
+ * @param bindings 当前绑定列表
+ * @param plan 点位替换预览计划
+ */
 export function replacedBindings(
   bindings: readonly BindingPayload[],
   plan: readonly PointReplacement[],

@@ -12,6 +12,12 @@ import type {
   ModelingBatchContext,
 } from '../../scripts/modelingBatch'
 
+/**
+ * 带修订校验地更新单个部署的启停状态。
+ * @param row 目标部署记录
+ * @param context 批次执行上下文
+ * @param enabled 目标启用状态
+ */
 async function setEnabled(
   row: ModelDeployment,
   context: ModelingBatchContext,
@@ -32,6 +38,10 @@ async function setEnabled(
   })
 }
 
+/**
+ * 构造部署批量启用或停用操作定义。
+ * @param enabled 目标启用状态
+ */
 function buildActivation(
   enabled: boolean,
 ): ModelingBatchAction<ModelDeployment> {
@@ -47,6 +57,13 @@ function buildActivation(
   }
 }
 
+/**
+ * 管理已发布模型部署的批量选择、启停与删除。
+ * @param rows 获取当前页部署列表
+ * @param onDone 批次完成后的刷新回调
+ * @param isDisabled 获取当前是否禁用批量操作
+ * @param scope 获取当前列表作用域标识
+ */
 export function useDeploymentBatch(
   rows: () => readonly ModelDeployment[],
   onDone: () => Promise<void>,
@@ -70,11 +87,16 @@ export function useDeploymentBatch(
           }
         : undefined,
   )
+  /**
+   * 批量启用或停用当前所选部署。
+   * @param enabled 目标启用状态
+   */
   async function toggle(enabled: boolean): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run(buildActivation(enabled))
     if (report !== null) await onDone()
   }
+  /** 批量删除当前所选部署。 */
   async function remove(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run({

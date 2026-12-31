@@ -1,16 +1,4 @@
-/**
- * @fileoverview 契约：视口壳把取景、缩放、平移与指针总线收在一处——一次平移只改视口
- * 这份纯状态、按累计位移走且松手才收一次场，卸载把 window 上的监听与 `ResizeObserver`
- * 一起摘干净，各层从插槽里接手势与换算，而 sprite 宿主在这里挂了且只挂一次；
- * 从调色板拖下来的那一手在这里被接住，上抛的是换算过的设计坐标。
- *
- * ⚠ `dragover` 不 `preventDefault` 的话 `drop` 根本不发：表现是拖下来松手什么都
- * 没有，且零报错。
- *
- * ⚠ 漏挂 sprite 时图标**静默消失**：`<use>` 元素照样在，只是解析不到任何目标。
- * ⚠ 卸载不摘监听同样不报错：离开这一页之后，整站的指针事件都还在被它拦。
- * ⚠ 容器 0×0（首帧、被隐藏的页签）时取景算出 NaN，`translate(NaN, NaN)` 让整块空白。
- */
+/** @fileoverview EditorCanvas 组件的视口取景、缩放、平移、插槽与样式拖放契约测试。 */
 import { Twin2dIconSprite, normalizeCanvas } from '@dt/twin2d'
 import type { Pt } from '@dt/twin2d'
 import { mount } from '@vue/test-utils'
@@ -33,7 +21,7 @@ import type {
   Twin2dViewport,
 } from '@/pages/Twin2dEditor/scripts/viewportOps'
 
-/** 画布 400×200：非方形，两轴写反了才看得出来。 */
+// 非方形测试画布配置
 const CANVAS = normalizeCanvas({
   width: 400,
   height: 200,
@@ -41,15 +29,9 @@ const CANVAS = normalizeCanvas({
   showGrid: true,
 })
 
-/** 容器尺寸必须显式给：happy-dom 的 getBoundingClientRect 恒 0，量出来是 0×0。 */
-const BOX: Twin2dViewBox = { width: 800, height: 600 }
+const BOX: Twin2dViewBox = { width: 800, height: 600 } // 测试容器尺寸
 
-/**
- * 各层从插槽里拿到的那一套，只列用例要用的四样。
- * ⚠ 不从 `EditorCanvas.vue` 里 import 那个接口：typescript-eslint 解析不出 `.vue` 的
- * 模块，一 import 整段就成了 error 类型（eslint 配置里 story 那一条同因）。名字对不上
- * 时这里编译照过，靠下面几条在运行期红。
- */
+/** 画布插槽暴露的视口与手势接口。 */
 interface CanvasApi {
   view: Twin2dViewport
   toDesign: (at: { clientX: number; clientY: number }) => Pt | null
@@ -57,12 +39,12 @@ interface CanvasApi {
   startGesture: (spec: Twin2dGestureSpec) => boolean
 }
 
-/** 收下插槽递来的那一套；各层拿到的就是这一份。 */
+/** 持有插槽接口引用的容器对象。 */
 interface ApiHolder {
   api: CanvasApi | null
 }
 
-/** 一次手势的现场记录。 */
+/** 手势回调帧与结束原因记录接口。 */
 interface Recorder {
   frames: Twin2dGestureFrame[]
   ends: Twin2dGestureEnd[]
@@ -72,29 +54,53 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/**
+ * 挂载编辑器画布组件。
+ * @param box 容器尺寸
+ * @param panMode 是否启用手型平移模式
+ */
 function mountCanvas(box: Twin2dViewBox | null = BOX, panMode = false) {
   return mount(EditorCanvas, {
     props: { canvas: CANVAS, hostSize: box, panMode },
   })
 }
 
+/** 编辑器画布组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountCanvas>
 
+/**
+ * 获取画布已广播的全部视口记录。
+ * @param wrapper 组件挂载包装器
+ */
 function views(wrapper: Wrapper): Twin2dViewport[] {
   const events = wrapper.emitted<[Twin2dViewport]>('viewChange') ?? []
   return events.map((args) => args[0])
 }
 
+/**
+ * 获取画布最近一次广播的视口状态。
+ * @param wrapper 组件挂载包装器
+ */
 function lastView(wrapper: Wrapper): Twin2dViewport {
   const last = views(wrapper).at(-1)
   if (last === undefined) throw new Error('视口一次都没广播')
   return last
 }
 
+/**
+ * 读取舞台容器的内联样式字符串。
+ * @param wrapper 组件挂载包装器
+ */
 function stageStyleOf(wrapper: Wrapper): string {
   return wrapper.get('[data-test="canvas-stage"]').attributes('style') ?? ''
 }
 
+/**
+ * 在画布宿主上触发 pointerdown 事件。
+ * @param wrapper 组件挂载包装器
+ * @param button 鼠标按键编号
+ * @param at 按下坐标
+ */
 async function press(
   wrapper: Wrapper,
   button: number,
@@ -107,6 +113,12 @@ async function press(
   })
 }
 
+/**
+ * 在 window 上派发指针事件。
+ * @param type 事件类型名称
+ * @param x 横坐标
+ * @param y 纵坐标
+ */
 function fire(
   type: 'pointermove' | 'pointerup' | 'pointercancel',
   x: number,
@@ -115,7 +127,7 @@ function fire(
   window.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y }))
 }
 
-/** 一次拖拽带着的那份 dataTransfer，只留画布真读的三样。 */
+/** 测试用拖拽传输对象接口。 */
 interface FakeTransfer {
   types: string[]
   dropEffect: string
@@ -123,11 +135,9 @@ interface FakeTransfer {
 }
 
 /**
- * 造一份 dataTransfer。
- * ⚠ `types` 与 `getData` 必须一口气对上：桩比真件宽的话，「类型说没有、取数却取得到」
- * 这种真件产不出的组合会让用例绿在一个不存在的世界里。
- * @param styleId 载荷
- * @param mime 装在哪个类型下，缺省就是画布认的那个
+ * 构造包含样式标识的拖拽传输对象。
+ * @param styleId 样式标识载荷
+ * @param mime 载荷 MIME 类型
  */
 function styleTransfer(
   styleId: string,
@@ -141,13 +151,11 @@ function styleTransfer(
 }
 
 /**
- * 往画布上派一次拖拽事件，返回派出去的那一个好查 `defaultPrevented`。
- * ⚠ 不走 `trigger`：VTU 造的是真的 `DragEvent`，而 `dataTransfer` 是它原型上的只读
- * 取值器，赋值在严格模式下直接抛。
- * @param wrapper 挂好的画布
- * @param type dragover 还是 drop
- * @param transfer 这一手带着的载荷
- * @param at 指针在窗口里的位置
+ * 在画布宿主上派发拖拽事件并返回事件对象。
+ * @param wrapper 组件挂载包装器
+ * @param type 拖拽事件类型
+ * @param transfer 拖拽传输对象
+ * @param at 客户端坐标
  */
 function drag(
   wrapper: Wrapper,
@@ -164,7 +172,9 @@ function drag(
   return event
 }
 
+/** 验证画布壳中图标精灵宿主的挂载次数。 */
 describe('sprite 宿主', () => {
+  /** 验证图标精灵宿主在画布内仅挂载一次。 */
   it('画布里挂了一次，且只挂一次', () => {
     const wrapper = mountCanvas()
 
@@ -172,7 +182,9 @@ describe('sprite 宿主', () => {
   })
 })
 
+/** 验证画布自动取景与适应视口请求的行为。 */
 describe('取景', () => {
+  /** 验证首次获得容器尺寸时自动执行取景。 */
   it('头一次量到容器就自动取一次景', () => {
     const wrapper = mountCanvas()
 
@@ -180,6 +192,7 @@ describe('取景', () => {
     expect(stageStyleOf(wrapper)).toContain('width: 400px')
   })
 
+  /** 验证用户操作前容器变大时重新自动取景。 */
   it('容器在用户动手之前变大时重新取景，图不缩在角上', async () => {
     const wrapper = mountCanvas({ width: 300, height: 200 })
 
@@ -190,6 +203,7 @@ describe('取景', () => {
     )
   })
 
+  /** 验证用户手动缩放后容器尺寸变化不覆盖视口。 */
   it('用户缩放过之后容器再变大不动视口', async () => {
     const wrapper = mountCanvas({ width: 300, height: 200 })
     await wrapper.get('[data-test="canvas-host"]').trigger('wheel', {
@@ -204,6 +218,7 @@ describe('取景', () => {
     expect(lastView(wrapper)).toEqual(adjusted)
   })
 
+  /** 验证容器为零尺寸时不取景且不产生 NaN。 */
   it('容器 0×0 时既不取景也不产出 NaN', () => {
     const wrapper = mountCanvas({ width: 0, height: 0 })
 
@@ -212,6 +227,7 @@ describe('取景', () => {
     expect(stageStyleOf(wrapper)).toContain('scale(1)')
   })
 
+  /** 验证外部触发适应请求时重新执行取景。 */
   it('「适应」信号每加一次就重新取一次景', async () => {
     const wrapper = mountCanvas()
     await wrapper.get('[data-test="canvas-host"]').trigger('wheel', {
@@ -227,7 +243,9 @@ describe('取景', () => {
   })
 })
 
+/** 验证画布缩放方法的锚点保持契约。 */
 describe('缩放', () => {
+  /** 验证倍增缩放保持视口中心对应的设计坐标不变。 */
   it('工具栏那一档锚在视口正中，正中底下的设计坐标一动不动', () => {
     const wrapper = mountCanvas()
     const center = { x: BOX.width / 2, y: BOX.height / 2 }
@@ -241,6 +259,7 @@ describe('缩放', () => {
     expect(toDesignPoint(after, center).y).toBeCloseTo(before.y)
   })
 
+  /** 验证滚轮缩放保持指针位置对应的设计坐标不变。 */
   it('滚轮以指针为锚：锚点底下的设计坐标一动不动', async () => {
     const wrapper = mountCanvas()
     const anchor = { x: 300, y: 200 }
@@ -259,7 +278,9 @@ describe('缩放', () => {
   })
 })
 
+/** 验证中键及手型模式下的画布平移契约。 */
 describe('平移', () => {
+  /** 验证中键拖动仅更新平移偏移并保持缩放不变。 */
   it('中键拖动只挪视口，倍率一动不动', async () => {
     const wrapper = mountCanvas()
     const base = lastView(wrapper)
@@ -276,6 +297,7 @@ describe('平移', () => {
     wrapper.unmount()
   })
 
+  /** 验证平移按相对于起手位置的累计位移计算。 */
   it('每一帧都按起手以来的累计位移算，不是逐帧再加一次', async () => {
     const wrapper = mountCanvas()
     const base = lastView(wrapper)
@@ -289,6 +311,7 @@ describe('平移', () => {
     wrapper.unmount()
   })
 
+  /** 验证松手结束后不再响应后续全局指针移动。 */
   it('松手那一下收一次场，之后的指针移动不再改视口', async () => {
     const wrapper = mountCanvas()
 
@@ -302,6 +325,7 @@ describe('平移', () => {
     wrapper.unmount()
   })
 
+  /** 验证手型模式下左键拖动执行平移且不触发背景点击。 */
   it('手型工具下左键即平移，这一按不算点空白', async () => {
     const wrapper = mountCanvas(BOX, true)
     const base = lastView(wrapper)
@@ -315,6 +339,7 @@ describe('平移', () => {
     wrapper.unmount()
   })
 
+  /** 验证手势取消时视口恢复到起手状态。 */
   it('中途取消退回起手时的视口', async () => {
     const wrapper = mountCanvas()
     const base = lastView(wrapper)
@@ -328,7 +353,9 @@ describe('平移', () => {
   })
 })
 
+/** 验证点击画布空白区域的事件抛出规则。 */
 describe('点空白', () => {
+  /** 验证左键点击空白区域上抛 backgroundDown 事件。 */
   it('左键按在空白上抛给页面去清选中或起框选', async () => {
     const wrapper = mountCanvas()
 
@@ -337,6 +364,7 @@ describe('点空白', () => {
     expect(wrapper.emitted('backgroundDown')).toHaveLength(1)
   })
 
+  /** 验证右键点击空白区域不上抛 backgroundDown 事件。 */
   it('右键不抛：那一按留给右键菜单', async () => {
     const wrapper = mountCanvas()
 
@@ -346,7 +374,9 @@ describe('点空白', () => {
   })
 })
 
+/** 验证插槽提供的视口换算与手势注册接口。 */
 describe('交给各层的那一套', () => {
+  /** 验证插槽暴露当前视口及双向坐标换算函数。 */
   it('插槽递出视口与两个方向的换算', () => {
     const seen: ApiHolder = { api: null }
     const wrapper = mount(EditorCanvas, {
@@ -371,6 +401,7 @@ describe('交给各层的那一套', () => {
     })
   })
 
+  /** 验证组件卸载后坐标换算函数返回 null。 */
   it('宿主没了之后换算回 null，不是把 NaN 交给还攥着这一套的层', () => {
     const seen: ApiHolder = { api: null }
     const wrapper = mount(EditorCanvas, {
@@ -390,6 +421,7 @@ describe('交给各层的那一套', () => {
     expect(api.toDesign({ clientX: 240, clientY: 130 })).toBeNull()
   })
 
+  /** 验证子层注册的手势按当前视口换算落点且不修改视口。 */
   it('各层从插槽里起的手势按当前视口换算落点，且一点不碰视口', () => {
     const seen: ApiHolder = { api: null }
     const rec: Recorder = { frames: [], ends: [] }
@@ -426,7 +458,9 @@ describe('交给各层的那一套', () => {
   })
 })
 
+/** 验证组件卸载时的手势收场与监听清理行为。 */
 describe('卸载', () => {
+  /** 验证平移中途卸载时保留已完成位移。 */
   it('拖到一半卸载：补一次收场，拖出来的那段位移不退回去', async () => {
     const wrapper = mountCanvas()
     const base = lastView(wrapper)
@@ -438,6 +472,7 @@ describe('卸载', () => {
     expect(lastView(wrapper).tx).toBe(base.tx + 40)
   })
 
+  /** 验证卸载后忽略后续全局指针事件。 */
   it('卸载之后 window 上不再留下任何一副指针监听', async () => {
     const wrapper = mountCanvas()
     await press(wrapper, 1)
@@ -451,6 +486,7 @@ describe('卸载', () => {
     expect(views(wrapper)).toHaveLength(settled)
   })
 
+  /** 验证卸载时断开 ResizeObserver 监听。 */
   it('卸载摘掉 ResizeObserver', () => {
     const disconnect = vi.fn()
     const observe = vi.fn()
@@ -470,7 +506,9 @@ describe('卸载', () => {
   })
 })
 
+/** 验证从调色板拖放样式至画布的事件过滤与坐标转换。 */
 describe('调色板拖放', () => {
+  /** 验证已知样式拖拽进入与悬停时阻止默认行为并设置复制光标。 */
   it.each(['dragenter', 'dragover'] as const)(
     '拖着一份样式悬上来的 %s 都拦下缺省动作，光标给「复制」',
     (type) => {
@@ -484,6 +522,7 @@ describe('调色板拖放', () => {
     },
   )
 
+  /** 验证未知 MIME 拖拽悬停时不做拦截。 */
   it('不认识的那些一律不拦，画布不装成收得下', () => {
     const wrapper = mountCanvas()
     const transfer = styleTransfer('steam-source', 'text/plain')
@@ -494,6 +533,7 @@ describe('调色板拖放', () => {
     expect(transfer.dropEffect).toBe('none')
   })
 
+  /** 验证放下有效样式时抛出换算后的设计坐标。 */
   it('松手上抛的是设计坐标的落点，不是屏幕坐标', () => {
     const wrapper = mountCanvas()
     const at = { x: 300, y: 200 }
@@ -505,6 +545,7 @@ describe('调色板拖放', () => {
     expect(design).not.toEqual(at)
   })
 
+  /** 验证放下未知 MIME 数据时不抛出样式投放事件。 */
   it('不认识的那些松手也不抛', () => {
     const wrapper = mountCanvas()
 
@@ -513,6 +554,7 @@ describe('调色板拖放', () => {
     expect(wrapper.emitted('dropStyle')).toBeUndefined()
   })
 
+  /** 验证样式载荷为空字符串时不抛出事件。 */
   it('载荷是空串时安安静静地不做事', () => {
     const wrapper = mountCanvas()
 

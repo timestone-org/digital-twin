@@ -1,4 +1,4 @@
-"""数据访问层。只被 services 层调用，不被 api 层直接调用。"""
+"""导出认证域的数据访问对象与相关数据结构。"""
 
 from auth_server.apps.auth.crud.api_key import ApiKeyCrud, api_key_crud
 from auth_server.apps.auth.crud.permission import (

@@ -1,8 +1,4 @@
-"""守整条归档管道：ValueSink → 有界缓冲 → 真 Redis Stream → 真 TimescaleDB。
-
-⚠ 顺序是「写库成功才删条目」：这一层要证明重投不会写重、且排干之后流是空的
-（COLLECT_DESIGN.md §4.3 ⑦）。
-"""
+"""验证采集值经归档缓冲、归档流到时序数据库的完整落库、去重与准入契约。"""
 
 from collections.abc import AsyncIterator
 from typing import Any
@@ -26,10 +22,10 @@ from lib.db import Database
 
 pytestmark = pytest.mark.requires_postgres
 
-TABLE = "collect.point_history"
-TS_MS = 1_767_323_045_000
-LONG_INTERVAL_MS = 60_000
-OPTIONS = ArchiveOptions(
+TABLE = "collect.point_history"  # 历史读数归档表名
+TS_MS = 1_767_323_045_000  # 测试基准时间戳（毫秒）
+LONG_INTERVAL_MS = 60_000  # 长刷新周期（毫秒）
+OPTIONS = ArchiveOptions(  # 归档缓冲默认测试配置
     flush_interval_ms=LONG_INTERVAL_MS,
     max_rows=100,
     batch_rows=10,
@@ -39,7 +35,10 @@ OPTIONS = ArchiveOptions(
 
 @pytest.fixture
 async def stream(redis_url: str) -> AsyncIterator[RedisArchiveStream]:
-    """一条打真 Redis 的归档流。"""
+    """提供连接测试 Redis 的归档流实例。
+
+    Args: redis_url。
+    """
     opened = RedisArchiveStream(url=redis_url)
     yield opened
     await opened.close()
@@ -47,7 +46,10 @@ async def stream(redis_url: str) -> AsyncIterator[RedisArchiveStream]:
 
 @pytest.fixture
 async def client(redis_url: str) -> AsyncIterator[Any]:
-    """一个原生客户端，用来核对流是不是真的排干了。"""
+    """提供用于核对流状态的原生 Redis 客户端。
+
+    Args: redis_url。
+    """
     opened = Redis.from_url(redis_url, decode_responses=True, socket_timeout=2)
     yield opened
     await opened.aclose()
@@ -104,6 +106,10 @@ async def test_a_reading_travels_from_the_sink_all_the_way_into_the_table(
     client: Any,
     build_plan_view: Any,
 ) -> None:
+    """验证单条读数可完整流转并写入归档表。
+
+    Args: stream, database, client, build_plan_view。
+    """
     source_id = uuid4()
     buffer = ArchiveBuffer(
         stream=stream, plan=build_plan_view(), options=OPTIONS
@@ -123,6 +129,10 @@ async def test_a_drained_stream_is_left_empty(
     client: Any,
     build_plan_view: Any,
 ) -> None:
+    """验证归档落库完成后对应的归档流为空。
+
+    Args: stream, database, client, build_plan_view。
+    """
     source_id = uuid4()
     buffer = ArchiveBuffer(
         stream=stream, plan=build_plan_view(), options=OPTIONS
@@ -141,6 +151,10 @@ async def test_a_redelivered_batch_does_not_write_the_row_twice(
     database: Database,
     client: Any,
 ) -> None:
+    """验证重复投递的归档批次不会产生重复历史行。
+
+    Args: stream, database, client。
+    """
     source_id = uuid4()
     row = {
         "point_code": "outlet_temp",
@@ -164,6 +178,10 @@ async def test_rows_left_by_a_previous_run_are_drained_on_the_next_pass(
     database: Database,
     client: Any,
 ) -> None:
+    """验证上一轮遗留的归档数据会在下次运行期间完成落库。
+
+    Args: stream, database, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(
@@ -192,6 +210,10 @@ async def test_the_admission_rule_keeps_a_held_value_out_of_the_table(
     client: Any,
     build_plan_view: Any,
 ) -> None:
+    """验证归档准入规则会过滤持续不变的读数。
+
+    Args: stream, database, client, build_plan_view。
+    """
     source_id = uuid4()
     buffer = ArchiveBuffer(
         stream=stream, plan=build_plan_view(), options=OPTIONS

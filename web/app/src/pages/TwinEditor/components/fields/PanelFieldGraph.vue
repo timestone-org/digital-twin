@@ -23,6 +23,7 @@ const props = defineProps<{ field: TwinPanelField }>()
 
 const emit = defineEmits<{ update: [patch: Partial<TwinPanelField>] }>()
 
+// 显示方式文案映射
 const KIND_LABELS: Readonly<Record<TwinPanelFieldKind, string>> = {
   text: '文本',
   hero: '大字主指标',
@@ -35,6 +36,7 @@ const KIND_LABELS: Readonly<Record<TwinPanelFieldKind, string>> = {
   switch: '开关指示',
   delta: '升降角标',
 }
+// 阈值档位颜色文案映射
 const TONE_LABELS: Readonly<Record<TwinPanelTone, string>> = {
   accent: '主题色',
   success: '正常',
@@ -42,8 +44,7 @@ const TONE_LABELS: Readonly<Record<TwinPanelTone, string>> = {
   danger: '危险',
 }
 
-/** 阈值档上限，与归一化那边同一个数。 */
-const MAX_LEVELS = 6
+const MAX_LEVELS = 6 // 阈值档数量上限
 
 const kindOptions = PANEL_FIELD_KINDS.map((value) => ({
   value,
@@ -58,11 +59,15 @@ const usesRange = computed(() => panelKindUsesRange(props.field.kind))
 const usesSeries = computed(() => panelKindUsesSeries(props.field.kind))
 const usesState = computed(() => panelKindUsesState(props.field.kind))
 
-/** 量程颠倒时图形画不出来，会退回纯文本——这一档必须当场说。 */
+/** 量程上限是否不大于下限。 */
 const badRange = computed(
   () => usesRange.value && props.field.max <= props.field.min,
 )
 
+/**
+ * 切换字段显示方式，必要时初始化默认状态配置。
+ * @param next 选中的显示方式标识
+ */
 function writeKind(next: string): void {
   const kind = PANEL_FIELD_KINDS.find((item) => item === next)
   if (kind === undefined) return
@@ -73,11 +78,15 @@ function writeKind(next: string): void {
   emit('update', { kind })
 }
 
+/**
+ * 更新字段的阈值档列表。
+ * @param levels 新的阈值档列表
+ */
 function writeLevels(levels: TwinPanelLevel[]): void {
   emit('update', { levels })
 }
 
-/** 档内不重名的新 id。 */
+/** 生成当前字段内唯一的阈值档标识。 */
 function freshLevelId(): string {
   const taken = new Set(props.field.levels.map((level) => level.id))
   let serial = props.field.levels.length + 1
@@ -85,6 +94,7 @@ function freshLevelId(): string {
   return `level-${serial}`
 }
 
+/** 新增一条默认阈值档。 */
 function addLevel(): void {
   writeLevels([
     ...props.field.levels,
@@ -92,6 +102,11 @@ function addLevel(): void {
   ])
 }
 
+/**
+ * 更新指定阈值档的局部字段。
+ * @param id 阈值档标识
+ * @param patch 需要合并的阈值档字段
+ */
 function patchLevel(id: string, patch: Partial<TwinPanelLevel>): void {
   writeLevels(
     props.field.levels.map((level) =>
@@ -100,10 +115,19 @@ function patchLevel(id: string, patch: Partial<TwinPanelLevel>): void {
   )
 }
 
+/**
+ * 删除指定标识的阈值档。
+ * @param id 待删除的阈值档标识
+ */
 function removeLevel(id: string): void {
   writeLevels(props.field.levels.filter((level) => level.id !== id))
 }
 
+/**
+ * 更新指定阈值档的颜色语义。
+ * @param id 阈值档标识
+ * @param next 选中的颜色语义标识
+ */
 function writeTone(id: string, next: string): void {
   const tone = TWIN_PANEL_TONES.find((item) => item === next)
   if (tone !== undefined) patchLevel(id, { tone })
@@ -200,7 +224,6 @@ function writeTone(id: string, next: string): void {
       >
         添加阈值档
       </DtButton>
-      <!-- ⚠ 取的是满足条件里阈值最大的那一档，不是写在前面的那一档 -->
       <p v-if="field.levels.length > 1" class="text-xs text-text-disabled">
         读数同时满足多个阈值时，采用最高阈值对应的颜色，不受列表顺序影响。
       </p>

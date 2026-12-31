@@ -1,6 +1,6 @@
 # 每日定时闸门：太慢、不适合进 PR 阻断路径的那些。
 #
-# testing-standard-*.md §9 把 E2E、可访问性全站扫描、变异测试明确排除在
+# testing-standard-*.md §9 把 E2E、可访问性扫描、变异测试明确排除在
 # PR 闸门之外——它们的时长会让每个 PR 都等十几分钟，代价大于收益。
 # 放这里的规则是：**失败开 issue，不阻断合并**，但必须有人看。
 
@@ -17,12 +17,12 @@ permissions:
   issues: write
 
 jobs:
-  mutation:
-    name: 变异测试（核心域逻辑）
+  mutation-lib:
+    name: 变异测试（lib.auth 与 lib.web）
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: timescale/timescaledb:2.17.2-pg16
+        image: mirror.gcr.io/timescale/timescaledb:2.17.2-pg16
         env:
           POSTGRES_USER: dt
           POSTGRES_PASSWORD: dt
@@ -34,7 +34,62 @@ jobs:
           --health-timeout 3s
           --health-retries 20
       redis:
-        image: redis:7.4-alpine
+        image: mirror.gcr.io/library/redis:7.4-alpine
+        ports: ['56379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      # 保留 mutmut 按耗时排列的测试顺序。
+      PYTEST_ADDOPTS: --randomly-dont-reorganize
+      LIB_TEST_POSTGRES_DSN: "postgresql+asyncpg://dt:dt@localhost:55432/dt"
+      LIB_TEST_REDIS_URL: "redis://localhost:56379/0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-server
+
+      - name: 等依赖就绪
+        run: uv run --project server python scripts/wait_for_deps.py "$LIB_TEST_POSTGRES_DSN" "$LIB_TEST_REDIS_URL"
+
+      # ⚠ 安全铁律：变异流程绝不允许用 git checkout / restore / stash / reset
+      # 还原变异体——工作区常年有未提交改动，那会直接抹掉别人的工作。
+      # mutmut 在自己的临时副本里施加变异，不动工作区。
+      - name: 变异 lib.auth 与 lib.web（覆盖率最高档的那部分）
+        working-directory: server/lib
+        run: |
+          # 父包必须存在于副本，否则 editable 安装会遮蔽待变异的子包。
+          mkdir -p mutants
+          cp -R src mutants/
+          uv run --project .. --with mutmut==3.2.1 mutmut run
+          # mutmut 3.2.1 的 results 子命令未自行读取配置。
+          uv run --project .. --with mutmut==3.2.1 python -c \
+            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
+
+  mutation-opcua:
+    name: 变异测试（opcua 运行时 ${{ matrix.shard }}/3）
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: mirror.gcr.io/timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_USER: dt
+          POSTGRES_PASSWORD: dt
+          POSTGRES_DB: dt
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U dt"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: mirror.gcr.io/library/redis:7.4-alpine
         ports: ['56379:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -69,53 +124,86 @@ jobs:
         working-directory: server/services/opcua-server
         run: uv run alembic upgrade head
 
-      # ⚠ 安全铁律：变异流程绝不允许用 git checkout / restore / stash / reset
-      # 还原变异体——工作区常年有未提交改动，那会直接抹掉别人的工作。
-      # mutmut 在自己的临时副本里施加变异，不动工作区。
-      - name: 变异 lib.auth 与 lib.web（覆盖率最高档的那部分）
-        working-directory: server/lib
-        run: |
-          # 父包必须存在于副本，否则 editable 安装会遮蔽待变异的子包。
-          mkdir -p mutants
-          cp -R src mutants/
-          uv run --project .. --with mutmut==3.2.1 mutmut run
-          # mutmut 3.2.1 的 results 子命令未自行读取配置。
-          uv run --project .. --with mutmut==3.2.1 python -c \
-            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
-
       # ⚠ 这一段是补偿控制，不是锦上添花：opcua-server 因 coverage 与 asyncua
       # 的病理性交互关掉了分支覆盖（ADR-0008），变异测试是它唯一的替代物。
       # 撤掉这段等于让该服务的运行时层既无分支覆盖也无变异守护。
-      - name: 变异 opcua-server 的运行时层（分支覆盖的替代物）
+      - name: 变异 opcua-server 的运行时层（分片 ${{ matrix.shard }}/3）
         working-directory: server/services/opcua-server
+        env:
+          MUTMUT_SHARD_INDEX: ${{ matrix.shard }}
+          MUTMUT_SHARD_COUNT: '3'
         run: |
           mkdir -p mutants
           cp -R src scripts migrations openapi.json alembic.ini pyproject.toml mutants/
-          # 这些集成用例共用表并在结束时清表，变异进程必须串行。
-          uv run --project ../.. --with mutmut==3.2.1 mutmut run --max-children 1
-          uv run --project ../.. --with mutmut==3.2.1 python -c \
-            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
+          mapfile -t patterns < <(
+            PYTHONPATH=../../../scripts uv run --python 3.12 --no-project python -m ci.mutmut_shard \
+              src opcua_server/apps/instance/runtime "$MUTMUT_SHARD_INDEX" "$MUTMUT_SHARD_COUNT"
+          )
+          # 这些集成用例共用表并在结束时清表，单作业内变异进程必须串行，由矩阵跨机并行提速。
+          uv run --project ../.. --with mutmut==3.2.1 mutmut run --max-children 1 "${patterns[@]}"
+          uv run --project ../.. --with mutmut==3.2.1 python -c '
+          import fnmatch, sys
+          import mutmut.__main__ as mm
+          mm.read_config()
+          patterns = sys.argv[1:]
+          for path in mm.walk_source_files():
+              if not str(path).endswith(".py"):
+                  continue
+              data = mm.SourceFileMutationData(path=path)
+              data.load()
+              for key, code in data.exit_code_by_key.items():
+                  status = mm.status_by_exit_code[code]
+                  if status != "killed" and any(fnmatch.fnmatch(key, pat) for pat in patterns):
+                      print(f"    {key}: {status}")
+          ' "${patterns[@]}"
 
   a11y:
-    name: 可访问性全站扫描
+    name: 关键页面可访问性扫描
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-web
 
-      - name: 构建
-        working-directory: web
-        run: pnpm build
-
-      # ⚠ 对比度要在两个主题下各验一次：只在一个主题下达标是常见的漏网形态
-      - name: axe 扫描
+      - name: 检查浏览器测试代码
         working-directory: web
         run: |
-          if [ ! -d e2e ]; then
-            echo '::notice::还没有 web/e2e/，可访问性扫描待 Playwright 接上'
-            exit 0
+          pnpm exec tsc --noEmit --project e2e/tsconfig.json
+          pnpm exec eslint e2e --max-warnings=0
+
+      - name: 构建
+        working-directory: web
+        run: pnpm build:bundle
+
+      - name: 缓存 Chromium
+        id: playwright-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+
+      - name: 安装 Chromium
+        working-directory: web
+        run: |
+          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps --only-shell chromium
           fi
-          pnpm exec playwright test --config e2e/playwright.config.ts
+
+      - name: 双主题桌面 axe 扫描
+        working-directory: web
+        env:
+          NO_COLOR: ''
+        run: pnpm exec playwright test --config e2e/playwright.config.ts
+
+      - name: 保存 axe 报告
+        if: ${{ !cancelled() && hashFiles('web/e2e/results/report.json') != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: web-a11y-${{ github.run_attempt }}
+          path: web/e2e/results/report.json
+          if-no-files-found: error
+          retention-days: 3
 
   images:
     name: 镜像内容断言
@@ -129,10 +217,10 @@ jobs:
           docker build -t auth-server:ci \
             -f server/services/auth-server/Dockerfile server/
 
-      - name: 构建 knowledge-server 镜像
+      - name: 构建 ai-server 镜像
         run: |
-          docker build -t knowledge-server:ci \
-            -f server/services/knowledge-server/Dockerfile server/
+          docker build -t ai-server:ci \
+            -f server/services/ai-server/Dockerfile server/
 
       - name: 镜像里只有这一个服务
         run: |
@@ -163,19 +251,26 @@ jobs:
           echo "镜像 $((size / 1024 / 1024)) MB / $((limit / 1024 / 1024)) MB"
           test "$size" -le "$limit" || { echo '::error::镜像超出体积上限'; exit 1; }
 
-      - name: knowledge 镜像的 DOCX 图形预览与内容边界
+      - name: AI 镜像的 DOCX 图形预览与内容边界
         run: |
-          services=$(docker run --rm knowledge-server:ci sh -c 'ls /src/services')
-          test "$services" = "knowledge-server" \
+          services=$(docker run --rm ai-server:ci sh -c 'ls /src/services')
+          test "$services" = "ai-server" \
             || { echo "::error::镜像里还有别的服务：$services"; exit 1; }
-          test "$(docker run --rm knowledge-server:ci id -u)" = "10001" \
+          test "$(docker run --rm ai-server:ci id -u)" = "10001" \
             || { echo '::error::镜像以 root 运行'; exit 1; }
-          docker run --rm knowledge-server:ci sh -c \
+          docker run --rm ai-server:ci sh -c \
             'test -f /usr/share/common-licenses/MPL-2.0 && test -f /usr/share/doc/fonts-noto-cjk/copyright'
-          docker run --rm knowledge-server:ci sh -c \
-            'test ! -d /src/services/knowledge-server/tests && test ! -d /src/services/knowledge-server/scripts && test ! -d /src/lib/tests && test ! -d /src/domain/llmcore/tests && ! find /src \( -name "*.env" -o -name ".env" -o -name ".pytest_cache" -o -name ".coverage" -o -name "coverage.xml" \) | grep -q .'
-          docker run --rm -i knowledge-server:ci python - \
-            < server/services/knowledge-server/scripts/probe_docx_preview.py \
+          docker run --rm ai-server:ci sh -c \
+            'test -d /src/services/ai-server/src/ai_server &&
+             test -d /src/services/ai-server/src/ai_assistant &&
+             test -d /src/services/ai-server/src/knowledge_server &&
+             test ! -d /src/services/ai-server/assistant &&
+             test ! -d /src/services/ai-server/knowledge &&
+             test ! -d /src/lib/tests &&
+             test ! -d /src/domain/llmcore/tests &&
+             ! find /src \( -name "*.env" -o -name ".env" -o -name ".pytest_cache" -o -name ".coverage" -o -name "coverage.xml" \) | grep -q .'
+          docker run --rm -i ai-server:ci python - \
+            < server/services/ai-server/knowledge/scripts/probe_docx_preview.py \
             > "$RUNNER_TEMP/docx-preview.pdf"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends poppler-utils python3-pil
@@ -183,16 +278,19 @@ jobs:
             "$RUNNER_TEMP/docx-preview.pdf" "$RUNNER_TEMP/docx-preview"
           PROBE_PAGE="$RUNNER_TEMP/docx-preview.png" python3 -c \
             'import os; from PIL import Image; image=Image.open(os.environ["PROBE_PAGE"]).convert("RGB"); red=sum(r>180 and g<100 and b<100 for r,g,b in image.getdata()); raise SystemExit(red < 1000)'
-          size=$(docker image inspect knowledge-server:ci --format '{{.Size}}')
-          # ADR-0054 的 Writer 与中文字体随 api/worker 共用镜像发布。
+          # 以导出的根文件系统为准，避开镜像存储驱动的计量差异。
+          set -o pipefail
+          image_container=$(docker create ai-server:ci)
+          trap 'docker rm "$image_container" >/dev/null' EXIT
+          size=$(docker export "$image_container" | wc -c)
           limit=$((800 * 1024 * 1024))
-          echo "knowledge 镜像 $((size / 1024 / 1024)) MB / $((limit / 1024 / 1024)) MB"
-          test "$size" -le "$limit" || { echo '::error::knowledge 镜像超出体积上限'; exit 1; }
+          echo "AI 根文件系统 $((size / 1024 / 1024)) MiB / $((limit / 1024 / 1024)) MiB"
+          test "$size" -le "$limit" || { echo '::error::AI 镜像超出体积上限'; exit 1; }
 
-      - name: knowledge 镜像的 OS 包漏洞
+      - name: AI 镜像的 OS 包漏洞
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: knowledge-server:ci
+          image-ref: ai-server:ci
           format: table
           exit-code: '1'
           ignore-unfixed: true
@@ -203,7 +301,7 @@ jobs:
   report:
     name: 失败即开 issue
     if: failure()
-    needs: [mutation, a11y, images]
+    needs: [mutation-lib, mutation-opcua, a11y, images]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

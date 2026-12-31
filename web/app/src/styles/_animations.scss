@@ -1,6 +1,5 @@
-// 入场与氛围动效。
-// 消费侧一律「类名 + 可选的 animation-delay」，不在组件里现写 keyframes：
-// SFC 的 scoped 会给块内 @keyframes 改名加 hash，跨组件复用必然失配。
+// 应用专用关键帧与动画类。组件内声明动画的触发条件与时序。
+// 全局定义保留关键帧名称，避免 Vue scoped 重命名。
 
 @use 'tokens-bridge' as t;
 
@@ -8,6 +7,12 @@
 // @layer，页面上的工具类会被这些类名压住。放进 components 层后，
 // 工具类（utilities 层在其后）才能就地改写这里的取值。
 @layer components {
+  @keyframes dt-warning-countdown {
+    to {
+      transform: scaleX(0);
+    }
+  }
+
   @keyframes dt-mascot-greet {
     0%,
     100% {
@@ -126,6 +131,218 @@
   @keyframes dt-spin {
     to {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes ai-float {
+    0%,
+    100% {
+      transform: translateY(3px);
+    }
+
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+
+  @keyframes ai-blink {
+    0%,
+    40%,
+    44%,
+    74%,
+    78%,
+    100% {
+      transform: scaleY(1);
+    }
+
+    42%,
+    76% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ai-look {
+    0%,
+    18%,
+    100% {
+      transform: translate(0, 0);
+    }
+
+    28%,
+    40% {
+      transform: translate(4px, -1px);
+    }
+
+    50%,
+    64% {
+      transform: translate(-4px, 1px);
+    }
+
+    75%,
+    90% {
+      transform: translate(1px, 0);
+    }
+  }
+
+  @keyframes ai-eye-think {
+    0%,
+    100% {
+      transform: translateY(-2px) scaleY(0.86);
+      opacity: 0.78;
+    }
+
+    50% {
+      transform: translateY(-3px) scaleY(1.04);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-eye-work {
+    0%,
+    100% {
+      transform: scale(1);
+      opacity: 0.92;
+    }
+
+    50% {
+      transform: scale(1.06, 0.94);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-dot-wave {
+    0%,
+    80%,
+    100% {
+      transform: translateY(0) scale(0.78);
+      opacity: 0.4;
+    }
+
+    40% {
+      transform: translateY(-4px) scale(1.12);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-spark-spin {
+    from {
+      transform: rotate(0deg) scale(1);
+    }
+
+    50% {
+      transform: rotate(180deg) scale(1.08);
+    }
+
+    to {
+      transform: rotate(360deg) scale(1);
+    }
+  }
+
+  @keyframes ai-orbit-glide {
+    0%,
+    100% {
+      transform: translate(-8px, 5px) scale(0.92);
+      opacity: 0.85;
+    }
+
+    50% {
+      transform: translate(10px, -7px) scale(1.14);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-tilt-ask {
+    0%,
+    100% {
+      transform: translateY(1px) rotate(-3.5deg);
+    }
+
+    50% {
+      transform: translateY(-4px) rotate(2.5deg);
+    }
+  }
+
+  @keyframes ai-scan {
+    0% {
+      transform: translateX(-110px) skewX(-12deg);
+      opacity: 0;
+    }
+
+    20%,
+    72% {
+      opacity: 0.45;
+    }
+
+    100% {
+      transform: translateX(150px) skewX(-12deg);
+      opacity: 0;
+    }
+  }
+
+  @keyframes ai-pulse {
+    0%,
+    100% {
+      transform: scale(0.88);
+      opacity: 0.78;
+    }
+
+    50% {
+      transform: scale(1.12);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-ripple {
+    0% {
+      transform: scale(0.72);
+      opacity: 0.72;
+    }
+
+    100% {
+      transform: scale(1.65);
+      opacity: 0;
+    }
+  }
+
+  @keyframes ai-dock-halo {
+    0%,
+    100% {
+      opacity: 0.48;
+      transform: scale(0.95);
+    }
+
+    50% {
+      opacity: 0.92;
+      transform: scale(1.05);
+    }
+  }
+
+  @keyframes ai-dock-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+    }
+  }
+
+  @keyframes ai-caret-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.2;
+    }
+  }
+
+  @keyframes ai-voice-wave {
+    0%,
+    100% {
+      transform: scaleY(0.35);
+    }
+
+    50% {
+      transform: scaleY(1);
     }
   }
 

@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：节点上的传感器药丸——**九档锚点一档不少**，且一枚药丸的两半
- * （追加图元与追加槽位）同进同出。
- *
- * ⚠ 九档是本轮的验收线：参考项目的编辑器只给四档（`AnchorId = 'l' | 'r' | 't' | 'b'`），
- * 手写 `'c'` 渲染得出来却在面板上选不到，于是下一次动这枚药丸就把它丢了。下面按
- * `TWIN_2D_ANCHORS` 逐档点一遍、再逐档回显一遍，少一格当场红。
- * ⚠ 只加图元不加槽位，墙上永远是占位符；只删槽位不删图元，那枚药丸再也接不到值。
- * 两种都零报错，所以增删两半必须在同一次写入里。
+ * @fileoverview 节点传感器列表契约测试，覆盖九档锚点切换回显及药丸与读数槽位同步增删。
  */
 import {
   TWIN_2D_ANCHORS,
@@ -27,27 +20,30 @@ import { describe, expect, it } from 'vitest'
 
 import NodeSensorList from '@/pages/Twin2dEditor/components/inspector/NodeSensorList.vue'
 
-/** 温度那一种；用它当样本，四种走的是同一条路径。 */
-const TT = TWIN_2D_SENSOR_DEFS[0]
-/** 流量那一种；验「换一种不串味」。 */
-const FT = TWIN_2D_SENSOR_DEFS[1]
+const TT = TWIN_2D_SENSOR_DEFS[0] // 温度传感器定义样本
+const FT = TWIN_2D_SENSOR_DEFS[1] // 流量传感器定义样本
 
 /**
- * 造一枚落在某处的温度药丸。
- * @param at 落点
+ * 构造指定落点的温度传感器药丸图元。
+ * @param at 落点配置
  */
 function ttPill(at: Twin2dPlacement = TWIN_2D_SENSOR_DEFAULT_AT): Twin2dPrim {
   return twin2dSensorPill(TT, at, 'sensor-tt')
 }
 
 /**
- * 九档锚点里的一档。
- * @param anchor 锚点
+ * 构造指定锚点的落点配置。
+ * @param anchor 九宫格锚点
  */
 function anchorAt(anchor: Twin2dAnchor9): Twin2dPlacement {
   return { kind: 'anchor', anchor, dx: 0, dy: 0 }
 }
 
+/**
+ * 挂载节点传感器列表组件。
+ * @param layers 追加图元列表
+ * @param slots 读数槽位列表
+ */
 function mountList(
   layers: readonly Twin2dPrim[] = [],
   slots: readonly Twin2dSlot[] = [],
@@ -55,9 +51,13 @@ function mountList(
   return mount(NodeSensorList, { props: { layers, slots } })
 }
 
+/** 节点传感器列表挂载包装类型。 */
 type Wrapper = ReturnType<typeof mountList>
 
-/** 最后一次写回的三样：追加图元、追加槽位、合并键。 */
+/**
+ * 获取最后一次提交的追加图元、槽位与合并键。
+ * @param wrapper 挂好的面板
+ */
 function lastUpdate(
   wrapper: Wrapper,
 ): [readonly Twin2dPrim[], readonly Twin2dSlot[], string | null] {
@@ -71,7 +71,10 @@ function lastUpdate(
   ]
 }
 
-/** 写回之后那枚温度药丸的落点。 */
+/**
+ * 获取最后一次提交后温度药丸的落点配置。
+ * @param wrapper 挂好的面板
+ */
 function movedAt(wrapper: Wrapper): Twin2dPlacement {
   const [layers] = lastUpdate(wrapper)
   const pill = layers.find((prim) => prim.id === 'sensor-tt-pill')
@@ -79,7 +82,9 @@ function movedAt(wrapper: Wrapper): Twin2dPlacement {
   return pill.at
 }
 
+/** 验证传感器药丸九档锚点的选择、回显与隔离更新。 */
 describe('九档锚点', () => {
+  /** 验证全部九档锚点均可点击并写回对应落点。 */
   it('九档一档不少，点哪一档就写哪一档', async () => {
     for (const anchor of TWIN_2D_ANCHORS) {
       const wrapper = mountList([ttPill(anchorAt('t'))], [twin2dSensorSlot(TT)])
@@ -92,6 +97,7 @@ describe('九档锚点', () => {
     }
   })
 
+  /** 验证全部九档锚点均正确回显为按下态。 */
   it('九档各自回显成按下去的那一格', () => {
     for (const anchor of TWIN_2D_ANCHORS) {
       const wrapper = mountList([ttPill(anchorAt(anchor))])
@@ -109,6 +115,7 @@ describe('九档锚点', () => {
     }
   })
 
+  /** 验证移动落点携带对应传感器合并键。 */
   it('挪落点走合并撤销，键钉在这一种传感器上', async () => {
     const wrapper = mountList([ttPill()])
 
@@ -117,6 +124,7 @@ describe('九档锚点', () => {
     expect(lastUpdate(wrapper)[2]).toBe('sensor-at:TT')
   })
 
+  /** 验证调整单个传感器落点不影响其他传感器。 */
   it('挪一枚不动另一枚', async () => {
     const wrapper = mountList([
       ttPill(anchorAt('t')),
@@ -132,7 +140,9 @@ describe('九档锚点', () => {
   })
 })
 
+/** 验证药丸图元与读数槽位的同步增删行为。 */
 describe('两半同进同出', () => {
+  /** 验证全部预置传感器均展示对应行。 */
   it('四种预置传感器各摆一行', () => {
     const wrapper = mountList()
 
@@ -143,6 +153,7 @@ describe('两半同进同出', () => {
     }
   })
 
+  /** 验证启用传感器同时追加药丸图元与读数槽位。 */
   it('勾上就同时落一枚药丸与一条读数槽位', async () => {
     const wrapper = mountList()
 
@@ -154,8 +165,7 @@ describe('两半同进同出', () => {
     expect(mergeKey).toBeNull()
   })
 
-  // ⚠ 勾出来的必须是**出厂尺度**那一枚：走参考尺度那支的话，新加的药丸会比同一张图上
-  //   已有的（存量迁移时缩过的）大一号，而两边取值单看都对、一处都不报错（§7.13）
+  /** 验证新增传感器生成出厂尺度药丸。 */
   it('勾出来的是出厂尺度那一枚，不是参考尺度那一枚', async () => {
     const wrapper = mountList()
 
@@ -168,6 +178,7 @@ describe('两半同进同出', () => {
     expect(layers[0]).not.toEqual(ttPill())
   })
 
+  /** 验证已存在同键槽位时不重复追加。 */
   it('槽键已经在册就不再加一条', async () => {
     const wrapper = mountList([], [twin2dSensorSlot(TT)])
 
@@ -176,6 +187,7 @@ describe('两半同进同出', () => {
     expect(lastUpdate(wrapper)[1]).toHaveLength(1)
   })
 
+  /** 验证关闭传感器同步移除对应药丸与读数槽位。 */
   it('取消勾选就把药丸与读数槽位一起撤掉', async () => {
     const wrapper = mountList(
       [ttPill(), twin2dSensorPill(FT, anchorAt('b'), 'sensor-ft')],
@@ -189,12 +201,14 @@ describe('两半同进同出', () => {
     expect(slots.map((slot) => slot.key)).toEqual([FT.slotKey])
   })
 
+  /** 验证未启用传感器不渲染落点控件。 */
   it('没装上的那一种不摆落点面', () => {
     const wrapper = mountList()
 
     expect(wrapper.find('[data-test="sensor-at-TT"]').exists()).toBe(false)
   })
 
+  /** 验证已启用传感器回显为勾选态。 */
   it('装上的那一种回显成勾上', () => {
     const wrapper = mountList([ttPill()])
 
@@ -204,6 +218,7 @@ describe('两半同进同出', () => {
     expect(box.element.checked).toBe(true)
   })
 
+  /** 验证传感器行失焦触发断段事件。 */
   it('焦点离开就断段', async () => {
     const wrapper = mountList([ttPill()])
 

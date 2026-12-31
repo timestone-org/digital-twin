@@ -1,4 +1,4 @@
-/** @fileoverview 初值解析的精度、边界和支持类型。 */
+/** @fileoverview 节点初值解析边界与支持数据类型测试。 */
 import { describe, expect, it } from 'vitest'
 import type { OpcuaDataType } from '@dt/contracts'
 
@@ -7,7 +7,9 @@ import {
   parseInitialValue,
 } from '@/pages/Tools/OpcuaServerDetail/scripts/nodeInitialValue'
 
+/** 验证节点初值解析规则与数值范围校验。 */
 describe('初值解析', () => {
+  /** 验证合法输入能按数据类型正确解析。 */
   it.each<{ dataType: OpcuaDataType; raw: string; value: unknown }>([
     { dataType: 'double', raw: '', value: undefined },
     { dataType: 'int32', raw: '  ', value: undefined },
@@ -22,6 +24,7 @@ describe('初值解析', () => {
     expect(parseInitialValue(raw, dataType)).toEqual({ value, error: null })
   })
 
+  /** 验证非法格式、越界及不支持类型的输入被拒绝。 */
   it.each<{ dataType: OpcuaDataType; raw: string }>([
     { dataType: 'double', raw: '0x10' },
     { dataType: 'double', raw: 'NaN' },
@@ -39,6 +42,7 @@ describe('初值解析', () => {
     expect(result.error).toBeTruthy()
   })
 
+  /** 验证可创建节点的数据类型清单。 */
   it('只提供当前运行时可执行的七类', () => {
     expect(CREATABLE_DATA_TYPES).toEqual([
       'boolean',
@@ -50,6 +54,7 @@ describe('初值解析', () => {
       'byte_string',
     ])
   })
+  /** 验证浮点类型初值符合各自编码范围约束。 */
   it.each([
     { raw: '1e40', dataType: 'float', isValid: false },
     { raw: '-1e40', dataType: 'float', isValid: false },

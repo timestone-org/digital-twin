@@ -1,8 +1,4 @@
-"""端到端：整装进程起得来、探针回答得对、关停按顺序走完。
-
-⚠ liveness 严禁查依赖，readiness 与「是不是 leader」无关（observability §5）：
-热备副本没有任何会话，但它必须是就绪的，否则编排器会一直重启它。
-"""
+"""端到端验证采集服务启动、健康探针、就绪探针、路由隔离与计划变更刷新。"""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -27,14 +23,10 @@ pytestmark = [
 async def client(
     live_settings: Settings, redis_url: str, database: object
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """跑完整生命周期的客户端。
-
-    ⚠ platform 在这条用例里是不可达的：正好验一遍「拿不到计划照样起得来，
-    只是空转」这条降级方向。
+    """提供运行完整服务生命周期的测试客户端。
 
     Args: live_settings, redis_url, database。
     """
-    # 这两个依赖只为「连不上就跳过」，取一下让意图显式
     assert redis_url
     assert database is not None
     app = build_app(live_settings)
@@ -49,6 +41,10 @@ async def client(
 async def test_liveness_answers_without_touching_any_dependency(
     client: httpx.AsyncClient,
 ) -> None:
+    """验证存活探针在不访问外部依赖时正常返回存活状态。
+
+    Args: client。
+    """
     response = await client.get(f"{API_PREFIX}/health")
     assert response.status_code == 200
     assert response.json() == {"status": "alive"}
@@ -57,6 +53,10 @@ async def test_liveness_answers_without_touching_any_dependency(
 async def test_readiness_reports_ready_even_without_a_plan(
     client: httpx.AsyncClient,
 ) -> None:
+    """验证在无采集计划时就绪探针仍返回就绪状态。
+
+    Args: client。
+    """
     response = await client.get(f"{API_PREFIX}/ready")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
@@ -65,6 +65,10 @@ async def test_readiness_reports_ready_even_without_a_plan(
 async def test_the_service_exposes_no_business_routes(
     client: httpx.AsyncClient,
 ) -> None:
+    """验证采集服务不对外暴露业务管理路由。
+
+    Args: client。
+    """
     response = await client.get(f"{API_PREFIX}/collect-sources")
     assert response.status_code == 404
 
@@ -75,10 +79,18 @@ async def test_plan_change_notification_refreshes_before_periodic_poll(
     redis_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证收到计划变更通知后会在周期轮询前及时刷新当前计划。
+
+    Args: live_settings, redis_url, monkeypatch。
+    """
     version = "initial"
     fetched = asyncio.Queue[str]()
 
     async def fetch(_: PlanClient) -> CollectPlan:
+        """返回当前测试版本的采集计划并记录拉取事件。
+
+        Args: _。
+        """
         fetched.put_nowait(version)
         return CollectPlan(version=version, sources=())
 

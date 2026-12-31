@@ -23,12 +23,16 @@ from platform_server.settings import Settings
 
 
 class TransactionCheckingStore(FakeObjectStore):
+    """在复制对象前断言未处于数据库事务内的测试存储。"""
+
     def __init__(self, session: AsyncSession) -> None:
+        """初始化对象存储并绑定待检查的会话。Args: session。"""
         super().__init__()
         self.session = session
         self.copies = 0
 
     async def copy(self, source_key: str, target_key: str) -> None:
+        """校验无活跃事务后复制对象并累计次数。Args: source_key, target_key。"""
         assert not self.session.in_transaction()
         self.copies += 1
         await super().copy(source_key, target_key)
@@ -39,6 +43,7 @@ async def publication_fixture(
     settings: Settings,
     app_context: AppContext,
 ) -> AsyncIterator[CommittedCommands]:
+    """提供独立数据库连接并清理发布测试数据。Args: settings, app_context。"""
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     fixture = CommittedCommands(database)
@@ -63,6 +68,7 @@ async def publication_fixture(
 async def test_preparation_copies_outside_transaction_once_per_command(
     publication_fixture: CommittedCommands,
 ) -> None:
+    """验证命令准备阶段在事务外仅复制一次产物。Args: publication_fixture。"""
     fixture = publication_fixture
     async with fixture.database.session() as session:
         store = TransactionCheckingStore(session)
@@ -71,6 +77,7 @@ async def test_preparation_copies_outside_transaction_once_per_command(
         )
 
         async def prepare() -> None:
+            """将源产物复制为冻结副本。"""
             await store.copy("source", "frozen")
 
         first = await fixture.gate(session).run_once(

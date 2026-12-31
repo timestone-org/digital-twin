@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""把 pyright 的原始输出切成 JSON、逐条打印错误、有错即红。
-
-⚠ 不能直接把 pyright 的 stdout 当 JSON 喂给 jq：它的 Python 包装器会先往
-**stdout** 打两行——装 node 的进度、以及一行 Python 字典 repr（同样以 `{`
-开头）。第一行就 parse error，而那与「类型检查真的失败了」长得完全不一样。
-
-用法：`check_pyright.py <pyright --outputjson 的原始输出> <要写出的 json>`
-"""
+"""从 pyright 原始输出提取 JSON 报告并校验零类型错误。"""
 
 from __future__ import annotations
 
@@ -17,16 +10,12 @@ from typing import cast
 
 from _report import Violation, main, read
 
-REQUIRED_ARGS = 3
-MAX_SHOWN = 50
+REQUIRED_ARGS = 3  # 最少命令行参数个数
+MAX_SHOWN = 50  # 错误输出最多展示的条数
 
 
 def _extract() -> dict[str, object]:
-    """从原始输出里截出 JSON 正文并写到目标路径。
-
-    只认**独占一行**的 `{`：包装器打的那行字典 repr 也以 `{` 开头，
-    按「行首是 {」截会截到它上面去。
-    """
+    """从原始输出提取 JSON 报告正文并写入目标文件。"""
     raw = read(Path(sys.argv[1])).splitlines()
     for index, line in enumerate(raw):
         if line.rstrip() == "{":
@@ -39,6 +28,10 @@ def _extract() -> dict[str, object]:
 
 
 def _diagnostics(report: dict[str, object]) -> list[dict[str, object]]:
+    """提取报告中的诊断条目列表。
+
+    Args: report。
+    """
     raw = report.get("generalDiagnostics")
     if not isinstance(raw, list):
         return []
@@ -51,6 +44,10 @@ def _diagnostics(report: dict[str, object]) -> list[dict[str, object]]:
 
 
 def _where(item: dict[str, object]) -> str:
+    """格式化单条诊断对应的文件与行号位置。
+
+    Args: item。
+    """
     span = item.get("range")
     line = 0
     if isinstance(span, dict):
@@ -62,7 +59,7 @@ def _where(item: dict[str, object]) -> str:
 
 
 def check_no_type_errors() -> list[Violation]:
-    """pyright strict 零错误。"""
+    """校验类型检查报告不包含任何错误级别诊断。"""
     report = _extract()
     errors = [
         item for item in _diagnostics(report) if item.get("severity") == "error"
@@ -78,7 +75,7 @@ def check_no_type_errors() -> list[Violation]:
     ]
 
 
-CHECKS = (check_no_type_errors,)
+CHECKS = (check_no_type_errors,)  # 本门禁启用的全部检查项
 
 
 if __name__ == "__main__":

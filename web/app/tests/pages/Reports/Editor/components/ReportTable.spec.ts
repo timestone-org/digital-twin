@@ -6,6 +6,7 @@ import ReportTable from '@/pages/Reports/Editor/components/ReportTable.vue'
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证表格中存在取值完全相同的多行时仍逐行渲染且不产生重复键告警。 */
 it('⚠ 两行取值完全相同时照样各画一行，重新试算也不报重复键', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   const wrapper = mount(ReportTable, {

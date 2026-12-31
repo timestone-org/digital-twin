@@ -14,6 +14,7 @@ from platform_server.apps.dashboard.services.interaction_transfer import (
 def test_tagged_keys_round_trip_without_changing_extensions_or_the_source() -> (
     None
 ):
+    """校验带标记节点引用往返转换不修改源文档与扩展字段。"""
     node = uuid.uuid4()
     target = uuid.uuid4()
     original = {
@@ -39,6 +40,10 @@ def test_tagged_keys_round_trip_without_changing_extensions_or_the_source() -> (
 def test_uuid_shaped_legacy_keys_require_a_choice_even_when_a_key_matches(
     form: str,
 ) -> None:
+    """校验 UUID 形态旧引用必须显式指定映射选择。
+
+    Args: form。
+    """
     old = uuid.uuid4()
     value = {
         "hex": old.hex,
@@ -58,6 +63,7 @@ def test_uuid_shaped_legacy_keys_require_a_choice_even_when_a_key_matches(
 
 
 def test_unique_plain_key_and_unknown_choice() -> None:
+    """校验唯一普通键自动绑定且拒绝未使用的映射选择。"""
     target = uuid.uuid4()
     chrome = {
         "interactions": [{"action": {"type": "openModal", "target": "panel"}}]
@@ -74,6 +80,7 @@ def test_unique_plain_key_and_unknown_choice() -> None:
 
 
 def test_all_bad_references_report_their_field_paths() -> None:
+    """校验多处非法引用均按字段路径上报错误。"""
     chrome = {
         "interactions": [
             {
@@ -112,6 +119,7 @@ def test_all_bad_references_report_their_field_paths() -> None:
 
 
 def test_export_reports_a_deleted_interaction_source() -> None:
+    """校验导出时缺失联动源节点报未找到错误。"""
     chrome = {"interactions": [{"source": {"nodeId": str(uuid.uuid4())}}]}
     with pytest.raises(ExportPayloadInvalid) as error:
         export_node_references(chrome, {})
@@ -122,6 +130,10 @@ def test_export_reports_a_deleted_interaction_source() -> None:
 def test_choices_only_apply_to_ambiguous_references(
     extra: dict[str, str],
 ) -> None:
+    """校验映射选择仅允许用于存在歧义的引用。
+
+    Args: extra。
+    """
     chrome = {"interactions": [{"source": {"nodeId": "panel"}}]}
     keys = {"panel": uuid.uuid4(), "other": uuid.uuid4()}
     with pytest.raises(ExportPayloadInvalid) as error:
@@ -144,6 +156,10 @@ def test_choices_only_apply_to_ambiguous_references(
 def test_malformed_local_action_fields_fail_before_import(
     action: dict[str, object], path: str
 ) -> None:
+    """校验格式非法的本地动作字段在导入前报字段错误。
+
+    Args: action, path。
+    """
     chrome = {"interactions": [{"action": action}]}
     with pytest.raises(ExportPayloadInvalid) as error:
         import_node_references(chrome, {}, {})

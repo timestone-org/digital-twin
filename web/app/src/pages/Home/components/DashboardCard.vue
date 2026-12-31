@@ -1,15 +1,9 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一张大屏的卡片：缩略图 + 悬浮的预览/编辑 + 标题 + 版本与更新时间
- * + 已发布角标 + ⋯ 菜单 + 内联重命名 + 忙碌遮罩。
- *
- * 九个动作分属三个权限码（`cardActions.ts`），组件自己判而不摊成一堆布尔 prop：
- * 摊开就要在页面与卡片两处各维护一张同样的映射表，改一处漏一处的表现是
- * 「⋯ 里点得动，点完被后端弹回」。判定真源仍只有 auth store 一个。
- */
+/** @fileoverview 展示单张大屏的缩略图、状态、元信息及卡片操作菜单。 */
+
 import { computed, ref } from 'vue'
 import type { DtMenuItem } from '@dt/contracts'
-import { DtCard, DtDropdownMenu, DtSpinner, DtTag, DtIconButton } from '@dt/ui'
+import { DtButton, DtCard, DtDropdownMenu, DtSpinner, DtTag } from '@dt/ui'
 
 import type { DashboardSummary } from '@/api/dashboardWire'
 import { useAuthStore } from '@/stores/auth'
@@ -27,10 +21,11 @@ import InlineRenameField from './InlineRenameField.vue'
 const props = withDefaults(
   defineProps<{
     dashboard: DashboardSummary
+    thumbnailVersion?: number
     busy?: boolean
     busyLabel?: string
   }>(),
-  { busy: false, busyLabel: '处理中…' },
+  { thumbnailVersion: 0, busy: false, busyLabel: '处理中…' },
 )
 
 const emit = defineEmits<{
@@ -48,7 +43,7 @@ const emit = defineEmits<{
 const auth = useAuthStore()
 const isRenaming = ref(false)
 
-/** ⋯ 菜单里的动作分派表；换 switch 只会把圈复杂度顶到上限。 */
+// 菜单动作与事件分派
 const EMIT_ACTION: Record<Exclude<CardMenuAction, 'rename'>, () => void> = {
   share: () => emit('share'),
   edit: () => emit('edit'),
@@ -59,9 +54,12 @@ const EMIT_ACTION: Record<Exclude<CardMenuAction, 'rename'>, () => void> = {
   delete: () => emit('delete'),
 }
 
+/**
+ * 判断当前用户是否有权执行指定卡片动作。
+ * @param action 卡片动作标识
+ */
 function allows(action: keyof typeof CARD_ACTION_CODES): boolean {
   const codes = CARD_ACTION_CODES[action]
-  // 空码数组是「不设门禁」，与 can() 的空集恒假刻意相反，故显式短路
   return codes.length === 0 || auth.can(codes, 'any')
 }
 
@@ -85,6 +83,10 @@ const aspect = computed(() =>
   aspectLabel(props.dashboard.designWidth, props.dashboard.designHeight),
 )
 
+/**
+ * 处理卡片更多操作菜单的选项选择。
+ * @param item 选中的菜单项
+ */
 function onMenuSelect(item: DtMenuItem): void {
   const action = toCardMenuAction(item.value)
   if (action === null) return
@@ -95,12 +97,19 @@ function onMenuSelect(item: DtMenuItem): void {
   EMIT_ACTION[action]()
 }
 
+/**
+ * 提交内联重命名后的大屏名称。
+ * @param name 新的大屏名称
+ */
 function onRename(name: string): void {
   isRenaming.value = false
   emit('rename', name)
 }
 
-/** 卡片空白处点击 = 预览；落在按钮、输入框、菜单项上的点击不算。 */
+/**
+ * 在点击卡片非交互区域时触发预览。
+ * @param event 鼠标点击事件
+ */
 function onCardClick(event: MouseEvent): void {
   if (props.busy || isRenaming.value) return
   const target = event.target
@@ -124,52 +133,55 @@ function onCardClick(event: MouseEvent): void {
   >
     <div class="relative">
       <DashboardThumbnail
+        :key="dashboard.rowVersion + '-' + props.thumbnailVersion"
+        :version="dashboard.rowVersion + '-' + props.thumbnailVersion"
         :dashboard-id="dashboard.id"
-        :has-thumbnail="dashboard.hasThumbnail ?? true"
+        :has-thumbnail="
+          props.thumbnailVersion > 0 || (dashboard.hasThumbnail ?? true)
+        "
       />
 
-      <!-- ⚠ 一并响应 focus-within：只挂 hover 会让键盘焦点落在完全看不见的按钮上 -->
       <div
         v-if="!isRenaming"
         class="absolute inset-0 flex items-center justify-center gap-2 bg-surface-overlay/70 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
       >
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="soft"
           data-test="card-preview"
           intent="primary"
           icon="eye"
-          label="预览"
           @click="emit('preview')"
-        />
-        <DtIconButton
+        >
+          预览
+        </DtButton>
+        <DtButton
           v-if="canEdit"
           size="sm"
           data-test="card-edit"
           variant="solid"
           intent="primary"
           icon="pencil"
-          label="编辑"
           @click="emit('edit')"
-        />
+        >
+          编辑
+        </DtButton>
       </div>
 
-      <!-- 比例角标：缩略图一律 16:9 铺，光看图分不出这张屏是按什么尺寸画的 -->
-      <DtTag
-        intent="info"
-        class="pointer-events-none absolute left-2 top-2"
-        data-test="card-aspect"
+      <span
+        class="pointer-events-none absolute left-2 top-2 inline-flex rounded-full bg-surface-base/85 backdrop-blur-sm"
       >
-        {{ aspect }}
-      </DtTag>
+        <DtTag intent="info" data-test="card-aspect">
+          {{ aspect }}
+        </DtTag>
+      </span>
 
-      <DtTag
+      <span
         v-if="dashboard.isPublic"
-        intent="success"
-        class="absolute right-2 top-2"
+        class="pointer-events-none absolute right-2 top-2 inline-flex rounded-full bg-surface-base/85 backdrop-blur-sm"
       >
-        已发布
-      </DtTag>
+        <DtTag intent="success">已发布</DtTag>
+      </span>
     </div>
 
     <div class="flex items-start gap-2 p-3">

@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：采纳一条提议 = 把它带进弹窗，而不是落库。
- *
- * 另守一条容易漏的：采纳之后预填必须清掉。不清的话，用户下一次自己点
- * 「新增列」，弹窗里会凭空带着上一条提议的公式——而他多半不会注意到，
- * 直接保存。
+ * @fileoverview 公式提议采纳、预填清理与页面卸载撤回工作面的契约测试。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,6 +16,10 @@ import {
   type TableAi,
 } from '@/pages/Dataset/TableDetail/scripts/useTableAi'
 
+/**
+ * 构造测试用台账列定义。
+ * @param key 列标识
+ */
 function column(key: string): DatasetColumn {
   return {
     id: `id-${key}`,
@@ -42,6 +42,7 @@ function column(key: string): DatasetColumn {
   }
 }
 
+/** 表格助手测试宿主上下文。 */
 interface Harness {
   ai: TableAi
   isFormOpen: ReturnType<typeof ref<boolean>>
@@ -50,6 +51,10 @@ interface Harness {
   wrapper: ReturnType<typeof mount>
 }
 
+/**
+ * 挂载使用表格助手逻辑的测试宿主。
+ * @param columns 初始列定义列表
+ */
 function setup(columns: DatasetColumn[]): Harness {
   __resetSurfaces()
   let ai!: TableAi
@@ -61,6 +66,7 @@ function setup(columns: DatasetColumn[]): Harness {
     isFormOpen.value = true
   })
   const host = defineComponent({
+    /** 初始化表格助手并返回空占位节点。 */
     setup() {
       ai = useTableAi({
         tableId: () => 't1',
@@ -77,7 +83,11 @@ function setup(columns: DatasetColumn[]): Harness {
   return { ai, isFormOpen, openCreate, openEdit, wrapper }
 }
 
-/** 走完整条路：模型下发 → 已登记的工作面执行 → 提议落到卡片上。 */
+/**
+ * 触发一次公式提议客户端工具调用。
+ * @param _ctx 测试宿主上下文
+ * @param columnKey 目标列标识
+ */
 async function propose(_ctx: Harness, columnKey: string): Promise<void> {
   await runClientTool({
     call_id: 'c1',
@@ -90,7 +100,9 @@ async function propose(_ctx: Harness, columnKey: string): Promise<void> {
   })
 }
 
+/** 验证公式提议的采纳、忽略与预填重置行为。 */
 describe('采纳一条提议', () => {
+  /** 验证针对已有列的提议在采纳时打开编辑弹窗并带入公式。 */
   it('已有的列走编辑弹窗', async () => {
     const ctx = setup([column('本期')])
     await propose(ctx, '本期')
@@ -100,6 +112,7 @@ describe('采纳一条提议', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证针对新列的提议在采纳时打开新增弹窗并携带公式与标识。 */
   it('没有的列走新增弹窗，并把标识一起带过去', async () => {
     const ctx = setup([column('本期')])
     await propose(ctx, '增量')
@@ -109,6 +122,7 @@ describe('采纳一条提议', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证采纳提议后当前提议卡片被清空。 */
   it('采纳之后那张卡就消失', async () => {
     const ctx = setup([column('本期')])
     await propose(ctx, '本期')
@@ -117,12 +131,11 @@ describe('采纳一条提议', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证表单弹窗关闭后预填数据被清空。 */
   it('弹窗关上之后预填清掉', async () => {
     const ctx = setup([column('本期')])
     await propose(ctx, '本期')
     ctx.ai.adopt()
-    // ⚠ 中间这一拍不能省：弹窗打开与关上并在同一拍里的话，watch 两头看到的
-    // 是同一个值，回调一次都不跑——而用例会因此绿得毫无道理
     await ctx.wrapper.vm.$nextTick()
     ctx.isFormOpen.value = false
     await ctx.wrapper.vm.$nextTick()
@@ -130,6 +143,7 @@ describe('采纳一条提议', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证没有待处理提议时执行采纳不触发弹窗。 */
   it('没有提议在飞时采纳是空动作', () => {
     const ctx = setup([column('本期')])
     ctx.ai.adopt()
@@ -138,6 +152,7 @@ describe('采纳一条提议', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证忽略提议后清空卡片且不打开任何弹窗。 */
   it('不用：卡片消失且什么都不打开', async () => {
     const ctx = setup([column('本期')])
     await propose(ctx, '本期')
@@ -148,11 +163,12 @@ describe('采纳一条提议', () => {
   })
 })
 
+/** 验证离开详情页时的清理行为。 */
 describe('离开这一页', () => {
+  /** 验证组件卸载时注销当前活动工作面。 */
   it('卸载时把工作面撤掉', () => {
     const ctx = setup([column('本期')])
     ctx.wrapper.unmount()
-    // 不撤的话，助手仍握着一份指向已经没了的页面的句柄
     expect(activeSurface()).toBeNull()
   })
 })

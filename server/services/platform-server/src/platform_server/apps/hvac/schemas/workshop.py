@@ -1,4 +1,4 @@
-"""车间面的入参与出参。"""
+"""定义车间管理相关的入参与出参数据模型。"""
 
 import uuid
 
@@ -11,7 +11,7 @@ from platform_server.apps.hvac.schemas.common import (
 
 
 class WorkshopOut(OutputModel):
-    """车间详情。两个计数用于列表页一眼看出规模，不必再逐个点进去。"""
+    """车间详情及房间与空调数量响应模型。"""
 
     id: uuid.UUID
     name: str
@@ -22,12 +22,12 @@ class WorkshopOut(OutputModel):
 
 
 class WorkshopCreateIn(InputModel):
-    """建车间。"""
+    """创建车间的请求模型。"""
 
     name: Label
 
 
 class WorkshopUpdateIn(InputModel):
-    """改车间。缺省的字段表示本次不涉及。"""
+    """更新车间的请求模型。"""
 
     name: Label | None = None

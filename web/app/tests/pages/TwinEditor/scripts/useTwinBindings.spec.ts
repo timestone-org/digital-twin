@@ -1,17 +1,9 @@
-/**
- * @fileoverview 契约：页面这一层把绑定页的动作接到文档态上，
- * 并把挑点弹窗的开关与「挑到的点位写回哪一条绑定」串起来。
- *
- * ⚠ 落库的是 `node_key` 不是 `code`：写成 code 的表现是标签上有点位名、
- * 推送方却永远匹配不到这个键，读数一直是占位符。
- * ⚠ 文档还没读出来时全部动作都必须是空操作，而不是抛异常把整页带白。
- */
+/** @fileoverview 孪生编辑器绑定操作与挑点弹窗联动行为的测试。 */
 import type { CollectPoint } from '@dt/contracts'
-import { __resetProviders } from '@dt/datasources'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, shallowRef } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createTwinDoc, type TwinDoc } from '@/pages/TwinEditor/scripts/twinDoc'
 import {
@@ -23,8 +15,10 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({ subscribe: () => () => undefined }),
 }))
 
+// 测试用默认孪生配置
 const CONFIG = normalizeTwinConfig({ anchors: [{ id: 'a1' }] })
 
+// 测试用采集点位样本
 const POINT: CollectPoint = {
   id: 'pt-1',
   source_id: 'src-1',
@@ -43,12 +37,15 @@ const POINT: CollectPoint = {
   updated_at: '',
 }
 
+/**
+ * 挂载使用绑定组合式函数的测试组件。
+ * @param doc 测试用文档态实例
+ */
 function mountBindings(doc: TwinDoc | null) {
   const held = shallowRef(doc)
-  // ⚠ 存进对象而不是 let：赋值发生在 setup 的闭包里，TS 追不到，
-  //   用 let 的话读回来的类型会塌成 never
   const holder: { api: TwinBindings | null } = { api: null }
   const host = defineComponent({
+    /** 初始化测试宿主组件。 */
     setup() {
       holder.api = useTwinBindings(
         () => held.value,
@@ -65,11 +62,9 @@ function mountBindings(doc: TwinDoc | null) {
   return { wrapper, api }
 }
 
-beforeEach(() => {
-  __resetProviders()
-})
-
+/** 测试绑定操作对文档态的更新。 */
 describe('接到文档态上', () => {
+  /** 验证绑定字段后会出现在绑定列表中。 */
   it('绑一个槽之后绑定表里就有它', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -81,6 +76,7 @@ describe('接到文档态上', () => {
     ])
   })
 
+  /** 验证解绑后会从绑定列表中移除。 */
   it('解绑之后就没了', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -92,7 +88,9 @@ describe('接到文档态上', () => {
   })
 })
 
+/** 测试挑点弹窗与绑定更新的联动行为。 */
 describe('挑点弹窗', () => {
+  /** 验证挑点后写入点位键并关闭弹窗。 */
   it('挑完把点位身份写进那一条绑定，并把弹窗关上', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -105,7 +103,7 @@ describe('挑点弹窗', () => {
     expect(api.pickingFieldKey.value).toBeNull()
   })
 
-  // ⚠ 副标题直接给 `anchorValues[0].value` 的话，用户对不上自己点的是哪一行
+  /** 验证挑点弹窗副标题展示可读字段名而非内部键。 */
   it('弹窗副标题是给人看的那一行名字，不是内部键', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -117,6 +115,7 @@ describe('挑点弹窗', () => {
     expect(api.pickingLabel.value).not.toContain('anchorValues')
   })
 
+  /** 验证弹窗未开启时挑点不写入任何绑定。 */
   it('弹窗没开时挑到的点位不写给任何人', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -127,6 +126,7 @@ describe('挑点弹窗', () => {
     expect(api.bindings.value[0]?.nodeKey).toBeNull()
   })
 
+  /** 验证关闭弹窗仅清除挑点状态而不移除绑定。 */
   it('关掉弹窗只清开关，不动绑定', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -139,7 +139,7 @@ describe('挑点弹窗', () => {
     expect(api.bindings.value).toHaveLength(1)
   })
 
-  // 弹窗自己回报「我开着」时不许把挑点状态清掉，否则挑完写不回任何一条绑定
+  /** 验证弹窗保持打开时不会清除当前挑点字段。 */
   it('弹窗回报开着时不动挑点状态', () => {
     const doc = createTwinDoc({ config: CONFIG, bindings: [] })
     const { api } = mountBindings(doc)
@@ -151,7 +151,9 @@ describe('挑点弹窗', () => {
   })
 })
 
+/** 测试文档未加载时的空操作兜底行为。 */
 describe('文档还没读出来', () => {
+  /** 验证文档为空时绑定列表为空且操作不抛错。 */
   it('绑定表是空的，动作全是空操作而不是抛异常', () => {
     const { api } = mountBindings(null)
 
@@ -163,6 +165,7 @@ describe('文档还没读出来', () => {
   })
 })
 
+/** 验证动画字段首次挑点直接创建完整绑定并支持取消与撤销。 */
 it('动画首次挑点直接创建完整绑定，取消不创建，撤销一次移除', () => {
   const config = normalizeTwinConfig({
     model: { animations: { controls: [{ clip: 'spin', mode: 'point' }] } },
@@ -181,5 +184,22 @@ it('动画首次挑点直接创建完整绑定，取消不创建，撤销一次�
   })
   doc.undo()
   expect(doc.bindings.value).toEqual([])
+  wrapper.unmount()
+})
+
+/** 验证能量流子字段首次挑点可直接创建完整绑定。 */
+it('能量流非首子槽首次挑点直接创建完整绑定', () => {
+  const flowConfig = normalizeTwinConfig({
+    flows: [{ id: 'f1', name: '冷媒主路' }],
+  })
+  const doc = createTwinDoc({ config: flowConfig, bindings: [] })
+  const { api, wrapper } = mountBindings(doc)
+  api.pickingFieldKey.value = 'flowValues[0].active'
+  api.pickPoint(POINT)
+  expect(doc.bindings.value[0]).toMatchObject({
+    fieldKey: 'flowValues[0].active',
+    nodeKey: 'ns=2;s=T1',
+    sourceKind: 'opcua',
+  })
   wrapper.unmount()
 })

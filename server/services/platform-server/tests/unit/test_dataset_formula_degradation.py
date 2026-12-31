@@ -1,7 +1,6 @@
-"""降级路径：读不动、渲染不出来的时候说「不知道」，绝不 500。
+"""验证公式依赖解析、成环校验与渲染失败等异常路径的降级行为。
 
-⚠ 校验端点只要读权限就能调。渲染器上的一个 `RecursionError` 打成 500，等于把
-一个显示问题升级成一次故障（docs/DATASET_DESIGN.md §5.9、§7.13）。
+见 docs/DATASET_DESIGN.md §5.9、§7.13。
 """
 
 from typing import Any
@@ -18,7 +17,10 @@ from platform_server.apps.dataset.services.presenters import to_deps_out
 
 
 def a_column(**values: Any) -> DatasetColumn:
-    """造一列不入库的列定义。"""
+    """构造未入库的台账列定义。
+
+    Args: values。
+    """
     return DatasetColumn(
         table_id=None,
         key=values.get("key", "甲"),
@@ -34,16 +36,21 @@ def a_column(**values: Any) -> DatasetColumn:
 
 
 def test_a_dependency_blob_that_will_not_read_becomes_no_blob() -> None:
-    # 那一列的公式原文还在，界面照常显示得出来，只是少一份依赖清单
+    """验证无法读取的依赖数据序列化为空。"""
     assert to_deps_out({"same_row": "不是个列表"}) is None
 
 
 @pytest.mark.parametrize("blob", [None, "字符串", 42, []])
 def test_a_blob_that_is_not_an_object_becomes_no_blob(blob: Any) -> None:
+    """验证非对象类型的依赖数据序列化为空。
+
+    Args: blob。
+    """
     assert to_deps_out(blob) is None
 
 
 def test_a_well_formed_blob_reads_back() -> None:
+    """验证合法依赖数据可正常序列化输出。"""
     parsed = parse_formula("{a} + PREV({b})")
     assert to_deps_out(parsed.deps.to_json()) is not None
 
@@ -61,14 +68,17 @@ def test_a_well_formed_blob_reads_back() -> None:
 def test_a_malformed_blob_contributes_no_edges_instead_of_crashing(
     blob: dict[str, Any],
 ) -> None:
-    # 只有绕过接口直接改库才会走到这里；崩掉的话，一张表从此连列都改不了
+    """验证畸形依赖数据在环检测中被安全忽略而不抛出异常。
+
+    Args: blob。
+    """
     columns = [a_column(key="甲", formula_deps=blob)]
-    # 契约就是「不抛」——崩掉的话，一张表从此连列都改不了
     deps = parse_formula("1").deps
     assert check_no_cycle(columns, key="乙", deps=deps) is None
 
 
 def test_a_column_that_is_not_a_formula_column_draws_no_edges() -> None:
+    """验证非公式列不参与循环依赖边构建。"""
     columns = [a_column(key="甲", source="manual")]
     deps = parse_formula("{甲} + 1").deps
     assert check_no_cycle(columns, key="乙", deps=deps) is None
@@ -77,8 +87,16 @@ def test_a_column_that_is_not_a_formula_column_draws_no_edges() -> None:
 def test_a_renderer_failure_leaves_the_verdict_intact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 「这条公式对不对」与「画不画得出来」是两个问题，后者不许影响前者
+    """验证公式渲染失败时安全降级为空结果。
+
+    Args: monkeypatch。
+    """
+
     def explode(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        """模拟渲染器递归溢出异常。
+
+        Args: _args, _kwargs。
+        """
         raise RecursionError
 
     monkeypatch.setattr(formula_service, "to_notation", explode)
@@ -101,11 +119,19 @@ def test_a_renderer_failure_leaves_the_verdict_intact(
 def test_a_prefetch_key_reads_back_as_something_the_user_could_have_typed(
     key: ExternalKey, expected: str
 ) -> None:
+    """验证预取键可还原为对应的公式调用文本。
+
+    Args: key, expected。
+    """
     assert formula_service._describe(key) == expected
 
 
 @pytest.mark.parametrize("source", ["{a} + {b}", "{a} + {b} + {c}", "{a} + 1"])
 def test_a_pure_addition_is_recognised(source: str) -> None:
+    """验证纯加法表达式可被正确识别。
+
+    Args: source。
+    """
     assert formula_service._is_pure_addition(parse_formula(source)) is True
 
 
@@ -126,5 +152,8 @@ def test_a_pure_addition_is_recognised(source: str) -> None:
 def test_anything_but_a_pure_addition_gets_no_skip_missing_advice(
     source: str,
 ) -> None:
-    # 减 / 乘 / 除那里的空才是正确答案，劝人换写法就是劝人把它换成一个错的数
+    """验证非纯加法表达式不会被识别为可忽略空值的加法。
+
+    Args: source。
+    """
     assert formula_service._is_pure_addition(parse_formula(source)) is False

@@ -31,9 +31,9 @@ from platform_server.apps.modeling.operators.reporting import (
     columns_block,
 )
 
-MINUTE_MS = 60_000
-DAY_MINUTES = 1440
-WEEK_MINUTES = 7 * DAY_MINUTES
+MINUTE_MS = 60_000  # 每分钟毫秒数
+DAY_MINUTES = 1440  # 每日分钟数
+WEEK_MINUTES = 7 * DAY_MINUTES  # 每周分钟数
 EPOCH_WEEKDAY = 3  # 1970-01-01，周四
 
 
@@ -54,19 +54,22 @@ class TimeShiftConfig(OperatorConfig):
 class TimeShift(OperatorBase):
     """平移历史数据的时间索引，供下游按目标时刻对齐。"""
 
-    CODE = "time_shift"
-    NAME = "历史时间平移"
-    DESCRIPTION = (
+    CODE = "time_shift"  # 算子标识
+    NAME = "历史时间平移"  # 算子名称
+    DESCRIPTION = (  # 算子说明
         "将历史观测向后平移，再精确关联到预测时刻；发布后须提供对应历史值"
     )
-    CATEGORY = "preprocess"
-    ICON = "calendar"
-    CONFIG_MODEL = TimeShiftConfig
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "calendar"  # 算子图标
+    CONFIG_MODEL = TimeShiftConfig  # 配置模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="历史"),)
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="平移后"),)
-    ENABLED_IN_SERVING = False
+    ENABLED_IN_SERVING = False  # 推理期禁用
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化历史时间平移算子。Args: config。"""
         super().__init__(config)
         self._shift = TimeShiftConfig.model_validate(config.model_dump())
         self._rows: int | None = None
@@ -111,6 +114,7 @@ class TimeShift(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """返回历史时间对齐口径报告块。"""
         if self._rows is None:
             return ()
         return (
@@ -129,7 +133,7 @@ class TimeShift(OperatorBase):
 
 
 type Cycle = Literal["day", "week"]
-DEFAULT_CYCLES: tuple[Cycle, ...] = ("day", "week")
+DEFAULT_CYCLES: tuple[Cycle, ...] = ("day", "week")  # 默认编码周期
 
 
 class CyclicTimeConfig(OperatorConfig):
@@ -154,6 +158,7 @@ class CyclicTimeConfig(OperatorConfig):
 
     @model_validator(mode="after")
     def unique_cycles(self) -> Self:
+        """校验周期配置不含重复项。"""
         if len(self.cycles) != len(set(self.cycles)):
             raise ValueError("周期不能重复")
         return self
@@ -163,17 +168,20 @@ class CyclicTimeConfig(OperatorConfig):
 class CyclicTime(OperatorBase):
     """将目标时刻编码为连续的日内、周内正余弦特征。"""
 
-    CODE = "cyclic_time"
-    NAME = "周期时间特征"
-    DESCRIPTION = "按目标时刻生成日内、周内正余弦；预测时必须提供时刻"
-    CATEGORY = "feature"
-    ICON = "calendar"
-    CONFIG_MODEL = CyclicTimeConfig
+    CODE = "cyclic_time"  # 算子标识
+    NAME = "周期时间特征"  # 算子名称
+    DESCRIPTION = "按目标时刻生成日内、周内正余弦；预测时必须提供时刻"  # 说明
+    CATEGORY = "feature"  # 算子分类
+    ICON = "calendar"  # 算子图标
+    CONFIG_MODEL = CyclicTimeConfig  # 配置模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    SERVING_NEEDS_INDEX = True
+    SERVING_NEEDS_INDEX = True  # 推理期需要时间索引
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化周期时间编码算子。Args: config。"""
         super().__init__(config)
         self._cyclic = CyclicTimeConfig.model_validate(config.model_dump())
         self._change: ColumnChange | None = None
@@ -182,6 +190,7 @@ class CyclicTime(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推导追加周期特征列后的输出列集。Args: config, inputs。"""
         given = inputs.get("frame")
         parsed = CyclicTimeConfig.model_validate(config.model_dump())
         return {
@@ -215,6 +224,7 @@ class CyclicTime(OperatorBase):
         return {"frame": replace(frame, columns=columns, rows=rows)}
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """返回周期时间编码报告块。"""
         if self._change is None:
             return ()
         return (
@@ -226,6 +236,7 @@ class CyclicTime(OperatorBase):
 
 
 def _time_index(frame: Frame) -> tuple[int, ...]:
+    """获取并校验帧的时刻索引。Args: frame。"""
     if frame.index is None:
         raise OperatorError("这份数据没有时刻，请提供时间索引")
     if len(frame.index) != frame.row_count:
@@ -234,6 +245,7 @@ def _time_index(frame: Frame) -> tuple[int, ...]:
 
 
 def _cycle_keys(config: CyclicTimeConfig) -> tuple[str, ...]:
+    """生成周期编码特征列键。Args: config。"""
     return tuple(
         f"ts_{cycle}_{part}"
         for cycle in config.cycles
@@ -242,6 +254,7 @@ def _cycle_keys(config: CyclicTimeConfig) -> tuple[str, ...]:
 
 
 def _cycle_values(moment: int, config: CyclicTimeConfig) -> tuple[float, ...]:
+    """计算单个时刻对应的周期编码值。Args: moment, config。"""
     minutes = moment / MINUTE_MS + config.timezone_offset_minutes
     values: list[float] = []
     for cycle in config.cycles:

@@ -14,15 +14,15 @@ from platform_server.apps.modeling.operators.frame import (
     matrix_of,
 )
 
-MAX_UNSUPERVISED_VALUE = 1e100
-MAX_SCALED_VALUE = 1e30
-MIN_ANOMALY_TRAIN_ROWS = 80
-MAX_ANOMALY_FEATURES = 16
+MAX_UNSUPERVISED_VALUE = 1e100  # 输入绝对值上限
+MAX_SCALED_VALUE = 1e30  # 标准化结果绝对值上限
+MIN_ANOMALY_TRAIN_ROWS = 80  # 异常训练最少行数
+MAX_ANOMALY_FEATURES = 16  # 异常检测特征列数上限
 type Matrix = NDArray[np.float64]
 
 
 def numeric_matrix(frame: Frame, keys: tuple[str, ...]) -> Matrix:
-    """拒绝缺失、布尔值、非有限数与不可信类型；Args: frame, keys。"""
+    """校验并提取有限数值特征矩阵。Args: frame, keys。"""
     if not keys or len(set(keys)) != len(keys):
         raise OperatorError("数值特征列必须非空且不重复")
     for key in keys:
@@ -37,6 +37,7 @@ def numeric_matrix(frame: Frame, keys: tuple[str, ...]) -> Matrix:
 
 
 def fit_scaling(rows: Matrix, floor: float) -> tuple[Matrix, Matrix]:
+    """拟合各列标准化中心与缩放尺度。Args: rows, floor。"""
     center = np.mean(rows, axis=0)
     scale = np.maximum(np.std(rows, axis=0), floor)
     if not np.isfinite(center).all() or not np.isfinite(scale).all():
@@ -45,6 +46,7 @@ def fit_scaling(rows: Matrix, floor: float) -> tuple[Matrix, Matrix]:
 
 
 def scaled(rows: Matrix, center: Matrix, scale: Matrix) -> Matrix:
+    """按给定中心与尺度标准化矩阵并校验范围。Args: rows, center, scale。"""
     result = np.asarray((rows - center) / scale, dtype=np.float64)
     if (
         not np.isfinite(result).all()
@@ -55,7 +57,7 @@ def scaled(rows: Matrix, center: Matrix, scale: Matrix) -> Matrix:
 
 
 def check_anomaly_pair(train: Frame, test: Frame, limit: int) -> None:
-    """校验正常样本与独立测试段；Args: train, test, limit。"""
+    """校验异常检测训练段与测试段契约。Args: train, test, limit。"""
     if train.row_count < MIN_ANOMALY_TRAIN_ROWS or not test.rows:
         raise OperatorError("异常模型需要至少80行正常训练样本及非空测试段")
     if train.row_count > limit or test.row_count > limit:

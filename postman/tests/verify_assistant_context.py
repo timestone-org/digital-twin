@@ -49,14 +49,15 @@ class ModelStats(BaseModel):
     summary: int
 
 
-FRAME_SCHEMA = TypeAdapter(dict[str, object])
+FRAME_SCHEMA = TypeAdapter(dict[str, object])  # SSE 事件负载校验器
 
-SIGNING_SECRET = "dt_validation_signing_secret_32chars_only"
-SESSIONS = "/api/v1/assistant/sessions"
-REPLY = "已完成真实传输边界验收。"
+SIGNING_SECRET = "dt_validation_signing_secret_32chars_only"  # 验收请求签名密钥
+SESSIONS = "/api/v1/assistant/sessions"  # 会话接口基础路径
+REPLY = "已完成真实传输边界验收。"  # 预期合成回复文本
 
 
 def _headers() -> dict[str, str]:
+    """构造带管理员权限的签名验收请求头。"""
     user_id = str(uuid.uuid4())
     role = encode_identity("admin")
     permissions = encode_permissions(
@@ -85,6 +86,7 @@ def _headers() -> dict[str, str]:
 
 
 def _events(response: httpx.Response) -> list[tuple[str, dict[str, object]]]:
+    """解析并校验 SSE 响应事件流。Args: response。"""
     assert response.status_code == 200, response.status_code
     assert response.headers["content-type"].startswith("text/event-stream")
     result: list[tuple[str, dict[str, object]]] = []
@@ -103,6 +105,7 @@ def _events(response: httpx.Response) -> list[tuple[str, dict[str, object]]]:
 
 
 async def _new(client: httpx.AsyncClient) -> str:
+    """创建新的隔离验收会话并返回会话标识。Args: client。"""
     response = await client.post(
         SESSIONS,
         json={"surface_kind": "dashboard-editor", "title": "真实传输验收"},
@@ -114,6 +117,7 @@ async def _new(client: httpx.AsyncClient) -> str:
 async def _advance(
     client: httpx.AsyncClient, session_id: str, **payload: object
 ) -> list[tuple[str, dict[str, object]]]:
+    """推进指定会话并解析返回的事件流。Args: client, session_id, payload。"""
     response = await client.post(
         f"{SESSIONS}/{session_id}:advance",
         json={"surface_kind": "dashboard-editor", **payload},
@@ -124,6 +128,10 @@ async def _advance(
 async def _seed(
     maker: async_sessionmaker[AsyncSession], session_id: str, long_count: int
 ) -> list[str]:
+    """向指定会话预置历史消息并返回原文列表。
+
+    Args: maker, session_id, long_count。
+    """
     texts = [
         "保留 T001 温度点位。" + "早前必须保留的事实与结论。" * long_count,
         "已读取设备事实并核验。"
@@ -146,6 +154,7 @@ async def _seed(
 
 
 async def _stats(provider: httpx.AsyncClient) -> ModelStats:
+    """获取模拟模型端记录的请求统计。Args: provider。"""
     response = await provider.get("/stats")
     response.raise_for_status()
     return ModelStats.model_validate_json(response.content)
@@ -154,13 +163,14 @@ async def _stats(provider: httpx.AsyncClient) -> ModelStats:
 async def _detail(
     client: httpx.AsyncClient, session_id: str
 ) -> SessionDetailOut:
+    """查询指定会话的完整详情。Args: client, session_id。"""
     response = await client.get(f"{SESSIONS}/{session_id}")
     response.raise_for_status()
     return SessionDetailOut.model_validate(response.json()["data"])
 
 
 async def _delete_session(client: httpx.AsyncClient, session_id: str) -> None:
-    """精确清理本场景创建的会话且不重试；Args: client, session_id。"""
+    """精确清理本场景创建的会话且不重试。Args: client, session_id。"""
     response = await client.delete(f"{SESSIONS}/{session_id}")
     if response.status_code != 204:
         raise RuntimeError("验收会话清理失败")
@@ -171,6 +181,10 @@ async def _summary_case(
     provider: httpx.AsyncClient,
     maker: async_sessionmaker[AsyncSession],
 ) -> dict[str, object]:
+    """验证超长上下文触发自动摘要压缩的完整链路。
+
+    Args: client, provider, maker。
+    """
     await provider.post("/control", json={"mode": "normal"})
     session_id = await _new(client)
     try:
@@ -219,6 +233,10 @@ async def _overflow_case(
     provider: httpx.AsyncClient,
     maker: async_sessionmaker[AsyncSession],
 ) -> dict[str, object]:
+    """验证上下文溢出错误后的恢复与单次回复契约。
+
+    Args: client, provider, maker。
+    """
     await provider.post("/control", json={"mode": "overflow-once"})
     session_id = await _new(client)
     try:
@@ -253,6 +271,7 @@ async def _overflow_case(
 async def _receipt_case(
     client: httpx.AsyncClient, provider: httpx.AsyncClient
 ) -> dict[str, object]:
+    """验证客户端工具请求回执与会话续跑契约。Args: client, provider。"""
     await provider.post("/control", json={"mode": "client-tool"})
     session_id = await _new(client)
     try:
@@ -284,7 +303,7 @@ async def _receipt_case(
 
 
 def _is_local_http_url(value: str) -> bool:
-    """只接受无身份信息且带显式端口的回环 HTTP；Args: value。"""
+    """只接受无身份信息且带显式端口的回环 HTTP。Args: value。"""
     try:
         parts = urlsplit(value)
         port = parts.port
@@ -301,6 +320,7 @@ def _is_local_http_url(value: str) -> bool:
 
 
 def _arguments() -> argparse.Namespace:
+    """解析并校验验收脚本命令行参数。"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--assistant", default="http://127.0.0.1:18086")
     parser.add_argument(
@@ -321,6 +341,7 @@ def _arguments() -> argparse.Namespace:
 
 
 async def main() -> None:
+    """运行全部上下文验收场景并写出验收报告。"""
     if not __debug__:
         raise RuntimeError("验收脚本禁止使用 python -O")
     args = _arguments()

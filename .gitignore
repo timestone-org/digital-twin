@@ -16,6 +16,13 @@ htmlcov/
 .vite/
 
 # CI 在工作区里落的中间产物：闸门读完就丢，不进版本库
+/ci-backend/
+/ci-download/
+/.ci-test-timings.json
+/*-combined.data
+/web/ci-test-results/
+/web/ci-test-inventory.json
+/web/ci-merge/
 *-coverage.xml
 *-junit.xml
 *-pytest.log
@@ -29,23 +36,22 @@ requirements-audit.txt
 !.env.example
 !.env.template
 
-# 北京现场网关配置含实际服务密钥。
+# 含实际服务密钥的本地网关配置。
 docker/nginx/*.bj.conf
 
-# 系统
+# 系统与本地编辑器
 .DS_Store
+/.vscode/settings.json
 
-# 会话用的 git worktree：那是完整检出，不是本仓的内容
-.claude/worktrees/
-
-# 代理的本机会话状态与本地权限不进版本库
-.claude/settings.local.json
-.claude/scheduled_tasks.lock
+# Codex 的本地工作树
 .codex/worktrees/
 
-.agents/skills/
+# 仅跟踪仓库自带的提交技能；本地自定义子代理与其余技能均忽略
+.agents/agents/
+.agents/skills/*
+!/.agents/skills/submit-changes/
 skills-lock.json
 
 logs/
 
-output/
+/output/

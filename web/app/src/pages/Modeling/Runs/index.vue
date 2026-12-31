@@ -7,9 +7,10 @@ import type {
 } from '@dt/contracts'
 import {
   DtButton,
-  DtCursorPager,
+  DtIcon,
   DtIconButton,
   DtInput,
+  DtPagination,
   DtSelect,
 } from '@dt/ui'
 import {
@@ -56,10 +57,8 @@ const statusOptions: { value: ModelingRunStatus | ''; label: string }[] = [
   { value: 'failed', label: '已失败' },
   { value: 'cancelled', label: '已取消' },
 ]
-const sizeOptions = [20, 50, 100, 200].map((size) => ({
-  value: String(size),
-  label: `${size} 条/页`,
-}))
+const SIZE_OPTIONS = [20, 50, 100, 200] // 每页条数选项
+const ACTIVE_POLL_MS = 5000 // 活跃训练轮询间隔毫秒数
 const pipelineRead = useRacedFetch()
 const view = useViewMode('modeling-runs')
 const runs = useCursorPages<ModelingRunSummary, string>(
@@ -115,23 +114,29 @@ const savedModels = computed(
         .map((row) => row.id),
     ),
 )
+/** 按当前关键词重新查询训练记录。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await runs.reload()
 }
+/**
+ * 更新训练状态筛选条件。
+ * @param value 训练状态筛选项值
+ */
 function setStatus(value: string): void {
   const option = statusOptions.find((item) => item.value === value)
   if (option) status.value = option.value
 }
-function setLimit(value: string): void {
-  const next = Number(value)
-  if ([20, 50, 100, 200].includes(next)) limit.value = next
-}
+/**
+ * 应用选中的工作流筛选或清除筛选。
+ * @param row 选中的工作流摘要，传空表示清除筛选
+ */
 function selectWorkflow(row: ModelingPipelineSummary | null): void {
   selectedPipeline.value = row
   pipelineId.value = row?.id ?? ''
   isPickingWorkflow.value = false
 }
+/** 加载当前筛选的工作流详情。 */
 async function loadSelectedPipeline(): Promise<void> {
   const id = pipelineId.value
   pipelineRead.cancel()
@@ -146,14 +151,55 @@ async function loadSelectedPipeline(): Promise<void> {
     settled: () => {},
   })
 }
+/**
+ * 发布指定训练记录产出的模型。
+ * @param row 待发布的训练记录
+ */
 async function publishRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.publish(row.id)
 }
+/**
+ * 取消指定训练记录。
+ * @param row 待取消的训练记录
+ */
+async function cancelRun(row: ModelingRunSummary): Promise<void> {
+  if (!canWriteRun.value) return
+  await ops.cancel(row)
+}
+/**
+ * 删除指定训练记录。
+ * @param row 待删除的训练记录
+ */
 async function removeRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.remove(row)
 }
+const hasActiveRuns = computed(() =>
+  runs.items.value.some((row) =>
+    ['pending', 'running', 'cancelling'].includes(row.status),
+  ),
+)
+let pollTimer: ReturnType<typeof setInterval> | null = null
+/** 停止活跃训练状态的定时刷新。 */
+function stopActivePolling(): void {
+  if (pollTimer === null) return
+  clearInterval(pollTimer)
+  pollTimer = null
+}
+watch(hasActiveRuns, (isActive) => {
+  stopActivePolling()
+  if (!isActive) return
+  pollTimer = setInterval(() => {
+    if (
+      !runs.isFetching.value &&
+      ops.busyId.value === '' &&
+      !bulk.batch.isBusy.value
+    ) {
+      void runs.refresh({ background: true })
+    }
+  }, ACTIVE_POLL_MS)
+})
 watch(
   () => route.query['pipeline_id'],
   (value) => {
@@ -171,6 +217,7 @@ onMounted(() => {
   void runs.reload()
 })
 onBeforeUnmount(() => {
+  stopActivePolling()
   pipelineRead.cancel()
   runs.cancel()
 })
@@ -180,7 +227,7 @@ onBeforeUnmount(() => {
   <AppShell
     title="训练记录"
     subtitle="查看每次训练的配置、结果和模型；训练成功后可直接发布"
-    back-to="/modeling/pipelines"
+    :back-to="pipelineId ? '/modeling/pipelines' : undefined"
   >
     <div class="flex h-full min-h-0 flex-col gap-3">
       <ModelingBatchBar
@@ -233,6 +280,7 @@ onBeforeUnmount(() => {
         @retry="void runs.refresh()"
         @detail="viewingRun = $event"
         @publish="void publishRun($event)"
+        @cancel="void cancelRun($event)"
         @remove="void removeRun($event)"
       >
         <template #toolbar>
@@ -248,10 +296,21 @@ onBeforeUnmount(() => {
               size="sm"
               placeholder="工作流、创建者或训练 UUID"
               :maxlength="128"
-            />
-            <DtButton type="submit" size="sm" variant="ghost">搜索</DtButton>
+            >
+              <template #leading><DtIcon name="search" :size="14" /></template>
+            </DtInput>
             <DtButton
+              type="submit"
+              size="sm"
               variant="outline"
+              intent="neutral"
+              icon="search"
+            >
+              查询
+            </DtButton>
+            <DtButton
+              :variant="pipelineId ? 'soft' : 'outline'"
+              :intent="pipelineId ? 'primary' : 'neutral'"
               class="max-w-64"
               size="sm"
               aria-label="筛选工作流"
@@ -260,6 +319,16 @@ onBeforeUnmount(() => {
             >
               {{ workflowLabel }}
             </DtButton>
+            <DtIconButton
+              v-if="pipelineId"
+              size="sm"
+              variant="ghost"
+              intent="neutral"
+              icon="close"
+              label="清除工作流筛选"
+              data-test="clear-workflow-filter"
+              @click="selectWorkflow(null)"
+            />
             <DtSelect
               :model-value="status"
               aria-label="训练状态"
@@ -269,7 +338,8 @@ onBeforeUnmount(() => {
             />
             <DtIconButton
               size="sm"
-              variant="ghost"
+              variant="outline"
+              intent="neutral"
               icon="refresh-cw"
               label="刷新训练状态"
               :loading="runs.loading.value"
@@ -278,27 +348,20 @@ onBeforeUnmount(() => {
           </form>
         </template>
         <template #pagination>
-          <div class="dt-data-view__pager flex flex-wrap items-center gap-3">
-            <DtCursorPager
-              class="min-w-0 flex-1"
-              :page="runs.pageNumber.value"
-              :count="runs.items.value.length"
-              :has-prev="runs.hasPrev.value"
-              :has-next="runs.hasNext.value"
-              :loading="runs.loading.value || bulk.batch.isBusy.value"
-              aria-label="训练记录分页"
-              @prev="void runs.prev()"
-              @next="void runs.next()"
-            />
-            <DtSelect
-              :model-value="String(limit)"
-              :options="sizeOptions"
-              aria-label="每页条数"
-              size="sm"
-              :display="{ searchable: false }"
-              @update:model-value="setLimit"
-            />
-          </div>
+          <DtPagination
+            class="dt-data-view__pager shrink-0"
+            :page="runs.pageNumber.value"
+            :size="limit"
+            :size-options="SIZE_OPTIONS"
+            :cursor="{
+              count: runs.items.value.length,
+              hasNext: runs.hasNext.value,
+            }"
+            :disabled="runs.loading.value || bulk.batch.isBusy.value"
+            aria-label="训练记录分页"
+            @update:page="runs.goToPage"
+            @update:size="limit = $event"
+          />
         </template>
       </RunTable>
     </div>

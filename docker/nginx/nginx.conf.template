@@ -1,7 +1,7 @@
 # edge-gateway —— 唯一的入口。
 #
 # ⚠ 这是 envsubst 模板：官方 nginx 镜像在启动时渲染 /etc/nginx/templates/*.template。
-# 必须设 NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_)'，且过滤器只能这么窄：放开的话
+# 必须用 Compose 中的 NGINX_ENVSUBST_FILTER：放开的话
 # $uri / $host / $request_uri 这些 nginx 变量会被一起替换成空串。
 # 它做且只做：TLS 终结、按前缀反代、auth_request 前置鉴权、公开面限流、静态资源发布。
 # 它不做：业务逻辑、数据聚合、协议转换。
@@ -68,20 +68,18 @@ http {
   # 而边缘不参与后端镜像的构建、`up -d --build` 不会重建它，于是它抱着一个
   # 已经不存在的地址一直打，全站 /api 一律 502 且**不会自愈**，只有重启边缘才好。
   # 写成变量后 proxy_pass 走 resolver，每 10s 重新解析一次，IP 漂移自愈。
-  # ⚠ 变量式 proxy_pass 不会自动补请求 URI，每处都要显式写 $request_uri。
+  # ⚠ 变量式 proxy_pass 在未做 rewrite 时显式写 $request_uri；
+  # 若前面已有 `rewrite ... break;`，则省略 URI 后缀（`proxy_pass http://$upstream;`），
+  # 让 nginx 按 ngx_escape_uri 重新转义改写后的 $uri，绝不拼接解码后的 $uri。
   map $host $auth_upstream     { default 'auth-server:8004'; }
   map $host $platform_upstream { default 'platform-server:8005'; }
   # ⚠ 只有 opcua-server 的 HTTP 管理面在这里。实例的 opc.tcp 端口是二进制 TCP，
   # http block 转不了，由编排层直接映射端口段，不经边缘（见 ADR-0006）。
-  map $host $opcua_upstream    { default 'opcua-server:8008'; }
+  map $host $opcua_upstream    { default '${OPCUA_UPSTREAM}'; }
   map $host $realtime_upstream { default 'realtime-hub:8000'; }
-  # AI 助手。⚠ 它可缺席：这套部署不起 ai-assistant 时，这几条 location 会 502，
-  # 而前端的能力探测把任何失败都读成「没有助手」，入口于是干净地不出现。
-  map $host $assistant_upstream { default 'ai-assistant:8006'; }
-  # 知识库。⚠ 与助手同档可缺席：这套部署不起 knowledge-server 时，
-  # 这几条 location 会 502，而前端的能力探测把 502 读成「这套部署没有知识库」，
-  # 于是入口干净地不出现
-  map $host $knowledge_upstream { default 'knowledge-server:8009'; }
+  # 含 AI 部署经变量解析上游。无 AI 编排加载独立规则，提前返回 404。
+  map $host $assistant_upstream { default '${ASSISTANT_UPSTREAM}'; }
+  map $host $knowledge_upstream { default '${KNOWLEDGE_UPSTREAM}'; }
 map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
   # 素材字节面。⚠ 字节永远不穿过 platform：一个 200MB 的模型经过 API 进程
   # 会把一个 worker 占住几十秒。
@@ -151,6 +149,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
   server {
     listen 80;
+    include /etc/nginx/dt-edge/*.conf;
 
     # ⚠ 客户端伪造这几个头就等于伪造身份，server 级先一律置空。
     # ⚠ 这几行**只**管到自己一条 proxy_set_header 都没写的 location：写了任何一条
@@ -228,6 +227,8 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Exp       "";
       proxy_set_header X-Auth-Sig       "";
       proxy_set_header X-Auth-Sig-V2    "";
+      proxy_set_header X-Edge-Source-IP $remote_addr;
+      proxy_set_header X-Edge-Audit-Key "${AUTH_EDGE_SERVICE_KEY}";
       limit_req zone=login burst=3 nodelay;
       proxy_pass http://$auth_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
@@ -277,7 +278,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
     # 素材字节。⚠ 这是一条**免认证** location，不是漏了 auth-inject：
     # 大屏是给现场大屏机看的，模型与图片必须像别的静态资源一样能被匿名取到，
-    # 而桶里只有三个已验证的前缀是匿名可读的（`staging/` 不在列）。
+    # 而桶里只有四个已验证的前缀是匿名可读的（`staging/` 不在列）。
     # 上传走同一条路：POST 到 /oss/ 落在桶根，凭证里的 policy 自己就是授权。
     # ⚠ `^~` 不能省：存在正则 location 时短前缀会重新参与竞争。
     location ^~ /oss/resolve/models/ {
@@ -290,9 +291,10 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Sig       "";
       proxy_set_header X-Auth-Sig-V2    "";
       limit_req zone=asset_resolve burst=100 nodelay;
-      limit_req_status 429;
-      rewrite ^/oss/resolve/models/([^/]+)/([^/]+)$ /api/v1/platform/public-assets/$1/$2 break;
-      proxy_pass http://$platform_upstream$uri;
+      rewrite "^/oss/resolve/models/([0-9a-fA-F-]{36})/([a-z0-9_-]+)$" /api/v1/platform/public-assets/$1/$2? break;
+      return 404;
+      proxy_pass http://$platform_upstream;
+      proxy_http_version 1.1;
       proxy_set_header Host $host;
       proxy_connect_timeout 5s;
       proxy_read_timeout 10s;
@@ -309,10 +311,11 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Sig       "";
       proxy_set_header X-Auth-Sig-V2    "";
       # 桶名不出现在对外地址里：换桶只改一个环境变量，存量 asset: 引用不受影响
+      # ⚠ 不写 `$uri` 后缀：rewrite 改写 r->uri 后，变量式 proxy_pass 省略 URI 会让
+      # nginx 自动按 ngx_escape_uri 转义并补齐 $args；若未命中 rewrite（如含 %0a）则 400 拒绝。
       rewrite ^/oss/(.*)$ /${OSS_BUCKET}/$1 break;
-      # ⚠ 这里是 $uri 不是 $request_uri：上一行 rewrite 刚把路径改写成带桶名的，
-      # 而 $request_uri 是改写**前**的原始值，用它等于把桶名丢掉，一律 404。
-      proxy_pass http://$oss_upstream$uri$is_args$args;
+      return 400;
+      proxy_pass http://$oss_upstream;
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -361,7 +364,6 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     # 免认证可达、丢掉闸 1；不能用「端点还会再验」作为漏挂的理由。
     location = /api/v1/auth/sessions:from-api-key {
       limit_req zone=embed_exchange burst=20 nodelay;
-      limit_req_status 429;
       include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$auth_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
@@ -375,12 +377,67 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       include /etc/nginx/conf.d/proxy-common.conf;
     }
 
+    # 5 MiB 特效插件包经 base64 编码约 6.7 MiB，单独放宽上限，不放开整个 platform 前缀
+    location = /api/v1/platform/effect-plugins:import {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 8m;
+    }
+
+    # 平台 MCP 入口支持 5 MiB .dtefx.zip base64 导入与整屏导入，对齐应用层 8 MiB 上限
+    location = /api/v1/platform/mcp {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 8m;
+    }
+
+    # 报告内嵌图片上限 5 MiB，预留表单开销单独放宽至 6m，不放开整个 platform 前缀
+    location = /api/v1/platform/report-assets:upload {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 6m;
+    }
+
+    # GB 级素材确认/替换含最多两段服务端对象拷贝（单段 60s），单独放宽读取超时至 130s，
+    # 严格小于前端 140s 超时且仍走 auth-inject 与 4m 体上限。
+    # ⚠ 不 include proxy-common.conf：nginx 禁止同一 location 重复声明 proxy_read_timeout
+    location ~ ^/api/v1/platform/assets/[^/]+:(?:finalize|replace)$ {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      proxy_http_version 1.1;
+      proxy_set_header Host              $host;
+      proxy_set_header X-Real-IP         $remote_addr;
+      proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_set_header traceparent       $http_traceparent;
+      proxy_connect_timeout 5s;
+      proxy_read_timeout    130s;
+      client_max_body_size 4m;
+    }
+
+    # 模型管理 15 条公开接口直连 AI 服务，避免经 platform-server 多余中转与第三重鉴权；
+    # /api/v1/platform/llm-point-embeddings* 仍归 $platform_upstream；
+    # 无 AI 编排由 server 级 disable-ai.conf 在鉴权与 location 匹配前拦断。
+    location ~ ^/api/v1/platform/llm-(?:providers|provider-kinds|purposes)(?:[/:]|$) {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$assistant_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 4m;
+    }
+
     # ⚠ platform 完全依赖这里注入的签名头来认人：它自己不校验令牌。
     # 这个 location 漏了 auth-inject，整个业务面就是一律 401。
+    # 业务写入（模型特效/建模导入/缩略图/2000 节点大屏）合法体可达 2 MiB+，
+    # 放宽到 4m 避免 Nginx 默认 1m 提前拦出 413；open-models 与 effect-plugins:import
+    # 仍由各自更窄的 location 分别限在 256k 与 8m。
     location /api/v1/platform/ {
       include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$platform_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 4m;
     }
 
     # OPC UA 服务端的探针与文档，与 auth 同档免认证
@@ -391,25 +448,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     location = /api/v1/opcua/openapi.json { proxy_pass http://$opcua_upstream$request_uri; }
 
     location /api/v1/opcua/ {
-      auth_request /_auth;
-      auth_request_set $opcua_user  $upstream_http_x_auth_user_id;
-      auth_request_set $opcua_name  $upstream_http_x_auth_username;
-      auth_request_set $opcua_role  $upstream_http_x_auth_role;
-      auth_request_set $opcua_perms $upstream_http_x_auth_permissions;
-      auth_request_set $opcua_trunc $upstream_http_x_auth_permissions_truncated;
-      auth_request_set $opcua_exp   $upstream_http_x_auth_exp;
-      auth_request_set $opcua_sig   $upstream_http_x_auth_sig;
-      auth_request_set $opcua_sig_v2   $upstream_http_x_auth_sig_v2;
-
-      proxy_set_header X-Auth-User-Id   $opcua_user;
-      proxy_set_header X-Auth-Username  $opcua_name;
-      proxy_set_header X-Auth-Role      $opcua_role;
-      proxy_set_header X-Auth-Permissions $opcua_perms;
-      proxy_set_header X-Auth-Permissions-Truncated $opcua_trunc;
-      proxy_set_header X-Auth-Exp       $opcua_exp;
-      proxy_set_header X-Auth-Sig       $opcua_sig;
-      proxy_set_header X-Auth-Sig-V2    $opcua_sig_v2;
-
+      include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$opcua_upstream$request_uri;
       include /etc/nginx/conf.d/proxy-common.conf;
     }
@@ -520,6 +559,20 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
     # ⚠ 助手完全依赖这里注入的签名头来认人；它转发同一组头去打 platform，
     # 于是「助手能读什么」严格等于「这个用户自己能读什么」。
+    location = /api/v1/assistant/workflow-proposals:generate {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$assistant_upstream$request_uri;
+      proxy_set_header Host              $host;
+      proxy_set_header X-Real-IP         $remote_addr;
+      proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_set_header traceparent       $http_traceparent;
+      proxy_http_version 1.1;
+      proxy_connect_timeout 5s;
+      proxy_read_timeout 145s;
+      client_max_body_size 128k;
+    }
+
     location /api/v1/assistant/ {
       include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$assistant_upstream$request_uri;
@@ -539,8 +592,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
     # 语音输入的 WebSocket（ADR-0038）。⚠ 与 realtime 那条不同，这里**挂**
     # auth_request：token 走子协议，上面那条 map 把它映射成 Authorization，由
-    # /_auth_ws 去问 auth-server，再把签名身份头注进去——knowledge-server 只认
-    # 那组头，不自己验 JWT。
+    # /_auth_ws 去问 auth-server，再把签名身份头注入知识库的语音中继。
     # ⚠ 精确匹配：`location =` 在任何顺序下都最先命中，压过下面 :advance 那条
     # 正则与 `/api/v1/knowledge/` 那条前缀；写在它们前面只是让人看得出来。
     # ⚠ 不 include auth-inject.conf：那份里的 `auth_request /_auth;` 会覆盖成
@@ -623,6 +675,33 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       client_max_body_size 8m;
     }
 
+    # 知识库检索、问答与来源同步：耗时可超默认 25s 读超时，须独立放宽
+    location ~ ^/api/v1/knowledge/(?:knowledge-bases/[^/]+:(?:search|ask)|sources/[^/]+:sync)$ {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$knowledge_upstream$request_uri;
+      # ⚠ 不 include proxy-common.conf：避免与 25s proxy_read_timeout 重复声明
+      proxy_http_version 1.1;
+      proxy_set_header Host              $host;
+      proxy_set_header X-Real-IP         $remote_addr;
+      proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_set_header traceparent       $http_traceparent;
+      proxy_connect_timeout 5s;
+      proxy_read_timeout 180s;
+      client_max_body_size 8m;
+    }
+
+    location = /api/v1/ai/health { proxy_pass http://$assistant_upstream$request_uri; }
+    location = /api/v1/ai/ready  { proxy_pass http://$assistant_upstream$request_uri; }
+
+    location = /api/v1/hierarchy/health { proxy_pass http://$hierarchy_upstream$request_uri; }
+    location = /api/v1/hierarchy/ready  { proxy_pass http://$hierarchy_upstream$request_uri; }
+    location = /api/v1/hierarchy/docs   { proxy_pass http://$hierarchy_upstream$request_uri; }
+    location = /api/v1/hierarchy/redoc  { proxy_pass http://$hierarchy_upstream$request_uri; }
+    location = /api/v1/hierarchy/openapi.json {
+      proxy_pass http://$hierarchy_upstream$request_uri;
+    }
+
     location /api/v1/hierarchy/ {
       include /etc/nginx/conf.d/auth-inject.conf;
       proxy_pass http://$hierarchy_upstream$request_uri;
@@ -691,6 +770,21 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
     location / { absolute_redirect off; return 302 /ai$request_uri; }
 
+    # 仅带内容哈希的前端脚本与样式长期缓存，嵌入与错误响应沿用原策略。
+    location ~ "^/ai/assets/[^/]+-[A-Za-z0-9_-]{8,64}[.](js|css)$" {
+      rewrite ^/ai/(.*)$ /$1 break;
+      root /usr/share/nginx/html;
+      gzip on;
+      gzip_vary on;
+      gzip_types application/javascript text/javascript text/css;
+      gzip_min_length 1024;
+      gzip_comp_level 5;
+      add_header Cache-Control $dt_font_cache_control always;
+      add_header Content-Security-Policy $dt_embed_frame_policy always;
+      add_header Referrer-Policy $dt_embed_referrer_policy always;
+      try_files $uri =404;
+    }
+
     # 字体名来自 Vite 的内容散列，旧构建缺少 gzip 副本时仍可读取原件。
     location ~ "^/ai/assets/[^/]+-[A-Za-z0-9_-]{8,64}[.][Tt][Tt][Ff]$" {
       rewrite ^/ai/(.*)$ /$1 break;
@@ -706,6 +800,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     }
 
     location /ai/ {
+      include /etc/nginx/dt-edge/pages/*.conf;
       rewrite ^/ai/(.*)$ /$1 break;
       root /usr/share/nginx/html;
       # 普通页防外域点击劫持；带 token 的嵌入入口有意允许外域 frame。

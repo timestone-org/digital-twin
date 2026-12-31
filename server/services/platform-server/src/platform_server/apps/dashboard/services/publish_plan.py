@@ -1,8 +1,4 @@
-"""一张大屏的发布计划：它当前要推哪些点位，以及它的行版本。
-
-⚠ 按 `row_version` 判断要不要重读：任何一次结构变更都会推进它（ADR-0012），
-所以「版本没变就不必再读一遍绑定」是可靠的，而每拍重读整棵节点树不是。
-"""
+"""提供大屏实时发布计划及其版本状态查询能力。"""
 
 import uuid
 from collections.abc import Mapping, Sequence
@@ -17,75 +13,91 @@ from platform_server.apps.collect.services.snapshot_source import (
 )
 from platform_server.apps.dashboard.crud import publish_crud
 
+_DATASET_KEY_PARTS = 3  # 台账列身份分段数
+_DATASET_PREFIX = "ds"  # 台账列身份前缀
+
+
+def _dataset_codes_of(dataset_keys: Sequence[str]) -> frozenset[str]:
+    """从台账列绑定键集合提取去重后的台账编码集合。Args: dataset_keys。"""
+    codes: set[str] = set()
+    for dataset_key in dataset_keys:
+        parts = dataset_key.split(":")
+        if (
+            len(parts) == _DATASET_KEY_PARTS
+            and parts[0] == _DATASET_PREFIX
+            and parts[1]
+            and parts[2]
+        ):
+            codes.add(parts[1])
+    return frozenset(codes)
+
 
 @dataclass(frozen=True)
 class DashboardPlan:
-    """一张大屏当前要推的点位，连同它的行版本。"""
+    """描述单张大屏当前需发布的点位集合、台账键集合、行版本与关联标识。"""
 
     row_version: int
     node_keys: tuple[str, ...]
+    dataset_keys: tuple[str, ...] = ()
     source_ids: frozenset[uuid.UUID] = field(init=False)
+    dataset_codes: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
+        """根据点位键与台账键集合派生关联的数据源与台账编码集合。"""
         object.__setattr__(
             self, "source_ids", frozenset(group_by_source(self.node_keys))
+        )
+        object.__setattr__(
+            self, "dataset_codes", _dataset_codes_of(self.dataset_keys)
         )
 
 
 @dataclass(frozen=True)
 class PlanLookup:
-    """一次计划查询的结果。
-
-    `plan` 为空表示这张大屏已经不在了；`is_reloaded` 为真表示绑定刚重读过，
-    调用方据它决定要不要推一帧全量。
-    """
+    """表示单张大屏发布计划的查询结果及重载标记。"""
 
     plan: DashboardPlan | None
     is_reloaded: bool
 
 
 class PlanSource(Protocol):
-    """发布计划的最小查询面。真实现打库，测试用进程内假件。
-
-    ⚠ 只有批量这一个形状：发布循环每一拍都要问一遍全部在看的大屏，留一个
-    单张的重载就会有人在循环里逐张调它。
-    """
+    """定义批量查询大屏发布计划的只读协议。"""
 
     async def load_many(
         self,
         dashboard_ids: Sequence[uuid.UUID],
         cached: Mapping[uuid.UUID, DashboardPlan],
-    ) -> dict[uuid.UUID, PlanLookup]: ...
+    ) -> dict[uuid.UUID, PlanLookup]:
+        """批量加载指定大屏的发布计划。
+
+        Args: dashboard_ids, cached。
+        """
+        ...
 
 
 class DashboardIndex(Protocol):
-    """大屏清单的最小查询面。主题对账拿它当权威。"""
+    """定义现存大屏标识清单的只读查询协议。"""
 
-    async def live_ids(self) -> list[uuid.UUID]: ...
+    async def live_ids(self) -> list[uuid.UUID]:
+        """返回当前存在的大屏标识列表。"""
+        ...
 
 
 @dataclass(frozen=True)
 class DatabaseDashboardIndex:
-    """打本服务库的大屏清单。"""
+    """提供基于业务数据库的大屏标识清单查询。"""
 
     database: Database
 
     async def live_ids(self) -> list[uuid.UUID]:
-        """当前存在的全部大屏 id。"""
+        """查询当前存在的全部大屏标识。"""
         async with self.database.session() as session:
             return await publish_crud.live_dashboard_ids(session)
 
 
 @dataclass(frozen=True)
 class DatabasePlanSource:
-    """打本服务库的计划查询。
-
-    ⚠ 一拍**一个会话、一条版本查询**：在看的屏有多少张，按张各开一个会话就是
-    每一拍多少次 BEGIN/COMMIT，而绝大多数拍里一张都没变——只有版本真的变了
-    的那几张才值得再读一遍绑定。
-    ⚠ 版本与绑定仍在**同一个会话**里读：分成两次连接的话，中间的一次保存
-    会让我们拿到新版本号配旧绑定，而那份错配会一直缓存到下一次版本变化。
-    """
+    """提供基于业务数据库的大屏发布计划批量查询。"""
 
     database: Database
 
@@ -94,9 +106,9 @@ class DatabasePlanSource:
         dashboard_ids: Sequence[uuid.UUID],
         cached: Mapping[uuid.UUID, DashboardPlan],
     ) -> dict[uuid.UUID, PlanLookup]:
-        """取一批大屏的计划；版本没变的原样把缓存还回去。
+        """批量加载指定大屏的发布计划并复用未变更的计划。
 
-        Args: dashboard_ids, cached（上一拍留下的计划，按大屏索引）。
+        Args: dashboard_ids, cached。
         """
         if not dashboard_ids:
             return {}
@@ -120,7 +132,7 @@ async def _lookup_of(
     row_version: int | None,
     cached: DashboardPlan | None,
 ) -> PlanLookup:
-    """一张大屏的查询结果：查不到版本 = 它已经被删了。
+    """构造单张大屏的发布计划查询结果。
 
     Args: session, dashboard_id, row_version, cached。
     """
@@ -128,8 +140,14 @@ async def _lookup_of(
         return PlanLookup(plan=None, is_reloaded=False)
     if cached is not None and cached.row_version == row_version:
         return PlanLookup(plan=cached, is_reloaded=False)
-    node_keys = await publish_crud.realtime_node_keys_of(session, dashboard_id)
+    node_keys, dataset_keys = await publish_crud.binding_keys_of(
+        session, dashboard_id
+    )
     return PlanLookup(
-        plan=DashboardPlan(row_version=row_version, node_keys=tuple(node_keys)),
+        plan=DashboardPlan(
+            row_version=row_version,
+            node_keys=tuple(node_keys),
+            dataset_keys=tuple(dataset_keys),
+        ),
         is_reloaded=True,
     )

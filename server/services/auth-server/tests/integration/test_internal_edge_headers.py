@@ -1,11 +1,4 @@
-"""重新签发身份头的集成用例。
-
-⚠ 它守的是「长回合的委托不会中途断掉」：边缘签的身份头只有几十秒，而助手推进
-一个回合能跑几分钟，到期之后每一次代表用户的调用都是 401。这条端点让被委托方
-换一份新的，而不是把过期时刻往后挪——后者会把全站的吊销窗口一起放大。
-
-⚠ 同时守「换来的是当下的权限」：账号一旦停用，续签就必须拒。
-"""
+"""验证内部端点重新签发边缘身份头契约的集成测试。"""
 
 import uuid
 
@@ -17,10 +10,10 @@ from lib.auth import SignedContext, sign_context, sign_named_context
 
 pytestmark = pytest.mark.requires_postgres
 
-VERIFY = f"{INTERNAL_PREFIX}/verify"
-SEED_PASSWORD = "Admin123456"
+VERIFY = f"{INTERNAL_PREFIX}/verify"  # 内部边缘校验路径
+SEED_PASSWORD = "Admin123456"  # 种子管理员口令
 
-SIGNED = (
+SIGNED = (  # 必须包含的签名身份头字段
     "x-auth-user-id",
     "x-auth-username",
     "x-auth-role",
@@ -32,11 +25,18 @@ SIGNED = (
 
 
 def reissue(user_id: str) -> str:
+    """构造指定用户的内部身份头续签路径。
+
+    Args: user_id。
+    """
     return f"{INTERNAL_PREFIX}/users/{user_id}/edge-headers"
 
 
 async def admin_token(client: httpx.AsyncClient) -> str:
-    """登录拿一枚 access token。"""
+    """登录种子管理员账号并返回访问令牌。
+
+    Args: client。
+    """
     response = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": "admin", "password": SEED_PASSWORD},
@@ -45,7 +45,10 @@ async def admin_token(client: httpx.AsyncClient) -> str:
 
 
 async def admin_headers(client: httpx.AsyncClient) -> httpx.Headers:
-    """走一遍正常的边缘鉴权，拿到那一组签名头。"""
+    """通过边缘鉴权接口获取管理员签名身份头。
+
+    Args: client。
+    """
     token = await admin_token(client)
     response = await client.get(
         VERIFY,
@@ -62,6 +65,10 @@ async def admin_headers(client: httpx.AsyncClient) -> httpx.Headers:
 async def test_reissued_headers_carry_the_same_identity(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证续签响应携带完整签名头且保持用户身份与权限不变。
+
+    Args: app_client。
+    """
     first = await admin_headers(app_client)
 
     response = await app_client.get(reissue(first["x-auth-user-id"]))
@@ -69,7 +76,6 @@ async def test_reissued_headers_carry_the_same_identity(
     assert response.status_code == 200
     for header in SIGNED:
         assert header in response.headers
-    # 换的是过期时刻与签名，人与权限一个字都不该变
     assert response.headers["x-auth-user-id"] == first["x-auth-user-id"]
     assert response.headers["x-auth-permissions"] == first["x-auth-permissions"]
 
@@ -77,6 +83,10 @@ async def test_reissued_headers_carry_the_same_identity(
 async def test_normal_verify_and_reissue_associate_the_registered_name(
     app_client: httpx.AsyncClient, settings: Settings
 ) -> None:
+    """验证常规校验与续签生成的签名头均正确绑定用户名。
+
+    Args: app_client, settings。
+    """
     received = await admin_headers(app_client)
     renewed = await app_client.get(reissue(received["x-auth-user-id"]))
     assert renewed.status_code == 200
@@ -98,11 +108,14 @@ async def test_normal_verify_and_reissue_associate_the_registered_name(
 async def test_the_new_expiry_is_pushed_forward(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证续签响应中的过期时间戳不早于原始时间戳且签名非空。
+
+    Args: app_client。
+    """
     first = await admin_headers(app_client)
 
     response = await app_client.get(reissue(first["x-auth-user-id"]))
 
-    # 不往后推的话，续签等于没续——回合后半段照样一路 401
     assert int(response.headers["x-auth-exp"]) >= int(first["x-auth-exp"])
     assert response.headers["x-auth-sig"] != ""
 
@@ -110,10 +123,13 @@ async def test_the_new_expiry_is_pushed_forward(
 async def test_an_unknown_user_is_a_marked_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证续签不存在的用户时返回带标记头的 404 且不签发身份头。
+
+    Args: app_client。
+    """
     response = await app_client.get(reissue(str(uuid.uuid4())))
 
     assert response.status_code == 404
-    # 裸 404（前缀配错、路由不存在）不等于「这个人不存在」，故要有标记头
     assert response.headers.get("X-Auth-User-Lookup") == "miss"
     assert "x-auth-sig" not in response.headers
 
@@ -121,13 +137,16 @@ async def test_an_unknown_user_is_a_marked_404(
 async def test_the_service_key_is_required(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证续签接口拒绝无效的服务级密钥。
+
+    Args: app_client。
+    """
     first = await admin_headers(app_client)
 
     response = await app_client.get(
         reissue(first["x-auth-user-id"]), headers={"X-Service-Key": "nope"}
     )
 
-    # 这是一个签发面：没有这道门，任何能打到内网的东西都能签出超管身份
     assert response.status_code == 401
     assert "x-auth-sig" not in response.headers
 
@@ -135,6 +154,10 @@ async def test_the_service_key_is_required(
 async def test_a_deactivated_account_cannot_renew(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已停用账号无法通过内部端点续签身份头。
+
+    Args: app_client。
+    """
     token = await admin_token(app_client)
     auth = {"Authorization": f"Bearer {token}"}
     role_id = (
@@ -157,6 +180,5 @@ async def test_a_deactivated_account_cannot_renew(
 
     response = await app_client.get(reissue(user_id))
 
-    # 续签读的是**当下**的库；停用之后还能续，等于停用要等一个回合才生效
     assert response.status_code == 401
     assert "x-auth-sig" not in response.headers

@@ -35,11 +35,13 @@ FROM python:3.12-slim-bookworm AS runtime
 
 # 非 root 运行
 RUN groupadd --gid 10001 app \
- && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+ && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
+ && install -d -o app -g app -m 0700 /var/lib/collector/opcua-pki
 
 ENV PATH="/src/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    COLLECT_OPCUA_PKI_DIR=/var/lib/collector/opcua-pki
 
 # ⚠ 运行期的工作目录是**服务目录**而不是 /src：`alembic.ini` 在这里，
 # 站在 /src 上跑 `alembic upgrade head` 会以「No 'script_location' key found」

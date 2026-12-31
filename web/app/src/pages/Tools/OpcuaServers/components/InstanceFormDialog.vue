@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 新建 / 编辑实例的表单。
- *
- * 端口创建时从端口池分配，上位机通过该端口连接实例。
- */
+/** @fileoverview 新建与编辑 OPC UA 实例的配置表单弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type {
   DtRadioOption,
@@ -36,10 +32,14 @@ import {
 } from '../scripts/instanceFormRules'
 import { usePortPool } from '../scripts/usePortPool'
 
-const props = defineProps<{
-  modelValue: boolean
-  instance: OpcuaInstance | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    instance: OpcuaInstance | null
+    loading?: boolean | undefined
+  }>(),
+  { loading: false },
+)
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   create: [input: OpcuaInstanceCreateInput]
@@ -57,29 +57,26 @@ const policies = ref<OpcuaSecurityPolicy[]>(['Basic256Sha256_SignAndEncrypt'])
 const anonymous = ref(false)
 const autostart = ref(false)
 
+// 新建实例默认选中的安全策略
 const DEFAULT_POLICIES: OpcuaSecurityPolicy[] = [
   'Basic256Sha256_SignAndEncrypt',
 ]
 
-/** 端口来源。默认自动——多数人并不在意具体是哪个。 */
+// 端口分配方式单选选项
 const PORT_MODES: readonly DtRadioOption[] = [
   { value: 'auto', label: '自动分配' },
   { value: 'manual', label: '指定端口' },
 ]
 
-/** 点过一次提交之后，空着的必填项也要标出来。 */
 const attempted = ref(false)
-/** 用户自己改过命名空间，就不再跟着名称预填。 */
 const namespaceTouched = ref(false)
 
 const portMode = ref('auto')
 const port = ref('')
 const pool = usePortPool()
-/** 池子的容量数字，模板里要摆好几处。 */
 const poolInfo = computed(() => pool.current.value)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
-const { isDirty } = useFormDirty(
+const { isDirty, markClean } = useFormDirty(
   [
     name,
     description,
@@ -94,6 +91,7 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+/** 实例表单的可编辑字段集合。 */
 interface FormValues {
   name: string
   description: string
@@ -104,7 +102,10 @@ interface FormValues {
   autostart: boolean
 }
 
-/** 表单的初始取值：编辑时来自实例，新建时用默认值。 */
+/**
+ * 生成表单初始值，编辑时取自实例配置，新建时使用默认值。
+ * @param target 待编辑的实例，新建时为 null
+ */
 function formOf(target: OpcuaInstance | null): FormValues {
   if (target === null) {
     return {
@@ -128,7 +129,10 @@ function formOf(target: OpcuaInstance | null): FormValues {
   }
 }
 
-/** 打开时把表单铺回该实例的取值。 */
+/**
+ * 将表单字段重置为指定实例或默认初始值。
+ * @param target 待编辑的实例，新建时为 null
+ */
 function reset(target: OpcuaInstance | null): void {
   const form = formOf(target)
   name.value = form.name
@@ -149,12 +153,25 @@ watch(
     namespaceTouched.value = false
     portMode.value = 'auto'
     port.value = ''
-    // 编辑时改不了端口，没必要去问池子
-    if (target === null) void pool.load(port)
+    if (target === null) {
+      void pool.load(port, (defaultPort) => {
+        if (!props.modelValue || props.instance !== null || port.value !== '') {
+          return
+        }
+        const wasClean = !isDirty.value
+        port.value = defaultPort
+        if (wasClean) markClean()
+      })
+    }
   },
   { immediate: true },
 )
 
+/**
+ * 切换某条安全策略的勾选状态。
+ * @param policy 安全策略名称
+ * @param checked 是否选中
+ */
 function togglePolicy(policy: OpcuaSecurityPolicy, checked: boolean): void {
   const next = new Set(policies.value)
   if (checked) next.add(policy)
@@ -167,6 +184,10 @@ watch(name, (next) => {
     namespaceUri.value = defaultNamespaceUri(next)
 })
 
+/**
+ * 更新命名空间 URI 并停止随名称自动预填。
+ * @param value 输入的命名空间 URI
+ */
 function setNamespace(value: string): void {
   namespaceTouched.value = true
   namespaceUri.value = value
@@ -181,12 +202,15 @@ const errors = computed(() =>
   }),
 )
 
-/** 字段错误何时摆出来：点过提交，或者已经填了却不合规。 */
+/**
+ * 判断是否展示指定字段的校验错误。
+ * @param message 字段校验错误信息
+ * @param value 当前字段文本值
+ */
 function shown(message: string | undefined, value: string): string | undefined {
   return attempted.value || value.trim() !== '' ? message : undefined
 }
 
-/** 池子确实拿回来了且一个空位都没有：此时建不了。没拿到池子照常可以自动分配。 */
 const isPoolExhausted = computed(
   () => !isEdit.value && poolInfo.value !== null && !pool.canPick.value,
 )
@@ -198,7 +222,9 @@ const canSubmit = computed(
     (isEdit.value || portMode.value === 'auto' || port.value !== ''),
 )
 
+/** 校验并提交新建或编辑实例表单。 */
 function submit(): void {
+  if (props.loading) return
   attempted.value = true
   if (!canSubmit.value) return
   const target = props.instance
@@ -224,7 +250,6 @@ function submit(): void {
     description: trimmedDescription || null,
     ...shared,
   }
-  // 自动分配就整个不传这个字段，让服务端去挑
   if (portMode.value === 'manual') input.port = Number(port.value)
   emit('create', input)
 }
@@ -235,8 +260,11 @@ function submit(): void {
     width="48rem"
     :model-value="modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!loading"
     :title="isEdit ? '编辑实例' : '新建实例'"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      ($event || !loading) && emit('update:modelValue', $event)
+    "
   >
     <div class="dt-form-grid">
       <DtNotice
@@ -266,7 +294,7 @@ function submit(): void {
 
       <template v-if="!isEdit">
         <DtNotice v-if="pool.error.value" intent="danger" icon="alert-triangle">
-          取不到端口池：{{ pool.error.value }}
+          端口池加载失败。{{ pool.error.value }}
         </DtNotice>
         <DtNotice
           v-else-if="isPoolExhausted"
@@ -274,8 +302,8 @@ function submit(): void {
           icon="alert-triangle"
         >
           端口池已用尽（{{ poolInfo?.used }} /
-          {{ poolInfo?.total }}），建不了新实例。
-          扩池是部署期的事——容器的端口段映射要跟着一起改。
+          {{ poolInfo?.total }}），无法创建新实例。
+          如需扩展端口池，请同步调整部署配置和容器端口映射。
         </DtNotice>
 
         <DtField
@@ -314,6 +342,7 @@ function submit(): void {
 
       <DtField
         label="命名空间 URI"
+        help="标识本实例节点所属的命名空间，供客户端区分来自不同命名空间的同名节点。连接实例时使用端点地址。"
         required
         :error="attempted ? errors.namespaceUri : undefined"
       >
@@ -352,10 +381,19 @@ function submit(): void {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:modelValue', false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="props.loading"
+        @click="emit('update:modelValue', false)"
+      >
         取消
       </DtButton>
-      <DtButton :disabled="isPoolExhausted" @click="submit">
+      <DtButton
+        :loading="props.loading"
+        :disabled="props.loading || isPoolExhausted"
+        @click="submit"
+      >
         {{ isEdit ? '保存' : '创建' }}
       </DtButton>
     </template>

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 角色卡：身份 + 内置与账号数两条关键事实 + 权限码区 + 底部操作。
- *
- * 权限码可能是几十个，故按「计数 → 前几枚 → 就地展开 → 只读弹窗」四级递进
- * 披露；卡内只做计数与字典序截断，按目录分组只出现在拿得到目录的弹窗里。
+ * @fileoverview 角色信息卡片，展示角色基本信息、关联账号数、权限码及操作入口。
  */
 import { computed } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
@@ -24,7 +21,6 @@ const emit = defineEmits<{
 
 const codes = computed(() => sortCodes(props.role.permissions))
 
-/** 不可改这件事写在人找配置入口的地方，而不是躲在按钮 title 里。 */
 const codesLabel = computed(() =>
   props.role.is_builtin ? '权限码（内置角色不可修改）' : '权限码',
 )
@@ -62,7 +58,6 @@ const codesLabel = computed(() =>
     <div class="flex flex-1 flex-col gap-3">
       <div class="flex items-baseline justify-between gap-2">
         <span class="text-3xs text-text-disabled">账号数</span>
-        <!-- 它同时预告删除的结局：>0 时后端会拒 -->
         <span
           class="text-xs"
           :class="

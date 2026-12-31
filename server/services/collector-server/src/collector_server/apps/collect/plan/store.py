@@ -1,8 +1,4 @@
-"""计划的本地缓存与版本比对。
-
-⚠ 只在**进程内存**里，不落盘：重启后拿不到计划就空转，不许用上次的猜——
-用错的计划采数据比不采更糟，它会写出看似正常的错误历史（ADR-0001）。
-"""
+"""维护采集计划的进程内存缓存与版本变更比对。"""
 
 from typing import Protocol
 
@@ -14,16 +10,18 @@ _logger = get_logger("collect.plan.store")
 
 
 class PlanFetcher(Protocol):
-    """拉一次全量计划的最小面。真实现是 `PlanClient`。"""
+    """定义全量采集计划拉取接口。"""
 
-    async def fetch(self) -> CollectPlan: ...
+    async def fetch(self) -> CollectPlan:
+        """拉取一次全量采集计划。"""
+        ...
 
 
 class PlanStore:
-    """当前生效的计划。版本没变就什么都不做。"""
+    """维护当前生效的采集计划与连续拉取失败计数。"""
 
     def __init__(self, *, fetcher: PlanFetcher) -> None:
-        """按取数面初始化，构造时不做 IO。
+        """初始化采集计划存储。
 
         Args: fetcher。
         """
@@ -33,19 +31,16 @@ class PlanStore:
 
     @property
     def current(self) -> CollectPlan | None:
-        """当前有效的计划。上一次拉取失败时为 None。"""
+        """返回当前有效的采集计划，拉取失败后为空。"""
         return self._plan
 
     @property
     def consecutive_failures(self) -> int:
-        """连续拉取失败的次数。持续大于零就是一次要人看的告警。"""
+        """返回连续拉取失败次数。"""
         return self._consecutive_failures
 
     async def refresh(self) -> bool:
-        """拉一次并比对版本，返回「是否需要重新收敛」。
-
-        ⚠ 拉取失败时撤销旧计划并告警，通知主循环停采（ADR-0001）。
-        """
+        """拉取最新计划并比对版本，返回是否需要重新收敛。"""
         try:
             fetched = await self._fetcher.fetch()
         except PlanUnavailable:

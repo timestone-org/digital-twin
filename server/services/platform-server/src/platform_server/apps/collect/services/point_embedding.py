@@ -1,112 +1,111 @@
-"""采集点位嵌入档与有界批次；复用 llmcore，见 ADR-0055。"""
+"""提供点位向量服务的会话打开、空间加载、嵌入调用与尽力清理封装。"""
 
-import asyncio
-import hashlib
-import math
-from contextlib import AbstractAsyncContextManager
+import uuid
+from collections.abc import Sequence
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
-from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.crypto import SecretCipher
-from llmcore.catalog import ModelCatalog
-from llmcore.endpoints import EmbeddingEndpoint
-from llmcore.openai_embedding import build_openai_embedding
-from platform_server.apps.llm_providers.services import build_catalog
+from lib.db import AsyncMilvusClient
+from llmcore.embedding_wire import EmbeddingRequest
+from platform_server.ai_client import AiClient
+from platform_server.apps.collect.crud.point_semantic_milvus import (
+    purge_point_embeddings_milvus,
+)
+from platform_server.apps.collect.crud.point_semantic_split import (
+    purge_point_embeddings,
+)
+from platform_server.apps.collect.services.point_catalog import SessionSource
 
-EMBEDDING_PURPOSE = "knowledge.embedding"
-EMBEDDING_TIMEOUT_S = 8.0
-CHUNK_CHARS = 256
-
-
-class PointSessions(Protocol):
-    """索引与查询的短事务工厂。"""
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]: ...
+PointSessions = SessionSource  # 异步数据库会话工厂协议别名
 
 
 @dataclass(frozen=True)
 class PointEmbeddingProfile:
-    """同一嵌入空间的端点和非敏感身份。"""
+    """当前生效的点位嵌入模型空间配置。"""
 
-    endpoint: EmbeddingEndpoint
+    client: AiClient
     signature: str
+    purpose: str | None = None
+    provider_name: str | None = None
+    model_name: str | None = None
+    dimensions: int | None = None
+    is_fallback: bool = False
 
 
-async def load_profile(
-    database: PointSessions, cipher: SecretCipher | None
-) -> PointEmbeddingProfile | None:
-    """读取已分配的嵌入档。Args: database, cipher。"""
-    async with database.session() as session:
-        wire = await build_catalog(session, cipher=cipher)
-    catalog = ModelCatalog.from_wire(wire.model_dump())
-    endpoint = catalog.embedding_endpoint(
-        EMBEDDING_PURPOSE, timeout_s=EMBEDDING_TIMEOUT_S
-    )
-    resolved = catalog.resolve(EMBEDDING_PURPOSE)
-    if endpoint is None or resolved is None:
+async def open_point_sessions(
+    stack: AsyncExitStack,
+    database: PointSessions,
+    vector_database: PointSessions | None,
+    vector_client: AsyncMilvusClient | None = None,
+) -> tuple[AsyncSession, AsyncSession]:
+    """按是否分库打开关系库与向量库会话。
+
+    Args: stack, database, vector_database, vector_client。
+    """
+    session = await stack.enter_async_context(database.session())
+    if (
+        vector_client is not None
+        or vector_database is None
+        or vector_database is database
+    ):
+        return session, session
+    vector_session = await stack.enter_async_context(vector_database.session())
+    return session, vector_session
+
+
+async def purge_point_embeddings_best_effort(
+    session: AsyncSession,
+    vector_session: AsyncSession | None,
+    vector_client: AsyncMilvusClient | None,
+    point_ids: Sequence[uuid.UUID],
+) -> Exception | None:
+    """在独立向量库模式下尽力清理已删点位的嵌入记录并返回失败异常。
+
+    Args: session, vector_session, vector_client, point_ids。
+    """
+    if not point_ids:
         return None
-    identity = ":".join(
-        (
-            resolved.provider.id,
-            endpoint.base_url,
-            endpoint.model,
-            str(endpoint.dimensions),
-        )
-    )
+    if vector_client is not None:
+        try:
+            await purge_point_embeddings_milvus(vector_client, point_ids)
+        except Exception as error:
+            return error
+        return None
+    if vector_session is None or vector_session is session:
+        return None
+    try:
+        await purge_point_embeddings(vector_session, point_ids)
+        await vector_session.commit()
+    except Exception as error:
+        await vector_session.rollback()
+        return error
+    return None
+
+
+async def load_profile(client: AiClient | None) -> PointEmbeddingProfile | None:
+    """加载当前分配的嵌入模型空间。Args: client。"""
+    if client is None:
+        return None
+    space = await client.space()
+    if space is None:
+        return None
     return PointEmbeddingProfile(
-        endpoint, hashlib.sha256(identity.encode()).hexdigest()
+        client=client,
+        signature=space.signature,
+        purpose=space.purpose,
+        provider_name=space.provider_name,
+        model_name=space.model_name,
+        dimensions=space.dimensions,
+        is_fallback=space.is_fallback,
     )
-
-
-def normalized(vector: list[float]) -> list[float]:
-    """校验并归一化向量。Args: vector。"""
-    if not vector or not all(math.isfinite(value) for value in vector):
-        raise ValueError("嵌入向量含非法数值")
-    norm = math.sqrt(sum(value * value for value in vector))
-    if not math.isfinite(norm) or norm == 0:
-        raise ValueError("嵌入向量不可归一化")
-    return [value / norm for value in vector]
 
 
 async def embed_texts(
     profile: PointEmbeddingProfile, texts: list[str]
 ) -> list[list[float]]:
-    """在事务外嵌入一批并释放连接。Args: profile, texts。"""
-    adapter = build_openai_embedding(profile.endpoint)
-    if adapter is None:
-        raise ValueError("没有可用的嵌入档")
-    chunks = [
-        [
-            text[start : start + CHUNK_CHARS]
-            for start in range(0, len(text), CHUNK_CHARS)
-        ]
-        or [""]
-        for text in texts
-    ]
-    flat = [part for parts in chunks for part in parts]
-    try:
-        async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
-            vectors = await adapter.embed(flat)
-        if len(vectors) != len(flat):
-            raise ValueError("嵌入结果数量不匹配")
-        result: list[list[float]] = []
-        offset = 0
-        for parts in chunks:
-            batch = [
-                normalized(vector)
-                for vector in vectors[offset : offset + len(parts)]
-            ]
-            result.append(
-                normalized(
-                    [
-                        sum(values) / len(batch)
-                        for values in zip(*batch, strict=True)
-                    ]
-                )
-            )
-            offset += len(parts)
-        return result
-    finally:
-        await adapter.client.close()
+    """按当前空间配置批量生成文本向量。Args: profile, texts。"""
+    return await profile.client.embed(
+        EmbeddingRequest(signature=profile.signature, texts=texts)
+    )

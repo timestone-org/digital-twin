@@ -1,7 +1,5 @@
 /**
- * @fileoverview 守页脚的渲染契约：子节点走默认插槽（插槽名写错既不报错也不渲染）、
- * 壳里没有标题条（存量配置里遗留的 showTitle 也不该长回来）、背景底图与顶边观感，
- * 以及「空配置」与「清单缺省摊出来的配置」渲染逐字相同。
+ * @fileoverview 验证页脚组件的插槽容器、外壳外观变量与观感配置契约。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -11,8 +9,12 @@ import footerManifest from '../../../src/modules/footer/manifest'
 import { configDefaults } from '../../../src/shared/config'
 import { resolveContentInset } from '../../../src/shared/container'
 
-const CHILD = '<b class="child">版权子节点</b>'
+const CHILD = '<b class="child">版权子节点</b>' // 测试用默认插槽内容
 
+/**
+ * 挂载页脚组件并注入测试子节点。
+ * @param config 页脚模块配置
+ */
 function render(config: Record<string, unknown>) {
   return mount(Component, {
     props: { config, values: {} },
@@ -20,14 +22,16 @@ function render(config: Record<string, unknown>) {
   })
 }
 
+/** 校验页脚外壳结构、无标题条约束与默认配置一致性。 */
 describe('页脚外壳', () => {
+  /** 校验子节点挂载于默认插槽容器内。 */
   it('子节点渲染在默认插槽里', () => {
     const wrapper = render({})
 
     expect(wrapper.get('.dt-footer__content .child').text()).toBe('版权子节点')
   })
 
-  // 标题是拖进来的文字块子节点；壳再给一份就会与它抢位置
+  /** 校验遗留标题配置不会渲染标题条。 */
   it('壳里没有标题条，存量配置里遗留的开关也长不回来', () => {
     const wrapper = render({ showTitle: true, title: '运行状态' })
 
@@ -35,12 +39,14 @@ describe('页脚外壳', () => {
     expect(wrapper.text()).not.toContain('运行状态')
   })
 
+  /** 校验遗留标题开关不影响内容区内缩计算。 */
   it('遗留的标题条开关也不占内容区的位', () => {
     const config = { showTitle: true }
 
     expect(resolveContentInset(config, footerManifest).top).toBe(8)
   })
 
+  /** 校验空配置与清单默认配置渲染结果一致。 */
   it('空配置与清单缺省摊出来的配置渲染逐字相同', () => {
     const fromEmpty = render({}).html()
     const fromDefaults = render(configDefaults(footerManifest.configSchema))
@@ -49,7 +55,9 @@ describe('页脚外壳', () => {
   })
 })
 
+/** 校验页脚内边距、强调色、背景与点阵样式契约。 */
 describe('页脚外观', () => {
+  /** 校验容器内边距配置作用于内容区。 */
   it('内边距落到内容区', () => {
     const wrapper = render({ __container: { pad: 20 } })
 
@@ -58,6 +66,7 @@ describe('页脚外观', () => {
     )
   })
 
+  /** 校验未配置容器布局时使用默认内边距。 */
   it('缺内部布局时用缺省内边距', () => {
     const wrapper = render({})
 
@@ -66,7 +75,7 @@ describe('页脚外观', () => {
     )
   })
 
-  // ⚠ 空串注入成自定义属性等于删掉它，花纹、分隔线与辉光会一起失色
+  /** 校验空白强调色回落到主题主色变量。 */
   it('强调色清空或只剩空白时回落主色', () => {
     for (const accent of ['', '  ']) {
       const wrapper = render({ accent })
@@ -77,6 +86,7 @@ describe('页脚外观', () => {
     }
   })
 
+  /** 校验合法强调色写入外壳自定义属性。 */
   it('强调色写进外壳的自定义属性', () => {
     const wrapper = render({ accent: 'var(--state-warning)' })
 
@@ -85,6 +95,7 @@ describe('页脚外观', () => {
     )
   })
 
+  /** 校验非字符串强调色回落到主题主色变量。 */
   it('强调色留空时回落主色，而不是把变量注入成空值', () => {
     const wrapper = render({ accent: 42 })
 
@@ -93,6 +104,7 @@ describe('页脚外观', () => {
     )
   })
 
+  /** 校验未配置背景色和底图时不渲染底色与底图层。 */
   it('背景色与背景底图都留空时，底色不注入、底图那一层也不出', () => {
     const wrapper = render({})
 
@@ -102,6 +114,7 @@ describe('页脚外观', () => {
     expect(wrapper.find('.dt-footer__bg').exists()).toBe(false)
   })
 
+  /** 校验显式配置背景色时输出对应样式。 */
   it('填了背景才写背景色', () => {
     const wrapper = render({ background: 'var(--surface-panel)' })
 
@@ -110,7 +123,7 @@ describe('页脚外观', () => {
     )
   })
 
-  // 底图独立一层：整条 background 简写落在它身上，抹不掉外壳的底色
+  /** 校验仅配置底图时不附带写入背景色。 */
   it('只填了背景底图时不连带写死背景色', () => {
     const style =
       render({
@@ -123,6 +136,7 @@ describe('页脚外观', () => {
     expect(style).not.toContain('background-color')
   })
 
+  /** 校验图片路径与 CSS 背景简写按各自规则映射。 */
   it('图片地址包成铺满整条的横幅，CSS 简写则原样透传', () => {
     const url = render({ backgroundImage: '/a.png' })
       .get('.dt-footer')
@@ -136,6 +150,7 @@ describe('页脚外观', () => {
     expect(css).not.toContain('url(')
   })
 
+  /** 校验点阵底纹按开关控制渲染类名。 */
   it('缺省不铺点阵，开了才铺', () => {
     expect(render({}).get('.dt-footer__content').classes()).not.toContain(
       'dt-footer__content--dotted',
@@ -146,11 +161,17 @@ describe('页脚外观', () => {
   })
 })
 
+/** 校验页脚分隔线粗细与扫光浓度等观感变量契约。 */
 describe('页脚可配的观感', () => {
+  /**
+   * 读取渲染后页脚外壳的内联样式字符串。
+   * @param config 页脚模块配置
+   */
   function shellStyle(config: Record<string, unknown>): string {
     return render(config).get('.dt-footer').attributes('style') ?? ''
   }
 
+  /** 校验空配置输出默认分隔线与扫光变量。 */
   it('空配置注入的观感变量就是页脚现值', () => {
     const style = shellStyle({})
 
@@ -158,6 +179,7 @@ describe('页脚可配的观感', () => {
     expect(style).toContain('--dt-footer-sweep-opacity: 60%')
   })
 
+  /** 校验分隔线粗细支持自定义像素值与零值。 */
   it('分隔线粗细可配，0 就是不画线', () => {
     expect(shellStyle({ dividerWidth: 3 })).toContain(
       '--dt-footer-divider-w: 3px',
@@ -167,19 +189,21 @@ describe('页脚可配的观感', () => {
     )
   })
 
+  /** 校验非法分隔线粗细值回落默认宽度。 */
   it('分隔线粗细是脏值时回落 1px', () => {
     expect(shellStyle({ dividerWidth: '3' })).toContain(
       '--dt-footer-divider-w: 1px',
     )
   })
 
+  /** 校验扫光浓度以整数百分比形式写入样式变量。 */
   it('扫光浓度按百分比注入，浮点尾数不外泄', () => {
     expect(shellStyle({ sweepOpacity: 0.35 })).toContain(
       '--dt-footer-sweep-opacity: 35%',
     )
   })
 
-  // 留 0 浓度的话伪元素仍在顶边压着一层，会吃掉贴顶那一排子节点的点击
+  /** 校验扫光浓度为零时挂载退场修饰类。 */
   it('浓度归零时整条扫光伪元素退场', () => {
     expect(render({}).get('.dt-footer').classes()).not.toContain(
       'dt-footer--sweepless',

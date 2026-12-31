@@ -1,34 +1,31 @@
 <script setup lang="ts">
-/**
- * @fileoverview 输入框上方的检索范围选择器：默认「全部知识库」，可勾选几个库
- * （ADR-0044）。改了对这个会话后续都生效。
- *
- * ⚠ 「全部」只能由那一项**显式**选出来。取消最后一个勾不算全部——那样的话，
- * 用户清空了选择，检索却悄悄扩到了他刚排除掉的那些库，所以最后一个勾禁掉。
- *
- * ⚠ 已经被删掉的库照样列出来并标一句：从范围里抹掉等于替用户把边界改宽，
- * 而他从界面上看不出来。
- */
+/** @fileoverview 对话检索范围选择器，默认不限范围，支持勾选特定知识库。 */
 import { computed, ref } from 'vue'
 import type { KnowledgeChatScopeBase } from '@dt/contracts'
 import { DtCheckbox, DtIcon, DtPagination, DtPopover, DtTag } from '@dt/ui'
 
 import type { KnowledgeBase } from '@/api/knowledge'
-import { idsOf, scopeLabel, toggled } from '../scripts/chatScope'
+import {
+  MAX_SCOPE_BASES,
+  canComplementScope,
+  idsOf,
+  scopeLabel,
+  toggled,
+} from '../scripts/chatScope'
 
 const props = defineProps<{
-  /** 这个人看得见的库。取不到时只剩「全部」一项。 */
+  /** 可选的知识库列表。 */
   bases: readonly KnowledgeBase[]
-  /** 此刻的范围；null = 全部知识库。 */
+  /** 当前检索范围，null 表示全部知识库。 */
   scope: readonly KnowledgeChatScopeBase[] | null
-  /** 回合正跑着时不许改：改了这一轮已经发出去的工具还按旧范围跑。 */
+  /** 是否禁用范围修改。 */
   disabled: boolean
 }>()
 
 const emit = defineEmits<{ change: [ids: string[] | null] }>()
 
 const page = ref(1)
-const PAGE_SIZE = 20
+const PAGE_SIZE = 20 // 单页展示的知识库数量
 const hasPages = computed(() => props.bases.length > PAGE_SIZE)
 const visibleBases = computed(() => {
   const current = Math.max(
@@ -40,20 +37,48 @@ const visibleBases = computed(() => {
 
 const label = computed(() => scopeLabel(props.scope))
 const picked = computed(() => idsOf(props.scope))
-/** 范围里那几个已经不在了的库，单独列在下面。 */
+/** 当前范围中已不存在的知识库。 */
 const missing = computed(() =>
   (props.scope ?? []).filter((one) => one.is_missing),
 )
-/** 只剩最后一个勾时不许再取消：不限库走「全部知识库」那一项。 */
+/** 是否仅剩最后一个已选知识库。 */
 const isLast = computed(() => picked.value?.length === 1)
+/** 是否已达到单条对话允许限定的知识库数量上限。 */
+const isAtLimit = computed(
+  () => picked.value !== null && picked.value.length >= MAX_SCOPE_BASES,
+)
+/** 从全部知识库收窄时是否切换为直接勾选单个知识库。 */
+const isDirectPick = computed(
+  () => picked.value === null && !canComplementScope(props.bases.length),
+)
+/** 是否展示知识库数量上限提示。 */
+const showLimitHint = computed(() => isAtLimit.value || isDirectPick.value)
 
+/**
+ * 判断指定知识库当前是否处于选中状态。
+ * @param baseId 知识库标识
+ */
 function isPicked(baseId: string): boolean {
-  return picked.value === null || picked.value.includes(baseId)
+  if (picked.value !== null) return picked.value.includes(baseId)
+  return !isDirectPick.value
 }
 
+/**
+ * 切换指定知识库的选中状态并通知外层更新范围。
+ * @param baseId 知识库标识
+ */
 function toggle(baseId: string): void {
   if (props.disabled) return
-  emit('change', toggled(props.scope, baseId, props.bases))
+  const next = toggled(props.scope, baseId, props.bases)
+  const current = picked.value
+  if (
+    current !== null &&
+    next.length === current.length &&
+    next.every((id, index) => id === current[index])
+  ) {
+    return
+  }
+  emit('change', next)
 }
 </script>
 
@@ -64,22 +89,27 @@ function toggle(baseId: string): void {
         <button
           type="button"
           class="chat-scope__trigger"
-          :class="{ 'is-open': isOpen }"
+          :class="{ 'is-open': isOpen, 'is-narrowed': scope !== null }"
           :disabled="disabled"
           aria-haspopup="dialog"
           :aria-expanded="isOpen"
           :aria-controls="panelId"
-          :title="`这次对话只查：${label}`"
+          :title="`当前对话检索范围为${label}`"
           @click="open"
         >
-          <DtIcon name="layers" :size="14" />
+          <DtIcon name="layers" :size="13" />
           <span class="chat-scope__label">范围 · {{ label }}</span>
+          <DtIcon
+            :name="isOpen ? 'chevron-up' : 'chevron-down'"
+            :size="12"
+            class="chat-scope__caret"
+          />
         </button>
       </template>
 
       <template #content>
         <div class="chat-scope__panel">
-          <p class="chat-scope__head">这次对话去哪几个库找</p>
+          <p class="chat-scope__head">对话检索范围</p>
 
           <DtCheckbox
             :model-value="scope === null"
@@ -92,12 +122,19 @@ function toggle(baseId: string): void {
             <li v-for="one in visibleBases" :key="one.id">
               <DtCheckbox
                 :model-value="isPicked(one.id)"
-                :disabled="isLast && isPicked(one.id)"
+                :disabled="
+                  (isLast && isPicked(one.id)) ||
+                  (isAtLimit && !isPicked(one.id))
+                "
                 :label="one.name"
                 @update:model-value="toggle(one.id)"
               />
             </li>
           </ul>
+
+          <p v-if="showLimitHint" class="chat-scope__hint">
+            最多限定 {{ MAX_SCOPE_BASES }} 个知识库
+          </p>
 
           <DtPagination
             v-if="hasPages"
@@ -109,7 +146,7 @@ function toggle(baseId: string): void {
           />
 
           <p v-if="bases.length === 0" class="chat-scope__empty">
-            这套部署还没有知识库
+            暂无可用知识库
           </p>
 
           <ul v-if="missing.length > 0" class="chat-scope__list">
@@ -131,25 +168,41 @@ function toggle(baseId: string): void {
 <style scoped lang="scss">
 .chat-scope {
   display: flex;
-  padding-bottom: 0.375rem;
+  padding-bottom: 0.4375rem;
 }
 
 .chat-scope__trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0.5rem;
+  gap: 0.3125rem;
+  padding: 0.1875rem 0.625rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
-  background: transparent;
+  background: var(--surface-panel);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+
+  &.is-narrowed {
+    border-color: rgba(var(--accent-primary-rgb), 0.45);
+    background: rgba(var(--accent-primary-rgb), 0.1);
+    color: var(--accent-on-surface);
+  }
 
   &:hover:not(:disabled),
   &.is-open {
     border-color: var(--accent-primary);
+    background: var(--surface-raised);
     color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 1px;
   }
 
   &:disabled {
@@ -165,12 +218,15 @@ function toggle(baseId: string): void {
   white-space: nowrap;
 }
 
+.chat-scope__caret {
+  color: var(--text-disabled);
+}
+
 .chat-scope__panel {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   min-width: 14rem;
-  /* 库多了也不许把面板顶穿视口，列表自己滚 */
   max-height: 18rem;
   overflow-y: auto;
 }
@@ -179,6 +235,7 @@ function toggle(baseId: string): void {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
+  font-weight: 600;
 }
 
 .chat-scope__list {
@@ -193,7 +250,13 @@ function toggle(baseId: string): void {
 .chat-scope__empty {
   margin: 0;
   color: var(--text-disabled);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
+}
+
+.chat-scope__hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
 }
 
 .chat-scope__gone {
@@ -202,6 +265,12 @@ function toggle(baseId: string): void {
   justify-content: space-between;
   gap: 0.5rem;
   color: var(--text-disabled);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-scope__trigger {
+    transition: none;
+  }
 }
 </style>

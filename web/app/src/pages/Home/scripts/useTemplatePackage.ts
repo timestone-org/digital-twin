@@ -1,11 +1,14 @@
-/** @fileoverview 读取当前模板的整包，供创建前确认联动。 */
+/** @fileoverview 当前选中模板的详情读取与联动确认数据。 */
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { DashboardTemplateDetail } from '@dt/contracts'
 import { getDashboardTemplate } from '@/api/dashboardTemplates'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 模板切换、取消或卸载后作废在途读取。 */
+/**
+ * 加载当前选中模板的完整配置内容。
+ * @param selectedId 当前模板标识的读取函数
+ */
 export function useTemplatePackage(selectedId: () => string) {
   const detail = shallowRef<DashboardTemplateDetail | null>(null)
   const loading = ref(false)
@@ -15,6 +18,7 @@ export function useTemplatePackage(selectedId: () => string) {
   const payload = computed(() =>
     detail.value?.id === selectedId() ? detail.value.payload : null,
   )
+  /** 重新加载当前选中模板的完整配置。 */
   async function load(): Promise<void> {
     const id = selectedId()
     detail.value = null

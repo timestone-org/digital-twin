@@ -1,4 +1,4 @@
-"""配置写入与抽取、训练终态快照在真实双事务中互斥。"""
+"""验证房间配置写入与快照抽取、重建任务之间的互斥契约。"""
 
 import asyncio
 import uuid
@@ -56,10 +56,8 @@ from platform_server.apps.hvac.services.ac_startup_service import (
     request_rebuild,
 )
 
-# ⚠ 这里手工建库，CI 放宽语句超时的环境变量管不到；互斥用例不判耗时，默认 2 秒
-# 预算会被覆盖率全套下的 runner 抖动打穿。
-WAIT_BUDGET_S = 30
-WAIT_PROFILE = PoolProfile(
+WAIT_BUDGET_S = 30  # 并发互斥等待超时预算（秒）
+WAIT_PROFILE = PoolProfile(  # 并发测试数据库连接超时配置
     statement_timeout_ms=WAIT_BUDGET_S * 1000,
     lock_timeout_ms=WAIT_BUDGET_S * 1000,
 )
@@ -80,6 +78,10 @@ class ConfigurationCase:
 
 
 async def _seed_case(database: Database) -> ConfigurationCase:
+    """预置配置并发测试所需的车间、房间与机组数据。
+
+    Args: database。
+    """
     async with database.session() as session:
         workshop = Workshop(name=f"配置并发{uuid.uuid4().hex}")
         session.add(workshop)
@@ -116,6 +118,10 @@ async def _seed_case(database: Database) -> ConfigurationCase:
 
 
 async def _clear_case(case: ConfigurationCase) -> None:
+    """清理配置并发测试预置的全部数据。
+
+    Args: case。
+    """
     async with case.database.session() as session:
         room_ids = (case.room_id, case.other_room_id, case.empty_room_id)
         units = select(AcUnit.id).where(AcUnit.room_id.in_(room_ids))
@@ -141,6 +147,10 @@ async def _clear_case(case: ConfigurationCase) -> None:
 async def configuration_case(
     db_session: AsyncSession,
 ) -> AsyncIterator[ConfigurationCase]:
+    """提供独立配置并发测试环境并在结束后清理资源。
+
+    Args: db_session。
+    """
     database = Database(
         dsn=db_session.get_bind().engine.url.render_as_string(
             hide_password=False
@@ -157,6 +167,7 @@ async def configuration_case(
 
 
 def _complete_limits() -> list[MetricLimitIn]:
+    """构造一组完整的温湿度达标范围输入。"""
     return [
         MetricLimitIn(
             metric=metric,
@@ -173,6 +184,10 @@ def _complete_limits() -> list[MetricLimitIn]:
 async def _write_members(
     session: AsyncSession, case: ConfigurationCase, operation: str
 ) -> None:
+    """按操作类型执行房间机组成员变更。
+
+    Args: session, case, operation。
+    """
     if operation in {"new_member", "new_empty_member"}:
         target = (
             case.empty_room_id
@@ -214,6 +229,10 @@ async def _write_members(
 async def _apply_change(
     session: AsyncSession, case: ConfigurationCase, operation: str
 ) -> None:
+    """按操作类型应用配置变更。
+
+    Args: session, case, operation。
+    """
     if operation == "binding_delete":
         await ac_data_service.delete_binding(
             session, ac_unit_id=case.unit_id, dataset="raw_minute"
@@ -241,7 +260,7 @@ async def _apply_change(
 
 @dataclass
 class BindingSessions:
-    """把数据库实际等待锁的写连接交给观察者。"""
+    """暴露待执行配置写入操作的测试会话管理器。"""
 
     database: Database
     ready: asyncio.Future[int]
@@ -249,6 +268,7 @@ class BindingSessions:
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """打开测试会话并在写入阶段上报会话标识。"""
         async with self.database.session() as session:
             if self.has_read_configuration:
                 await _identify(session, self.ready)
@@ -257,6 +277,10 @@ class BindingSessions:
 
 
 async def _identify(session: AsyncSession, ready: asyncio.Future[int]) -> None:
+    """记录当前会话标识并通知观察者开始核查。
+
+    Args: session, ready。
+    """
     process_id = await session.scalar(text("SELECT pg_backend_pid()"))
     assert isinstance(process_id, int)
     ready.set_result(process_id)
@@ -265,6 +289,10 @@ async def _identify(session: AsyncSession, ready: asyncio.Future[int]) -> None:
 async def _write_configuration(
     case: ConfigurationCase, ready: asyncio.Future[int], operation: str
 ) -> None:
+    """发起指定类型的配置写入操作。
+
+    Args: case, ready, operation。
+    """
     if operation == "binding_update":
         source = FakeAcSource(columns={"After": full_shape()})
         await ac_data_service.put_binding(
@@ -283,6 +311,10 @@ async def _write_configuration(
 async def _require_waiting(
     observer: AsyncSession, writer: asyncio.Task[None], process_id: int
 ) -> None:
+    """断言指定写入任务正在等待前置快照释放。
+
+    Args: observer, writer, process_id。
+    """
     async with asyncio.timeout(WAIT_BUDGET_S):
         while not writer.done():
             blocked = await observer.scalar(
@@ -298,6 +330,10 @@ async def _require_waiting(
 async def test_concurrency_sessions_outlast_runner_stalls(
     configuration_case: ConfigurationCase,
 ) -> None:
+    """验证并发测试会话的超时配置满足预期预算。
+
+    Args: configuration_case。
+    """
     async with configuration_case.database.session() as session:
         budget = await session.scalar(
             text(
@@ -326,6 +362,10 @@ async def test_concurrency_sessions_outlast_runner_stalls(
 async def test_configuration_changes_wait_for_final_snapshot(
     configuration_case: ConfigurationCase, operation: str
 ) -> None:
+    """验证各类配置变更需等待终态快照结束后才能生效。
+
+    Args: configuration_case, operation。
+    """
     case = configuration_case
     ready: asyncio.Future[int] = asyncio.get_running_loop().create_future()
     room_id = (
@@ -359,6 +399,10 @@ async def test_configuration_changes_wait_for_final_snapshot(
 async def test_unit_relocation_while_waiting_rejects_configuration_write(
     configuration_case: ConfigurationCase,
 ) -> None:
+    """验证等待期间机组迁出后原配置写入被冲突拒绝。
+
+    Args: configuration_case。
+    """
     case = configuration_case
     ready: asyncio.Future[int] = asyncio.get_running_loop().create_future()
     async with case.database.session() as observer:
@@ -388,7 +432,7 @@ async def test_unit_relocation_while_waiting_rejects_configuration_write(
 
 @dataclass
 class ObserverTeardown:
-    """观察事务退出前阻塞，检查快照锁是否已经释放。"""
+    """控制观察阶段会话在退出前等待验证断言完成。"""
 
     open_session: Callable[[], AbstractAsyncContextManager[AsyncSession]]
     wait_until_blocked: Callable[
@@ -405,6 +449,7 @@ class ObserverTeardown:
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """打开会话并在观察阶段结束前按信号挂起退出。"""
         is_observing = self.observing.get()
         async with self.open_session() as session:
             yield session
@@ -418,6 +463,10 @@ class ObserverTeardown:
         writer: asyncio.Task[None],
         process_id: int,
     ) -> None:
+        """记录观察会话并转发等待状态检查。
+
+        Args: observer, writer, process_id。
+        """
         self.observed_sessions.add(id(observer))
         token = self.observing.set(True)
         try:
@@ -429,6 +478,10 @@ class ObserverTeardown:
 async def _warm_observation_sessions(
     open_session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
 ) -> None:
+    """预热并发观察所需的会话集合。
+
+    Args: open_session。
+    """
     async with AsyncExitStack() as ready:
         for _ in range(3):
             session = await ready.enter_async_context(open_session())
@@ -438,6 +491,10 @@ async def _warm_observation_sessions(
 async def test_snapshot_and_writer_finish_before_observer_teardown(
     configuration_case: ConfigurationCase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证快照与写入操作均在观察会话退出前完成并提交。
+
+    Args: configuration_case, monkeypatch。
+    """
     case = configuration_case
     delayed = ObserverTeardown(case.database.session, _require_waiting)
     monkeypatch.setattr(case.database, "session", delayed.session)
@@ -465,6 +522,10 @@ async def test_snapshot_and_writer_finish_before_observer_teardown(
 
 
 async def _rebuild(case: ConfigurationCase, ready: asyncio.Future[int]) -> None:
+    """发起测试房间的重建请求并上报会话标识。
+
+    Args: case, ready。
+    """
     async with case.database.session() as session:
         process_id = await session.scalar(text("SELECT pg_backend_pid()"))
         assert isinstance(process_id, int)
@@ -484,14 +545,15 @@ async def _rebuild(case: ConfigurationCase, ready: asyncio.Future[int]) -> None:
 async def test_a_rebuild_waits_for_the_room_lock(
     configuration_case: ConfigurationCase,
 ) -> None:
-    """⚠ 「一个房间同时只有一次抽取」靠房间锁串行，先查再插挡不住连点两下。"""
+    """验证同一房间的重建请求会等待当前配置占有期结束。
+
+    Args: configuration_case。
+    """
     case = configuration_case
     ready: asyncio.Future[int] = asyncio.get_running_loop().create_future()
     async with case.database.session() as observer:
         await observer.connection()
         async with case.database.session() as holder:
-            # ⚠ 用共享锁占着：建批次的外键检查只拿 KEY SHARE，与它相容，
-            # 排他锁的话不加房间锁也会被挡住，测不出缺陷
             await room_crud.lock_configuration(
                 holder, frozenset({case.room_id}), should_share=True
             )

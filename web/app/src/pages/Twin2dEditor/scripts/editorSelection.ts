@@ -1,99 +1,103 @@
-/**
- * @fileoverview 编辑器的选中：画布上那一条（节点 / 连线 / 标注，三者互斥、可多选）
- * 与「正在编辑哪个样式」那一条，两条**并行**。
- *
- * ⚠ 两条轴故意不合成一个 union：合了之后「选中一个节点」与「正在编辑一个样式」就
- * 只能二选一，而样式面板本来就要在选着节点的时候开着。
- * ⚠ 画布那一条恒定「要么没有、要么是同一类的一批 id」：允许一批里混着节点与连线的
- * 话，右栏就得同时画两种检查器，而那是没有的。
- */
+/** @fileoverview 2D 孪生编辑器选中状态管理器，分别维护画布实体多选与当前编辑样式聚焦。 */
 import { computed, shallowRef } from 'vue'
 import type { ComputedRef, ShallowRef } from 'vue'
 
 import { TWIN_2D_SELECT_CANVAS } from './types'
 import type { Twin2dEntityKind, Twin2dSelection } from './types'
 
-/**
- * 画布上可框选的三类。
- * ⚠ 从 `Twin2dEntityKind` 里取，不另写字面量：五类实体的名字改了这里跟着编译期红。
- */
+/** 画布上可框选的实体类别。 */
 export type Twin2dPickKind = Extract<
   Twin2dEntityKind,
   'nodes' | 'edges' | 'marks'
 >
 
-/** 样式那一条轴上的两类。 */
+/** 样式编辑聚焦的类别。 */
 export type Twin2dStyleKind = Extract<Twin2dEntityKind, 'styles' | 'edgeStyles'>
 
-/**
- * 画布上选中的一批同类实体。
- * ⚠ `ids` 恒非空：一批选空了就是「没有选中」，那一档用 null 表达。
- */
+/** 画布上选中的同类实体集合。 */
 export interface Twin2dPick {
   kind: Twin2dPickKind
   ids: readonly string[]
 }
 
-/** 正在编辑哪个样式；与画布选中并行，互不清空。 */
+/** 当前聚焦编辑的样式标识信息。 */
 export interface Twin2dStyleFocus {
   kind: Twin2dStyleKind
   id: string
 }
 
+/** 2D 孪生编辑器选中状态控制器接口。 */
 export interface Twin2dEditorSelection {
-  /** 画布上选中的那一批；null = 一个都没选。 */
+  /** 当前画布选中的实体批次，未选中时为 null。 */
   pick: ComputedRef<Twin2dPick | null>
-  /** 正在编辑的样式；null = 样式面板落到空态。 */
+  /** 当前编辑聚焦的样式，未聚焦时为 null。 */
   styleFocus: ComputedRef<Twin2dStyleFocus | null>
-  /**
-   * 右栏该画哪一段：没选中时落到画布那一段。
-   * ⚠ 多选时取**最后**选中的那个——用户最后点的那一下才是他要看的东西。
-   */
+  /** 当前检查器应展示的目标对象。 */
   inspect: ComputedRef<Twin2dSelection>
-  /** 这一类当前选中的 id；轴上停着别的类时为空表。 */
+  /**
+   * 获取指定类别当前选中的标识列表。
+   * @param kind 目标实体类别
+   */
   idsOf: (kind: Twin2dPickKind) => readonly string[]
+  /**
+   * 判断指定实体是否处于选中状态。
+   * @param kind 实体类别
+   * @param id 实体标识
+   */
   isPicked: (kind: Twin2dPickKind, id: string) => boolean
-  /** 单选：整条轴换成这一个。 */
+  /**
+   * 单选指定实体。
+   * @param kind 实体类别
+   * @param id 实体标识
+   */
   select: (kind: Twin2dPickKind, id: string) => void
   /**
-   * 框选落定：`additive` 为真且同类时并集，否则整批顶替。
-   * @param kind 这一批的类别
-   * @param ids 命中的 id
-   * @param additive 加选（框选时按住 Shift / ⌘）
+   * 批量选中实体，支持同类加选或替换。
+   * @param kind 实体类别
+   * @param ids 命中的标识列表
+   * @param additive 是否加选
    */
   selectMany: (
     kind: Twin2dPickKind,
     ids: readonly string[],
     additive: boolean,
   ) => void
-  /** ⌘/Ctrl 点击：同类就切换这一个的去留，异类整条轴换过去。 */
+  /**
+   * 切换指定实体的选中状态。
+   * @param kind 实体类别
+   * @param id 实体标识
+   */
   toggle: (kind: Twin2dPickKind, id: string) => void
-  /** 点空白：清掉画布那一条，样式那一条不动。 */
+  /** 清空画布实体选中状态。 */
   clear: () => void
+  /**
+   * 聚焦编辑指定样式。
+   * @param kind 样式类别
+   * @param id 样式标识
+   */
   focusStyle: (kind: Twin2dStyleKind, id: string) => void
+  /** 清空当前样式编辑聚焦。 */
   clearStyleFocus: () => void
   /**
-   * 实体被删之后摘掉悬空的 id，两条轴一起扫。
-   * ⚠ 不摘的表现是右栏画着一个已经不存在的东西，改哪一项都写不回去且不报错。
-   * @param exists 这个 id 还在不在
+   * 清理已不存在的悬空选中与聚焦标识。
+   * @param exists 判断实体是否仍存在的函数
    */
   prune: (exists: (kind: Twin2dEntityKind, id: string) => boolean) => void
 }
 
-/** 轴上停着别的类时交出去的空表；不每次现造，免得下游的 computed 白重算。 */
-const NO_IDS: readonly string[] = Object.freeze([])
+const NO_IDS: readonly string[] = Object.freeze([]) // 类别不匹配时复用的空标识列表
 
-/** 两条轴的可变状态。 */
+/** 两条选中轴的响应式状态容器。 */
 interface SelectionState {
   pick: ShallowRef<Twin2dPick | null>
   focus: ShallowRef<Twin2dStyleFocus | null>
 }
 
 /**
- * 写画布那一条轴；空表一律归成 null。
- * @param state 两条轴
- * @param kind 类别
- * @param ids 这一批 id
+ * 更新画布实体选中状态。
+ * @param state 选中状态容器
+ * @param kind 实体类别
+ * @param ids 选中标识列表
  */
 function setPick(
   state: SelectionState,
@@ -104,9 +108,9 @@ function setPick(
 }
 
 /**
- * 这一类当前选中的 id。
- * @param state 两条轴
- * @param kind 类别
+ * 获取指定类别当前选中的标识列表。
+ * @param state 选中状态容器
+ * @param kind 实体类别
  */
 function pickedIds(
   state: SelectionState,
@@ -117,10 +121,10 @@ function pickedIds(
 }
 
 /**
- * ⌘/Ctrl 点击一个实体。
- * @param state 两条轴
- * @param kind 类别
- * @param id 被点的 id
+ * 切换指定实体的选中状态。
+ * @param state 选中状态容器
+ * @param kind 实体类别
+ * @param id 实体标识
  */
 function togglePick(
   state: SelectionState,
@@ -138,11 +142,11 @@ function togglePick(
 }
 
 /**
- * 框选落定。
- * @param state 两条轴
- * @param kind 这一批的类别
- * @param ids 命中的 id
- * @param additive 加选
+ * 合并或替换批量选中结果。
+ * @param state 选中状态容器
+ * @param kind 实体类别
+ * @param ids 命中的标识列表
+ * @param additive 是否加选
  */
 function mergePick(
   state: SelectionState,
@@ -160,9 +164,9 @@ function mergePick(
 }
 
 /**
- * 两条轴一起摘掉悬空的 id。
- * @param state 两条轴
- * @param exists 这个 id 还在不在
+ * 移除两条选中轴中已不存在的悬空标识。
+ * @param state 选中状态容器
+ * @param exists 判断实体是否仍存在的函数
  */
 function prunePick(
   state: SelectionState,
@@ -171,7 +175,6 @@ function prunePick(
   const current = state.pick.value
   if (current !== null) {
     const kept = current.ids.filter((id) => exists(current.kind, id))
-    // 一个都没摘就不换引用：配置每改一笔都会走到这里，换了右栏整片跟着白重算
     if (kept.length !== current.ids.length) setPick(state, current.kind, kept)
   }
   const style = state.focus.value
@@ -179,8 +182,8 @@ function prunePick(
 }
 
 /**
- * 右栏该画哪一段。
- * @param pick 画布那一条轴
+ * 根据画布选中结果推导检查器展示目标。
+ * @param pick 当前画布选中批次
  */
 function inspectOf(pick: Twin2dPick | null): Twin2dSelection {
   const last = pick?.ids.at(-1)
@@ -188,7 +191,7 @@ function inspectOf(pick: Twin2dPick | null): Twin2dSelection {
   return { kind: pick.kind, id: last }
 }
 
-/** 造一份选中态。 */
+/** 创建编辑器选中状态控制器实例。 */
 export function createTwin2dSelection(): Twin2dEditorSelection {
   const state: SelectionState = {
     pick: shallowRef<Twin2dPick | null>(null),

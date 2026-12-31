@@ -1,7 +1,4 @@
-"""绑定面：id 稳定、一个槽只绑一次、来源与点位写错一律指到字段。
-
-⚠ 绑定 id 是实时推送的关联键，任何一次更新都不许换它。
-"""
+"""验证大屏绑定接口的标识稳定性、槽位唯一性与来源点位校验契约。"""
 
 import uuid
 from typing import Any
@@ -29,8 +26,8 @@ from integration.dashboard_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
-KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"
-OTHER_KEY = f"{SEEDED_SOURCE_ID}:inlet_temp"
+KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"  # 已存在的测试点位键
+OTHER_KEY = f"{SEEDED_SOURCE_ID}:inlet_temp"  # 另一已存在的测试点位键
 
 
 async def make_twin_node(client: httpx.AsyncClient) -> str:
@@ -61,6 +58,7 @@ async def bind(
 async def test_a_realtime_binding_on_a_known_point_is_created(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证为已存在点位创建实时绑定返回 201。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -78,6 +76,7 @@ async def test_a_realtime_binding_on_a_known_point_is_created(
 async def test_a_binding_on_a_point_nobody_collects_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证绑定不存在的点位返回 400 并定位字段错误。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -95,6 +94,7 @@ async def test_a_binding_on_a_point_nobody_collects_is_refused(
 async def test_the_point_error_carries_the_source_domain_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证绑定未知点位时返回对应领域错误码。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -111,6 +111,7 @@ async def test_the_point_error_carries_the_source_domain_code(
 async def test_a_misspelled_source_kind_never_reaches_the_table(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证无效的绑定来源类型被拒绝并返回 400。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -123,6 +124,7 @@ async def test_a_misspelled_source_kind_never_reaches_the_table(
 async def test_a_slot_the_module_never_declared_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证绑定模块未声明的槽位返回字段错误。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -135,6 +137,7 @@ async def test_a_slot_the_module_never_declared_is_refused(
 async def test_binding_one_slot_twice_conflicts(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同一节点同一槽位重复绑定返回 409 冲突。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     body = {
         "field_key": "anchorValues[0].value",
@@ -150,9 +153,7 @@ async def test_binding_one_slot_twice_conflicts(
 async def test_a_twin_slot_may_bind_one_entity_without_the_ones_before_it(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 孪生的数组槽行钉在实体上：第 i 行喂文档序第 i 个实体。场上几十个锚点
-    # 只给其中一个接点位是常态配法，套「索引连续且从 0 起」会让它存不下去，
-    # 而错误文案说的是索引不连续，与用户做的事完全对不上号
+    """验证孪生数组槽位允许跳过前置索引直接绑定。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -169,6 +170,7 @@ async def test_a_twin_slot_may_bind_one_entity_without_the_ones_before_it(
 async def test_a_contiguous_array_run_is_accepted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证连续索引的数组槽位绑定被正常接收。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     first = await bind(
         app_client,
@@ -197,6 +199,7 @@ async def test_a_contiguous_array_run_is_accepted(
 async def test_an_update_keeps_the_binding_id(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新绑定目标后保持绑定标识不变。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     created = await bind(
         app_client,
@@ -218,7 +221,7 @@ async def test_an_update_keeps_the_binding_id(
 async def test_a_null_source_kind_is_refused_as_a_null(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 不在入参层拦，它会走到来源校验，报一句「绑定来源未注册：None」
+    """验证将绑定来源类型置空时返回空值参数错误。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     created = await bind(
         app_client,
@@ -241,6 +244,7 @@ async def test_a_null_source_kind_is_refused_as_a_null(
 async def test_an_update_onto_a_point_nobody_collects_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新绑定到不存在的点位时返回字段错误。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     created = await bind(
         app_client,
@@ -261,6 +265,7 @@ async def test_an_update_onto_a_point_nobody_collects_is_refused(
 async def test_the_binding_listing_is_ordered_by_slot(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证节点绑定列表按槽位键顺序返回。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     await bind(
         app_client,
@@ -288,6 +293,7 @@ async def test_the_binding_listing_is_ordered_by_slot(
 async def test_a_deleted_binding_is_gone(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除绑定后无法再从列表中查到。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     created = await bind(
         app_client,
@@ -309,6 +315,7 @@ async def test_a_deleted_binding_is_gone(
 async def test_a_missing_binding_answers_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新不存在的绑定返回 404。Args: app_client。"""
     response = await app_client.patch(
         f"{BINDINGS_URL}/{uuid.uuid4()}", json={"node_key": KNOWN_KEY}
     )
@@ -319,6 +326,7 @@ async def test_a_missing_binding_answers_not_found(
 async def test_bindings_under_a_missing_node_answer_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证在不存在的节点下创建绑定返回 404。Args: app_client。"""
     response = await bind(
         app_client,
         str(uuid.uuid4()),
@@ -334,6 +342,7 @@ async def test_bindings_under_a_missing_node_answer_not_found(
 async def test_changing_a_module_type_reports_the_slots_it_orphans(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证切换节点模块类型时拒绝并报告失配槽位。Args: app_client。"""
     project_id = await make_project(app_client)
     dashboard = await make_dashboard(app_client, project_id=project_id)
     node = await make_node(
@@ -362,6 +371,7 @@ async def test_changing_a_module_type_reports_the_slots_it_orphans(
 async def test_a_derived_binding_needs_a_registered_operator(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证派生绑定拒绝未注册的计算运算符。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     response = await bind(
         app_client,
@@ -378,6 +388,7 @@ async def test_a_derived_binding_needs_a_registered_operator(
 async def test_the_same_idempotency_key_creates_one_binding(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证相同幂等键重复创建绑定只生成一条记录。Args: app_client。"""
     node_id = await make_twin_node(app_client)
     body = {
         "field_key": "anchorValues[0].value",
@@ -397,6 +408,7 @@ async def test_the_same_idempotency_key_creates_one_binding(
 async def test_adding_a_binding_advances_the_dashboard_version(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新增绑定会推进所属大屏的版本号。Args: app_client。"""
     project_id = await make_project(app_client)
     dashboard = await make_dashboard(app_client, project_id=project_id)
     node = await make_node(

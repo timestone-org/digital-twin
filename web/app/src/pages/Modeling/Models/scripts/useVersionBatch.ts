@@ -1,4 +1,4 @@
-/** @fileoverview 当前页模型版本的批量下线与引用保护删除。 */
+/** @fileoverview 当前页模型版本的批量下线与删除。 */
 import type { ModelingVersionSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
@@ -6,8 +6,16 @@ import { computed } from 'vue'
 import * as modeling from '@/api/modeling'
 import { deleteModelingVersion } from '@/api/modelingWorkflow'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 
+/**
+ * 管理当前页模型版本的批量下线与删除操作。
+ * @param rows 当前页模型版本列表获取函数
+ * @param scope 当前选择作用域标识函数
+ * @param onDone 批量操作完成后的回调
+ * @param isDisabled 判断批量操作是否禁用的函数
+ */
 export function useVersionBatch(
   rows: () => readonly ModelingVersionSummary[],
   scope: () => string,
@@ -32,17 +40,15 @@ export function useVersionBatch(
         }
       : undefined,
   )
+  /** 批量删除已选中的模型版本。 */
   async function remove(): Promise<void> {
     if (!allowed.value || isDisabled()) return
-    const report = await batch.run({
-      label: '批量删除模型',
-      message:
-        '永久删除选中的模型版本，原训练记录保留。正在部署、绑定公式或用于切换历史的版本由服务端拒绝删除，每项结果分别保留。',
-      danger: true,
-      action: (row) => deleteModelingVersion(row.id),
-    })
+    const report = await batch.run(
+      batchDeletion('version', deleteModelingVersion),
+    )
     if (report !== null) await onDone()
   }
+  /** 批量下线已选中的模型版本。 */
   async function retire(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run({

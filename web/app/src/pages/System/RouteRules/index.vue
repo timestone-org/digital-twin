@@ -1,24 +1,17 @@
 <script setup lang="ts">
-/**
- * @fileoverview 路由规则（闸 1）的管理面。改动即改变全系统鉴权矩阵。
- *
- * ⚠ 列表按**判定顺序**排（priority 降 → 模式长度降），因为「首条命中即终局」：
- * 命中但权限不足不会继续找更宽松的规则，所以顺序本身就是语义。
- * 因此这张表**一列都不可排序**——按别的列排会让人对着一份看不出判定结果的表
- * 做决定。⚠ 卡片视图按宽度铺成多列，位置本身表达不了判定序，
- * 该语义**全靠每张卡上的 `#n`**（`orderOf` 算的全局序，不是页内下标）。
- */
+/** @fileoverview 路由规则管理页面，支持规则筛选、查看、匹配测试与增删改启停操作。 */
 import { computed, onMounted, ref } from 'vue'
-import type { DtDataColumn, RouteRule } from '@dt/contracts'
+import type { DtDataColumn, DtSelectOption, RouteRule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
+  DtButton,
   DtDataView,
   DtIcon,
   DtInput,
   DtNotice,
+  DtSelect,
   useConfirm,
   useToast,
-  DtIconButton,
 } from '@dt/ui'
 
 import * as admin from '@/api/admin'
@@ -36,6 +29,7 @@ import RuleMatcher from './components/RuleMatcher.vue'
 import RulePattern from './components/RulePattern.vue'
 import RuleRowActions from './components/RuleRowActions.vue'
 
+// 表格与卡片视图列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'priority', label: '优先级', width: '5rem' },
   { key: 'method', label: '方法', width: '6rem', card: 'meta' },
@@ -51,88 +45,210 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// HTTP 方法筛选选项
+const METHOD_OPTIONS: readonly DtSelectOption[] = [
+  { value: '', label: '全部方法' },
+  { value: 'GET', label: 'GET' },
+  { value: 'POST', label: 'POST' },
+  { value: 'PUT', label: 'PUT' },
+  { value: 'PATCH', label: 'PATCH' },
+  { value: 'DELETE', label: 'DELETE' },
+  { value: '*', label: '* (全部)' },
+]
+
+// 启停状态筛选选项
+const STATUS_OPTIONS: readonly DtSelectOption[] = [
+  { value: 'all', label: '全部状态' },
+  { value: 'enabled', label: '已启用' },
+  { value: 'disabled', label: '已停用' },
+]
+
+// 规则来源筛选选项
+const ORIGIN_OPTIONS: readonly DtSelectOption[] = [
+  { value: 'all', label: '全部来源' },
+  { value: 'builtin', label: '内置规则' },
+  { value: 'custom', label: '自定义规则' },
+]
+
 const toast = useToast()
 const confirm = useConfirm()
 
 const keyword = ref('')
+const methodFilter = ref('')
+const statusFilter = ref<'all' | 'enabled' | 'disabled'>('all')
+const originFilter = ref<'all' | 'builtin' | 'custom'>('all')
 
-// ⚠ 搜不到与「一条规则都没有」是两回事：后者要引导去建，前者只该让人改词
-const emptyState = computed(() =>
-  listEmptyState({
-    isFiltered: keyword.value.trim() !== '',
-    subject: '规则',
-    keyword: keyword.value,
-    blank: {
-      title: '还没有路由规则',
-      hint: '规则决定边缘按什么顺序判定一条请求该不该放行。',
-    },
-  }),
+const hasPageFilters = computed(
+  () => methodFilter.value !== '' || originFilter.value !== 'all',
 )
+const hasAnyFilter = computed(
+  () =>
+    keyword.value.trim() !== '' ||
+    statusFilter.value !== 'all' ||
+    hasPageFilters.value,
+)
+
 const view = useViewMode('system-route-rules')
 
 const list = useAsyncList<RouteRule>((query) =>
-  admin.listRouteRules({ q: keyword.value || undefined, ...query }),
+  admin.listRouteRules({
+    q: keyword.value || undefined,
+    is_enabled:
+      statusFilter.value === 'all'
+        ? undefined
+        : statusFilter.value === 'enabled',
+    ...query,
+  }),
 )
+
+const emptyState = computed(() => {
+  if (
+    hasPageFilters.value &&
+    list.items.value.length > 0 &&
+    list.total.value > list.items.value.length
+  ) {
+    return {
+      title: '当前页无匹配规则',
+      hint: '方法与来源筛选仅作用于当前页，可翻页查看或调整筛选条件。',
+    }
+  }
+  return listEmptyState({
+    isFiltered: hasAnyFilter.value,
+    subject: '规则',
+    keyword: keyword.value,
+    blank: {
+      title: '暂无路由规则',
+      hint: '路由规则用于确定网关检查请求权限的顺序和条件。',
+    },
+  })
+})
+
+const filteredItems = computed(() => {
+  if (!hasPageFilters.value) return list.items.value
+  return list.items.value.filter((rule) => {
+    if (methodFilter.value !== '' && rule.http_method !== methodFilter.value) {
+      return false
+    }
+    if (originFilter.value === 'builtin' && !rule.is_builtin) return false
+    if (originFilter.value === 'custom' && rule.is_builtin) return false
+    return true
+  })
+})
+
+/**
+ * 设置启停状态筛选条件并刷新列表。
+ * @param value 目标状态筛选值
+ */
+function setStatusFilter(value: string): void {
+  if (value !== 'all' && value !== 'enabled' && value !== 'disabled') return
+  statusFilter.value = value
+  void list.reloadFromFirstPage()
+}
+
+/**
+ * 设置规则来源筛选条件。
+ * @param value 目标来源筛选值
+ */
+function setOriginFilter(value: string): void {
+  if (value !== 'all' && value !== 'builtin' && value !== 'custom') return
+  originFilter.value = value
+}
+
+/** 清空全部筛选条件并按需重新加载列表。 */
+function resetFilters(): void {
+  const shouldReload =
+    keyword.value.trim() !== '' || statusFilter.value !== 'all'
+  keyword.value = ''
+  methodFilter.value = ''
+  statusFilter.value = 'all'
+  originFilter.value = 'all'
+  if (shouldReload) void list.reloadFromFirstPage()
+}
 
 const editing = ref<RouteRule | null>(null)
 const formOpen = ref(false)
+const mutating = ref(false)
 
+/** 打开新增路由规则弹窗。 */
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
 }
 
+/**
+ * 打开编辑指定路由规则的弹窗。
+ * @param rule 待编辑的路由规则
+ */
 function openEdit(rule: RouteRule): void {
   editing.value = rule
   formOpen.value = true
 }
 
+/**
+ * 显示操作成功提示并刷新规则列表。
+ * @param message 成功提示文案
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await list.reload()
 }
 
+/**
+ * 经用户确认后删除指定路由规则。
+ * @param rule 待删除的路由规则
+ */
 async function removeRule(rule: RouteRule): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: '删除路由规则',
-    message: `删除「${rule.http_method} ${rule.path_pattern}」后，该路径会落到更宽的规则上，没有更宽的则直接被拒。这会立即改变全系统的鉴权结果。`,
+    message: `删除「${rule.http_method} ${rule.path_pattern}」后，将改用下一条匹配的启用规则。若无规则匹配，请求将被拒绝。此更改会影响相关路径的访问权限。`,
     confirmText: '删除',
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.deleteRouteRule(rule.id)
     await afterWrite('规则已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
 /**
- * 判定序 = 页偏移 + 页内下标。这是「第几个被检查」，不是「第几条生效规则」。
- * @param index 卡片在当前页里的下标
+ * 计算当前页指定规则在全局列表中的顺序号。
+ * @param index 当前页内的规则下标
  */
 function orderOf(index: number): number {
   const pager = list.pager.value
   return (pager.page - 1) * pager.size + index + 1
 }
 
+/**
+ * 经用户确认后切换指定路由规则的启用状态。
+ * @param rule 待切换状态的路由规则
+ */
 async function toggleEnabled(rule: RouteRule): Promise<void> {
-  // 启停一条规则就是改全系统的鉴权矩阵：两个方向都先问
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: rule.is_enabled ? '停用规则' : '启用规则',
     message: `${rule.http_method} ${rule.path_pattern} 将${
       rule.is_enabled ? '不再参与' : '重新参与'
-    }闸 1 判定，立即对所有请求生效。`,
+    }网关权限判定。更改将影响所有匹配该路径和方法的请求。`,
     confirmText: rule.is_enabled ? '停用' : '启用',
     danger: rule.is_enabled,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.updateRouteRule(rule.id, { is_enabled: !rule.is_enabled })
     await afterWrite(rule.is_enabled ? '规则已停用' : '规则已启用')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
@@ -142,33 +258,27 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="路由规则" subtitle="闸 1 的鉴权矩阵 · 按判定顺序排列">
+  <AppShell title="路由规则" subtitle="网关访问控制规则 · 按匹配顺序排列">
     <template #actions>
-      <!-- 自成一组：顶栏的 gap 是给「操作区 ↔ 时钟」的，直接铺进去两颗钮会松得
-           看不出它们是一组 -->
       <div class="flex items-center gap-2">
-        <!-- 试算不改数据，故不套 PermGuard：能看这张表的人就该能试 -->
         <RuleMatcher />
         <PermGuard :codes="[PERMISSION_CODES.routeRuleManage]" explain>
-          <DtIconButton
+          <DtButton
             size="sm"
             variant="solid"
             intent="primary"
             icon="plus"
-            label="新增规则"
             @click="openCreate"
-          />
+          >
+            新增规则
+          </DtButton>
         </PermGuard>
       </div>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <!-- 两种视图下都在：它说的是数据语义，不是卡片装饰 -->
-      <!-- ⚠ 措辞对两种视图都得成立：表格是自上而下，卡片按宽度铺成多列，
-           所以只说「按列表顺序」，具体第几个由卡上的 #n 讲 -->
       <DtNotice intent="info" icon="alert-circle">
-        按列表顺序依次判定，首条命中即终局——命中但权限不足不会再往下找更宽的规则；停用的规则整条跳过。
+        网关按列表顺序匹配已启用的规则。首条匹配规则决定访问权限，即使权限不足，也不会继续匹配后续规则。
       </DtNotice>
 
       <DtDataView
@@ -176,11 +286,16 @@ onMounted(() => {
         :empty="emptyState"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
-        :rows="list.items.value"
+        :rows="filteredItems"
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '60rem', cardColumns: 3, cardMinWidth: '22rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '60rem',
+          cardColumns: 3,
+          cardMinWidth: '22rem',
+        }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
         @retry="list.reload()"
@@ -188,24 +303,66 @@ onMounted(() => {
         <template #toolbar>
           <DtInput
             v-model="keyword"
-            class="w-72"
+            class="w-64"
             size="sm"
-            placeholder="搜索路径模式"
+            aria-label="搜索路径模式"
+            placeholder="搜索路径模式或权限码"
+            data-test="route-rules-search"
             @enter="list.reloadFromFirstPage()"
           >
             <template #leading><DtIcon name="search" :size="14" /></template>
           </DtInput>
-          <DtIconButton
+          <DtButton
             variant="outline"
             size="sm"
             intent="neutral"
             icon="search"
-            label="查询"
             @click="list.reloadFromFirstPage()"
+          >
+            查询
+          </DtButton>
+          <DtSelect
+            :model-value="statusFilter"
+            size="sm"
+            aria-label="按启停状态筛选"
+            :options="STATUS_OPTIONS"
+            data-test="route-rules-status"
+            @update:model-value="setStatusFilter"
           />
+          <DtSelect
+            v-model="methodFilter"
+            size="sm"
+            aria-label="按 HTTP 方法筛选"
+            :options="METHOD_OPTIONS"
+            data-test="route-rules-method"
+          />
+          <DtSelect
+            :model-value="originFilter"
+            size="sm"
+            aria-label="按规则来源筛选"
+            :options="ORIGIN_OPTIONS"
+            data-test="route-rules-origin"
+            @update:model-value="setOriginFilter"
+          />
+          <DtButton
+            v-if="hasAnyFilter"
+            variant="ghost"
+            size="sm"
+            intent="neutral"
+            data-test="route-rules-reset"
+            @click="resetFilters"
+          >
+            重置筛选
+          </DtButton>
         </template>
 
-        <template #summary>共 {{ list.total.value }} 条</template>
+        <template #summary>
+          <template v-if="hasPageFilters">
+            本页匹配 {{ filteredItems.length }} /
+            {{ list.items.value.length }} 条 · 共 {{ list.total.value }} 条
+          </template>
+          <template v-else>共 {{ list.total.value }} 条</template>
+        </template>
 
         <template #cell-priority="{ row }">
           <span class="font-mono text-accent-secondary">{{
@@ -218,11 +375,11 @@ onMounted(() => {
         </template>
 
         <template #cell-pattern="{ row }">
-          <RulePattern :rule="row" />
-          <!-- 表格行的次要行可以消失；卡片那边补 `—` 是为了每张卡等高 -->
+          <RulePattern class="block" :rule="row" />
           <p
             v-if="row.description"
-            class="m-0 mt-1 text-2xs text-text-disabled"
+            class="m-0 mt-1 line-clamp-2 text-2xs text-text-disabled"
+            :title="row.description"
           >
             {{ row.description }}
           </p>

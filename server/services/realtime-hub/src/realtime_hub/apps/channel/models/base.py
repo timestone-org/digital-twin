@@ -1,4 +1,4 @@
-"""本模块全部表的声明基类，绑定 `realtime` schema（ADR-0003 写独占）。"""
+"""通道域 ORM 声明基类定义。"""
 
 from lib.db import make_declarative_base
 from realtime_hub.settings import DB_SCHEMA

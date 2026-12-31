@@ -1,8 +1,4 @@
-"""滞后与滚动统计，以及它们让整条流水线不可服务这件事。
-
-⚠ 「不可服务」那条分支在这两个算子出现之前**没有任何算子能触发它**——判定写了、
-原因文案写了，却从没跑过。这一组把它跑起来（docs/MODELING_DESIGN.md §7.6）。
-"""
+"""验证滞后与滚动特征算子行为及其导致流水线不可服务的判定。"""
 
 from typing import Any
 
@@ -29,10 +25,11 @@ from unit.modeling_fakes import (
     node,
 )
 
-KEY = "读数"
+KEY = "读数"  # 测试用读数列名
 
 
 def _frame(values: list[float | None]) -> Frame:
+    """构造单列读数数据帧。Args: values。"""
     return Frame(
         columns=(FrameColumn(key=KEY, name=KEY, dtype="number"),),
         rows=tuple((value,) for value in values),
@@ -40,6 +37,7 @@ def _frame(values: list[float | None]) -> Frame:
 
 
 def _made(code: str, frame: Frame, **config: Any) -> Frame:
+    """执行指定窗口算子并返回输出帧。Args: code, frame, config。"""
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     produced = operator.run({"frame": frame})["frame"]
@@ -54,10 +52,7 @@ def test_a_lag_moves_earlier_rows_forward() -> None:
 
 
 def test_the_rows_without_enough_history_are_blank_not_zero() -> None:
-    """头几行没有那么多历史，那几格是空值。
-
-    ⚠ 填 0 会把「还没有历史」说成「历史上是 0」，而模型学到的是后者。
-    """
+    """验证历史不足的滞后结果为空值而非零。"""
     got = _made("lag_feature", _frame([1.0, 2.0]), columns=[KEY], lags=[2])
     assert got.values_of(f"{KEY}@lag2") == [None, None]
 
@@ -127,11 +122,7 @@ def test_the_declaration_matches_what_lagging_really_makes() -> None:
 
 
 async def test_a_pipeline_with_a_window_feature_cannot_be_published() -> None:
-    """带窗口特征的流水线训得出来，但发布时明说上不了线。
-
-    ⚠ 推理时只有一行，拿它算「上一行的值」算出来的是空——每一列看着都正常，
-    而预测值与训练时完全不是一回事。
-    """
+    """验证包含窗口特征的流水线在发布检查时被判为不可服务。"""
     graph = linear_graph()
     graph.nodes.insert(1, node("w", "lag_feature", columns=["温度"], lags=[1]))
     graph.edges = [item for item in graph.edges if item.id != "e1"]

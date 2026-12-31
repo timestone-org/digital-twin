@@ -1,8 +1,4 @@
-/**
- * @fileoverview 图元树的归一化：四种图元的公共十六项、四个子类各自的字段、深度上限
- * 截断，以及变体与节点级覆盖用的浅补丁。叶子结构在 normalizePieces / normalizePaint /
- * normalizeShape 三处。口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.2、§9.2。
- */
+/** @fileoverview 2D 孪生图图元树及其浅覆盖补丁的归一化处理。 */
 import { TWIN_2D_MAX_PRIM_DEPTH } from './constants'
 import {
   TWIN_2D_CURSORS,
@@ -94,10 +90,9 @@ export {
 } from './normalizePieces'
 export { normalizeShape } from './normalizeShape'
 
-/** 变换基点缺省 */
-const CENTER_ORIGIN = '50% 50%'
+const CENTER_ORIGIN = '50% 50%' // 默认变换中心点
 
-/** 几何取不出来时 vec 落回的整格矩形。 */
+// 矢量几何无效时的默认单位矩形
 const UNIT_RECT: Twin2dShape = Object.freeze({
   kind: 'rect',
   x: 0,
@@ -107,13 +102,20 @@ const UNIT_RECT: Twin2dShape = Object.freeze({
   rx: 0,
 })
 
-/** 变换基点：空串会让浏览器按 `50% 50%` 走，写死它省得两处口径不一致。 */
+/**
+ * 归一化变换中心点，空值时回落到中心位置。
+ * @param value 原始变换中心点
+ */
 function originOr(value: unknown): string {
   const text = trimmedString(value)
   return text === '' ? CENTER_ORIGIN : text
 }
 
-/** 四种图元共有的十六项。 */
+/**
+ * 归一化所有图元类型共有的基础字段。
+ * @param raw 原始图元记录
+ * @param id 已解析的图元标识
+ */
 function normalizeBase(
   raw: Record<string, unknown>,
   id: string,
@@ -138,7 +140,12 @@ function normalizeBase(
   }
 }
 
-/** 盒：布局、多层填充、边框、圆角、阴影、裁剪与子树。 */
+/**
+ * 归一化盒图元的专属属性及子图元列表。
+ * @param base 公共基础属性
+ * @param raw 原始图元记录
+ * @param depth 当前层深度
+ */
 function boxPrim(
   base: Twin2dPrimBase,
   raw: Record<string, unknown>,
@@ -160,9 +167,9 @@ function boxPrim(
 }
 
 /**
- * 矢量：一段几何、一个填充、多遍描边与局部渐变。
- * ⚠ 几何画不出来时落回整格矩形而不是丢掉整个图元：图元一丢，按它的 id 寻址的
- * 节点级覆盖与变体补丁就全部指向空处，而那三处都零报错。
+ * 归一化矢量图元的专属属性。
+ * @param base 公共基础属性
+ * @param raw 原始图元记录
  */
 function vecPrim(
   base: Twin2dPrimBase,
@@ -180,7 +187,11 @@ function vecPrim(
   }
 }
 
-/** 图标：四来源加一个空档，外加一个只对单色 symbol 生效的颜色。 */
+/**
+ * 归一化图标图元的专属属性。
+ * @param base 公共基础属性
+ * @param raw 原始图元记录
+ */
 function icoPrim(
   base: Twin2dPrimBase,
   raw: Record<string, unknown>,
@@ -193,7 +204,11 @@ function icoPrim(
   }
 }
 
-/** 文本：五来源、字体、行高、对齐、省略与描边字。 */
+/**
+ * 归一化文本图元的专属属性。
+ * @param base 公共基础属性
+ * @param raw 原始图元记录
+ */
 function txtPrim(
   base: Twin2dPrimBase,
   raw: Record<string, unknown>,
@@ -215,13 +230,9 @@ function txtPrim(
 }
 
 /**
- * 一个图元。
- * ⚠ `kind` 认不出一律丢弃，不许静默降级成 `box`：降级出来的空盒会占住布局位置，
- * 而配置面上看它就是「配好了的那一件」。
- * ⚠ 缺 id 也丢弃：补一个 id 会让节点级覆盖补丁与变体补丁全都寻址不到它，
- * 表现是「补丁配了没反应」，三处都零报错。
- * @param raw 原始图元
- * @param depth 本图元所在的层深，根层是 0
+ * 归一化单个图元配置，缺少标识或类型无效时返回 null。
+ * @param raw 原始图元配置
+ * @param depth 当前层深度
  */
 export function normalizePrim(raw: unknown, depth: number): Twin2dPrim | null {
   if (!isRecord(raw)) return null
@@ -243,11 +254,9 @@ export function normalizePrim(raw: unknown, depth: number): Twin2dPrim | null {
 }
 
 /**
- * 一层图元；同层内重复的 id 只留第一条。
- * ⚠ 到了深度上限一律归空数组而不是抛错：一棵一千层的树只会把浏览器摁死，
- * 归一化不是校验器，截断的那一刀由诊断面的 `prim-too-deep` 按**原始**下标报出来（§4.2）。
+ * 归一化单层图元数组，超过深度上限时截断并按同层标识去重。
  * @param raw 原始图元数组
- * @param depth 这一层的层深，根层是 0
+ * @param depth 当前层深度
  */
 export function normalizePrims(raw: unknown, depth: number): Twin2dPrim[] {
   if (depth >= TWIN_2D_MAX_PRIM_DEPTH) return []
@@ -259,7 +268,11 @@ export function normalizePrims(raw: unknown, depth: number): Twin2dPrim[] {
   return uniqueBy(prims, (prim) => prim.id)
 }
 
-/** 位姿与可见性那一组补丁键。 */
+/**
+ * 将位姿与可见性相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyGeometryPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -271,12 +284,15 @@ function applyGeometryPatch(
   if ('z' in raw) patch.z = finiteOr(raw['z'], 0)
   if ('opacity' in raw) patch.opacity = unitOr(raw['opacity'], 1)
   if ('rotate' in raw) patch.rotate = finiteOr(raw['rotate'], 0)
-  // ⚠ 等比缩放走 posDim：0 会让整枝塌成一个点且一处都不报错，负数则连带镜像
   if ('scale' in raw) patch.scale = posDim(raw['scale'], 1)
   if ('hidden' in raw) patch.hidden = boolOr(raw['hidden'], false)
 }
 
-/** 条件、动效与指针那一组补丁键。 */
+/**
+ * 将条件、动效与交互相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyBehaviorPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -301,7 +317,11 @@ function applyBehaviorPatch(
   }
 }
 
-/** 盒外观那一组补丁键。 */
+/**
+ * 将盒图元外观相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyBoxPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -320,7 +340,11 @@ function applyBoxPatch(
   }
 }
 
-/** 矢量那一组补丁键；几何画不出来就当这一键没给过。 */
+/**
+ * 将矢量图元相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyVecPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -339,9 +363,8 @@ function applyVecPatch(
 }
 
 /**
- * 来源补丁：`ico` 与 `txt` 的 `src` 共用一个键。
- * ⚠ 补丁按图元 id 寻址，类型面上分不出补的是哪一种图元，只能按 `kind` 落在
- * 哪一张名单里判；两张名单没有重名的档，认不出就当这一键没给过。
+ * 归一化图元补丁中的图标或文本来源字段。
+ * @param raw 原始来源配置
  */
 function patchSrc(raw: unknown): Twin2dIcoSrc | Twin2dTxtSrc | null {
   if (!isRecord(raw)) return null
@@ -355,7 +378,11 @@ function patchSrc(raw: unknown): Twin2dIcoSrc | Twin2dTxtSrc | null {
   return null
 }
 
-/** 来源、颜色与字体那一组补丁键。 */
+/**
+ * 将来源、颜色与字体相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyTextPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -377,7 +404,11 @@ function applyTextPatch(
   }
 }
 
-/** 文本排版开关那一组补丁键。 */
+/**
+ * 将文本排版开关相关的补丁字段写入目标补丁对象。
+ * @param raw 原始补丁记录
+ * @param patch 目标补丁对象
+ */
 function applyTextFlagsPatch(
   raw: Record<string, unknown>,
   patch: Twin2dPrimPatch,
@@ -389,12 +420,8 @@ function applyTextFlagsPatch(
 }
 
 /**
- * 图元的浅覆盖补丁：只收显式给出的键，缺席的键在合并时沿用原值。
- * ⚠ 缺席与「显式给了个空」是两回事，所以判的是键在不在，不是值合不合法；
- * 把缺席补成缺省值等于让每一条变体都把整份外观重写一遍（§9.2）。
- * ⚠ `id` / `kind` / `children` 刻意不可补丁：换 kind 会把渲染分支整条换掉，
- * 换 children 等于重建整棵子树，而变体产出补丁的全部理由就是不重建。
- * @param raw 原始补丁
+ * 归一化图元浅覆盖补丁，仅保留显式提供的合法字段。
+ * @param raw 原始补丁配置
  */
 export function normalizePrimPatch(raw: unknown): Twin2dPrimPatch {
   const patch: Twin2dPrimPatch = {}

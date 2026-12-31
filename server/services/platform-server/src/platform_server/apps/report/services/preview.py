@@ -1,11 +1,16 @@
-"""试算编排：冻结数据取值、指标求值与正文节点折算。"""
+"""提供报告模板的试算编排与正文节点求值能力。"""
 
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import AppError
 from platform_server.apps.dataset.services import report_formula
+from platform_server.apps.report.schemas.api_source import ReportApiSource
+from platform_server.apps.report.schemas.collect_source import (
+    ReportCollectSource,
+)
 from platform_server.apps.report.schemas.document import DocumentNode, MetricDef
 from platform_server.apps.report.schemas.nodes import DataNodeSpec
 from platform_server.apps.report.schemas.preview import (
@@ -13,12 +18,14 @@ from platform_server.apps.report.schemas.preview import (
     NodeValue,
     PreviewOut,
     ReportApiResult,
+    ValidationOut,
 )
 from platform_server.apps.report.services.aggregation import (
     decimal_value,
     format_value,
     formula_values,
     value_kind,
+    wire_value,
 )
 from platform_server.apps.report.services.chart_data import chart_node
 from platform_server.apps.report.services.document import (
@@ -35,26 +42,42 @@ from platform_server.apps.report.services.metrics import (
     metric_window,
     resolve_metrics,
 )
+from platform_server.apps.report.services.source import SourceData
 from platform_server.apps.report.services.table import build_table
 
-# 取数失败的节点占位；出稿前凭它拒绝整份报告
-UNAVAILABLE_TEXT = "[数据不可用]"
-# 尚未填表达式的节点占位，与 Word 成品里缺值节点同一句
-UNCONFIGURED_TEXT = "[数据未配置]"
+UNAVAILABLE_TEXT = "[数据不可用]"  # 取数失败占位文本
+UNCONFIGURED_TEXT = "[数据未配置]"  # 未配置表达式占位文本
 
 
-async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
-    """试算一份模板，所有降级显式返回。Args: session, context。"""
-    checked = validate_template(context.template)
-    if not checked.is_valid:
-        return PreviewOut(
-            is_valid=False,
-            period=context.period,
-            timezone=context.timezone,
-            metrics=[],
-            nodes={},
-            warnings=[issue.message for issue in checked.issues],
-        )
+def invalid_preview(
+    context: PreviewContext, checked: ValidationOut
+) -> PreviewOut:
+    """构造模板校验未通过时的试算输出。Args: context, checked。"""
+    return PreviewOut(
+        is_valid=False,
+        period=context.period,
+        timezone=context.timezone,
+        metrics=[],
+        nodes={},
+        warnings=[issue.message for issue in checked.issues],
+    )
+
+
+async def preview(
+    session: AsyncSession,
+    context: PreviewContext,
+    *,
+    checked: ValidationOut | None = None,
+) -> PreviewOut:
+    """试算报告模板并返回指标、节点值与提示信息。
+
+    Args: session, context, checked。
+    """
+    validation = (
+        validate_template(context.template) if checked is None else checked
+    )
+    if not validation.is_valid:
+        return invalid_preview(context, validation)
     metrics = await resolve_metrics(session, context)
     warnings = _metric_warnings(context, metrics)
     nodes: dict[str, NodeValue] = {}
@@ -79,9 +102,19 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
         timezone=context.timezone,
         metrics=metrics,
         nodes=nodes,
-        # ⚠ 去重：同一段里两处一样的节点报同一句，而前端按原文做列表键
         warnings=list(dict.fromkeys(warnings)),
-        api_results=_api_results(context),
+        api_results=_source_results(
+            context.template.api_sources,
+            "api",
+            context.api_errors,
+            context.api_data,
+        ),
+        collect_results=_source_results(
+            context.template.collect_sources,
+            "collect",
+            context.collect_errors,
+            context.collect_data,
+        ),
         checked_at=datetime.now(UTC),
     )
 
@@ -89,12 +122,9 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
 def _metric_warnings(
     context: PreviewContext, metrics: list[MetricValue]
 ) -> list[str]:
-    """来源与指标两层的提示。
-
-    ⚠ 没被任何指标引用的来源取数失败也要算进去：出稿那一路会因为它整份失败。
-    Args: context, metrics。
-    """
+    """汇总数据来源与指标层面的异常及降级提示。Args: context, metrics。"""
     warnings = list(dict.fromkeys(context.api_errors.values()))
+    warnings.extend(dict.fromkeys(context.collect_errors.values()))
     warnings.extend(
         f"{item.name}：{item.error}" for item in metrics if item.error
     )
@@ -109,11 +139,20 @@ def _metric_warnings(
     return warnings
 
 
-def _api_results(context: PreviewContext) -> list[ReportApiResult]:
+def _source_results(
+    sources: Sequence[ReportApiSource | ReportCollectSource],
+    prefix: str,
+    errors: Mapping[str, str],
+    data: Mapping[str, SourceData],
+) -> list[ReportApiResult]:
+    """汇总各外部数据来源的试算结果与样例行。
+
+    Args: sources, prefix, errors, data。
+    """
     results: list[ReportApiResult] = []
-    for source in context.template.api_sources:
-        key = f"api:{source.code}"
-        if key in context.api_errors:
+    for source in sources:
+        key = f"{prefix}:{source.code}"
+        if key in errors:
             results.append(
                 ReportApiResult(
                     source_code=source.code,
@@ -121,11 +160,11 @@ def _api_results(context: PreviewContext) -> list[ReportApiResult]:
                     row_count=0,
                     columns=[],
                     rows=[],
-                    error=context.api_errors[key],
+                    error=errors[key],
                 )
             )
             continue
-        found = context.api_data.get(key)
+        found = data.get(key)
         if found is None:
             continue
         results.append(
@@ -156,8 +195,11 @@ async def _node_value(
     node: DocumentNode,
     metrics: list[MetricValue],
 ) -> NodeValue:
+    """计算单个业务正文节点的试算取值。
+
+    Args: session, context, node, metrics。
+    """
     if node.type in ("metricRef", "condText"):
-        # ⚠ 空表达式在校验里只是提示；交给公式引擎会抛错并让每次出稿失败
         if not text_attr(node, "expr"):
             return NodeValue(kind=node.type, text=UNCONFIGURED_TEXT)
         return _text_node(node, metrics, context.template.metrics)
@@ -175,8 +217,8 @@ async def _node_value(
     found = await context.read(
         session, await metric_window(session, context, metric)
     )
-    width = len(spec.keys) + 1
-    remaining = (MAX_OUTPUT_VALUES - context.output_values) // width - 1
+    width = len(spec.keys) + (1 if spec.is_time_shown else 0)
+    remaining = (MAX_OUTPUT_VALUES - context.output_values) // max(1, width) - 1
     if remaining < 1:
         raise ValueError("报告展示数据总量达到上限")
     bounded = spec.model_copy(update={"limit": min(spec.limit, remaining)})
@@ -186,7 +228,7 @@ async def _node_value(
 
 
 def _precision(node: DocumentNode) -> int | None:
-    """正文数字的小数位；显式 null 表示按原值输出。Args: node。"""
+    """解析正文数字节点的小数位配置。Args: node。"""
     if node.type != "metricRef":
         return None
     if "precision" in node.attrs and node.attrs["precision"] is None:
@@ -199,12 +241,15 @@ def _text_node(
     metrics: list[MetricValue],
     definitions: list[MetricDef],
 ) -> NodeValue:
+    """计算文本类表达式节点的展示结果。Args: node, metrics, definitions。"""
     expression = text_attr(node, "expr")
     references = report_formula.metric_references(expression)
     by_name = {metric.name: metric for metric in metrics}
     if any(by_name[name].error for name in references):
         raise ValueError("节点引用的指标不可用")
     value = _expression_value(expression, metrics)
+    if value is None or wire_value(value) is None:
+        raise ValueError("表达式计算失败或结果无效")
     text = format_value(
         value,
         value_kind(value),
@@ -217,10 +262,7 @@ def _text_node(
 def _unit(
     node: DocumentNode, expression: str, definitions: list[MetricDef]
 ) -> str:
-    """正文数字的单位：节点自己的优先，没填时回落到直接引用的那个指标。
-
-    Args: node, expression, definitions。
-    """
+    """解析正文数字节点的显示单位。Args: node, expression, definitions。"""
     if node.type != "metricRef":
         return ""
     own = text_attr(node, "unit")
@@ -237,6 +279,7 @@ def _unit(
 
 
 def _expression_value(expression: str, metrics: list[MetricValue]) -> object:
+    """计算表达式在当前指标集合下的结果值。Args: expression, metrics。"""
     direct = next(
         (
             metric

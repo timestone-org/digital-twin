@@ -1,8 +1,4 @@
-"""同一张大屏的写操作在真实双事务里串行：后到者看见先到者提交的结果。
-
-⚠ 等第二个事务真的排到第一个后面才提交：不等的话它可能在提交之后才开读，修复前
-后都绿，用例就白写了。
-"""
+"""验证并发写入同一大屏时的串行化、冲突返回与等待超时契约。"""
 
 import asyncio
 import uuid
@@ -46,21 +42,21 @@ from platform_server.apps.dashboard.services.validation import (
 
 pytestmark = pytest.mark.requires_postgres
 
-# ⚠ 手工建库，CI 放宽语句超时的环境变量管不到；互斥用例不判耗时，放宽预算
-WAIT_BUDGET_S = 30
-WAIT_PROFILE = PoolProfile(
+WAIT_BUDGET_S = 30  # 并发用例等待预算（秒）
+WAIT_PROFILE = PoolProfile(  # 并发用例专用超时配置
     statement_timeout_ms=WAIT_BUDGET_S * 1000,
     lock_timeout_ms=WAIT_BUDGET_S * 1000,
 )
-CONTEXT = ValidationContext(
+CONTEXT = ValidationContext(  # 大屏节点与布局校验上下文
     catalog=load_module_catalog(), points=StaticPointCatalog()
 )
+# 默认测试节点载荷
 NODE = {"module_type": "header", "x": 0, "y": 0, "w": 10, "h": 10}
 
 
 @dataclass(frozen=True)
 class Screen:
-    """提交到独立事务、供并发写的一张空大屏。"""
+    """供并发写入测试使用的独立大屏资源描述。"""
 
     database: Database
     dsn: str
@@ -70,6 +66,10 @@ class Screen:
 
 @pytest.fixture
 async def screen(db_session: AsyncSession) -> AsyncIterator[Screen]:
+    """创建并在用例结束后清理供并发测试使用的空大屏。
+
+    Args: db_session。
+    """
     dsn = db_session.get_bind().engine.url.render_as_string(hide_password=False)
     database = Database(
         dsn=dsn,
@@ -100,7 +100,7 @@ async def screen(db_session: AsyncSession) -> AsyncIterator[Screen]:
 
 
 def layout(version: int, node_id: uuid.UUID) -> ReplaceLayoutIn:
-    """只有一个节点的替换。
+    """构造仅含单个节点的整树替换载荷。
 
     Args: version, node_id。
     """
@@ -113,7 +113,7 @@ def layout(version: int, node_id: uuid.UUID) -> ReplaceLayoutIn:
 
 
 async def save(case: Screen, payload: ReplaceLayoutIn) -> None:
-    """在独立事务里发一次整树替换。
+    """在独立会话中执行一次整树替换。
 
     Args: case, payload。
     """
@@ -127,7 +127,7 @@ async def save(case: Screen, payload: ReplaceLayoutIn) -> None:
 
 
 async def add_node(case: Screen) -> NodeOut:
-    """在独立事务里加一个节点。Args: case。"""
+    """在独立会话中新增一个节点。Args: case。"""
     async with case.database.session() as session:
         return await node_service.create_node(
             session,
@@ -138,7 +138,7 @@ async def add_node(case: Screen) -> NodeOut:
 
 
 async def stored(case: Screen) -> tuple[int, list[uuid.UUID]]:
-    """库里现在的版本号与节点 id。Args: case。"""
+    """读取大屏当前版本号与节点标识列表。Args: case。"""
     async with case.database.session() as session:
         version = await session.execute(
             select(Dashboard.row_version).where(
@@ -154,7 +154,7 @@ async def stored(case: Screen) -> tuple[int, list[uuid.UUID]]:
 
 
 async def queued_behind(case: Screen, holder: AsyncSession) -> None:
-    """等到有别的连接被 `holder` 的事务挡住。
+    """等待直至出现被当前持有会话阻塞的并发请求。
 
     Args: case, holder。
     """
@@ -176,6 +176,10 @@ async def queued_behind(case: Screen, holder: AsyncSession) -> None:
 async def test_the_later_of_two_saves_on_one_version_gets_a_conflict(
     screen: Screen,
 ) -> None:
+    """验证基于同一版本的两次并发保存中后到者收到冲突。
+
+    Args: screen。
+    """
     winner = uuid.uuid4()
     async with screen.database.session() as session:
         await replace_layout(
@@ -195,6 +199,10 @@ async def test_the_later_of_two_saves_on_one_version_gets_a_conflict(
 async def test_two_single_writes_both_advance_the_version(
     screen: Screen,
 ) -> None:
+    """验证两次并发新增节点均成功并各自推进版本号。
+
+    Args: screen。
+    """
     async with screen.database.session() as session:
         await node_service.create_node(
             session,
@@ -213,6 +221,10 @@ async def test_two_single_writes_both_advance_the_version(
 async def test_a_node_write_queued_behind_a_delete_answers_404(
     screen: Screen,
 ) -> None:
+    """验证节点被并发移除后排队更新该节点返回未找到异常。
+
+    Args: screen。
+    """
     created = await add_node(screen)
     async with screen.database.session() as session:
         await replace_layout(
@@ -236,7 +248,10 @@ async def test_a_node_write_queued_behind_a_delete_answers_404(
 async def test_a_write_that_runs_out_of_wait_budget_gets_a_conflict(
     screen: Screen, statement_ms: int, lock_ms: int
 ) -> None:
-    # ⚠ 默认预算是前一档：排队的 FOR UPDATE 先撞语句超时，不是撞锁超时
+    """验证并发写等待超时时统一抛出版本冲突异常。
+
+    Args: screen, statement_ms, lock_ms。
+    """
     tight = Database(
         dsn=screen.dsn,
         profile=PoolProfile(
@@ -259,6 +274,10 @@ async def test_a_write_that_runs_out_of_wait_budget_gets_a_conflict(
 
 
 async def _touch(case: Screen, node_id: uuid.UUID) -> None:
+    """在独立会话中更新指定节点的层级属性。
+
+    Args: case, node_id。
+    """
     async with case.database.session() as session:
         await node_service.update_node(
             session,

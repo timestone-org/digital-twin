@@ -1,10 +1,11 @@
-"""台账管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供数据台账的查询、创建、更新、删除与引用校验服务。"""
 
 import uuid
 from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import after_commit
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.web import Page, PageParams
@@ -14,10 +15,9 @@ from platform_server.apps.dataset.crud import (
     record_crud,
     table_crud,
 )
-from platform_server.apps.dataset.crud.table import (
-    DEFAULT_ORDER,
-    SORTABLE,
-)
+from platform_server.apps.dataset.crud.session_route import record_store_of
+from platform_server.apps.dataset.crud.store import DatasetRecordStore
+from platform_server.apps.dataset.crud.table import DEFAULT_ORDER
 from platform_server.apps.dataset.errors import (
     DatasetTableCodeTaken,
     DatasetTableInUse,
@@ -32,7 +32,14 @@ from platform_server.apps.dataset.schemas import (
     TableUpdateIn,
 )
 from platform_server.apps.dataset.services.changes import given_changes
+from platform_server.apps.dataset.services.dirty import (
+    DatasetDirtyLog,
+    mark_dirty,
+)
 from platform_server.apps.dataset.services.integrity import flush_unique
+from platform_server.apps.dataset.services.latest_cache import (
+    DatasetLatestCache,
+)
 from platform_server.apps.dataset.services.presenters import (
     to_table_out,
     to_table_summary_out,
@@ -40,8 +47,7 @@ from platform_server.apps.dataset.services.presenters import (
 
 _logger = get_logger("platform.dataset.table")
 
-# 台账编码的唯一约束名，命名规约生成
-TABLE_CODE_CONSTRAINT = "uq_dataset_tables_code"
+TABLE_CODE_CONSTRAINT = "uq_dataset_tables_code"  # 台账编码唯一约束名
 
 
 async def list_tables(
@@ -49,18 +55,12 @@ async def list_tables(
     *,
     keyword: str | None,
     page: PageParams,
-    sort: str | None,
 ) -> Page[TableSummaryOut]:
-    """台账列表。列数批量查，不逐行发查询。
+    """分页查询数据台账列表及各表列数。
 
-    Args: session, keyword, page, sort。
+    Args: session, keyword, page。
     """
-    statement = table_crud.order_by_whitelist(
-        table_crud.build_query(keyword=keyword),
-        sort=sort,
-        allowed=dict(SORTABLE),
-        default=DEFAULT_ORDER,
-    )
+    statement = table_crud.build_query(keyword=keyword).order_by(*DEFAULT_ORDER)
     rows, total = await table_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
     )
@@ -79,7 +79,7 @@ async def list_tables(
 
 
 async def get_table(session: AsyncSession, table_id: uuid.UUID) -> TableOut:
-    """台账详情，连列定义一起给。
+    """查询单个数据台账详情及其列定义。
 
     Args: session, table_id。
     """
@@ -90,14 +90,15 @@ async def get_table(session: AsyncSession, table_id: uuid.UUID) -> TableOut:
 
 
 async def create_table(
-    session: AsyncSession, *, payload: TableCreateIn
+    session: AsyncSession,
+    *,
+    payload: TableCreateIn,
+    latest_cache: DatasetLatestCache | None = None,
 ) -> TableOut:
-    """建台账。编码撞了就 409，不静默改名。
+    """创建新的数据台账并校验编码唯一性。
 
-    Args: session, payload。
+    Args: session, payload, latest_cache。
     """
-    if await table_crud.get_by_code(session, payload.code) is not None:
-        raise DatasetTableCodeTaken(f"台账编码已被占用：{payload.code}")
     table = DatasetTable(
         code=payload.code,
         name=payload.name,
@@ -113,60 +114,115 @@ async def create_table(
         constraint=TABLE_CODE_CONSTRAINT,
         taken=DatasetTableCodeTaken(f"台账编码已被占用：{payload.code}"),
     )
+    if latest_cache is not None:
+        after_commit(session, lambda: latest_cache.invalidate(table.code))
     _logger.info("dataset_table_created", "台账已创建", table_id=str(table.id))
     return to_table_out(table, columns=[])
 
 
 async def update_table(
-    session: AsyncSession, *, table_id: uuid.UUID, payload: TableUpdateIn
+    session: AsyncSession,
+    *,
+    table_id: uuid.UUID,
+    payload: TableUpdateIn,
+    dirty: DatasetDirtyLog | None = None,
 ) -> TableOut:
-    """改台账。缺省的字段不动。
+    """更新指定数据台账的传入字段。
 
-    Args: session, table_id, payload。
+    Args: session, table_id, payload, dirty。
     """
     table = await require_table(session, table_id)
     table_crud.apply_changes(table, given_changes(payload))
     await session.flush()
+    if dirty is not None:
+        mark_dirty(session, dirty, table.code)
     _logger.info("dataset_table_updated", "台账已更新", table_id=str(table.id))
     return to_table_out(
         table, columns=await column_crud.list_by_table(session, table.id)
     )
 
 
+async def _cleanup_record_store(
+    store: DatasetRecordStore, table_id: uuid.UUID
+) -> None:
+    """在台账关系记录删除提交后清理外部时序子表，失败仅记录告警。
+
+    Args: store, table_id。
+    """
+    try:
+        deleted_rows = await store.delete_by_table(table_id)
+    except Exception as error:
+        _logger.warning(
+            "dataset_table_record_store_cleanup_failed",
+            "台账删除后清理外部时序子表失败",
+            table_id=str(table_id),
+            error=error,
+        )
+        return
+    _logger.info(
+        "dataset_table_record_store_cleaned",
+        "台账外部时序子表已清理",
+        table_id=str(table_id),
+        record_count=deleted_rows,
+    )
+
+
 async def delete_table(
-    session: AsyncSession, *, table_id: uuid.UUID, is_forced: bool = False
+    session: AsyncSession,
+    *,
+    table_id: uuid.UUID,
+    is_forced: bool = False,
+    dirty: DatasetDirtyLog | None = None,
 ) -> None:
     """删除台账及其历史行，默认检查其他表的公式引用。
 
-    Args: session, table_id, is_forced。
+    Args: session, table_id, is_forced, dirty。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="delete")
-    record_count = await record_crud.count_by_table(session, table.id)
     if not is_forced:
-        await _check_deletion(session, table, record_count)
+        has_records = await record_crud.has_rows(session, table.id)
+        await _check_deletion(session, table, has_records=has_records)
+    record_store = record_store_of(session)
+    deleted_rows: int | None = None
+    if record_store is None:
+        deleted_rows = (
+            await record_crud.delete_by_table(session, table.id)
+            if is_forced
+            else 0
+        )
+    target_id = table.id
+    code = table.code
+    await table_crud.delete(session, table)
+    if record_store is not None:
+        after_commit(
+            session, lambda: _cleanup_record_store(record_store, target_id)
+        )
     _logger.info(
         "dataset_table_deleted",
         "台账已删除",
-        table_id=str(table.id),
-        record_count=record_count,
+        table_id=str(target_id),
+        record_count=deleted_rows,
         is_forced=is_forced,
     )
-    await record_crud.delete_by_table(session, table.id)
-    await table_crud.delete(session, table)
+    if dirty is not None:
+        mark_dirty(session, dirty, code)
 
 
 async def _check_deletion(
-    session: AsyncSession, table: DatasetTable, record_count: int
+    session: AsyncSession, table: DatasetTable, *, has_records: bool
 ) -> None:
-    """汇总历史与依赖影响，供第二次确认。Args: session, table, record_count。"""
+    """汇总待删台账的历史数据与外部公式引用影响。
+
+    Args: session, table, has_records。
+    """
     details: list[FieldError] = []
-    if record_count:
+    if has_records:
         details.append(
             FieldError(
                 field="records",
                 code="table_not_empty",
-                message=f"共 {record_count} 行历史数据会被一并删除",
+                message="历史数据会被一并删除",
             )
         )
     dependents = await column_crud.external_dependents_of(session, table=table)
@@ -185,14 +241,13 @@ async def _check_deletion(
         )
     if details:
         raise DatasetTableNotEmpty(
-            f"这张台账下还有 {record_count} 行数据", details=tuple(details)
+            "这张台账下还有历史数据", details=tuple(details)
         )
 
 
 async def resolve_table_code(session: AsyncSession, code: str) -> uuid.UUID:
-    """按编码取台账 id；取不到即 404。
+    """按台账编码解析台账标识，不存在时抛出未找到错误。
 
-    ⚠ 只回 id 不回整行：这是给台账之外的模块用的入口，ORM 实例不出本模块。
     Args: session, code。
     """
     table = await table_crud.get_by_code(session, code)
@@ -207,7 +262,7 @@ async def require_table(
     *,
     lock: Literal["reference", "delete"] | None = None,
 ) -> DatasetTable:
-    """取台账，按操作锁住定义至事务结束。
+    """按标识获取数据台账并按操作类型施加并发保护。
 
     Args: session, table_id, lock。
     """

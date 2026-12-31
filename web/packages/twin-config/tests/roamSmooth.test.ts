@@ -1,4 +1,4 @@
-/** @fileoverview 漫游经过视点和循环接缝时的速度连续性。 */
+/** @fileoverview 漫游曲线经过视点与循环接缝时的速度连续性及边界测试。 */
 import { describe, expect, it } from 'vitest'
 
 import { normalizeTwinConfig } from '../src/normalize'
@@ -6,6 +6,13 @@ import { buildRoamSegments, RoamTimeline } from '../src/roamTimeline'
 import type { TwinPose } from '../src/roamPose'
 import type { Vec3 } from '../src/types'
 
+/**
+ * 构造四视点环形测试漫游时间线。
+ *
+ * @param loop 是否循环漫游。
+ * @param pauseMs 每站停留毫秒数。
+ * @param settings 额外的漫游配置覆盖项。
+ */
 function timeline(
   loop = false,
   pauseMs = 0,
@@ -37,6 +44,12 @@ function timeline(
   )
 }
 
+/**
+ * 将时间线推进至指定时刻并返回当前位姿。
+ *
+ * @param player 漫游时间线实例。
+ * @param elapsedMs 目标累计播放毫秒数。
+ */
 function poseAt(player: RoamTimeline, elapsedMs: number): TwinPose {
   player.play()
   for (let left = elapsedMs; left > 0; left -= 100) {
@@ -47,15 +60,29 @@ function poseAt(player: RoamTimeline, elapsedMs: number): TwinPose {
   return pose
 }
 
+/**
+ * 获取时间线推进至指定时刻的相机坐标。
+ *
+ * @param player 漫游时间线实例。
+ * @param elapsedMs 目标累计播放毫秒数。
+ */
 function positionAt(player: RoamTimeline, elapsedMs: number): Vec3 {
   return poseAt(player, elapsedMs).position
 }
 
+/**
+ * 计算两个三维坐标的向量差。
+ *
+ * @param left 被减向量。
+ * @param right 减向量。
+ */
 function difference(left: Vec3, right: Vec3): Vec3 {
   return [left[0] - right[0], left[1] - right[1], left[2] - right[2]]
 }
 
+/** 连续曲线漫游速度连续性测试。 */
 describe('连续曲线漫游', () => {
+  /** 验证无停留中间视点处速度保持非零。 */
   it('无停留的中间视点保持非零速度', () => {
     const before = positionAt(timeline(), 999)
     const at = positionAt(timeline(), 1000)
@@ -65,7 +92,9 @@ describe('连续曲线漫游', () => {
   })
 })
 
+/** 曲线接缝与停留平滑性测试。 */
 describe('曲线接缝与停留', () => {
+  /** 验证循环轨迹各接缝处速度与方向连续。 */
   it.each([1000, 2000, 4000])('循环轨迹 %i ms 处的速度和方向连续', (time) => {
     const before = positionAt(timeline(true), time - 1)
     const at = positionAt(timeline(true), time)
@@ -76,7 +105,9 @@ describe('曲线接缝与停留', () => {
     expect(Math.hypot(...difference(incoming, outgoing))).toBeLessThan(0.0001)
   })
 
+  /** 验证变时长相邻段间速度保持连续。 */
   it('逐段时长不同仍按实际时间保持速度连续', () => {
+    /** 构造首段覆盖时长的测试时间线。 */
     const create = () =>
       timeline(false, 0, {
         segmentSettings: { c1: { segmentMs: 3000, pauseMs: 0 } },
@@ -90,6 +121,7 @@ describe('曲线接缝与停留', () => {
     ).toBeLessThan(0.0001)
   })
 
+  /** 验证停留阶段前后平滑起停。 */
   it('停留处平滑停车，停留结束后平滑起步', () => {
     const before = positionAt(timeline(false, 500), 999)
     const at = positionAt(timeline(false, 500), 1000)
@@ -100,6 +132,7 @@ describe('曲线接缝与停留', () => {
     expect(Math.hypot(...difference(after, at))).toBeLessThan(0.0001)
   })
 
+  /** 验证非循环轨迹首尾平滑且维持环绕半径。 */
   it('非循环首尾平滑起停，环绕距离不切入球体', () => {
     const start = positionAt(timeline(), 0)
     const end = positionAt(timeline(), 3000)
@@ -115,6 +148,11 @@ describe('曲线接缝与停留', () => {
   })
 })
 
+/**
+ * 根据指定视点位置序列构造非循环漫游时间线。
+ *
+ * @param positions 依次经过的相机位置数组。
+ */
 function customTimeline(positions: Vec3[]): RoamTimeline {
   const config = normalizeTwinConfig({
     cameras: positions.map((position, index) => ({
@@ -137,7 +175,9 @@ function customTimeline(positions: Vec3[]): RoamTimeline {
   )
 }
 
+/** 曲线退化边界稳定性测试。 */
 describe('曲线退化边界', () => {
+  /** 验证退化视点组合全程数值有限并准确到站。 */
   it.each<{ name: string; positions: Vec3[] }>([
     {
       name: '重复视点',
@@ -171,8 +211,13 @@ describe('曲线退化边界', () => {
     expect(player.pose()?.position).toEqual(positions[positions.length - 1])
   })
 
-  // ⚠ 配置里这种视点在摊轨迹时已被滤掉；这里直接喂段，守的是插值本身不出 NaN
+  /** 验证机位与注视点重合时插值稳定并准确到站。 */
   it('重合的机位和注视点 全程有限且准确到站', () => {
+    /**
+     * 构造注视点位于原点的位姿对象。
+     *
+     * @param position 相机位置坐标。
+     */
     const pose = (position: Vec3) => ({
       position,
       target: [0, 0, 0] as Vec3,
@@ -198,6 +243,7 @@ describe('曲线退化边界', () => {
     expect(player.pose()?.position).toEqual([0, 0, 10])
   })
 
+  /** 验证反向机位中途半径保持恒定。 */
   it('正对面机位的中途半径保持不变', () => {
     const middle = positionAt(
       customTimeline([
@@ -211,7 +257,9 @@ describe('曲线退化边界', () => {
   })
 })
 
+/** 注视点与视野连续变化测试。 */
 describe('注视点与视野曲线', () => {
+  /** 验证中间视点处注视点、距离与视野连续且不越界。 */
   it('注视点、距离和视野在中间站连续变化且不越界', () => {
     const config = normalizeTwinConfig({
       cameras: [0, 1, 2].map((index) => ({
@@ -228,6 +276,7 @@ describe('注视点与视野曲线', () => {
         loop: false,
       },
     })
+    /** 构造用于验证注视点与视野曲线的时间线。 */
     const create = () =>
       new RoamTimeline(
         buildRoamSegments(config.cameras, config.roamTour),
@@ -263,7 +312,9 @@ describe('注视点与视野曲线', () => {
   })
 })
 
+/** 移动注视点转弯连续性测试。 */
 describe('移动注视点的转弯', () => {
+  /** 验证直角转弯中间视点保持连续非零切线。 */
   it('直角路径经过中间视点时保持连续的非零切线', () => {
     const config = normalizeTwinConfig({
       cameras: [
@@ -284,6 +335,7 @@ describe('移动注视点的转弯', () => {
         loop: false,
       },
     })
+    /** 构造直角转弯路径时间线。 */
     const create = () =>
       new RoamTimeline(
         buildRoamSegments(config.cameras, config.roamTour),

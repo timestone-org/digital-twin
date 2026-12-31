@@ -1,10 +1,11 @@
-/** @fileoverview 地址空间展开行的扁平索引与虚拟窗口。 */
+/** @fileoverview 地址空间展开行的扁平索引与虚拟滚动视口计算。 */
 import type { TreeNode } from './browseTree'
 
-export const BROWSE_ROW_HEIGHT = 32
-export const BROWSE_OVERSCAN = 6
-export const BROWSE_INITIAL_HEIGHT = 480
+export const BROWSE_ROW_HEIGHT = 32 // 单行固定高度（像素）
+export const BROWSE_OVERSCAN = 6 // 视口上下额外缓冲行数
+export const BROWSE_INITIAL_HEIGHT = 480 // 初始视口高度（像素）
 
+/** 浏览树虚拟列表的可渲染行。 */
 export type BrowseRow =
   | {
       kind: 'node'
@@ -23,7 +24,12 @@ export type BrowseRow =
       depth: number
     }
 
-/** 只索引展开着的节点，避免递归组件为整棵子树创建 DOM。 */
+/**
+ * 构建当前展开状态下的可见行扁平列表。
+ * @param roots 根节点列表
+ * @param nextToken 根级续页令牌
+ * @param isLoadingMore 根级是否正在加载更多
+ */
 export function visibleBrowseRows(
   roots: readonly TreeNode[],
   nextToken: string | null,
@@ -59,6 +65,12 @@ export function visibleBrowseRows(
   return rows
 }
 
+/**
+ * 追加指定节点的子节点以供后续展开。
+ * @param pending 待展开行列表
+ * @param nodes 同级节点列表
+ * @param parentPath 父节点路径
+ */
 function pushNodes(
   pending: BrowseRow[],
   nodes: readonly TreeNode[],
@@ -79,6 +91,13 @@ function pushNodes(
   }
 }
 
+/**
+ * 创建加载更多行项。
+ * @param address 父节点寻址串；根级为 null
+ * @param name 所属层级显示名称
+ * @param isLoading 是否正在加载
+ * @param path 祖先路径
+ */
 function moreRow(
   address: string | null,
   name: string,
@@ -95,12 +114,21 @@ function moreRow(
   }
 }
 
-// ⚠ OPC UA 多父引用共享寻址串，挂载身份必须包含祖先路径。
+/**
+ * 生成包含祖先路径的唯一行键以区分共享寻址串的节点。
+ * @param kind 行类型
+ * @param path 节点完整祖先路径
+ */
 function rowKey(kind: BrowseRow['kind'], path: readonly string[]): string {
   return `${kind}:${JSON.stringify(path)}`
 }
 
-/** 取当前视口及前后缓冲行；数据缩短时把窗口夹回有效范围。 */
+/**
+ * 计算当前滚动视口及缓冲区的可见行索引范围。
+ * @param total 总行数
+ * @param scrollTop 当前滚动偏移（像素）
+ * @param height 视口高度（像素）
+ */
 export function browseWindow(
   total: number,
   scrollTop: number,

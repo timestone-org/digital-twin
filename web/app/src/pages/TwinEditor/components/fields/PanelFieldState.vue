@@ -16,6 +16,7 @@ import { computed } from 'vue'
 const props = defineProps<{ field: TwinPanelField }>()
 const emit = defineEmits<{ update: [patch: Partial<TwinPanelField>] }>()
 
+// 状态语义颜色文案映射
 const TONE_LABELS: Readonly<Record<TwinPanelStateTone, string>> = {
   neutral: '中性灰',
   accent: '主题色',
@@ -32,6 +33,10 @@ const state = computed(() => props.field.state ?? DEFAULT_PANEL_STATE)
 const items = computed(() => panelStateItems(props.field.state))
 const hasConflict = computed(() => panelStateValuesConflict(state.value))
 
+/**
+ * 更新字段状态映射配置的局部属性。
+ * @param next 需要合并的状态配置字段
+ */
 function patch(next: Partial<TwinPanelState>): void {
   const states = next.states ?? items.value.map((item) => ({ ...item }))
   const on = states.find((item) => item.id === 'on')
@@ -51,6 +56,11 @@ function patch(next: Partial<TwinPanelState>): void {
   })
 }
 
+/**
+ * 更新指定状态项的局部属性。
+ * @param id 状态项标识
+ * @param next 需要合并的状态项字段
+ */
 function patchItem(id: string, next: Partial<TwinPanelStateItem>): void {
   patch({
     states: items.value.map((item) =>
@@ -59,11 +69,17 @@ function patchItem(id: string, next: Partial<TwinPanelStateItem>): void {
   })
 }
 
+/**
+ * 更新指定状态项的语义颜色。
+ * @param id 状态项标识
+ * @param next 选中的颜色语义标识
+ */
 function writeTone(id: string, next: string): void {
   const tone = TWIN_PANEL_STATE_TONES.find((item) => item === next)
   if (tone !== undefined) patchItem(id, { tone })
 }
 
+/** 生成当前配置内唯一的状态项标识。 */
 function freshStateId(): string {
   const taken = new Set(items.value.map((item) => item.id))
   let serial = items.value.length + 1
@@ -71,6 +87,7 @@ function freshStateId(): string {
   return `state-${serial}`
 }
 
+/** 追加一条默认状态映射项。 */
 function addItem(): void {
   patch({
     states: [
@@ -85,6 +102,10 @@ function addItem(): void {
   })
 }
 
+/**
+ * 删除指定标识的状态映射项。
+ * @param id 待删除的状态项标识
+ */
 function removeItem(id: string): void {
   patch({
     states: items.value

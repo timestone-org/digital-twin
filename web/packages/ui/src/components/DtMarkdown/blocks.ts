@@ -1,22 +1,8 @@
-/**
- * @fileoverview markdown 解析：把一段文字解成**块**的列表
- * （标题、段落、代码块、列表、引用、表格、分隔线），由组件渲染。
- *
- * ⚠ 为什么自己写而不是引一个库：这一层的输入是模型正文，而它随时可能夹带
- * 一段 HTML。市面上的渲染器都产出 HTML 字符串，接进 Vue 就得走 `v-html`——
- * 那是本仓明令拦住的一个 XSS 落点（eslint 的 `vue/no-v-html`）。产出结构、
- * 由模板渲染成文本节点，这条风险从根上就不存在。
- *
- * ⚠ **没闭合的代码围栏照样成块**。流式逐字出字时，「```json」后面那一段在
- * 收全之前一直是没闭合的——按「不成块」处理的话，用户会看着一段 JSON 先以
- * 纯文本刷出来、收尾时再整体跳成代码块。
- *
- * ⚠ 段落里的换行**留着**（由样式渲染成软换行）。吃掉的话，模型分行写的
- * 「第一步…第二步…」会挤成一整坨。
- */
+/** @fileoverview Markdown 块级解析器，将原文解析为标题、段落、代码块、列表、引用、表格与分隔线等块结构。 */
 import { parseInline, type MdSpan } from './inline'
+import { atSource } from './renderKeys'
 
-/** 一个块。 */
+/** Markdown 块结构联合类型。 */
 export type MdBlock =
   | { kind: 'heading'; level: number; spans: MdSpan[] }
   | { kind: 'paragraph'; spans: MdSpan[] }
@@ -26,30 +12,50 @@ export type MdBlock =
   | { kind: 'table'; head: MdSpan[][]; rows: MdSpan[][][] }
   | { kind: 'rule' }
 
+/** 单次块解析结果及下一行位置。 */
 interface Taken {
   block: MdBlock
   next: number
 }
 
-type Taker = (lines: readonly string[], at: number) => Taken | null
+/** 尝试从指定行解析单个块的函数签名。 */
+type Taker = (
+  lines: readonly string[],
+  at: number,
+  depth: number,
+) => Taken | null
 
-const FENCE = /^\s*(?:```|~~~)\s*(\S*)\s*$/
-const FENCE_END = /^\s*(?:```|~~~)\s*$/
-const HEADING = /^(#{1,6})\s+(.*)$/
-const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/
-const QUOTE = /^\s*>\s?(.*)$/
-const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
-const TABLE_RULE = /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/
+const FENCE = /^\s*(?:```|~~~)\s*(\S*)\s*$/ // 代码围栏起始行匹配规则
+const FENCE_END = /^\s*(?:```|~~~)\s*$/ // 代码围栏结束行匹配规则
+const HEADING = /^(#{1,6})\s+(.*)$/ // 标题行匹配规则
+const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/ // 分隔线匹配规则
+const QUOTE = /^\s*>\s?(.*)$/ // 引用行匹配规则
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/ // 列表项匹配规则
+const TABLE_RULE_CHARS = /^[\s:|-]+$/ // 表格分隔行允许的字符集合
+const MAX_BLOCK_DEPTH = 32 // 块级嵌套最大深度
 
 /**
- * 把一段 markdown 解成块。
- * @param source 原文
+ * 判断指定行是否为表格分隔行。
+ * @param line 待检查的文本行
  */
-export function parseMarkdown(source: string): MdBlock[] {
-  return parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'))
+function isTableRule(line: string): boolean {
+  return line.includes('-') && TABLE_RULE_CHARS.test(line)
 }
 
-function parseBlocks(lines: readonly string[]): MdBlock[] {
+/**
+ * 将 Markdown 原文解析为块列表。
+ * @param source 原文内容
+ */
+export function parseMarkdown(source: string): MdBlock[] {
+  return parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'), 0)
+}
+
+/**
+ * 解析文本行数组为块列表。
+ * @param lines 文本行数组
+ * @param depth 当前嵌套深度
+ */
+function parseBlocks(lines: readonly string[], depth: number): MdBlock[] {
   const blocks: MdBlock[] = []
   let cursor = 0
   while (cursor < lines.length) {
@@ -57,14 +63,14 @@ function parseBlocks(lines: readonly string[]): MdBlock[] {
       cursor += 1
       continue
     }
-    const taken = takeBlock(lines, cursor)
-    blocks.push(taken.block)
+    const taken = takeBlock(lines, cursor, depth)
+    blocks.push(atSource(taken.block, cursor))
     cursor = taken.next
   }
   return blocks
 }
 
-/** 按登记顺序问一遍，谁认领算谁的；都不认就是段落。 */
+// 按优先级依次尝试解析各类块结构
 const TAKERS: readonly Taker[] = [
   takeFence,
   takeHeading,
@@ -74,19 +80,46 @@ const TAKERS: readonly Taker[] = [
   takeList,
 ]
 
-function takeBlock(lines: readonly string[], at: number): Taken {
+/**
+ * 从指定位置解析单个块，未匹配专用块时按段落处理。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ * @param depth 当前嵌套深度
+ */
+function takeBlock(lines: readonly string[], at: number, depth: number): Taken {
   for (const take of TAKERS) {
-    const taken = take(lines, at)
+    const taken = take(lines, at, depth)
     if (taken !== null) return taken
   }
-  return takeParagraph(lines, at)
+  return takeParagraph(lines, at, depth)
 }
 
-/** 这一行是不是某个块的开头。段落靠它决定在哪停。 */
-function startsBlock(lines: readonly string[], at: number): boolean {
-  return TAKERS.some((take) => take(lines, at) !== null)
+/**
+ * 判断指定行是否开启一个新的块结构。
+ * @param lines 文本行数组
+ * @param at 行索引
+ * @param depth 当前嵌套深度
+ */
+function startsBlock(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): boolean {
+  const line = lines[at] ?? ''
+  if (FENCE.test(line) || HEADING.test(line) || RULE.test(line)) {
+    return true
+  }
+  if (depth < MAX_BLOCK_DEPTH && (QUOTE.test(line) || ITEM.test(line))) {
+    return true
+  }
+  return line.includes('|') && isTableRule(lines[at + 1] ?? '')
 }
 
+/**
+ * 尝试解析围栏代码块，未闭合时包含至文本末尾。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ */
 function takeFence(lines: readonly string[], at: number): Taken | null {
   const opened = FENCE.exec(lines[at] ?? '')
   if (opened === null) return null
@@ -97,13 +130,17 @@ function takeFence(lines: readonly string[], at: number): Taken | null {
     cursor += 1
   }
   const lang = opened[1] ?? ''
-  // 没闭合时 cursor 已到末尾，+1 越界也无妨——外层用 `<` 判
   return {
     block: { kind: 'code', lang, text: body.join('\n') },
     next: cursor + 1,
   }
 }
 
+/**
+ * 尝试解析标题块。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ */
 function takeHeading(lines: readonly string[], at: number): Taken | null {
   const matched = HEADING.exec(lines[at] ?? '')
   if (matched === null) return null
@@ -117,13 +154,28 @@ function takeHeading(lines: readonly string[], at: number): Taken | null {
   }
 }
 
+/**
+ * 尝试解析分隔线块。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ */
 function takeRule(lines: readonly string[], at: number): Taken | null {
   if (!RULE.test(lines[at] ?? '')) return null
   return { block: { kind: 'rule' }, next: at + 1 }
 }
 
-function takeQuote(lines: readonly string[], at: number): Taken | null {
-  if (!QUOTE.test(lines[at] ?? '')) return null
+/**
+ * 尝试解析引用块。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ * @param depth 当前嵌套深度
+ */
+function takeQuote(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken | null {
+  if (depth >= MAX_BLOCK_DEPTH || !QUOTE.test(lines[at] ?? '')) return null
   const body: string[] = []
   let cursor = at
   while (cursor < lines.length) {
@@ -132,30 +184,48 @@ function takeQuote(lines: readonly string[], at: number): Taken | null {
     body.push(matched[1] ?? '')
     cursor += 1
   }
-  return { block: { kind: 'quote', blocks: parseBlocks(body) }, next: cursor }
+  return {
+    block: { kind: 'quote', blocks: parseBlocks(body, depth + 1) },
+    next: cursor,
+  }
 }
 
+/**
+ * 尝试解析表格块。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ */
 function takeTable(lines: readonly string[], at: number): Taken | null {
   const head = lines[at] ?? ''
   if (!head.includes('|')) return null
-  if (!TABLE_RULE.test(lines[at + 1] ?? '')) return null
+  if (!isTableRule(lines[at + 1] ?? '')) return null
   const rows: MdSpan[][][] = []
   let cursor = at + 2
   while (cursor < lines.length && (lines[cursor] ?? '').includes('|')) {
-    rows.push(cellsOf(lines[cursor] ?? ''))
+    rows.push(atSource(cellsOf(lines[cursor] ?? ''), cursor))
     cursor += 1
   }
   return { block: { kind: 'table', head: cellsOf(head), rows }, next: cursor }
 }
 
+/**
+ * 将表格行拆分为已解析的行内单元格列表。
+ * @param line 表格行文本
+ */
 function cellsOf(line: string): MdSpan[][] {
+  let offset = 0
   return line
     .replace(/^\s*\|/, '')
     .replace(/\|\s*$/, '')
     .split('|')
-    .map((cell) => parseInline(cell.trim()))
+    .map((cell) => {
+      const spans = atSource(parseInline(cell.trim()), offset)
+      offset += cell.length + 1
+      return spans
+    })
 }
 
+/** 列表项首行的解析信息。 */
 interface ItemHead {
   indent: number
   ordered: boolean
@@ -163,6 +233,10 @@ interface ItemHead {
   text: string
 }
 
+/**
+ * 解析列表项首行的缩进、有序标记、起始序号与正文。
+ * @param line 文本行
+ */
 function matchItem(line: string): ItemHead | null {
   const matched = ITEM.exec(line)
   if (matched === null) return null
@@ -176,7 +250,18 @@ function matchItem(line: string): ItemHead | null {
   }
 }
 
-function takeList(lines: readonly string[], at: number): Taken | null {
+/**
+ * 尝试解析有序或无序列表块。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ * @param depth 当前嵌套深度
+ */
+function takeList(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken | null {
+  if (depth >= MAX_BLOCK_DEPTH) return null
   const first = matchItem(lines[at] ?? '')
   if (first === null) return null
   const items: MdBlock[][] = []
@@ -185,7 +270,9 @@ function takeList(lines: readonly string[], at: number): Taken | null {
     const head = matchItem(lines[cursor] ?? '')
     if (head === null || head.ordered !== first.ordered) break
     const body = takeItemBody(lines, cursor + 1, head.indent)
-    items.push(parseBlocks([head.text, ...body.lines]))
+    items.push(
+      atSource(parseBlocks([head.text, ...body.lines], depth + 1), cursor),
+    )
     cursor = skipLooseBlank(lines, body.next, first.ordered)
   }
   const block: MdBlock = {
@@ -197,7 +284,12 @@ function takeList(lines: readonly string[], at: number): Taken | null {
   return { block, next: cursor }
 }
 
-/** 一项的续行：缩进比标记更深的都算它的，去掉缩进后递归解。 */
+/**
+ * 收集列表项缩进更深的续行并剥离外层缩进。
+ * @param lines 文本行数组
+ * @param at 续行起始索引
+ * @param indent 当前列表项缩进列数
+ */
 function takeItemBody(
   lines: readonly string[],
   at: number,
@@ -207,17 +299,19 @@ function takeItemBody(
   let cursor = at
   while (cursor < lines.length) {
     const line = lines[cursor] ?? ''
-    if (line.trim() === '' || leadingSpaces(line) <= indent) break
-    kept.push(line.slice(indent + 2))
+    const leading = leadingSpaces(line)
+    if (line.trim() === '' || leading <= indent) break
+    kept.push(line.slice(Math.min(leading, indent + 2)))
     cursor += 1
   }
   return { lines: kept, next: cursor }
 }
 
 /**
- * 项与项之间的空行。
- * ⚠ 后面还是同一种标记时要跨过去：不跨的话「- a」「空行」「- b」会渲染成
- * 两个各自带上下外边距的列表，看着像中间断了一截。
+ * 跳过同类列表项之间的空行以保持列表连续。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ * @param ordered 当前列表是否有序
  */
 function skipLooseBlank(
   lines: readonly string[],
@@ -232,13 +326,23 @@ function skipLooseBlank(
   return next !== null && next.ordered === ordered ? cursor : at
 }
 
-function takeParagraph(lines: readonly string[], at: number): Taken {
+/**
+ * 解析段落块并保留内部换行。
+ * @param lines 文本行数组
+ * @param at 起始行索引
+ * @param depth 当前嵌套深度
+ */
+function takeParagraph(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken {
   const kept: string[] = []
   let cursor = at
   while (cursor < lines.length) {
     const line = lines[cursor] ?? ''
     if (line.trim() === '') break
-    if (cursor > at && startsBlock(lines, cursor)) break
+    if (cursor > at && startsBlock(lines, cursor, depth)) break
     kept.push(line.trim())
     cursor += 1
   }
@@ -246,6 +350,10 @@ function takeParagraph(lines: readonly string[], at: number): Taken {
   return { block: { kind: 'paragraph', spans }, next: cursor }
 }
 
+/**
+ * 计算文本行开头的空白字符数量。
+ * @param line 文本行
+ */
 function leadingSpaces(line: string): number {
   return line.length - line.trimStart().length
 }

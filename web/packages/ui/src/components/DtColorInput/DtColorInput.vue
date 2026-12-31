@@ -1,18 +1,20 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtColorInput —— 颜色取值（v-model:string）：取色块 + 文本 + 预设色板。
- * 纯受控，自己不规范化取值；接受的写法与解析规则见 ./color.ts。
- */
-import { computed, ref } from 'vue'
+/** @fileoverview 颜色输入组件，组合取色块、文本或语义色标签与预设色板。 */
+import { computed, ref, useAttrs, watch } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import DtField from '../DtField/DtField.vue'
 import DtInput from '../DtInput/DtInput.vue'
-import { resolveColorToHex, toCssColor } from './color'
+import { describeColorSpec, resolveColorToHex, toCssColor } from './color'
 
-// 取值解析不出颜色时喂给原生取色器的初值。刻意用黑而不是品牌色：
-// 它表示的是「没解析出来」，用主题色会让用户以为当前值就是那个色
-const UNRESOLVED_HEX = '#000000'
+const UNRESOLVED_HEX = '#000000' // 无法解析色值时的回退颜色
+
+const attrs = useAttrs()
+const accessibleLabel = computed(
+  () =>
+    props.label ??
+    (typeof attrs['aria-label'] === 'string' ? attrs['aria-label'] : '颜色'),
+)
 
 const props = withDefaults(
   defineProps<{
@@ -24,9 +26,9 @@ const props = withDefaults(
     size?: DtSize | undefined
     disabled?: boolean | undefined
     required?: boolean | undefined
-    /** 预设色板，元素是任意颜色规格（含 `--token`）；空数组不渲染。 */
+    /** 预设色板颜色列表。 */
     swatches?: readonly string[] | undefined
-    /** 关掉右侧文本框，只留取色块。 */
+    /** 是否显示文本输入区。 */
     allowText?: boolean | undefined
   }>(),
   {
@@ -42,27 +44,67 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const rootEl = ref<HTMLElement | null>(null)
+const isEditingRaw = ref(false)
 
 const previewCss = computed(() => toCssColor(props.modelValue))
 const presets = computed<readonly string[]>(() => props.swatches ?? [])
-
-// ⚠ 原生 <input type=color> 只吃 #rrggbb：不先解析出 hex，用户一点取色器
-// 就会把 token 或颜色名静默改写成回落色
-const nativeHex = computed(
-  () => resolveColorToHex(props.modelValue, rootEl.value) ?? UNRESOLVED_HEX,
+const semanticLabel = computed(() => describeColorSpec(props.modelValue))
+const showTokenPill = computed(
+  () =>
+    props.allowText === true &&
+    semanticLabel.value !== null &&
+    !isEditingRaw.value,
 )
 
+watch(semanticLabel, (next) => {
+  if (next === null) isEditingRaw.value = false
+})
+
+const nativeHex = ref(UNRESOLVED_HEX)
+
+watch(
+  [() => props.modelValue, rootEl],
+  ([value, host]) => {
+    nativeHex.value = resolveColorToHex(value, host) ?? UNRESOLVED_HEX
+  },
+  { immediate: true },
+)
+
+/**
+ * 判断预设色项是否与当前颜色值匹配。
+ * @param spec 预设颜色规格
+ */
 function isActive(spec: string): boolean {
   return props.modelValue.trim() === spec.trim()
 }
 
+/**
+ * 在未禁用时派发新的颜色值。
+ * @param value 新的颜色取值
+ */
 function set(value: string): void {
   if (props.disabled === true) return
   emit('update:modelValue', value)
 }
 
+/**
+ * 响应取色器输入并结束原始值编辑态。
+ * @param event 原生输入事件
+ */
 function onPick(event: Event): void {
+  isEditingRaw.value = false
   set((event.target as HTMLInputElement).value)
+}
+
+/** 切换至原始色值编辑态。 */
+function startRawEdit(): void {
+  if (props.disabled === true) return
+  isEditingRaw.value = true
+}
+
+/** 退出原始色值编辑态。 */
+function finishRawEdit(): void {
+  isEditingRaw.value = false
 }
 </script>
 
@@ -74,6 +116,9 @@ function onPick(event: Event): void {
     :required="required"
     :size="size"
   >
+    <template v-if="$slots['label-extra']" #label-extra
+      ><slot name="label-extra"
+    /></template>
     <template #default="{ id, describedby, invalid }">
       <div
         ref="rootEl"
@@ -92,22 +137,36 @@ function onPick(event: Event): void {
               class="dt-color__native"
               :value="nativeHex"
               :disabled="disabled"
-              :aria-label="label ?? '颜色'"
+              :aria-label="accessibleLabel"
               :aria-invalid="invalid || undefined"
               :aria-describedby="describedby"
               @input="onPick"
             />
           </label>
+          <button
+            v-if="showTokenPill"
+            type="button"
+            class="dt-color__token"
+            :disabled="disabled"
+            :title="`${modelValue}（点击编辑原值）`"
+            :aria-label="`${accessibleLabel}：${semanticLabel}，点击编辑原值`"
+            data-test="color-token-pill"
+            @click="startRawEdit"
+          >
+            <span class="dt-color__token-label">{{ semanticLabel }}</span>
+            <span class="dt-color__token-action">原值</span>
+          </button>
           <DtInput
-            v-if="allowText"
+            v-else-if="allowText"
             class="dt-color__text"
             :model-value="modelValue"
             :placeholder="placeholder"
             :size="size"
             :disabled="disabled"
-            :aria-label="`${label ?? '颜色'}取值`"
+            :aria-label="`${accessibleLabel}取值`"
             spellcheck="false"
             @update:model-value="set"
+            @blur="finishRawEdit"
           />
         </div>
         <div v-if="presets.length > 0" class="dt-color__presets">
@@ -133,16 +192,12 @@ function onPick(event: Event): void {
 @use 'sass:map';
 @use '../../styles/control' as ctl;
 
-// 色块内衬。颜色是装在槽里的内容而不是控件本身，留出这一圈边框与焦点环才压不住；
-// sm 只留 2px，32px 的格子再吃一圈内圈圆角就只剩 1px，方角套在圆框里
 $chip-insets: (
   sm: 2px,
   md: 3px,
   lg: 3px,
 );
 
-// 预设色块边长。不用 --ctl-box-*：那是勾选框与单选点的边长（14–18px），表达的是
-// 状态点；这里是要点中的靶子，再小一档连排起来就点不准
 $preset-sizes: (
   sm: 20px,
   md: 24px,
@@ -152,7 +207,6 @@ $preset-sizes: (
 .dt-color {
   display: flex;
   flex-direction: column;
-  // 比 DtField 的 6px 宽：选中预设那圈外扩的环贴着上一行会糊在一起
   gap: 8px;
 
   &--disabled {
@@ -165,7 +219,6 @@ $preset-sizes: (
     gap: 8px;
   }
 
-  // 与 DtInput 同壳：同一层沉底、同一道边框、同一组过渡与焦点环
   &__swatch {
     position: relative;
     flex: none;
@@ -177,7 +230,6 @@ $preset-sizes: (
       border-color 0.18s ease,
       box-shadow 0.18s ease;
 
-    // 棋盘格垫底：空值与半透明取值都预览成透明，没有这层格子它们跟实色长得一样
     &::before {
       content: '';
       position: absolute;
@@ -210,7 +262,6 @@ $preset-sizes: (
     position: absolute;
   }
 
-  // 原生取色器铺满色块但整块透明：看得见的是 __chip，点得动、聚得上焦的是它自己
   &__native {
     position: absolute;
     inset: 0;
@@ -227,17 +278,52 @@ $preset-sizes: (
     min-width: 0;
   }
 
+  &__token {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.18s ease;
+
+    &:hover:not(:disabled) {
+      border-color: var(--border-hover);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+
+    @include ctl.focus-ring;
+  }
+
+  &__token-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__token-action {
+    flex: none;
+    color: var(--text-disabled);
+    font-size: var(--font-size-caption);
+  }
+
   &__presets {
     display: flex;
     flex-wrap: wrap;
-    // 选中环外扩 4px：间距再小，相邻两块的环就连成一条
     gap: 8px;
   }
 
   &__preset {
     padding: 0;
-    // 描边不许被填色顶掉（padding-box）：深色预设压在深色面板上，靠的就是这道
-    // 压在面板底色上的线才看得出边
     background-clip: padding-box;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-sm);
@@ -255,8 +341,6 @@ $preset-sizes: (
       cursor: not-allowed;
     }
 
-    // ⚠ 选中环与色块之间必须留空档：预设自己就可能是强调色，描边贴着画就跟填色糊成
-    // 一块。用 outline 而不是 box-shadow——空档直接透出面板底色，不必猜背景填什么
     &--active {
       outline: 2px solid var(--accent-primary);
       outline-offset: 2px;
@@ -274,13 +358,19 @@ $preset-sizes: (
     border-radius: var(--ctl-r-#{$size});
   }
 
-  // 内圈圆角 = 外圈减内衬，两处同源；各写各的会让色块四角比槽多出一圈直角
   .dt-color--#{$size} .dt-color__chip,
   .dt-color--#{$size} .dt-color__swatch::before {
     inset: map.get($chip-insets, $size);
     border-radius: calc(
       var(--ctl-r-#{$size}) - #{map.get($chip-insets, $size)}
     );
+  }
+
+  .dt-color--#{$size} .dt-color__token {
+    height: var(--ctl-h-#{$size});
+    padding: 0 var(--ctl-px-#{$size});
+    border-radius: var(--ctl-r-#{$size});
+    font-size: var(--ctl-fs-#{$size});
   }
 
   .dt-color--#{$size} .dt-color__preset {

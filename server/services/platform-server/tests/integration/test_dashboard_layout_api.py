@@ -1,8 +1,4 @@
-"""整树替换：按 id 三路比对、版本断言、与逐节点端点同一套校验。
-
-⚠ 批量路径不许更宽松：更宽松就等于「先用批量接口写进去、再用单条接口读出来」
-这条绕过校验的后门。
-"""
+"""验证整树替换的版本断言、标识保持与批量校验契约。"""
 
 import uuid
 from typing import Any
@@ -25,7 +21,7 @@ from integration.dashboard_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
-KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"
+KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"  # 已存在的测试点位键
 
 
 def layout_node(
@@ -35,7 +31,7 @@ def layout_node(
     parent_id: str | None = None,
     bindings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """一个替换条目。
+    """构造一个用于整树替换的节点条目。
 
     Args: node_id, module_type, parent_id, bindings。
     """
@@ -47,7 +43,7 @@ def layout_node(
 
 
 async def make_screen(client: httpx.AsyncClient) -> dict[str, Any]:
-    """建一个项目加一张空大屏。
+    """创建一个测试项目及其空大屏。
 
     Args: client。
     """
@@ -62,7 +58,7 @@ async def replace(
     version: int,
     nodes: list[dict[str, Any]],
 ) -> httpx.Response:
-    """发一次整树替换。
+    """提交一次整树替换请求。
 
     Args: client, dashboard_id, version, nodes。
     """
@@ -75,6 +71,10 @@ async def replace(
 async def test_a_stale_version_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证过期版本号提交整树替换时返回冲突。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await replace(
         app_client, dashboard["id"], version=99, nodes=[layout_node()]
@@ -86,6 +86,10 @@ async def test_a_stale_version_is_refused(
 async def test_a_matching_version_is_accepted_and_advances(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证匹配版本号的整树替换成功并递增版本。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await replace(
         app_client, dashboard["id"], version=1, nodes=[layout_node()]
@@ -96,6 +100,10 @@ async def test_a_matching_version_is_accepted_and_advances(
 async def test_an_existing_node_keeps_its_id_across_a_replace(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换后已有节点保留原标识并更新属性。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node = await make_node(app_client, dashboard_id=dashboard["id"])
     current = await app_client.get(f"{DASHBOARDS_URL}/{dashboard['id']}")
@@ -113,6 +121,10 @@ async def test_an_existing_node_keeps_its_id_across_a_replace(
 async def test_a_binding_keeps_its_id_across_a_replace(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换后已有绑定保留原标识。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node_id = str(uuid.uuid4())
     binding_id = str(uuid.uuid4())
@@ -134,7 +146,7 @@ async def test_a_binding_keeps_its_id_across_a_replace(
 
 
 def static_binding(binding_id: str, index: int) -> dict[str, Any]:
-    """一条钉了 id 的静态绑定，槽位是 `anchorValues[index].value`。
+    """构造指定槽位的静态绑定条目。
 
     Args: binding_id, index。
     """
@@ -149,8 +161,10 @@ def static_binding(binding_id: str, index: int) -> dict[str, Any]:
 async def test_two_bindings_can_swap_their_slots_in_one_replace(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 编辑器里「字段上移/下移」发的就是这种互换：最终形态合法，但
-    # (node_id, field_key) 唯一约束非延迟，逐条 UPDATE 的中间态会撞自己人
+    """验证单次整树替换支持两条绑定互换槽位。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node_id = str(uuid.uuid4())
     first = str(uuid.uuid4())
@@ -189,8 +203,10 @@ async def test_two_bindings_can_swap_their_slots_in_one_replace(
 async def test_bindings_shift_down_when_an_earlier_row_is_removed(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 删一个信息牌字段就是这条路：它的绑定没了，后面每一行的行号前移一格。
-    # id 故意与行号反序：UPDATE 按主键序发出时，后一行会抢还没让位的槽
+    """验证移除前序绑定后其余绑定可顺移到新槽位。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node_id = str(uuid.uuid4())
     ids = [
@@ -238,6 +254,10 @@ async def test_bindings_shift_down_when_an_earlier_row_is_removed(
 async def test_a_node_left_out_of_the_payload_is_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未出现在替换载荷中的节点会被移除。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     kept = await make_node(
         app_client, dashboard_id=dashboard["id"], body=node_body(client_key="a")
@@ -258,7 +278,10 @@ async def test_a_node_left_out_of_the_payload_is_deleted(
 async def test_two_nodes_can_swap_their_client_keys_in_one_replace(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 唯一键非延迟，逐行 UPDATE 时先改的那行会撞上还没让位的另一行
+    """验证单次整树替换支持两个节点互换客户端键。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     first = await make_node(
         app_client, dashboard_id=dashboard["id"], body=node_body(client_key="a")
@@ -287,6 +310,10 @@ async def test_two_nodes_can_swap_their_client_keys_in_one_replace(
 async def test_a_child_of_a_deleted_node_survives_when_reparented(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证被移除节点的子节点重新挂载后可保留。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     parent = await make_node(
         app_client, dashboard_id=dashboard["id"], body=node_body(client_key="p")
@@ -312,6 +339,10 @@ async def test_a_child_of_a_deleted_node_survives_when_reparented(
 async def test_a_client_supplied_id_lets_a_child_name_its_new_parent(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证客户端提供标识时子节点可引用同批次新建的父节点。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     parent_id = str(uuid.uuid4())
     response = await replace(
@@ -330,6 +361,10 @@ async def test_a_client_supplied_id_lets_a_child_name_its_new_parent(
 async def test_two_entries_claiming_one_id_are_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证载荷内存在重复节点标识时请求被拒绝。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node_id = str(uuid.uuid4())
     response = await replace(
@@ -345,6 +380,10 @@ async def test_two_entries_claiming_one_id_are_refused(
 async def test_a_cycle_inside_the_payload_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证载荷内存在父子环路时请求被拒绝。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     first = str(uuid.uuid4())
     second = str(uuid.uuid4())
@@ -366,6 +405,10 @@ async def test_a_cycle_inside_the_payload_is_refused(
 async def test_the_batch_path_rejects_what_the_single_path_rejects(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换同样拒绝未知模块类型。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await replace(
         app_client,
@@ -381,6 +424,10 @@ async def test_the_batch_path_rejects_what_the_single_path_rejects(
 async def test_the_batch_path_checks_binding_slots_too(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换会校验节点绑定槽位是否合法。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await replace(
         app_client,
@@ -407,6 +454,10 @@ async def test_the_batch_path_checks_binding_slots_too(
 async def test_the_batch_path_checks_points_too(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换会校验绑定点位是否存在。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await replace(
         app_client,
@@ -433,6 +484,10 @@ async def test_the_batch_path_checks_points_too(
 async def test_a_rejected_replace_leaves_the_tree_untouched(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换校验失败时原有节点树保持不变。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     node = await make_node(app_client, dashboard_id=dashboard["id"])
     current = await app_client.get(f"{DASHBOARDS_URL}/{dashboard['id']}")
@@ -449,6 +504,10 @@ async def test_a_rejected_replace_leaves_the_tree_untouched(
 async def test_an_empty_payload_clears_the_tree(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证提交空节点列表时清空整棵节点树。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     await make_node(app_client, dashboard_id=dashboard["id"])
     current = await app_client.get(f"{DASHBOARDS_URL}/{dashboard['id']}")
@@ -464,6 +523,10 @@ async def test_an_empty_payload_clears_the_tree(
 async def test_the_format_version_can_move_with_a_replace(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证整树替换可同步更新格式版本并递增行版本。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard['id']}:replace-layout",
@@ -476,6 +539,10 @@ async def test_the_format_version_can_move_with_a_replace(
 async def test_a_replace_without_a_version_assertion_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺少版本断言的整树替换请求被拒绝。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard['id']}:replace-layout",
@@ -487,6 +554,10 @@ async def test_a_replace_without_a_version_assertion_is_refused(
 async def test_a_dangling_binding_shows_up_in_the_self_check(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证有效绑定在自检接口中返回合法结果。
+
+    Args: app_client。
+    """
     dashboard = await make_screen(app_client)
     await replace(
         app_client,

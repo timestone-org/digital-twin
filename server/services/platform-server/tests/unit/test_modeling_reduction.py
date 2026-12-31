@@ -1,8 +1,4 @@
-"""特征筛选与主成分：排名 / 轴都在训练行上定，推理时回灌。
-
-⚠ 这一组盯的是**目标列不许被动**：把它筛掉或压进主成分，下游切分就找不到要
-预测的那一列了，而报错落在切分那一步上，读起来与这一步无关。
-"""
+"""验证特征筛选与主成分分析算子的行为、目标列保护及拟合参数回灌。"""
 
 from typing import Any
 
@@ -21,12 +17,12 @@ from platform_server.apps.modeling.operators.fitting import (
     PLAN_TEST_RATIO,
 )
 
-STRONG = "有用的列"
-WIDE = "量纲大的列"
-TARGET = "能耗"
-ROWS = 20
+STRONG = "有用的列"  # 与目标列强相关的测试列名。
+WIDE = "量纲大的列"  # 量纲较大但与目标无关的测试列名。
+TARGET = "能耗"  # 测试目标列名。
+ROWS = 20  # 测试数据帧行数。
 
-PLAN = {
+PLAN = {  # 默认训练切分方案。
     PLAN_TARGET: TARGET,
     PLAN_METHOD: "time_order",
     PLAN_TEST_RATIO: 0.2,
@@ -35,7 +31,7 @@ PLAN = {
 
 
 def _frame() -> Frame:
-    """三列：与目标强相关的一列、量纲很大但无关的一列、目标列。"""
+    """构造包含强相关列、大量纲列和目标列的测试数据帧。"""
     rows = tuple(
         (
             float(index),
@@ -55,19 +51,27 @@ def _frame() -> Frame:
 
 
 def _built(code: str, **config: Any) -> Any:
+    """构建并绑定默认运行环境的指定算子实例。
+
+    Args: code, config。
+    """
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=PLAN)
     return operator
 
 
 def _ran(code: str, frame: Frame, **config: Any) -> Frame:
+    """构建并执行指定算子后返回输出数据帧。
+
+    Args: code, frame, config。
+    """
     produced = _built(code, **config).run({"frame": frame})["frame"]
     assert isinstance(produced, Frame)
     return produced
 
 
 def test_selecting_by_correlation_keeps_the_column_that_matters() -> None:
-    """按相关性筛时留下的是与目标相关的那一列，而不是量纲大的那一列。"""
+    """验证按相关性筛选时保留与目标相关的特征列。"""
     got = _ran("select_feature", _frame(), method="correlation", top_k=1)
     assert STRONG in got.keys
     assert WIDE not in got.keys
@@ -76,6 +80,7 @@ def test_selecting_by_correlation_keeps_the_column_that_matters() -> None:
 def test_correlation_with_an_unlabeled_split_explains_the_missing_target() -> (
     None
 ):
+    """验证无目标列切分下按相关性筛选会返回明确错误说明。"""
     operator, _ = registry.build("select_feature", {"method": "correlation"})
     split = registry.get("split_samples").CONFIG_MODEL()
     operator.bind_runtime(
@@ -87,23 +92,19 @@ def test_correlation_with_an_unlabeled_split_explains_the_missing_target() -> (
 
 
 def test_selecting_by_variance_falls_for_the_unit() -> None:
-    """按方差筛时留下的是量纲大的那一列——这正是算子说明里要讲的那条。"""
+    """验证按方差筛选时会优先保留量纲更大的特征列。"""
     got = _ran("select_feature", _frame(), method="variance", top_k=1)
     assert WIDE in got.keys
 
 
 def test_the_target_column_is_never_selected_away() -> None:
-    """目标列永远留着。
-
-    ⚠ 筛掉它的话，下游切分会报「没有这一列」，而错误落在切分那一步上，
-    读起来与这一步无关。
-    """
+    """验证特征筛选不会移除目标列。"""
     got = _ran("select_feature", _frame(), method="variance", top_k=1)
     assert TARGET in got.keys
 
 
 def test_the_ranking_round_trips() -> None:
-    """训出来的名单回灌得进去，收窄的结果一样。"""
+    """验证特征筛选结果可通过拟合参数回灌复现。"""
     trained = _built("select_feature", method="correlation", top_k=1)
     trained.run({"frame": _frame()})
     served = _built("select_feature", method="correlation", top_k=1)
@@ -114,19 +115,19 @@ def test_the_ranking_round_trips() -> None:
 
 
 def test_a_ranking_with_duplicates_is_refused() -> None:
-    """名单里有重复的列当场拒掉。"""
+    """验证含重复列名的筛选拟合参数会被拒绝加载。"""
     with pytest.raises(OperatorError, match="重复"):
         _built("select_feature").load_fitted({"kept": [STRONG, STRONG]})
 
 
 def test_pca_replaces_the_columns_with_components() -> None:
-    """主成分把那几列换成 pc1…，目标列留着。"""
+    """验证主成分分析将特征列替换为成分列并保留目标列。"""
     got = _ran("pca", _frame(), n_components=1)
     assert got.keys == (TARGET, "pc1")
 
 
 def test_the_axes_round_trip_and_project_the_same() -> None:
-    """回灌轴之后投影出来的数与训练那一侧一致。"""
+    """验证主成分投影轴回灌后得到一致的投影结果。"""
     trained = _built("pca", n_components=1)
     first = trained.run({"frame": _frame()})["frame"]
     served = _built("pca", n_components=1)
@@ -136,10 +137,7 @@ def test_the_axes_round_trip_and_project_the_same() -> None:
 
 
 def test_axes_that_do_not_match_the_columns_are_refused() -> None:
-    """轴的宽度与列数对不上时当场拒掉。
-
-    ⚠ 不拦的话 `zip` 会截断，投影照样算得出来，只是每一列都错位了。
-    """
+    """验证投影轴维度与列名不匹配时拒绝加载。"""
     with pytest.raises(OperatorError, match="对不上"):
         _built("pca").load_fitted(
             {
@@ -151,13 +149,13 @@ def test_axes_that_do_not_match_the_columns_are_refused() -> None:
 
 
 def test_asking_for_more_components_than_possible_is_refused() -> None:
-    """要的主成分比数据给得出的还多时说清楚上限是多少。"""
+    """验证请求主成分数量超过上限时返回明确错误说明。"""
     with pytest.raises(OperatorError, match="最多给得出"):
         _ran("pca", _frame(), n_components=5)
 
 
 def test_both_declare_their_columns_as_unknowable() -> None:
-    """两个的列声明都是「推不出来」——留哪几列取决于数据。"""
+    """验证特征筛选与主成分分析算子均声明输出列动态不可预知。"""
     for code in ("select_feature", "pca"):
         operator = registry.get(code)
         declared = operator.describe_columns(

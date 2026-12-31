@@ -1,4 +1,4 @@
-"""角色表：一个用户一个角色，角色持有一组权限码。"""
+"""定义认证模块的角色数据模型。"""
 
 from typing import TYPE_CHECKING
 
@@ -6,19 +6,23 @@ from sqlalchemy import Boolean, CheckConstraint, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import TimestampMixin, UuidPrimaryKeyMixin, portable_key_string
 
 if TYPE_CHECKING:
     from auth_server.apps.auth.models.permission import Permission
     from auth_server.apps.auth.models.user import User
 
+_ROLE_NAME_MAX = 128  # 角色名称唯一索引最大长度
+
 
 class Role(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个岗位。内置角色由种子全量覆盖，不可删、名称与权限集不可改。"""
+    """表示一个权限角色记录。"""
 
     __tablename__ = "auth_roles"
 
-    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(
+        portable_key_string(_ROLE_NAME_MAX), nullable=False
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_builtin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")

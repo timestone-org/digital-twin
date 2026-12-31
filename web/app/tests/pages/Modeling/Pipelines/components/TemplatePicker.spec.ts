@@ -10,6 +10,10 @@ import { PIPELINE_TEMPLATES } from '@/pages/Modeling/Pipelines/scripts/templates
 import { builtinTemplatePage } from '@/testing/modelingBuiltinTemplateFixtures'
 
 const wrappers: VueWrapper[] = []
+/**
+ * 挂载内置模板选择器组件并登记待清理实例。
+ * @param modelValue 初始选中的模板键
+ */
 function open(modelValue = 'regression') {
   const wrapper = mount(TemplatePicker, {
     props: { modelValue, disabled: false },
@@ -17,11 +21,21 @@ function open(modelValue = 'regression') {
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 输入检索词并提交模板搜索表单。
+ * @param wrapper 组件测试包装器
+ * @param text 搜索关键词
+ */
 async function search(wrapper: VueWrapper, text: string): Promise<void> {
   await wrapper.get('input[type="search"]').setValue(text)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
 }
+/**
+ * 按显示文案查找组件内的按钮。
+ * @param wrapper 组件测试包装器
+ * @param text 按钮显示文案
+ */
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper.findAll('button').find((item) => item.text() === text)
   if (!found) throw new Error(`缺少按钮：${text}`)
@@ -38,6 +52,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证分页、搜索与分类筛选均交由后端处理而不在前端二次过滤。 */
 it('页码、条数、检索和分类都提交后端，不对服务端结果再按关键词或分类过滤', async () => {
   const list = vi.mocked(api.listBuiltinTemplates)
   const wrapper = open()
@@ -84,6 +99,7 @@ it('页码、条数、检索和分类都提交后端，不对服务端结果再�
   expect(wrapper.get('input').attributes('maxlength')).toBe('128')
 })
 
+/** 验证模板接口精简返回字段可映射到既有设计且预览跨页保留。 */
 it('网络响应只含四字段，返回键可选择既有图，选中预览跨后端页保留', async () => {
   const payload = builtinTemplatePage()
   expect(
@@ -120,6 +136,7 @@ it('网络响应只含四字段，返回键可选择既有图，选中预览跨�
   )
 })
 
+/** 验证加载失败可重试、空结果与加载态独立显示且保留已选预览。 */
 it('失败可重试，空结果与加载态分别呈现，预览不依赖当前候选页', async () => {
   let fail: (() => void) | undefined
   const list = vi.mocked(api.listBuiltinTemplates).mockImplementationOnce(
@@ -142,6 +159,7 @@ it('失败可重试，空结果与加载态分别呈现，预览不依赖当前�
   expect(wrapper.find('.template-picker__preview').exists()).toBe(true)
 })
 
+/** 验证新搜索取消旧请求且忽略迟到响应，卸载时中止最后一次请求。 */
 it('新搜索取消旧读取，迟到结果不覆盖，卸载取消最后一条请求', async () => {
   const list = vi.mocked(api.listBuiltinTemplates)
   const wrapper = open()
@@ -174,6 +192,7 @@ it('新搜索取消旧读取，迟到结果不覆盖，卸载取消最后一条�
   expect(latest?.aborted).toBe(true)
 })
 
+/** 验证禁用状态屏蔽选择与筛选操作，未知分类不触发后端查询。 */
 it('禁用时选择和筛选事件均不执行，未知分类也不触发读取', async () => {
   const list = vi.mocked(api.listBuiltinTemplates)
   const wrapper = open()
@@ -193,6 +212,7 @@ it('禁用时选择和筛选事件均不执行，未知分类也不触发读取'
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 })
 
+/** 验证切换各模板分类时请求对应筛选参数，选择全部时恢复默认。 */
 it.each([
   ['预测与分类', 'prediction'],
   ['异常检测', 'detection'],

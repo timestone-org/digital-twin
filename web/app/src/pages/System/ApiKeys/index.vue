@@ -1,31 +1,30 @@
 <script setup lang="ts">
-/**
- * @fileoverview API 密钥管理：签发、查看、吊销（ADR-0013）。
- *
- * ⚠ 普通前端会话一律用账号令牌；唯一例外是 iframe 嵌入首航，它会从 URL
- * 读取有限期或永久 API 密钥，换取短期 access 后立即清理地址栏。
- *
- * ⚠ 列表里永远没有明文，只有前缀。明文只在签发那一次弹窗里出现，之后库里只
- * 剩散列，我们自己也取不回来。
- *
- * ⚠ 只吊销不删除，所以已吊销的行会一直堆着——默认筛掉，要看得自己勾。
- */
-import { computed, onMounted, ref } from 'vue'
-import type { ApiKey, DtDataColumn, UserListItem } from '@dt/contracts'
+/** @fileoverview API 密钥管理页面，支持签发、分页查看、筛选已吊销记录与吊销操作。 */
+import { onMounted, ref } from 'vue'
+import type { ApiKey, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtSwitch, useConfirm, useToast } from '@dt/ui'
+import {
+  DtButton,
+  DtDataView,
+  DtIconButton,
+  DtSwitch,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import * as admin from '@/api/admin'
 import * as apiKeys from '@/api/apiKeys'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
+import { useDirectoryLabels } from '@/composables/useDirectoryLabels'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
 import IssueKeyDialog from './components/IssueKeyDialog.vue'
 import KeyStateTag from './components/KeyStateTag.vue'
 import SecretRevealDialog from './components/SecretRevealDialog.vue'
 
+// 列表列配置
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '用途', card: 'title' },
   { key: 'owner', label: '归属账号', width: '12rem' },
@@ -45,10 +44,10 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const view = useViewMode('system-api-keys')
-const users = ref<UserListItem[]>([])
 const showRevoked = ref(false)
 const issueOpen = ref(false)
 const issued = ref<{ name: string; secret: string } | null>(null)
+const mutating = ref(false)
 
 const list = useAsyncList<ApiKey>((query) =>
   apiKeys.listApiKeys({
@@ -57,58 +56,60 @@ const list = useAsyncList<ApiKey>((query) =>
   }),
 )
 
-/** user_id → 账号名。列表只回 id，光看 UUID 认不出这是哪个系统的钥匙。 */
-const userNames = computed(() => {
-  const names = new Map<string, string>()
-  for (const user of users.value) names.set(user.id, user.username)
-  return names
-})
+const userNames = useDirectoryLabels(
+  () => list.items.value.map((row) => row.user_id),
+  async (id, signal) => (await admin.getUser(id, signal)).username,
+)
 
-async function loadUsers(): Promise<void> {
-  try {
-    users.value = (await admin.listUsers({ size: 200 })).items
-  } catch {
-    // 只用于归属列与签发下拉，拉不到不该让整页红
-    users.value = []
-  }
-}
-
+/**
+ * 切换是否显示已吊销密钥并刷新列表。
+ * @param next 是否包含已吊销记录
+ */
 async function toggleRevoked(next: boolean): Promise<void> {
   showRevoked.value = next
   await list.reloadFromFirstPage()
 }
 
+/**
+ * 展示新签发密钥并刷新列表。
+ * @param result 签发结果
+ */
 async function onIssued(result: {
   name: string
   secret: string
 }): Promise<void> {
-  // ⚠ 先亮明文再刷列表：刷新失败也不能吃掉这唯一一次展示的机会
   issued.value = result
   await list.reload()
 }
 
+/**
+ * 确认并吊销指定 API 密钥。
+ * @param row 目标密钥记录
+ */
 async function revoke(row: ApiKey): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: '吊销密钥',
     message:
-      `「${row.name}」（${row.prefix}…）将立刻失效，` +
-      '正在用它的第三方系统会当场收到 401。此操作不可撤销。',
+      `吊销后，密钥「${row.name}」（${row.prefix}…）将立即失效。` +
+      '继续使用该密钥的第三方请求将返回 HTTP 401。此操作不可撤销。',
     confirmText: '吊销',
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await apiKeys.revokeApiKey(row.id)
     toast.success('密钥已吊销')
     await list.reload()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
-onMounted(async () => {
-  await Promise.all([loadUsers(), list.reload()])
-})
+onMounted(() => void list.reload())
 </script>
 
 <template>
@@ -121,8 +122,6 @@ onMounted(async () => {
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0：AppShell 的 main 不再滚动，根节点不吃满高度的话
-         表格拿不到有界高度，超出的行会被裁掉且滚不到 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtDataView
         v-model:view="view"
@@ -132,9 +131,14 @@ onMounted(async () => {
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '64rem', cardColumns: 3, cardMinWidth: '19rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '63.5rem',
+          cardColumns: 3,
+          cardMinWidth: '19rem',
+        }"
         :empty="{
-          hint: '还没有签发过密钥。第三方系统或嵌入页面需要凭据时，在这里发一枚',
+          hint: '暂未签发密钥。可为第三方系统或嵌入页面签发账号 API 密钥。',
         }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
@@ -149,18 +153,23 @@ onMounted(async () => {
           />
         </template>
 
-        <template #summary>共 {{ list.total.value }} 枚密钥</template>
+        <template #summary>共 {{ list.total.value }} 条密钥</template>
 
         <template #cell-name="{ row }">
-          <p class="m-0 text-text-primary">{{ row.name }}</p>
-          <!-- 明文只有这 8 位留得下来，吊销时靠它对上是哪一枚 -->
+          <p class="m-0 truncate text-text-primary" :title="row.name">
+            {{ row.name }}
+          </p>
           <p class="m-0 font-mono text-2xs text-text-disabled">
             dtk_{{ row.prefix }}_••••
           </p>
         </template>
 
         <template #cell-owner="{ row }">
-          {{ userNames.get(row.user_id) ?? row.user_id }}
+          <span
+            class="block truncate"
+            :title="userNames.get(row.user_id) ?? row.user_id"
+            >{{ userNames.get(row.user_id) ?? row.user_id }}</span
+          >
         </template>
 
         <template #cell-state="{ row }">
@@ -177,14 +186,11 @@ onMounted(async () => {
 
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.userManage]">
-            <DtButton
+            <DtIconButton
               v-if="row.revoked_at === null"
-              variant="ghost"
               intent="danger"
-              size="sm"
-              icon="lock"
-              aria-label="吊销"
-              title="吊销"
+              icon="ban"
+              label="吊销"
               @click="revoke(row)"
             />
           </PermGuard>
@@ -192,7 +198,7 @@ onMounted(async () => {
       </DtDataView>
     </div>
 
-    <IssueKeyDialog v-model="issueOpen" :users="users" @issued="onIssued" />
+    <IssueKeyDialog v-model="issueOpen" @issued="onIssued" />
     <SecretRevealDialog :issued="issued" @close="issued = null" />
   </AppShell>
 </template>

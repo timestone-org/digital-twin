@@ -4,13 +4,14 @@ version = "0.1.0"
 description = "连接现场数据源、订阅采样、写实时快照与历史归档的采集运行时。"
 requires-python = ">=3.12"
 dependencies = [
-    # ⚠ 三档一个都不能省，且必须自己声明：开发用的是 workspace 共享 venv，
+    # ⚠ 四档一个都不能省，且必须自己声明：开发用的是 workspace 共享 venv，
     # 别的服务装进来的包在本地和全部用例里都能 import 成功，只有按自己声明的
     # 依赖装的独立镜像会启动即崩（check_service_deps.py 守这条）。
-    #   db    —— 采集运行态表与迁移链（schema collect）
-    #   redis —— 选主租约、快照哈希、命令总线，见 CONTEXT.md §5
-    #   web   —— FastAPI 与 uvicorn，只用来挂 /health 与 /ready 探针
-    "lib[db,redis,web]",
+    #   db       —— 采集运行态表与迁移链（schema collect）
+    #   redis    —— 选主租约、快照哈希、命令总线，见 CONTEXT.md §5
+    #   tdengine —— TDengine 时序数据库 WebSocket 驱动（可选引擎路径）
+    #   web      —— FastAPI 与 uvicorn，只用来挂 /health 与 /ready 探针
+    "lib[db,redis,tdengine,web]",
     # 点位身份与归档值编解码的唯一真源，采集侧写、平台侧读（ADR-0004）
     "timeseries",
     # 计划、命令信封、快照键与运行态列名的唯一真源，与 platform 共用（ADR-0017）
@@ -19,9 +20,13 @@ dependencies = [
     # 两处写不同范围只会让升级时其中一个静默变版本。本服务只用文档化的
     # `Client` 面，且 asyncua **只允许出现在 drivers/opcua/ 下**（CONTEXT.md §3）。
     "asyncua==1.1.8",
+    "cryptography>=43",
     # PLC 直连首版只支持只读 Modbus TCP。钉死 minor API 边界；pymodbus 不遵循
     # semver，次版本也可能改调用签名。第三方 import 只允许留在 drivers/modbus_tcp/。
     "pymodbus==3.15.0",
+    # 西门子 S7 直连驱动（v3 纯 Python + 原生 AsyncClient，零 libsnap7 C 依赖）。
+    # 第三方 import 只允许留在 drivers/s7/。
+    "python-snap7==3.8.0",
     # 拉采集计划：platform 的 /internal/v1/platform/collect-plan。
     # ⚠ 必须自己声明：httpx 在工作区根的 dev 组里，本地与全部用例都 import
     # 得到，只有按自己声明的依赖装的镜像会启动即崩。
@@ -56,6 +61,8 @@ markers = [
 # 分支覆盖照开。ADR-0008 关掉它是 opcua-server 独有的豁免（asyncua 的生成
 # 函数拖死追踪器），本服务不起 asyncua 的 Server，没有那个约束。
 branch = true
+# ⚠ SQLAlchemy 的异步 DBAPI 经 greenlet 执行，覆盖率需跟踪切换。
+concurrency = ["thread", "greenlet"]
 source = ["collector_server"]
 omit = [
     "*/migrations/*",

@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行态只读结构树：浏览层级、勾选显隐、点击定位。
- * ⚠ 勾选显隐只影响当前会话，不写回配置——面板上必须说出来，否则用户会以为
- * 自己刚刚改坏了这张大屏。
- */
+/** @fileoverview 运行态只读结构树组件，支持展开层级、切换会话显隐与点击定位。 */
 import { DtButton, DtCheckbox } from '@dt/ui'
 
 import type { SceneTreeNode } from './sceneTree'
@@ -17,7 +13,10 @@ defineProps<{
   depth?: number
 }>()
 
-/** 没名字的节点按类型兜底，总比一行空白强。 */
+/**
+ * 获取结构树节点的显示名称。
+ * @param node 结构树节点
+ */
 function labelOf(node: SceneTreeNode): string {
   if (node.name !== '') return node.name
   return node.isMesh ? '（无名网格）' : '（无名分组）'

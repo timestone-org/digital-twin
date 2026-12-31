@@ -1,52 +1,42 @@
-/**
- * @fileoverview 逐类总账的算料：把混淆矩阵折成每类一行「支持度 / F1 / 最常错判
- * 成」，并按其中一列重排（设计规格 §5-21）。
- *
- * ⚠ 这张表不复述矩阵边栏已经印过的精确率与召回率：那两个数在矩阵上一个贴着行
- * 尾、一个贴着列脚，口径由位置说清楚；表这一处回答的是另一个问题——跨类排名，
- * 哪一类最弱、它主要错到哪儿去，而这两样矩阵都要靠眼睛横扫才读得出来。
- * ⚠ F1 无定义的那些永远排在最后，不当成 0：0 是「全判错」，无定义是「算不出
- * 来」，把它们混在一起排会把没出现过的类目排成最差的一类。
- */
+/** @fileoverview 逐类总账计算模块，将混淆矩阵整理为按支持度、F1 与最常误判统计的表格行并支持排序。 */
 import type { ClassStat, MatrixCell, MatrixStats } from './matrixStats'
 
-/**
- * 可排序的三列。
- *
- * ⚠ 不给类名排：CI 跑在中文 locale、开发机是 en-US，两边 `localeCompare` 的
- * 字序不同，按类名排的用例会本地绿、CI 红。
- */
+// 可排序的总账列键。
 export const LEDGER_KEYS = ['support', 'f1', 'miss'] as const
 
+/** 总账可排序列键联合类型。 */
 export type LedgerKey = (typeof LEDGER_KEYS)[number]
 
-/** 一个类目在总账上的一行。 */
+/** 单个类目在逐类总账中的行数据。 */
 export interface LedgerRow {
   readonly id: string
   readonly label: string
-  /** 真实是这一类的行数。 */
+  /** 该类目的真实样本数。 */
   readonly support: number
   readonly f1: number | null
-  /** 错得最多的那一格判成了哪一类。一格都没错时是空串。 */
+  /** 最常误判的目标类目名；无误判时为空串。 */
   readonly missLabel: string
   readonly missCount: number
 }
 
-/** 默认序：最弱的一类排在最上面。 */
+// 默认按 F1 升序排列。
 export const DEFAULT_LEDGER_SORT: { key: LedgerKey; desc: boolean } = {
   key: 'f1',
   desc: false,
 }
 
+/**
+ * 判断字符串是否为合法的总账排序列键。
+ * @param value 待判断的列键字符串
+ */
 export function isLedgerKey(value: string): value is LedgerKey {
   return LEDGER_KEYS.some((key) => key === value)
 }
 
 /**
- * 这一行错得最多的那一格。
- * Args: cells 这一行的格子, labels 列名。
- *
- * ⚠ 并列时取靠前的那一格：`>` 而不是 `>=`，否则同为最大值的两类会按列序抖动。
+ * 获取单行中误判次数最多的目标类目与次数。
+ * @param cells 当前行的矩阵单元格列表
+ * @param labels 矩阵列名列表
  */
 function worstMissOf(
   cells: readonly MatrixCell[],
@@ -62,6 +52,13 @@ function worstMissOf(
   return { label: seat < 0 ? '' : (labels[seat] ?? ''), count: peak }
 }
 
+/**
+ * 将单个类目统计及矩阵行构建为总账行。
+ * @param stat 类目统计信息
+ * @param index 类目在矩阵中的行索引
+ * @param cells 当前行的矩阵单元格列表
+ * @param labels 矩阵列名列表
+ */
 function rowOf(
   stat: ClassStat,
   index: number,
@@ -79,14 +76,21 @@ function rowOf(
   }
 }
 
-/** 每类一行。行序就是矩阵的行序，重排由 `sortLedger` 单独做。 */
+/**
+ * 根据混淆矩阵统计生成逐类总账行列表。
+ * @param stats 混淆矩阵统计结果
+ */
 export function buildClassLedger(stats: MatrixStats): LedgerRow[] {
   return stats.classes.map((stat, index) =>
     rowOf(stat, index, stats.cells[index] ?? [], stats.labels),
   )
 }
 
-/** 这一列的取值。无定义给 null。 */
+/**
+ * 读取总账行在指定排序列上的数值。
+ * @param row 总账行数据
+ * @param key 排序列键
+ */
 function valueOf(row: LedgerRow, key: LedgerKey): number | null {
   if (key === 'support') return row.support
   if (key === 'f1') return row.f1
@@ -94,11 +98,9 @@ function valueOf(row: LedgerRow, key: LedgerKey): number | null {
 }
 
 /**
- * 按一列重排。
- * Args: rows, sort 排序键与方向。
- *
- * ⚠ 排序不改原数组：`Array.prototype.sort` 是就地排的，直接排 computed 拿到的
- * 那份会把上游的行序也一起换掉。
+ * 按指定列与方向返回排序后的总账行副本，不修改原数组。
+ * @param rows 原始总账行列表
+ * @param sort 排序键与降序标记
  */
 export function sortLedger(
   rows: readonly LedgerRow[],

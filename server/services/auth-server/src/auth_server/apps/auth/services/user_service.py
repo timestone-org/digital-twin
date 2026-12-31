@@ -1,10 +1,11 @@
-"""用户管理面。每个写路径**最先**跑授权不变式（guards），再动数据。"""
+"""提供用户的查询、创建、更新、启停、删除与密码重置管理能力。"""
 
 import uuid
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.catalog import USER_GRANT, USER_MANAGE
 from auth_server.apps.auth.crud import role_crud, user_crud
 from auth_server.apps.auth.crud.user import DEFAULT_ORDER as USER_ORDER
 from auth_server.apps.auth.crud.user import SORTABLE as USER_SORTABLE
@@ -19,20 +20,25 @@ from auth_server.apps.auth.schemas import (
 )
 from auth_server.apps.auth.services import audit, guards
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.identity import (
+    DetachedOperation,
     Identity,
     Operation,
+    SessionFactory,
     count_super_admins,
-    load_identity,
+    require_identity,
 )
 from auth_server.apps.auth.services.presenters import (
     to_user_detail,
     to_user_list_item,
 )
+from lib.db import DbErrorKind, classify_db_error
 from lib.errors import Conflict, NotFound
+from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
-TARGET_TYPE = "user"
+TARGET_TYPE = "user"  # 审计目标类型
 
 
 async def list_users(
@@ -42,7 +48,7 @@ async def list_users(
     page: PageParams,
     sort: str | None,
 ) -> Page[UserListItemOut]:
-    """用户列表。角色随查询预加载，直权条数一次 GROUP BY 补齐，都不走逐行查询。
+    """分页查询用户列表及其直权数量。
 
     Args: session, filters, page, sort。
     """
@@ -75,45 +81,78 @@ async def list_users(
 
 
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> UserDetailOut:
-    """用户详情。不存在与无权看见都返回 404。
+    """查询指定用户详情。
 
     Args: session, user_id。
     """
-    return to_user_detail(await _require_identity(session, user_id))
+    return to_user_detail(await require_identity(session, user_id))
 
 
-async def create_user(
-    session: AsyncSession,
-    operation: Operation,
+async def create_user_with_sessions(
+    sessions: SessionFactory,
+    operation: Operation | DetachedOperation,
     *,
     payload: UserCreateIn,
     hasher: BoundedHasher,
 ) -> UserDetailOut:
-    """建号。目标角色的权限集不得超过操作者。
+    """在独立会话中创建用户并完成密码散列。
 
-    Args: session, operation, payload, hasher。
+    Args: sessions, operation, payload, hasher。
     """
+    hashed_password = await hasher.hash(payload.password)
+    async with sessions() as session:
+        return await _persist_created_user(
+            session,
+            operation,
+            payload=payload,
+            hashed_password=hashed_password,
+        )
+
+
+async def _persist_created_user(
+    session: AsyncSession,
+    operation: Operation | DetachedOperation,
+    *,
+    payload: UserCreateIn,
+    hashed_password: str,
+) -> UserDetailOut:
+    """校验授权后持久化新建用户并记录审计。
+
+    Args: session, operation, payload, hashed_password。
+    """
+    operator = await lock_operator_for_write(
+        session, operation.operator_id, USER_MANAGE, USER_GRANT
+    )
+    locked = Operation(operator=operator, source_ip=operation.source_ip)
     role = await role_crud.get(session, payload.role_id)
     if role is None:
         raise NotFound("角色不存在")
     role_codes = await role_crud.codes_of(session, role.id)
     guards.assert_grantable(
-        operator_codes=operation.operator.codes,
+        operator_codes=operator.codes,
         granted_codes=role_codes,
-        is_super=operation.operator.is_super,
+        is_super=operator.is_super,
     )
     user = User(
         username=payload.username,
         email=payload.email,
-        hashed_password=await hasher.hash(payload.password),
+        hashed_password=hashed_password,
         full_name=payload.full_name,
         phone=payload.phone,
         is_active=payload.is_active,
         role_id=role.id,
+        role=role,
     )
     await _insert(session, user)
-    _audit(session, operation, audit.ACTION_USER_CREATED, user)
-    return to_user_detail(await load_identity(session, user))
+    _audit(session, locked, audit.ACTION_USER_CREATED, user)
+    return to_user_detail(
+        Identity(
+            user=user,
+            role_codes=role_codes,
+            direct_codes=frozenset(),
+            builtin_codes=operator.builtin_codes,
+        )
+    )
 
 
 async def update_user(
@@ -123,11 +162,11 @@ async def update_user(
     user_id: uuid.UUID,
     payload: UserUpdateIn,
 ) -> UserDetailOut:
-    """改他人资料。
+    """更新指定用户的基础资料。
 
     Args: session, operation, user_id, payload。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     _assert_can_touch(operation, target, action="修改")
     changes = payload.model_dump(exclude_unset=True)
     before = _snapshot(target.user)
@@ -140,7 +179,7 @@ async def update_user(
         target.user,
         before,
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(target)
 
 
 async def delete_user(
@@ -149,22 +188,23 @@ async def delete_user(
     *,
     user_id: uuid.UUID,
 ) -> None:
-    """删号。不可对自己、不可对权限更高者、不可删掉最后一个全权账号。
+    """删除符合安全约束的目标用户。
 
     Args: session, operation, user_id。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     guards.assert_not_self(
         operator_id=operation.operator.user.id,
         target_id=user_id,
         action="执行删除",
     )
     _assert_can_touch(operation, target, action="删除")
-    guards.assert_not_last_super_admin(
-        is_target_super=target.is_active_super,
-        super_admin_count=await count_super_admins(session),
-        action="删除",
-    )
+    if target.is_active_super:
+        guards.assert_not_last_super_admin(
+            is_target_super=True,
+            super_admin_count=await count_super_admins(session),
+            action="删除",
+        )
     audit.record(
         session,
         audit.Entry(
@@ -186,11 +226,11 @@ async def set_active(
     user_id: uuid.UUID,
     is_active: bool,
 ) -> UserDetailOut:
-    """启用或停用账号。停用同样受「最后一个全权账号」保护。
+    """启用或停用指定用户账号。
 
     Args: session, operation, user_id, is_active。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     action = "启用" if is_active else "停用"
     _assert_can_touch(operation, target, action=action)
     if not is_active:
@@ -199,14 +239,17 @@ async def set_active(
             target_id=user_id,
             action="执行停用",
         )
-        guards.assert_not_last_super_admin(
-            is_target_super=target.is_active_super,
-            super_admin_count=await count_super_admins(session),
-            action="停用",
-        )
+        if target.is_active_super:
+            guards.assert_not_last_super_admin(
+                is_target_super=True,
+                super_admin_count=await count_super_admins(session),
+                action="停用",
+            )
     before = _snapshot(target.user)
+    if target.user.is_active and not is_active:
+        target.user.refresh_generation = uuid7()
     target.user.is_active = is_active
-    await _flush(session)
+    await session.flush()
     _audit(
         session,
         operation,
@@ -218,45 +261,71 @@ async def set_active(
         target.user,
         before,
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(target)
 
 
-async def reset_password(
-    session: AsyncSession,
-    operation: Operation,
+async def reset_password_with_sessions(
+    sessions: SessionFactory,
+    operation: Operation | DetachedOperation,
     *,
     user_id: uuid.UUID,
     payload: ResetPasswordIn,
     hasher: BoundedHasher,
 ) -> None:
-    """管理员重置他人密码。⚠ 不加「目标不高于自身」就等于可以接管全权账号。
+    """在独立会话中重置指定用户密码。
 
-    Args: session, operation, user_id, payload, hasher。
+    Args: sessions, operation, user_id, payload, hasher。
     """
-    target = await _require_identity(session, user_id)
-    _assert_can_touch(operation, target, action="重置密码")
+    hashed_password = await hasher.hash(payload.new_password)
+    async with sessions() as session:
+        await _persist_password_reset(
+            session,
+            operation,
+            user_id=user_id,
+            hashed_password=hashed_password,
+        )
+
+
+async def _persist_password_reset(
+    session: AsyncSession,
+    operation: Operation | DetachedOperation,
+    *,
+    user_id: uuid.UUID,
+    hashed_password: str,
+) -> None:
+    """校验授权后更新目标用户密码并记录审计。
+
+    Args: session, operation, user_id, hashed_password。
+    """
+    operator = await lock_operator_for_write(
+        session, operation.operator_id, USER_MANAGE
+    )
+    locked = Operation(operator=operator, source_ip=operation.source_ip)
+    if operator.is_super:
+        target_user = await user_crud.get(session, user_id)
+        if target_user is None:
+            raise NotFound("用户不存在")
+    else:
+        target = await require_identity(session, user_id)
+        _assert_can_touch(locked, target, action="重置密码")
+        target_user = target.user
     changed = await user_crud.rotate_password(
         session,
-        target.user,
-        await hasher.hash(payload.new_password),
+        target_user,
+        hashed_password,
     )
     if not changed:
         raise Conflict("账号密码已被其他请求更新，请重新确认")
-    _audit(session, operation, audit.ACTION_PASSWORD_RESET, target.user)
-
-
-async def _require_identity(
-    session: AsyncSession, user_id: uuid.UUID
-) -> Identity:
-    user = await user_crud.get_with_role(session, user_id)
-    if user is None:
-        raise NotFound("用户不存在")
-    return await load_identity(session, user)
+    _audit(session, locked, audit.ACTION_PASSWORD_RESET, target_user)
 
 
 def _assert_can_touch(
     operation: Operation, target: Identity, *, action: str
 ) -> None:
+    """校验目标账号权限不高于操作者。
+
+    Args: operation, target, action。
+    """
     guards.assert_target_not_higher(
         operator_codes=operation.operator.codes,
         target_codes=target.codes,
@@ -266,6 +335,10 @@ def _assert_can_touch(
 
 
 def _snapshot(user: User) -> dict[str, object]:
+    """生成用户基础字段的审计快照。
+
+    Args: user。
+    """
     return {
         "username": user.username,
         "email": user.email,
@@ -283,6 +356,10 @@ def _audit(
     user: User,
     before: dict[str, object] | None = None,
 ) -> None:
+    """记录用户管理操作的审计日志。
+
+    Args: session, operation, action, user, before。
+    """
     audit.record(
         session,
         audit.Entry(
@@ -297,12 +374,27 @@ def _audit(
 
 
 async def _insert(session: AsyncSession, user: User) -> None:
+    """将新用户实体加入会话并刷新。
+
+    Args: session, user。
+    """
     session.add(user)
     await _flush(session)
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新会话并将数据库完整性冲突转换为业务错误。
+
+    Args: session。
+    """
     try:
         await session.flush()
-    except IntegrityError as error:
-        raise Conflict("用户名或邮箱已被占用") from error
+    except DBAPIError as error:
+        kind = classify_db_error(error).kind
+        if kind == DbErrorKind.FK_VIOLATION:
+            raise NotFound("角色不存在") from error
+        if kind == DbErrorKind.UNIQUE_VIOLATION or isinstance(
+            error, IntegrityError
+        ):
+            raise Conflict("用户名或邮箱已被占用") from error
+        raise

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 锁住拖行入夹状态机的落点规则：只认同段（同 kind）的夹、
- * 拖回自己所在的夹是空操作，合法落点才 preventDefault，drop 后状态清零。
- */
+/** @fileoverview 大纲行拖入文件夹的悬停校验与落下回调规则测试。 */
 import { describe, expect, it, vi } from 'vitest'
 
 import { useOutlineDrag } from '@/pages/TwinEditor/scripts/useOutlineDrag'
@@ -10,6 +7,10 @@ import type {
   TwinOutlineRow,
 } from '@/pages/TwinEditor/scripts/outlineNodes'
 
+/**
+ * 构造测试用大纲行数据。
+ * @param over 需要覆盖的大纲行字段
+ */
 function row(over: Partial<TwinOutlineRow> = {}): TwinOutlineRow {
   return {
     key: 'anchors:0:a1',
@@ -26,6 +27,10 @@ function row(over: Partial<TwinOutlineRow> = {}): TwinOutlineRow {
   }
 }
 
+/**
+ * 构造测试用文件夹视图数据。
+ * @param over 需要覆盖的文件夹视图字段
+ */
 function folder(
   over: Partial<TwinOutlineFolderView> = {},
 ): TwinOutlineFolderView {
@@ -39,6 +44,7 @@ function folder(
   }
 }
 
+/** 构造可断言默认行为拦截的拖拽事件。 */
 function dragEventOf(): {
   event: DragEvent
   prevent: ReturnType<typeof vi.fn>
@@ -49,7 +55,9 @@ function dragEventOf(): {
   return { event, prevent }
 }
 
+/** 测试拖拽悬停合法性判定与高亮状态。 */
 describe('悬停', () => {
+  /** 验证悬停同类型文件夹时允许放置并设置高亮。 */
   it('同段的夹是合法落点：preventDefault 并亮环', () => {
     const drag = useOutlineDrag(vi.fn())
     const { event, prevent } = dragEventOf()
@@ -61,6 +69,7 @@ describe('悬停', () => {
     expect(drag.dropFolderId.value).toBe('f1')
   })
 
+  /** 验证未开始拖拽时悬停不触发高亮或拦截。 */
   it('没在拖时悬停不亮环', () => {
     const drag = useOutlineDrag(vi.fn())
     const { event, prevent } = dragEventOf()
@@ -71,6 +80,7 @@ describe('悬停', () => {
     expect(drag.dropFolderId.value).toBeNull()
   })
 
+  /** 验证悬停不同类型文件夹时拒绝放置。 */
   it('别的段的夹不是落点', () => {
     const drag = useOutlineDrag(vi.fn())
     const { event, prevent } = dragEventOf()
@@ -82,6 +92,7 @@ describe('悬停', () => {
     expect(drag.dropFolderId.value).toBeNull()
   })
 
+  /** 验证拖回原所属文件夹时不触发高亮或拦截。 */
   it('拖回自己所在的夹是空操作，不亮环', () => {
     const drag = useOutlineDrag(vi.fn())
     const { event, prevent } = dragEventOf()
@@ -93,7 +104,9 @@ describe('悬停', () => {
   })
 })
 
+/** 测试拖拽放下回调与状态清理。 */
 describe('落下', () => {
+  /** 验证合法放下触发回调并清空高亮状态。 */
   it('合法落点回调夹 id 与行实体 id，状态清零', () => {
     const onDrop = vi.fn()
     const drag = useOutlineDrag(onDrop)
@@ -106,6 +119,7 @@ describe('落下', () => {
     expect(drag.dropFolderId.value).toBeNull()
   })
 
+  /** 验证跨文件夹拖放触发目标文件夹回调。 */
   it('从一个夹拖进另一个夹也落得下', () => {
     const onDrop = vi.fn()
     const drag = useOutlineDrag(onDrop)
@@ -116,6 +130,7 @@ describe('落下', () => {
     expect(onDrop).toHaveBeenCalledWith('f2', 'a1')
   })
 
+  /** 验证拖回原所属文件夹不触发回调。 */
   it('拖回自己所在的夹不回调', () => {
     const onDrop = vi.fn()
     const drag = useOutlineDrag(onDrop)
@@ -126,6 +141,7 @@ describe('落下', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 
+  /** 验证重复放下不会复用已完成的拖拽起点。 */
   it('drop 之后再 drop 不借用上一次的起点', () => {
     const onDrop = vi.fn()
     const drag = useOutlineDrag(onDrop)
@@ -137,6 +153,7 @@ describe('落下', () => {
     expect(onDrop).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证拖拽结束清空状态并阻止后续放下回调。 */
   it('dragend 清干净拖拽态与高亮', () => {
     const onDrop = vi.fn()
     const drag = useOutlineDrag(onDrop)

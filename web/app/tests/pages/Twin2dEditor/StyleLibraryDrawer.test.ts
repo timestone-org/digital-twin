@@ -1,22 +1,4 @@
-/**
- * @fileoverview 契约：样式库抽屉列全整座库、四枚动作各自落到 `styleOps` 上，
- * 导出与导入的字节往返一致。
- *
- * ⚠ 「恢复内置」删的是文档里那条覆盖，**不是**把预置数据写进文档：写死的话预置库
- * 将来升级就再也修不到这张图，而用户以为自己已经恢复了（§13.4）。这里正面断言
- * 「恢复之后 `config.styles` 里没有那个 id」——只断言「样式回到了预置的样子」的话，
- * 写死内置数据的实现照样绿。
- * ⚠ 往返一致断的是**字节**：导出的那串文本再读回来、并进一份空配置，得到的样式与
- * 原样式逐字相同。导出时漏一个字段，只看「导入成功」是看不出来的。
- * ⚠ 撞名三档要摆在面上，缺省改名并存：静默覆盖会把用户正在用的那份样式换掉。
- * ⚠ 新建 / 复制 / 「预览并编辑」三条入口都要把右栏的样式焦点一起切过去：图元剪贴板
- * 按 `styleFocus` 判要不要走图元那一支，不切的话编辑面上的复制粘贴会去动画布上选中
- * 的实体，且这一步零报错。
- * ⚠ 连线样式不进编辑面：那张预览画的是一个节点，连线在框里没有东西可画。
- * ⚠ 编辑面开在哪一份上是**受控**的（真源在页面上）：留在抽屉里的话，开编辑面这一步
- * 顺手关掉抽屉，于是画布键盘手势唯一那道硬闸自己失效（`index.spec.ts` 里有一条正面
- * 钉住「编辑面开着时 Delete 不删画布上的节点」）。
- */
+/** @fileoverview StyleLibraryDrawer 组件的样式库列表、增删改复制、导入导出与工作台入口契约测试。 */
 import { TWIN_2D_BUILTIN_NODE_STYLES, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dNodeStyle } from '@dt/twin2d'
 import { DtFilePicker, DtSelect } from '@dt/ui'
@@ -33,10 +15,12 @@ vi.mock('@/utils/downloadJson', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const confirmAsk = vi.fn<() => Promise<boolean>>()
 vi.mock('@dt/ui', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@dt/ui')
   return {
     ...actual,
+    useConfirm: () => ({ ask: confirmAsk }),
     useToast: () => ({
       success: toastSuccess,
       error: toastError,
@@ -46,25 +30,21 @@ vi.mock('@dt/ui', async () => {
 })
 
 import StyleLibraryDrawer from '@/pages/Twin2dEditor/components/StyleLibraryDrawer.vue'
-import Twin2dStyleWizard from '@/pages/Twin2dEditor/components/Twin2dStyleWizard.vue'
 import {
   importTwin2dStyles,
   readTwin2dStylePackage,
 } from '@/pages/Twin2dEditor/scripts/stylePackage'
 
-/** 夹具坏了要当场炸，不能悄悄退化成一个空样式。 */
+/** 预置样式缺失时抛出错误。 */
 function throwMissing(): never {
   throw new Error('预置库是空的')
 }
 
+// 预置库首个节点样式
 const BUILTIN: Twin2dNodeStyle =
   TWIN_2D_BUILTIN_NODE_STYLES[0] ?? throwMissing()
 
-/**
- * 文档里压着一份同 id 的覆盖，外加一份自建样式与一个用它的节点。
- * ⚠ 每一格都摆成**非缺省**值：留着缺省值的话，导出时漏掉那一格，导入那一侧的归一化
- * 会把同一个缺省值补回来，于是往返用例照样绿——而包里真的少了一格。
- */
+// 含覆盖内置样式、自建样式与连线样式的测试配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   styles: [
     {
@@ -98,36 +78,25 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   nodes: [{ id: 'n1', styleId: 'mine' }],
 })
 
-/** 一份没有任何自建样式的配置：导出那一支该拦下来。 */
-const BARE: Twin2dConfig = normalizeTwin2dConfig({})
+const BARE: Twin2dConfig = normalizeTwin2dConfig({}) // 无自建样式的空白测试配置
 
 /**
- * 挂一副抽屉。
- * ⚠ `wizardId` 是**受控** prop（真源在页面上，画布键盘手势按它让位），所以这里得替
- * 页面把写回接上：不接的话「开编辑面」在用例里永远开不起来，而实现是对的。
- * @param config 整份配置
+ * 挂载样式库抽屉组件。
+ * @param config 测试文档配置
  */
 function mountDrawer(config: Twin2dConfig = CONFIG) {
-  const wrapper = mount(StyleLibraryDrawer, {
-    props: {
-      open: true,
-      config,
-      wizardId: '',
-      'onUpdate:wizardId': (id: string) =>
-        void wrapper.setProps({
-          wizardId: id,
-        }),
-    },
+  return mount(StyleLibraryDrawer, {
+    props: { open: true, config },
     global: { stubs: { Teleport: true } },
   })
-  return wrapper
 }
 
+/** 样式库抽屉组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountDrawer>
 
 /**
- * 拿这一栏最后一次抛出来的整份新配置。
- * @param wrapper 挂好的抽屉
+ * 获取抽屉最近一次抛出的文档配置变更。
+ * @param wrapper 组件挂载包装器
  */
 function lastChange(wrapper: Wrapper): Twin2dConfig {
   const events = wrapper.emitted('change')
@@ -137,25 +106,30 @@ function lastChange(wrapper: Wrapper): Twin2dConfig {
 }
 
 /**
- * 按 data-test 点一枚键。
- * @param wrapper 挂好的抽屉
- * @param test 那一枚键的 data-test
+ * 点击抽屉内指定测试标识的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param test 目标按钮的 data-test 标识
  */
 async function click(wrapper: Wrapper, test: string): Promise<void> {
   await wrapper.find(`[data-test="${test}"]`).trigger('click')
+  await flushPromises()
 }
 
 beforeEach(() => {
   downloads.length = 0
   toastError.mockReset()
   toastSuccess.mockReset()
+  confirmAsk.mockReset()
+  confirmAsk.mockResolvedValue(true)
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证样式库列表合并、状态标签、搜索与焦点切换契约。 */
 describe('库里列的是哪些', () => {
+  /** 验证预置样式与文档样式合并列出。 */
   it('预置库与文档里的两张表并成一列', () => {
     const wrapper = mountDrawer()
 
@@ -164,6 +138,7 @@ describe('库里列的是哪些', () => {
     expect(rows.length).toBeGreaterThan(TWIN_2D_BUILTIN_NODE_STYLES.length)
   })
 
+  /** 验证覆盖内置与自建样式显示对应标记。 */
   it('改过的内置样式标成覆盖内置，自建的标成自建', () => {
     const wrapper = mountDrawer()
 
@@ -176,6 +151,7 @@ describe('库里列的是哪些', () => {
     expect(own.text()).toContain('自建')
   })
 
+  /** 验证自建样式行展示引用实体数量。 */
   it('自建样式写着有几个在用', () => {
     const wrapper = mountDrawer()
 
@@ -184,6 +160,7 @@ describe('库里列的是哪些', () => {
     ).toContain('1 个在用')
   })
 
+  /** 验证关键字同时过滤样式名称与标识。 */
   it('关键字过滤按名字与 id 一起找', async () => {
     const wrapper = mountDrawer()
 
@@ -193,6 +170,7 @@ describe('库里列的是哪些', () => {
     expect(rows).toHaveLength(1)
   })
 
+  /** 验证无匹配样式时渲染空状态提示。 */
   it('一条都不匹配时给空态', async () => {
     const wrapper = mountDrawer()
 
@@ -203,6 +181,7 @@ describe('库里列的是哪些', () => {
     expect(wrapper.find('[data-test="style-lib-empty"]').exists()).toBe(true)
   })
 
+  /** 验证点击样式行请求切换对应焦点。 */
   it('点一行请求把右栏切过去', async () => {
     const wrapper = mountDrawer()
 
@@ -212,7 +191,9 @@ describe('库里列的是哪些', () => {
   })
 })
 
+/** 验证新建与复制节点和连线样式的行为。 */
 describe('新建与复制', () => {
+  /** 验证新建节点样式后追加条目并转移焦点。 */
   it('新建节点样式追加一条，并把焦点转过去', async () => {
     const wrapper = mountDrawer()
 
@@ -223,6 +204,7 @@ describe('新建与复制', () => {
     expect(wrapper.emitted('focus')?.[0]?.[0]).toBe('styles')
   })
 
+  /** 验证新建连线样式追加到连线样式表。 */
   it('新建连线样式追加在连线那张表上', async () => {
     const wrapper = mountDrawer()
 
@@ -233,7 +215,7 @@ describe('新建与复制', () => {
     )
   })
 
-  // ⚠ 只按 id 复制的话，「把内置样式另存为自定义」这一支永远复制不出东西来
+  /** 验证未覆盖的内置节点样式可直接复制为自定义样式。 */
   it('复制一份还没被覆盖过的内置样式也复制得出来', async () => {
     const clean = normalizeTwin2dConfig({})
     const wrapper = mountDrawer(clean)
@@ -243,6 +225,7 @@ describe('新建与复制', () => {
     expect(lastChange(wrapper).styles).toHaveLength(1)
   })
 
+  /** 验证复制连线样式写入连线样式表。 */
   it('复制一份连线样式走连线那一支', async () => {
     const wrapper = mountDrawer()
 
@@ -254,7 +237,9 @@ describe('新建与复制', () => {
   })
 })
 
+/** 验证恢复内置样式移除文档覆盖条目的契约。 */
 describe('恢复内置是删覆盖', () => {
+  /** 验证恢复节点内置样式后文档中不再保留覆盖项。 */
   it('恢复之后文档里没有那个 id 了', async () => {
     const wrapper = mountDrawer()
 
@@ -265,6 +250,7 @@ describe('恢复内置是删覆盖', () => {
     expect(ids).toContain('mine')
   })
 
+  /** 验证连线样式遵循相同的恢复与删除口径。 */
   it('连线样式那一侧同一条口径', async () => {
     const preset = normalizeTwin2dConfig({ edgeStyles: [{ id: 'wire' }] })
     const wrapper = mountDrawer(preset)
@@ -274,15 +260,16 @@ describe('恢复内置是删覆盖', () => {
 
     if (restore.exists()) {
       await restore.trigger('click')
+      await flushPromises()
       expect(lastChange(wrapper).edgeStyles).toHaveLength(0)
     } else {
-      // 预置库里没有 `wire` 时它是自建的，那一档给的是删除而不是恢复
       expect(
         wrapper.find('[data-test="style-lib-remove-edgeStyles:wire"]').exists(),
       ).toBe(true)
     }
   })
 
+  /** 验证未覆盖的内置样式不展示恢复与删除按钮。 */
   it('内置那一档既不给恢复也不给删除', () => {
     const clean = normalizeTwin2dConfig({})
     const wrapper = mountDrawer(clean)
@@ -298,9 +285,21 @@ describe('恢复内置是删覆盖', () => {
         .exists(),
     ).toBe(false)
   })
+  /** 验证取消恢复内置确认后保留自定义覆盖。 */
+  it('取消恢复内置确认后不修改文档', async () => {
+    confirmAsk.mockResolvedValueOnce(false)
+    const wrapper = mountDrawer()
+
+    await click(wrapper, `style-lib-restore-styles:${BUILTIN.id}`)
+
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
 })
 
+/** 验证删除自建样式时的引用保留、二次确认与提示行为。 */
 describe('删除', () => {
+  /** 验证删除自建样式不会连带删除引用节点。 */
   it('删掉自建样式，引用它的节点不跟着删', async () => {
     const wrapper = mountDrawer()
 
@@ -311,7 +310,7 @@ describe('删除', () => {
     expect(next.nodes).toHaveLength(1)
   })
 
-  // ⚠ 悬空的那几个画不出来，不说出来的话用户是在没有提示的情况下按下去的
+  /** 验证删除被引用样式时提示受影响的实体数量。 */
   it('还有实体在用时把悬空的数目说出来', async () => {
     const wrapper = mountDrawer()
 
@@ -319,9 +318,29 @@ describe('删除', () => {
 
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining('1 个'))
   })
+
+  /** 验证删除在用样式取消确认时保留样式，删除未引用样式不弹确认。 */
+  it('删除在用样式需先确认且取消不删，未引用样式直接删除', async () => {
+    confirmAsk.mockResolvedValueOnce(false)
+    const usedWrapper = mountDrawer()
+    await click(usedWrapper, 'style-lib-remove-styles:mine')
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(usedWrapper.emitted('change')).toBeUndefined()
+
+    confirmAsk.mockClear()
+    const unused = normalizeTwin2dConfig({
+      styles: [{ id: 'idle', name: '闲置样式', accent: 'teal' }],
+    })
+    const idleWrapper = mountDrawer(unused)
+    await click(idleWrapper, 'style-lib-remove-styles:idle')
+    expect(confirmAsk).not.toHaveBeenCalled()
+    expect(lastChange(idleWrapper).styles).toHaveLength(0)
+  })
 })
 
+/** 验证样式包导出与重新导入后的字段一致性。 */
 describe('导出与导入往返一致', () => {
+  /** 验证导出的样式包重新导入后保持完全一致。 */
   it('导出的那串文本再导回来，样式逐字相同', async () => {
     const wrapper = mountDrawer()
 
@@ -337,6 +356,7 @@ describe('导出与导入往返一致', () => {
     expect(back.config.edgeStyles).toEqual(CONFIG.edgeStyles)
   })
 
+  /** 验证导出文件使用预期的默认文件名。 */
   it('文件名跟着传进来的那个走', async () => {
     const wrapper = mountDrawer()
 
@@ -345,6 +365,7 @@ describe('导出与导入往返一致', () => {
     expect(downloads[0]?.name).toBe('twin2d-styles')
   })
 
+  /** 验证无自定义样式时阻止导出并提示错误。 */
   it('一份自建样式都没有时不导出空包', async () => {
     const wrapper = mountDrawer(BARE)
 
@@ -356,36 +377,35 @@ describe('导出与导入往返一致', () => {
 })
 
 /**
- * 造一份「选中了文件」的载荷。
- * @param text 文件正文
+ * 构造包含指定文本内容的模拟文件对象。
+ * @param text 文件文本内容
  */
 function fileOf(text: string): File {
   return { text: () => Promise.resolve(text) } as unknown as File
 }
 
 /**
- * 走一遍导入。
- * @param wrapper 挂好的抽屉
- * @param text 文件正文
+ * 通过文件选择事件导入指定样式包文本。
+ * @param wrapper 组件挂载包装器
+ * @param text 样式包文本内容
  */
 async function importText(wrapper: Wrapper, text: string): Promise<void> {
   pickFiles(wrapper, [fileOf(text)])
-  await nextTick()
-  await nextTick()
+  await flushPromises()
 }
 
 /**
- * 替用户选一批文件。
- * ⚠ 走组件而不是 DOM：`data-test` 落在 DtFilePicker 内部那个藏起来的 input 上，
- * 从外面 find 不到它。
- * @param wrapper 挂好的抽屉
- * @param files 这一次选中的
+ * 向文件选择器组件派发 select 事件。
+ * @param wrapper 组件挂载包装器
+ * @param files 选中的文件列表
  */
 function pickFiles(wrapper: Wrapper, files: readonly File[]): void {
   wrapper.findComponent(DtFilePicker).vm.$emit('select', files)
 }
 
+/** 验证样式包导入时的冲突策略、异常处理与结果提示。 */
 describe('导入', () => {
+  /** 验证标识冲突默认采用改名并存策略。 */
   it('撞名默认改名并存，原来那份不动', async () => {
     const wrapper = mountDrawer()
 
@@ -399,11 +419,21 @@ describe('导入', () => {
     expect(next.styles).toHaveLength(CONFIG.styles.length + 1)
   })
 
-  it('选了覆盖那一档就把同 id 的换掉', async () => {
+  /** 验证选择覆盖策略时先确认再替换同标识样式，取消则保持原样式。 */
+  it('选了覆盖那一档先经确认，取消不动文档，确认后把同 id 的换掉', async () => {
     const wrapper = mountDrawer()
     wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'overwrite')
     await nextTick()
 
+    confirmAsk.mockResolvedValueOnce(false)
+    await importText(
+      wrapper,
+      JSON.stringify({ version: 1, styles: [{ id: 'mine', name: '外来的' }] }),
+    )
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('change')).toBeUndefined()
+
+    confirmAsk.mockResolvedValueOnce(true)
     await importText(
       wrapper,
       JSON.stringify({ version: 1, styles: [{ id: 'mine', name: '外来的' }] }),
@@ -416,6 +446,7 @@ describe('导入', () => {
     expect(next.styles).toHaveLength(CONFIG.styles.length)
   })
 
+  /** 验证非法样式包报错且不修改文档。 */
   it('读不出来的包原样把话说出来，一步不改文档', async () => {
     const wrapper = mountDrawer()
 
@@ -425,7 +456,7 @@ describe('导入', () => {
     expect(toastError).toHaveBeenCalled()
   })
 
-  // ⚠ 选完之后文件被删、权限被收回时 `file.text()` 会抛：吞掉的话用户什么提示都看不到
+  /** 验证文件读取失败时弹出错误提示且不修改文档。 */
   it('文件读不出来时说一声，一步不改文档', async () => {
     const wrapper = mountDrawer()
     const broken = new File(['{}'], 'broken.json')
@@ -435,10 +466,10 @@ describe('导入', () => {
     await flushPromises()
 
     expect(wrapper.emitted('change')).toBeUndefined()
-    expect(toastError).toHaveBeenCalledWith('读不出这个文件')
+    expect(toastError).toHaveBeenCalledWith('文件读取失败，请检查文件格式。')
   })
 
-  // ⚠ 导出键挂在「导入时 id 撞了怎么办」那一格上的话，看着像只对导入生效的设置
+  /** 验证导出按钮独立于导入冲突策略控件放置。 */
   it('导出键不挂在导入撞名那一格里', () => {
     const wrapper = mountDrawer()
 
@@ -450,15 +481,19 @@ describe('导入', () => {
     expect(wrapper.find('[data-test="style-lib-export"]').exists()).toBe(true)
   })
 
+  /** 验证高于当前支持版本的样式包被拒绝导入。 */
   it('版本比本版新的一律拒绝', async () => {
     const wrapper = mountDrawer()
 
     await importText(wrapper, JSON.stringify({ version: 99, styles: [] }))
 
     expect(wrapper.emitted('change')).toBeUndefined()
-    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('第 99 版'))
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining('样式包版本为 99'),
+    )
   })
 
+  /** 验证导入成功后提示变更明细。 */
   it('导进来之后把这一笔账说清楚', async () => {
     const wrapper = mountDrawer()
 
@@ -472,6 +507,7 @@ describe('导入', () => {
     )
   })
 
+  /** 验证未选择文件时不执行任何文档修改。 */
   it('一份文件都没选时一步不动', async () => {
     const wrapper = mountDrawer()
 
@@ -482,7 +518,9 @@ describe('导入', () => {
   })
 })
 
+/** 验证抽屉关闭按钮的事件抛出行为。 */
 describe('关闭', () => {
+  /** 验证点击关闭按钮请求收起抽屉。 */
   it('点关闭把开关抛回去', async () => {
     const wrapper = mountDrawer()
 
@@ -496,102 +534,114 @@ describe('关闭', () => {
 })
 
 /**
- * 编辑面正开在哪一份样式上；没开着给空串。
- * @param wrapper 挂好的抽屉
+ * 读取抽屉最近一次请求打开节点样式工作台的标识。
+ * @param wrapper 组件挂载包装器
  */
-function wizardOn(wrapper: Wrapper): string {
-  const wizard = wrapper.getComponent(Twin2dStyleWizard)
-  return wizard.props('open') === true ? String(wizard.props('styleId')) : ''
+function studioOpenedOn(wrapper: Wrapper): string {
+  return (
+    (wrapper.emitted('openStudio')?.at(-1)?.[0] as string | undefined) ?? ''
+  )
 }
 
-describe('带预览的编辑面', () => {
-  it('一开始没开着', () => {
-    expect(wizardOn(mountDrawer())).toBe('')
+/** 验证样式行缩略图预览与分类筛选标签功能。 */
+describe('真实缩略图与分类筛选', () => {
+  /** 验证节点样式行渲染真实缩略图预览。 */
+  it('节点样式行渲染真实缩略图预览', () => {
+    const wrapper = mountDrawer()
+
+    const thumb = wrapper.find('[data-test="style-lib-thumb-mine"]')
+    expect(thumb.exists()).toBe(true)
+    expect(thumb.find('.t2-node').exists()).toBe(true)
   })
 
-  it('新建节点样式之后直接开在新出炉的那一份上', async () => {
+  /** 验证筛选标签可按节点、连线与自定义类别过滤列表。 */
+  it('切换筛选标签可只看节点样式、连线样式或已自定义样式', async () => {
+    const wrapper = mountDrawer()
+    const filterButtons = wrapper
+      .get('[data-test="style-lib-filter"]')
+      .findAll('button')
+
+    await filterButtons
+      .find((btn) => btn.text().includes('连线样式'))
+      ?.trigger('click')
+    expect(
+      wrapper.findAll('[data-test^="style-lib-row-styles:"]'),
+    ).toHaveLength(0)
+    expect(
+      wrapper.find('[data-test="style-lib-row-edgeStyles:wire"]').exists(),
+    ).toBe(true)
+
+    await filterButtons
+      .find((btn) => btn.text().includes('已自定义'))
+      ?.trigger('click')
+    const customRows = wrapper.findAll('[data-test="style-lib-rows"] > li')
+    expect(customRows).toHaveLength(3)
+  })
+})
+
+/** 验证从抽屉打开节点或连线样式工作台的路由契约。 */
+describe('进入可视化节点样式工作台', () => {
+  /** 验证初始状态下不请求打开节点样式工作台。 */
+  it('一开始不请求打开工作台', () => {
+    expect(studioOpenedOn(mountDrawer())).toBe('')
+  })
+
+  /** 验证新建节点样式后请求打开其工作台并关闭抽屉。 */
+  it('新建节点样式之后直接请求打开新出炉那一份的工作台并收起抽屉', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-add-node')
 
     const added = lastChange(wrapper).styles.at(-1)?.id ?? ''
     expect(added).not.toBe('')
-    expect(wizardOn(wrapper)).toBe(added)
+    expect(studioOpenedOn(wrapper)).toBe(added)
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 
-  it('新建连线样式不开编辑面——那张预览画的是一个节点', async () => {
+  /** 验证新建连线样式不触发节点样式工作台打开。 */
+  it('新建连线样式不进节点样式工作台——工作台画的是节点', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-add-edge')
 
-    expect(wizardOn(wrapper)).toBe('')
+    expect(studioOpenedOn(wrapper)).toBe('')
     expect(wrapper.emitted('focus')?.at(-1)?.[0]).toBe('edgeStyles')
   })
 
-  it('复制一份内置样式之后开在副本上', async () => {
+  /** 验证复制内置样式后请求打开副本工作台。 */
+  it('复制一份内置样式之后直接请求打开副本工作台', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, `style-lib-copy-styles:${BUILTIN.id}`)
 
-    expect(wizardOn(wrapper)).toBe(lastChange(wrapper).styles.at(-1)?.id)
+    expect(studioOpenedOn(wrapper)).toBe(lastChange(wrapper).styles.at(-1)?.id)
   })
 
-  it('每一行的那枚键开在那一行上，并把右栏也切过去', async () => {
+  /** 验证节点样式编辑按钮同时打开工作台、切换焦点并关闭抽屉。 */
+  it('每一行节点样式的编辑键打开工作台、切样式焦点并收起抽屉', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-edit-styles:mine')
 
-    expect(wizardOn(wrapper)).toBe('mine')
+    expect(studioOpenedOn(wrapper)).toBe('mine')
     expect(wrapper.emitted('focus')?.at(-1)).toEqual(['styles', 'mine'])
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 
-  it('连线那一行没有这枚键', () => {
+  /** 验证连线样式行渲染连线缩略图并提供连线工作台入口。 */
+  it('连线那一行没有节点样式编辑键，提供独立的连线缩略图与连线工作台入口', async () => {
     const wrapper = mountDrawer()
 
     expect(
       wrapper.find('[data-test="style-lib-edit-edgeStyles:wire"]').exists(),
     ).toBe(false)
-  })
+    expect(
+      wrapper.find('[data-test="style-lib-edge-thumb-wire"]').exists(),
+    ).toBe(true)
 
-  it('抽屉一关就把编辑面一起带走，不留一张关不掉的浮层', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-
-    const close = wrapper
-      .findAll('button')
-      .find((item) => item.text().includes('关闭'))
-    await close?.trigger('click')
-
-    expect(wizardOn(wrapper)).toBe('')
+    await click(wrapper, 'style-lib-edit-edge-wire')
+    expect(wrapper.emitted('openEdgeStudio')?.at(-1)).toEqual(['wire'])
+    expect(wrapper.emitted('focus')?.at(-1)).toEqual(['edgeStyles', 'wire'])
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
-  })
-
-  it('关掉之后那份 id 一起清了，下次不会开在上一份上', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-
-    wrapper.getComponent(Twin2dStyleWizard).vm.$emit('update:open', false)
-    await nextTick()
-
-    expect(wizardOn(wrapper)).toBe('')
-  })
-
-  it('编辑面里的连续输入与断段原样上抛，撤销栈仍归页面持有', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-    const wizard = wrapper.getComponent(Twin2dStyleWizard)
-
-    wizard.vm.$emit('merge', BARE, 'style:mine:name')
-    wizard.vm.$emit('endMerge')
-    wizard.vm.$emit('pickPrim', 'p1')
-    wizard.vm.$emit('copyPrim')
-    wizard.vm.$emit('pastePrim')
-    await nextTick()
-
-    expect(wrapper.emitted('merge')?.at(-1)).toEqual([BARE, 'style:mine:name'])
-    expect(wrapper.emitted('endMerge')).toHaveLength(1)
-    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['p1'])
-    expect(wrapper.emitted('copyPrim')).toHaveLength(1)
-    expect(wrapper.emitted('pastePrim')).toHaveLength(1)
   })
 })

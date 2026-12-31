@@ -24,10 +24,18 @@ from integration.http_tls_helpers import (
 def tls_certificate(
     tmp_path: Path, request: pytest.FixtureRequest
 ) -> tuple[ssl.SSLContext, Path]:
+    """按参数化主机名集合生成测试用 TLS 证书夹具。
+
+    Args: tmp_path, request。
+    """
     return certificate(tmp_path, request.param)
 
 
 def _driver(endpoint: TlsEndpoint) -> HttpDriver:
+    """构造同时访问令牌域与数据域的 HTTP 采集驱动。
+
+    Args: endpoint。
+    """
     driver = HttpDriver(
         connection=DriverConnection(
             endpoint=endpoint.endpoint("data.test", "/data"),
@@ -63,10 +71,18 @@ async def test_shared_ip_preserves_each_https_hostname_verification(
     expected: tuple[object, int, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证共用 IP 的不同 HTTPS 域名仍分别校验各自证书主机名。
+
+    Args: tls_certificate, expected, monkeypatch。
+    """
     context, certificate_path = tls_certificate
     monkeypatch.setattr(certifi, "where", lambda: str(certificate_path))
 
     async def addresses(_host: object, port: int, **_: object):
+        """将测试域名解析至本机回环地址。
+
+        Args: _host, port, _。
+        """
         return [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))
         ]

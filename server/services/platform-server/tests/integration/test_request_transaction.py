@@ -25,11 +25,14 @@ pytestmark = pytest.mark.requires_postgres
 
 @dataclass(frozen=True)
 class TransactionFixture:
+    """平台事务测试客户端与辅助上下文。"""
+
     client: httpx.AsyncClient
     database: Database
     code: str
 
     async def stored_name(self) -> str | None:
+        """查询当前测试编码已落库的数据表名称。"""
         async with self.database.session() as session:
             row = await table_crud.get_by_code(session, self.code)
             return row.name if row is not None else None
@@ -37,6 +40,7 @@ class TransactionFixture:
     async def create(
         self, name: str, *, should_send_key: bool = False
     ) -> httpx.Response:
+        """发起建表请求。Args: name, should_send_key。"""
         return await self.client.post(
             TABLES,
             json={"code": self.code, "name": name},
@@ -48,6 +52,10 @@ class TransactionFixture:
 async def transaction_client(
     settings: Settings, db_session: AsyncSession, sign: SignHeaders
 ) -> AsyncIterator[TransactionFixture]:
+    """构造用于验证事务提交行为的测试客户端。
+
+    Args: settings, db_session, sign。
+    """
     del db_session
     app = build_app(settings)
     container = app.state.container
@@ -85,6 +93,10 @@ async def test_commit_rejection_reports_failure_and_allows_the_same_key(
     monkeypatch: pytest.MonkeyPatch,
     has_key: bool,
 ) -> None:
+    """验证提交失败时返回错误且允许使用相同幂等键重试。
+
+    Args: transaction_client, monkeypatch, has_key。
+    """
     fixture = transaction_client
     original = fixture.database.session
     with monkeypatch.context() as patch:
@@ -108,15 +120,21 @@ async def test_commit_rejection_reports_failure_and_allows_the_same_key(
 async def test_lost_commit_acknowledgement_preserves_idempotency_claim(
     transaction_client: TransactionFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证提交确认丢失时返回未知状态并保留幂等占位。
+
+    Args: transaction_client, monkeypatch。
+    """
     fixture = transaction_client
     original = fixture.database.session
 
     @asynccontextmanager
     async def disconnect_after_commit() -> AsyncIterator[AsyncSession]:
+        """提供提交后断开确认的会话上下文。"""
         async with original() as session:
             commit = session.commit
 
             async def lose_acknowledgement() -> None:
+                """提交后模拟确认丢失异常。"""
                 await commit()
                 raise DBAPIError(
                     "COMMIT",

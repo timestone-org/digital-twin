@@ -13,6 +13,7 @@ export function useSubEditorRouteGuard(
   request: DtConfirmRequest,
 ): void {
   const confirm = useConfirm()
+  /** 在存在未保存草稿时触发离开确认。 */
   const leave = () => (isDirty() ? confirm.ask(request) : true)
   useWorkspaceGuard(
     leave,

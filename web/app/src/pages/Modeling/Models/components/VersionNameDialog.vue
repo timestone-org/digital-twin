@@ -37,6 +37,7 @@ watch(
     title="修改模型名称"
     width="28rem"
     :dirty="dirty.isDirty.value"
+    :prevent-close="props.isBusy"
     @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-3">
@@ -44,13 +45,21 @@ watch(
       <DtTextarea v-model="description" label="模型说明" :rows="3" />
     </div>
     <template #footer>
-      <DtButton variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="props.isBusy"
+        @click="emit('close')"
+      >
+        取消
+      </DtButton>
       <DtButton
         :disabled="name.trim() === ''"
         :loading="props.isBusy"
         @click="emit('submit', name.trim(), description)"
-        >保存名称</DtButton
       >
+        保存名称
+      </DtButton>
     </template>
   </DtModal>
 </template>

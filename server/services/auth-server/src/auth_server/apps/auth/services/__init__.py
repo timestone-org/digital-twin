@@ -1,7 +1,4 @@
-"""认证模块的业务层，也是本模块对外的公开面。
-
-事务边界在这一层：crud 不提交，api 不写业务。
-"""
+"""导出认证模块对外提供的业务服务、身份模型与规则匹配能力。"""
 
 from auth_server.apps.auth.services.api_key_service import (
     ApiKeyService,
@@ -10,6 +7,8 @@ from auth_server.apps.auth.services.api_key_service import (
 from auth_server.apps.auth.services.auth_service import AuthService
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
 from auth_server.apps.auth.services.identity import (
+    ActiveUserCredentials,
+    DetachedOperation,
     Identity,
     Operation,
     load_identity,
@@ -38,11 +37,13 @@ from auth_server.apps.auth.services.verify_service import VerifyService
 
 __all__ = [
     "AccessToken",
+    "ActiveUserCredentials",
     "ApiKeyService",
     "AuthService",
     "BoundedHasher",
     "Decision",
     "DecisionReason",
+    "DetachedOperation",
     "Identity",
     "Operation",
     "RouteRuleCache",

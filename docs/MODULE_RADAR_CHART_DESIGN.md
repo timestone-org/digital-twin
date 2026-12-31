@@ -218,7 +218,7 @@ SVG 路径，与直接喂 `0` 的那一份逐字节相同——都落在圆心�
 
 - 色板只走 `theme.ts` 的 `SERIES_VARS` 六个 token，本组取第 0 色、对比组取第 1 色；
   用户覆盖走 `paletteOverrideField()`。
-  ⚠ BK 那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
+  ⚠ 旧系统那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
 - ⚠ 绝不写 `color: ''`：echarts 会把空串当成一种颜色画出**透明**的图元。取不到就用
   `withColor()` 省掉该键。
 - 网格分隔线经 `withAlpha()` 淡化：轮子是背景，不该压过两个形状。
@@ -309,14 +309,9 @@ web/packages/modules/src/modules/radar-chart/
 ⚠ 类型 id 叫 `radar-chart` 而不是 `radar`：「零模块类型字面量」那条闸按已注册的 type
 逐个 grep 源码，短词会红在一堆与模块毫不相干的属性上。
 
-### 12.1 图标是一处有意的妥协
+### 12.1 图标
 
-本仓的 `DtIcon` 注册表里**没有雷达图标**，本模块借用 `chart-mixed`。
-加一个图标要改 `packages/ui/src/components/DtIcon/registry.ts`，那**不在新模块 PR 的
-豁免集合内**（`check_pr_policy.py` 的路径集合），一个文件落在集合外就整体不豁免、
-整个 PR 掉回 400 行硬闸。为一个图标另开一个铺路 PR 不值。
-
----
+[模块清单](../web/packages/modules/src/modules/radar-chart/manifest.ts)使用已注册的 `chart-mixed` 图标。
 
 ## 13. 测试
 

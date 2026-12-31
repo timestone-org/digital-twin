@@ -38,4 +38,5 @@ async def list_builtin_templates(
     ] = None,
     category: BuiltinTemplateFilter = "all",
 ) -> ApiResponse[Page[BuiltinModelingTemplateOut]]:
+    """分页查询内置建模模板目录。Args: _viewer, page, q, category。"""
     return ok(builtin_templates.list_templates(page, q, category))

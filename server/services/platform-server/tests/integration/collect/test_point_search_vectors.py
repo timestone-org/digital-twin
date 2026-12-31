@@ -1,4 +1,4 @@
-"""原生向量计算的扩展定位、维数隔离与万级目录查询预算。"""
+"""验证向量检索的扩展定位、维数隔离与大规模目录查询预算。"""
 
 import uuid
 
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.requires_postgres
 
 @pytest.fixture
 async def vector_source(app_context: AppContext) -> uuid.UUID:
-    """在独立 schema 安装测试扩展。Args: app_context。"""
+    """在独立 schema 准备向量扩展与测试数据源。Args: app_context。"""
     await app_context.session.execute(text('CREATE SCHEMA "point vector test"'))
     await app_context.session.execute(
         text('CREATE EXTENSION IF NOT EXISTS vector SCHEMA "point vector test"')
@@ -26,6 +26,10 @@ async def vector_source(app_context: AppContext) -> uuid.UUID:
 async def test_large_indexed_catalog_fits_the_hot_query_budget(
     app_context: AppContext, vector_source: uuid.UUID
 ) -> None:
+    """验证三万点位目录在限定超时预算内完成检索。
+
+    Args: app_context, vector_source。
+    """
     await app_context.session.execute(
         text("""
 INSERT INTO platform.collect_points
@@ -69,6 +73,10 @@ FROM catalog WHERE source_id = :source
 async def test_native_search_excludes_wrong_dimensions_and_stale_models(
     app_context: AppContext, vector_source: uuid.UUID
 ) -> None:
+    """验证向量检索排除维数不匹配及旧模型的记录。
+
+    Args: app_context, vector_source。
+    """
     await create_points(
         app_context.client,
         str(vector_source),
@@ -102,6 +110,10 @@ async def test_native_search_excludes_wrong_dimensions_and_stale_models(
 async def test_extension_search_path_stays_inside_the_search_transaction(
     app_context: AppContext, vector_source: uuid.UUID
 ) -> None:
+    """验证向量检索不会污染外层会话的搜索路径。
+
+    Args: app_context, vector_source。
+    """
     before = await app_context.session.scalar(text("SHOW search_path"))
     async with app_context.sessions.session() as session:
         await point_semantic.search(

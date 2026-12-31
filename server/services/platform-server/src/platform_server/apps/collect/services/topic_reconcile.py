@@ -1,11 +1,4 @@
-"""采集主题登记的对账：把 hub 那边的主题拉回与数据源表一致。
-
-与大屏那侧同源、同理由（ADR-0007 要求注销按 at-least-once 处理且必须有一条
-对账）。两边各跑各的，靠不同的 `publisher` 名字互不越界——共用一个名字的话，
-一方对账时会把另一方的主题当成「多出来的」全部注销掉。
-
-主题创建后的登记失败时，对账负责补登记；hub 只接受已登记的主题订阅。
-"""
+"""负责将实时通道中的采集主题登记与数据源清单对齐（ADR-0007）。"""
 
 import uuid
 from dataclasses import dataclass
@@ -25,50 +18,37 @@ _logger = get_logger("platform.collect.topics")
 
 
 class SourceIndex(Protocol):
-    """数据源清单的最小查询面。主题对账拿它当权威。"""
+    """数据源标识清单的只读查询接口。"""
 
-    async def live_ids(self) -> list[uuid.UUID]: ...
+    async def live_ids(self) -> list[uuid.UUID]:
+        """返回当前全部数据源标识。"""
+        ...
 
 
 @dataclass(frozen=True)
 class DatabaseSourceIndex:
-    """打本服务库的数据源清单。"""
+    """从数据库读取全部数据源标识的清单实现。"""
 
     database: Database
 
     async def live_ids(self) -> list[uuid.UUID]:
-        """当前存在的全部数据源 id。
-
-        ⚠ 不过滤 `is_enabled`：停用的数据源照样要能打开配置页看它「为什么
-        没有值」，订不上主题只会让那一页空着且说不出原因。
-        """
+        """返回当前全部数据源标识。"""
         async with self.database.session() as session:
             return [row.id for row in await source_crud.list_all(session)]
 
 
 class CollectTopicReconciler:
-    """让 hub 上的采集主题与数据源表对齐。"""
+    """执行采集主题的补登记与多余注销对账。"""
 
     def __init__(
         self, *, sources: SourceIndex, realtime: TopicRegistrar
     ) -> None:
-        """按数据源清单与 hub 客户端初始化。
-
-        Args: sources, realtime。
-        """
+        """初始化主题对账器及其依赖。Args: sources, realtime。"""
         self._sources = sources
         self._realtime = realtime
 
     async def reconcile(self) -> tuple[int, int]:
-        """补齐缺的、注销多的，返回 (补了几个, 注销了几个)。
-
-        ⚠ 只把**本服务的数据源表**当权威：hub 那份主题清单是我们推过去的
-        投影，反过来拿它去改数据源表就是把通道服务当成了业务真源。
-        ⚠ 单条失败不重试也不抛：下一轮还会再对一次。这一层重试会与「hub 正在
-        重启」撞在一起，把一拍拖成一串超时。
-        ⚠ 清单取不到就整轮跳过：问不到不等于全部缺失，逐条补登记在 hub 卡死时
-        每条都要等满超时。
-        """
+        """对齐数据源清单与已登记主题，返回补齐与注销数量。"""
         live = await self._sources.live_ids()
         expected = {topic_of(source_id) for source_id in live}
         listed = await self._realtime.topics(PUBLISHER_NAME)
@@ -89,10 +69,7 @@ class CollectTopicReconciler:
     async def _declare_missing(
         self, live: list[uuid.UUID], actual: set[str]
     ) -> int:
-        """给 hub 上缺的数据源补登记。
-
-        Args: live, actual。
-        """
+        """为缺失主题的数据源补办登记。Args: live, actual。"""
         declared = 0
         for source_id in live:
             if topic_of(source_id) in actual:
@@ -101,12 +78,7 @@ class CollectTopicReconciler:
         return declared
 
     async def _revoke_extra(self, expected: set[str], actual: set[str]) -> int:
-        """注销数据源已经不在、主题还挂着的那些。
-
-        ⚠ 方向单向：以 hub 的清单为输入。取不到清单时输入为空，于是什么都不
-        注销——宁可多留一个空主题，也不要因为一次超时把全量主题清光。
-        Args: expected, actual。
-        """
+        """注销已不在数据源清单中的多余主题。Args: expected, actual。"""
         revoked = 0
         for topic in sorted(actual - expected):
             revoked += int(await self._realtime.revoke(topic))

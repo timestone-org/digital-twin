@@ -1,9 +1,4 @@
-"""建模那一族共用的算料：拟合分、秩、每列口径、部分依赖、限深代表树。
-
-⚠ 这一组反复验的是「算不出来给 None 不给 0」：R² 的分母为零、条件数无穷大、
-占比的分母为零，三处印成 0 都会被读成一个真的数
-（docs/MODELING_RESULT_VIEW_DESIGN.md §2-P4）。
-"""
+"""验证建模共用统计函数的拟合分、秩检查、部分依赖与代表树输出。"""
 
 import math
 import statistics
@@ -36,11 +31,9 @@ from platform_server.apps.modeling.operators.reporting import (
     breakdown_block,
 )
 
-KEYS = ("温度", "负荷")
-# 一棵限深 3 的满树最多这么多节点：31 是块的硬上限，两者不是同一个数
-FULL_TREE_NODES = 15
-# 深到这一层就一定会撞上节点数上限，截断那一刻的取舍才看得见
-DEEP_ENOUGH = 8
+KEYS = ("温度", "负荷")  # 测试特征列名
+FULL_TREE_NODES = 15  # 限深满树节点上限
+DEEP_ENOUGH = 8  # 触发节点数截断的测试深度
 
 
 def a_block() -> ReportBlock:
@@ -126,7 +119,7 @@ def test_the_rank_check_gives_none_on_an_empty_matrix() -> None:
 
 
 def test_the_sigmas_are_population_deviations_column_by_column() -> None:
-    """σ 按总体口径算，与 `statistics.pstdev` 逐列相等。"""
+    """验证各列标准差按总体标准差口径计算。"""
     rows = rows_of(5)
     spread = sigmas_of(rows, KEYS)
     assert spread["温度"] == pytest.approx(
@@ -189,7 +182,7 @@ def test_the_odds_ratio_is_the_exponential_of_the_coefficient() -> None:
 
 
 def test_the_odds_ratio_gives_none_instead_of_overflowing() -> None:
-    """指数越过安全上限时给 None：inf 落进 JSON 是非法的。"""
+    """验证系数过大或非有限时几率比返回空值而非溢出。"""
     assert odds_ratio_of(800.0) is None
     assert odds_ratio_of(math.nan) is None
 
@@ -301,11 +294,7 @@ def levels_of(nodes: Any) -> list[int]:
 
 
 def test_the_tree_outline_walks_level_by_level() -> None:
-    """一层一层地走：层号只增不减。
-
-    ⚠ 深度优先也满足「父在子之前」，但截断落在中途时留下的是一条深链——
-    上面几层缺了一半，那棵树解释不通。
-    """
+    """验证代表树概要按层序遍历并在上限处截断。"""
     outline = tree_outline(a_forest().estimator, KEYS, depth=DEEP_ENOUGH)
     assert outline is not None
     levels = levels_of(outline["nodes"])
@@ -316,7 +305,7 @@ def test_the_tree_outline_walks_level_by_level() -> None:
 
 
 def test_the_tree_outline_reaches_into_a_boosted_ensemble() -> None:
-    """提升树的 `estimators_` 是每轮一排，比森林多套一层。"""
+    """验证代表树概要支持从提升树集成模型中提取树结构。"""
     boosted = TreeEnsemble(
         kind="gbdt", n_estimators=2, max_depth=2, random_state=0
     )

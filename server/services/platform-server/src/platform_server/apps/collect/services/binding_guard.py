@@ -16,10 +16,8 @@ from platform_server.apps.dashboard.services import (
     dashboards_binding,
 )
 
-# 批量冲突提示最多点名几个点位
-NAMED_LIMIT = 3
+NAMED_LIMIT = 3  # 批量冲突提示最多列出的点位数
 
-# ⚠ 台账回填读取采集服务，由入口装配台账的反查以避免服务循环导入
 type LedgerReferences = Callable[
     [AsyncSession, Sequence[str]], Awaitable[dict[str, int]]
 ]
@@ -27,7 +25,7 @@ type LedgerReferences = Callable[
 
 @dataclass(frozen=True)
 class PointRef:
-    """待删点位的身份与显示名，用来把冲突指回具体那一条。"""
+    """待删点位的身份与显示名。"""
 
     point_id: uuid.UUID
     node_key: str
@@ -65,11 +63,7 @@ async def raise_if_bound(
 
 
 def _detail(bound: BoundDashboard) -> FieldError:
-    """把一张绑着它的大屏摊成字段级说明。
-
-    ⚠ 名字与 id 都要给：只给 id 用户得挨个去查，只给名字则同名大屏分不清。
-    Args: bound。
-    """
+    """将绑定大屏转换为字段级错误明细。Args: bound。"""
     return FieldError(
         field=f"dashboards[{bound.dashboard_id}]",
         code="point_bound",

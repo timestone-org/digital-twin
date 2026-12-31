@@ -1,8 +1,5 @@
 /**
- * @fileoverview 建表 / 改表表单的纯逻辑：编码建议、校验与出参组装。
- *
- * 抽出来是为了能单测：这几条规则各自对应后端的一条 CHECK 约束，前端漏一条的
- * 表现是「点保存没反应」或一个指不到字段上的 422。
+ * @fileoverview 台账新建与编辑表单的默认值、编码建议、校验及请求体构造逻辑。
  */
 
 import type { DatasetCollectMode, DatasetTableSummary } from '@dt/contracts'
@@ -11,22 +8,16 @@ import type {
   DatasetTablePatchInput,
 } from '@/api/dataset'
 
-/**
- * 与后端 `TableCreateIn.code` 的 pattern 逐字一致。
- * ⚠ 不许含点号：跨表引用 `{表code.列key}` 按第一个点号切，带点的表引用不到。
- */
-export const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
-export const CODE_MAX = 64
-export const NAME_MAX = 64
-export const DESCRIPTION_MAX = 256
-/** 与后端 `collect_interval_ms` 的 `[1000, 86_400_000]` 同界，换算成秒。 */
-export const INTERVAL_S_MIN = 1
-export const INTERVAL_S_MAX = 86_400
-export const DEFAULT_INTERVAL_S = 60
-/** 与后端 `retention_days` 的上限同界（一百年）；永久保留是留空，不是填大数。 */
-export const RETENTION_DAYS_MAX = 36_500
+export const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/ // 台账编码允许的字符正则
+export const CODE_MAX = 64 // 台账编码最大长度
+export const NAME_MAX = 64 // 台账名称最大长度
+export const DESCRIPTION_MAX = 256 // 台账说明最大长度
+export const INTERVAL_S_MIN = 1 // 采集周期最小值（秒）
+export const INTERVAL_S_MAX = 86_400 // 采集周期最大值（秒）
+export const DEFAULT_INTERVAL_S = 60 // 默认采集周期（秒）
+export const RETENTION_DAYS_MAX = 36_500 // 保留期最大天数
 
-/** 表单此刻的取值。周期以**秒**记：让人对着 60000 数零是没必要的。 */
+/** 台账表单状态。 */
 export interface TableFormState {
   code: string
   name: string
@@ -37,12 +28,13 @@ export interface TableFormState {
   isEnabled: boolean
 }
 
-/** 校验结果：哪个字段错了、错在哪。两个都空即通过。 */
+/** 台账表单字段校验错误信息。 */
 export interface TableFormErrors {
   code: string
   name: string
 }
 
+/** 创建新建台账的默认表单状态。 */
 export function emptyTableForm(): TableFormState {
   return {
     code: '',
@@ -56,10 +48,8 @@ export function emptyTableForm(): TableFormState {
 }
 
 /**
- * 把一张已有的台账铺进表单；`null` 即新建。
- * ⚠ 铺值收在这里而不是弹窗里：弹窗那侧只剩「把这些值写进各自的 ref」，
- * 于是「哪个字段缺省成什么」有且只有一处答案。
- * @param table 要编辑的台账，`null` 表示新建
+ * 将台账摘要转换为表单状态；为 null 时返回新建默认值。
+ * @param table 待编辑的台账摘要
  */
 export function formStateOf(table: DatasetTableSummary | null): TableFormState {
   if (table === null) return emptyTableForm()
@@ -75,9 +65,7 @@ export function formStateOf(table: DatasetTableSummary | null): TableFormState {
 }
 
 /**
- * 名称 → 建议编码：取名称里的 ASCII 片段。
- * ⚠ 全中文的名称推不出编码，此时返回空串让人自己填——胡乱兜一个
- * `t_1` 会变成一堆没人认得出的绑定键前半段。
+ * 根据台账名称生成建议编码。
  * @param name 台账名称
  */
 export function suggestCode(name: string): string {
@@ -89,11 +77,9 @@ export function suggestCode(name: string): string {
 }
 
 /**
- * 校验。
- * ⚠ 保存按钮在 `DtModal` 的 footer 插槽里、在 `<form>` 之外，原生 `required`
- * 永远不会触发；这里不给出错误文案就等于「点了没反应」。
- * @param state 表单取值
- * @param isEdit 编辑态：编码不可改，故不再校验它
+ * 校验台账表单并返回各字段错误提示。
+ * @param state 表单当前取值
+ * @param isEdit 是否处于编辑模式
  */
 export function validateTableForm(
   state: TableFormState,
@@ -102,6 +88,10 @@ export function validateTableForm(
   return { code: isEdit ? '' : codeError(state.code), name: nameError(state) }
 }
 
+/**
+ * 校验台账名称字段。
+ * @param state 表单当前取值
+ */
 function nameError(state: TableFormState): string {
   const name = state.name.trim()
   if (name === '') return '请填台账名称'
@@ -109,6 +99,10 @@ function nameError(state: TableFormState): string {
   return ''
 }
 
+/**
+ * 校验台账编码字段。
+ * @param code 待校验的台账编码
+ */
 function codeError(code: string): string {
   if (code.trim() === '') return '请填台账编码'
   if (code.length > CODE_MAX) return `不超过 ${CODE_MAX} 个字符`
@@ -118,7 +112,10 @@ function codeError(code: string): string {
   return ''
 }
 
-/** 建表与改表共用的那几项。返回类型交给推断：它要同时满足建与改两个入参。 */
+/**
+ * 构造新建与编辑共用的请求字段。
+ * @param state 表单当前取值
+ */
 function sharedFields(state: TableFormState) {
   return {
     name: state.name.trim(),
@@ -131,21 +128,17 @@ function sharedFields(state: TableFormState) {
 }
 
 /**
- * 建表入参。
- * @param state 表单取值
+ * 将表单状态转换为新建台账请求参数。
+ * @param state 表单当前取值
  */
 export function toCreateInput(state: TableFormState): DatasetTableCreateInput {
   return { ...sharedFields(state), code: state.code.trim() }
 }
 
 /**
- * 改表补丁。
- * ⚠ 不含 `code`：它是大屏绑定键 `ds:{code}:{列key}` 的前半段，改一次等于让
- * 每一处引用它的绑定悄悄失效，故后端的 `TableUpdateIn` 里根本没有这一项。
- * ⚠ 周期没动过就不提交：表单按整秒显示，1500ms 这类合法存量铺进来是 2 秒，
- * 原样写回会悄悄改掉采集节奏与桶网格。
- * @param state 表单取值
- * @param original 正在编辑的那张台账
+ * 将表单状态转换为更新台账请求参数。
+ * @param state 表单当前取值
+ * @param original 正在编辑的原始台账摘要
  */
 export function toPatchInput(
   state: TableFormState,

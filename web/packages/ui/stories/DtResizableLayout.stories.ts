@@ -17,6 +17,7 @@ const meta = {
   },
 } satisfies Meta<typeof DtResizableLayout>
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 多区块: Story = {

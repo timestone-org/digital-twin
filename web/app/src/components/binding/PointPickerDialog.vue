@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 配置点位选择弹窗：自然语言检索、数据源筛选与绑定回填。 */
+/** @fileoverview 采集点位选择弹窗，支持关键词与智能检索、数据源筛选及结果回填。 */
 import {
   DtButton,
   DtEmpty,
@@ -13,6 +13,7 @@ import {
 } from '@dt/ui'
 import { computed, onUnmounted, watch } from 'vue'
 
+import { AI_ENABLED } from '@/config/app'
 import PointPickerItem from './PointPickerItem.vue'
 
 import type { CollectPoint, PointMatchOut } from '@dt/contracts'
@@ -25,13 +26,9 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     fieldKey: string | null
-    /** 给人看的行名（如「余热源A · 输入能量」）；不给才退回字段键作副标题。 */
+    /** 展示给用户的字段名称；未提供时回退显示字段键。 */
     label?: string | undefined
-    /**
-     * 叠放层级，原样交给 DtModal。
-     * ⚠ 从另一个弹窗里打开这个面板时必须给 `confirm`：同层的两个弹窗 z-index
-     * 相同，谁在上只由 body 里的先后决定，表现是「挑点位点了没反应」。
-     */
+    /** 弹窗叠放层级。 */
     layer?: 'modal' | 'confirm'
   }>(),
   { layer: 'modal', label: undefined },
@@ -59,15 +56,21 @@ watch(
   },
 )
 
-// ⚠ 组件卸载时也要掐：弹窗开着的时候切走大屏，在途那次回来会写一个已经不在的状态
 onUnmounted(picker.dispose)
 
-/** 换数据源即重搜：筛选条件留在界面上却不生效，比没有筛选更误导。 */
+/**
+ * 切换筛选数据源并重新检索点位。
+ * @param value 目标数据源标识
+ */
 function onSource(value: string): void {
   picker.sourceId.value = value
   void picker.search()
 }
 
+/**
+ * 解析所选点位并回传后关闭弹窗。
+ * @param point 用户选中的点位记录
+ */
 async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
   const selected = await picker.resolve(point)
   if (selected === null) return
@@ -79,14 +82,14 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
 <template>
   <DtModal
     :model-value="modelValue"
-    title="挑一个采集点位"
+    title="选择采集点位"
     :description="label ?? fieldKey ?? undefined"
     :layer="props.layer"
     width="40rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex max-h-96 flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="AI_ENABLED" class="flex flex-wrap items-center gap-2">
         <DtSwitch
           v-model="picker.semantic.value"
           size="sm"
@@ -111,11 +114,13 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
           size="sm"
           class="min-w-48 flex-1"
           aria-label="搜索点位"
-          :maxlength="picker.semantic.value ? 300 : undefined"
+          :maxlength="picker.ranked.value ? 300 : undefined"
           :placeholder="
             picker.semantic.value
-              ? '描述要找的点位，回车搜索'
-              : '按名称或编码搜索'
+              ? '输入点位描述后按回车键搜索'
+              : picker.ranked.value
+                ? '按名称、编码或描述搜索'
+                : '按名称或编码搜索'
           "
           @enter="picker.search()"
         >
@@ -135,17 +140,20 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
         intent="warning"
         icon="alert-circle"
       >
-        数据源清单没取到（{{ picker.sourceError.value }}），仍可搜索点位。
+        数据源列表加载失败（{{ picker.sourceError.value }}），仍可搜索点位。
       </DtNotice>
 
       <DtNotice
-        v-if="picker.matches.value?.note"
+        v-if="AI_ENABLED && picker.matches.value?.note"
         intent="warning"
         icon="alert-circle"
       >
         {{ picker.matches.value.note }}
       </DtNotice>
-      <p v-if="picker.matches.value" class="text-xs text-text-secondary">
+      <p
+        v-if="AI_ENABLED && picker.matches.value"
+        class="text-xs text-text-secondary"
+      >
         {{
           picker.matches.value.mode === 'hybrid'
             ? '已结合语义与关键词检索'
@@ -160,7 +168,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
         v-else-if="!picker.error.value && candidates.length === 0"
         icon="search"
         title="没有匹配的点位"
-        hint="试试设备名、位置、测量量或准确编码"
+        hint="请按设备名称、位置、测量指标或点位编码搜索。"
       />
       <div
         v-else-if="candidates.length"
@@ -206,7 +214,11 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:modelValue', false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:modelValue', false)"
+      >
         取消
       </DtButton>
     </template>

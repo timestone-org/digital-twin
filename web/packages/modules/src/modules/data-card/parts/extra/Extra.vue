@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 附加字段的画法：标签 + 读数 + 单位。
- * ⚠ 取不到值时画格级口径里的那个占位符，**绝不伪造 0**，也不把整件藏起来——
- * 藏了的话一排卡片里这一格会少一行，看着像布局坏了。
- * ⚠ 没有值时不画单位：「— kW」看着像是有读数的。
+ * @fileoverview 数据卡片附加字段部件的渲染组件，展示标签、读数与单位。
  */
 import { computed, type CSSProperties } from 'vue'
 
@@ -18,11 +15,9 @@ import {
 } from '../../../../shared/format'
 import { cellState, reasonOf } from '../../../../shared/slotState'
 
-// ⚠ 三件套一个都不能少：没声明的那个会掉成透传属性，在 DOM 上留下
-//   `meta="[object Object]"` 这种脏东西，而两侧都不报错
 const props = defineProps<CardPartProps>()
 
-/** 读哪个槽；认不出时回落到附加字段一。 */
+/** 当前附加字段读取的数据槽位。 */
 const slot = computed<CardSlotKey>(() =>
   readEnum(props.part.slot, CARD_SLOT_KEYS, 'extra1'),
 )
@@ -46,7 +41,6 @@ const text = computed(() => {
     return props.cell.format.emptyText
   const precision = readNumber(props.part.precision, 1)
   const { fixedDecimals, thousands } = props.cell.format
-  // ⚠ 与读数部件同一条口径：千分位在两档下都要生效
   if (fixedDecimals) return fmtDecimal(numeric.value, precision, thousands)
   return thousands
     ? fmtNumber(numeric.value, precision)
@@ -61,10 +55,9 @@ const style = computed<CSSProperties>(() => ({
   fontSize: `${String(readNumber(props.part.size, 12))}px`,
 }))
 
-/** 读数色写在读数本身上：它的类自带 `color`，写在外层会被压住。 */
+/** 附加字段读数的文字样式。 */
 const numStyle = computed<CSSProperties>(() => {
   const color = readText(props.part.color)
-  // ⚠ 没有值的三档不写配色：写了就把内联样式压在类上面，占位符会被画成读数色
   if (!hasValue.value || color === '') return {}
   return { color }
 })
@@ -108,7 +101,6 @@ const numStyle = computed<CSSProperties>(() => {
   text-overflow: ellipsis;
 }
 
-/* 没有读数的三档：与读数部件同一套浓淡口径 */
 .dc-extra__num--pending {
   color: var(--text-secondary);
   opacity: 0.7;

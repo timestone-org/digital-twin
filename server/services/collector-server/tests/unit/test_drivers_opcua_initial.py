@@ -1,4 +1,4 @@
-"""守 OPC UA 初值补读、早到通知与重复地址的分发。"""
+"""验证 OPC UA 初值补读、早到通知与重复地址分发契约。"""
 
 import asyncio
 from datetime import UTC, datetime
@@ -17,6 +17,7 @@ from unit.opcua_driver_fakes import (
 
 
 async def test_first_notification_before_subscribe_returns_is_kept() -> None:
+    """验证订阅返回前到达的首条通知不会被丢弃。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -33,6 +34,7 @@ async def test_first_notification_before_subscribe_returns_is_kept() -> None:
 
 
 async def test_every_subscribed_point_is_actively_read_at_start() -> None:
+    """验证每个订阅点位在订阅启动时均会主动发起初值读取。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -44,6 +46,7 @@ async def test_every_subscribed_point_is_actively_read_at_start() -> None:
 
 
 async def test_one_address_notifies_every_point_bound_to_it() -> None:
+    """验证同一节点地址的变更通知会分发给所有绑定的点位。"""
     driver, clients = make_driver()
     await driver.connect()
     seen: list[tuple[str, object, int, str]] = []
@@ -65,6 +68,10 @@ async def test_one_address_notifies_every_point_bound_to_it() -> None:
 
 @pytest.mark.parametrize("value", [0.0, False], ids=["zero", "false"])
 async def test_initial_read_preserves_zero_and_false(value: object) -> None:
+    """验证初值补读完整保留零值与布尔假值。
+
+    Args: value。
+    """
     driver, clients = make_driver()
     await driver.connect()
     clients[0].values = {"ns=2;s=stable": ua.DataValue(Value=ua.Variant(value))}
@@ -78,6 +85,7 @@ async def test_initial_read_preserves_zero_and_false(value: object) -> None:
 async def test_initial_read_preserves_device_timestamp_and_bad_quality() -> (
     None
 ):
+    """验证初值补读保留设备源时间戳与 bad 质量。"""
     driver, clients = make_driver()
     await driver.connect()
     clients[0].values = {
@@ -95,6 +103,7 @@ async def test_initial_read_preserves_device_timestamp_and_bad_quality() -> (
 
 
 async def test_initial_read_batches_keep_every_point_aligned() -> None:
+    """验证分批初值补读保持每个点位与其读数正确对齐。"""
     driver, clients = make_driver()
     await driver.connect()
     codes = [f"p{index}" for index in range(MAX_NODES + 1)]
@@ -114,6 +123,7 @@ async def test_initial_read_batches_keep_every_point_aligned() -> None:
 
 
 async def test_initial_read_refreshes_early_notifications() -> None:
+    """验证初值补读结果会刷新此前已收到的早到通知。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -140,6 +150,7 @@ async def test_initial_read_refreshes_early_notifications() -> None:
 
 
 async def test_a_notification_during_initial_read_wins_over_the_read() -> None:
+    """验证初值补读期间到达的新通知优先于本次初值读结果。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -156,6 +167,7 @@ async def test_a_notification_during_initial_read_wins_over_the_read() -> None:
 
 
 async def test_a_failed_initial_batch_does_not_block_later_batches() -> None:
+    """验证单个初值补读批次失败不阻塞后续批次及订阅通知。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -176,6 +188,7 @@ async def test_a_failed_initial_batch_does_not_block_later_batches() -> None:
 
 
 async def test_cancelling_initial_read_propagates() -> None:
+    """验证初值补读遭遇取消异常时向上透传。"""
     driver, clients = make_driver()
     await driver.connect()
     clients[0].read_errors["ns=2;s=stable"] = asyncio.CancelledError()
@@ -186,11 +199,19 @@ async def test_cancelling_initial_read_propagates() -> None:
 async def test_initial_read_timeout_preserves_subscription(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证初值补读超时时取消读取但保留已建立的订阅。
+
+    Args: monkeypatch。
+    """
     driver, clients = make_driver(request_s=0.01)
     await driver.connect()
     was_cancelled = asyncio.Event()
 
     async def hang(*_: object) -> list[ua.DataValue]:
+        """持续挂起直至取消并记录取消事件。
+
+        Args: _。
+        """
         try:
             await asyncio.Event().wait()
         finally:
@@ -204,6 +225,7 @@ async def test_initial_read_timeout_preserves_subscription(
 
 
 async def test_rejected_points_are_not_read_or_kept_in_the_notifier() -> None:
+    """验证被拒绝的订阅点位不参与初值补读且不保留在通知映射中。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -227,6 +249,7 @@ async def test_rejected_points_are_not_read_or_kept_in_the_notifier() -> None:
 
 
 async def test_failed_subscription_drops_provisional_mappings() -> None:
+    """验证订阅失败后清除临时建立的通知映射。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -245,6 +268,7 @@ async def test_failed_subscription_drops_provisional_mappings() -> None:
 
 
 async def test_unsubscribing_one_alias_keeps_the_other_active() -> None:
+    """验证退订共享地址的一个别名时其余别名仍继续接收通知。"""
     driver, clients = make_driver()
     await driver.connect()
     seen: list[tuple[str, object, int, str]] = []
@@ -263,6 +287,7 @@ async def test_unsubscribing_one_alias_keeps_the_other_active() -> None:
 
 
 async def test_rejected_alias_never_receives_an_early_notification() -> None:
+    """验证被拒绝的别名点位不会收到共享地址的早到通知。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -287,6 +312,7 @@ async def test_rejected_alias_never_receives_an_early_notification() -> None:
 
 
 async def test_adding_points_only_seeds_the_new_points() -> None:
+    """验证追加订阅时仅对新增点位执行初值补读。"""
     driver, clients = make_driver()
     await driver.connect()
     client = clients[0]
@@ -305,6 +331,7 @@ async def test_adding_points_only_seeds_the_new_points() -> None:
 
 
 async def test_reconnecting_reads_fresh_initial_values() -> None:
+    """验证断线重连并重新订阅后会读取新的初值。"""
     driver, clients = make_driver()
     await driver.connect()
     clients[0].values = {"ns=2;s=stable": ua.DataValue(Value=ua.Variant(1.0))}

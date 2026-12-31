@@ -28,6 +28,10 @@ def main_loop_calls(*functions: CodeType) -> Iterator[list[str]]:
     calls: list[str] = []
 
     def profile(frame: FrameType, event: str, _argument: object) -> None:
+        """记录目标函数被当前线程直接调用的情况。
+
+        Args: frame, event, _argument。
+        """
         if event == "call" and frame.f_code in functions:
             calls.append(frame.f_code.co_qualname)
 
@@ -42,6 +46,7 @@ def main_loop_calls(*functions: CodeType) -> Iterator[list[str]]:
 async def test_prediction_decodes_and_runs_the_binary_model_off_the_http_loop(
     app_context: AppContext,
 ) -> None:
+    """验证二进制模型预测不阻塞 HTTP 事件循环线程。Args: app_context。"""
     bind_call_fakes(app_context)
     client = app_context.client
     version = await binary_version(
@@ -75,6 +80,10 @@ async def test_decimal_rule_runs_off_the_http_loop(
     app_context: AppContext,
     rule_service: tuple[dict[str, object], dict[str, str]],
 ) -> None:
+    """验证精确规则计算不阻塞 HTTP 事件循环线程。
+
+    Args: app_context, rule_service。
+    """
     deployment, headers = rule_service
     with main_loop_calls(CompiledModel.calculate_many.__code__) as calls:
         response = await app_context.client.post(

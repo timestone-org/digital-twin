@@ -1,14 +1,4 @@
-"""整条链路：台账取数 → 训练 → 发布 → 绑定 → **台账列真出数**。
-
-这是本模块存在的理由那一条。⚠ 造的数据是严格线性的
-`能耗 = 2×温度 + 3×负荷 + 5`，于是最后那一格算出来的数是可以手算核对的——
-「公式列不再报错」不等于「算的是那个模型」。
-
-⚠ 图里**必须留着标准化那一步**：带拟合的算子把参数丢掉这一类缺陷只有它才暴露
-得出来（标准化在单行上重算会当场除零），摘掉它这条链路就什么都验不到
-（docs/MODELING_PLATFORM_DESIGN.md 缺陷 A）。数据是严格线性的、标准化是可逆的，
-故预测值仍然等于手算的那个数。
-"""
+"""台账取数、训练、发布、绑定至公式列求值的端到端契约。"""
 
 from typing import Any
 
@@ -39,18 +29,17 @@ from integration.test_modeling_api import _run_pipeline, _seed_ledger
 
 pytestmark = pytest.mark.requires_postgres
 
-VERSIONS = "/api/v1/platform/modeling-model-versions"
-BINDINGS = "/api/v1/platform/modeling-bindings"
-FORMULAS = "/api/v1/platform/formulas"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
+BINDINGS = "/api/v1/platform/modeling-bindings"  # 模型绑定接口路径
+FORMULAS = "/api/v1/platform/formulas"  # 公式库接口路径
 
-BINDING_PARAMS_MISMATCH = 41416
-MODEL_VERSION_IN_USE = 41413
-BINDING_ENTRY_CHANGED = 41424
+BINDING_PARAMS_MISMATCH = 41416  # 绑定参数数量不匹配错误码
+MODEL_VERSION_IN_USE = 41413  # 模型版本被引用错误码
+BINDING_ENTRY_CHANGED = 41424  # 绑定公式条目变更错误码
 
-# 一次预测的两个实参与手算出来的答案
-SAMPLE_TEMPERATURE = 25.0
-SAMPLE_LOAD = 430.0
-EXPECTED = 2.0 * SAMPLE_TEMPERATURE + 3.0 * SAMPLE_LOAD + 5.0
+SAMPLE_TEMPERATURE = 25.0  # 测试输入温度值
+SAMPLE_LOAD = 430.0  # 测试输入负荷值
+EXPECTED = 2.0 * SAMPLE_TEMPERATURE + 3.0 * SAMPLE_LOAD + 5.0  # 预期输出值
 
 
 async def _publish(
@@ -70,10 +59,8 @@ async def _publish(
 async def _library_entry(
     client: httpx.AsyncClient, code: str, params: list[str]
 ) -> None:
-    """在公式库里建一条调模型的条目。
+    """在公式库中创建调用模型的公式条目。
 
-    ⚠ 用户侧看到的就是一条普通库公式：体是 `PREDICT('标识', {形参}…)`，
-    调用点照旧写 `@标识(实参…)`。
     Args: client, code, params。
     """
     body = {
@@ -114,7 +101,10 @@ async def test_a_trained_run_publishes_a_servable_version(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """跑通的运行发布出来的版本是可上线的，且带上了输入契约与指标。"""
+    """验证成功运行可发布带输入契约与指标的可服务版本。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "pub"
     )
@@ -131,7 +121,10 @@ async def test_the_ledger_column_produces_the_model_value(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """**整条链路的验收**：台账列写 `@能耗预测(...)`，录一行，那一格出数。"""
+    """验证台账公式列调用已绑定模型并输出预期预测值。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "seam"
     )
@@ -180,7 +173,10 @@ async def test_the_ledger_column_produces_the_model_value(
 async def test_an_unbound_model_leaves_a_readable_reason(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """没绑定时那一格空着，但 `compute_error` 上有一句人话。"""
+    """验证公式未绑定模型时返回空结果及可读错误原因。
+
+    Args: app_client。
+    """
     await _library_entry(app_client, "还没绑的模型", [TEMPERATURE])
     table = data_of(
         await app_client.post(
@@ -212,7 +208,10 @@ async def test_binding_rejects_a_param_count_mismatch(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """形参个数与特征数对不上时拒绝绑定，不放行一个必然算错的映射。"""
+    """验证形参数量与模型特征数不匹配时拒绝绑定。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "mism"
     )
@@ -230,7 +229,10 @@ async def test_a_bound_version_cannot_be_retired(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """还有绑定指着的版本退役不了。"""
+    """验证存在活跃绑定的模型版本不可退役。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "keep"
     )
@@ -249,7 +251,10 @@ async def test_rebinding_reports_the_affected_columns(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """换绑的回执带影响面——重算由用户在台账页显式发起，不在这里顺带做。"""
+    """验证更新绑定时响应返回受影响的台账列清单。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "impact"
     )
@@ -292,7 +297,10 @@ async def test_a_disabled_binding_says_so(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """停用绑定之后那一格空着，原因是「模型绑定已停用」。"""
+    """验证绑定停用后台账列计算返回停用错误原因。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "off"
     )
@@ -339,10 +347,9 @@ async def test_one_click_registration_builds_both_halves(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """一键注册一步建出条目与绑定，形参名取台账列的显示名。
+    """验证一键注册同时创建公式条目与模型绑定。
 
-    ⚠ 这是本期存在的理由那一条：在它之前用户要自己理解「条目 / 形参 /
-    按位置映射」三个概念，而这三个没有一个是他想要的。
+    Args: app_client, db_session, worker_sessions。
     """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "oneclick"
@@ -366,9 +373,9 @@ async def test_the_registered_formula_really_computes(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """一键注册出来的公式，在台账列上算出的数与手算一致。
+    """验证一键注册的公式在台账列上产出预期预测值。
 
-    ⚠ 「建出来了」不等于「算得对」：形参顺序错位时两样都建得出来，只是数不对。
+    Args: app_client, db_session, worker_sessions。
     """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "oneclickcalc"
@@ -412,7 +419,10 @@ async def test_an_occupied_code_is_refused_not_overwritten(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """标识被占了就拒掉，绝不静默覆盖别人在用的公式。"""
+    """验证公式标识已被占用时拒绝一键注册。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "oneclicktaken"
     )
@@ -429,10 +439,9 @@ async def test_an_occupied_code_keeps_the_other_entry_intact(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """标识被占时，别人那条条目**原样还在**。
+    """验证标识冲突被拒后原有公式条目保持不变。
 
-    ⚠ 静默覆盖一条别人在用的公式是不可逆的：引用它的每一张台账的数值会跟着
-    换一套口径，而没有任何一处会报错。
+    Args: app_client, db_session, worker_sessions。
     """
     version = await _trained_version(
         app_client, db_session, worker_sessions, "oneclickintact"
@@ -464,10 +473,9 @@ async def test_rebinding_to_the_same_shape_needs_no_confirmation(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """入口契约没变时换版本一步到位。
+    """验证输入契约不变时可直接切换绑定版本而无需确认。
 
-    ⚠ 重训一版通常什么都没变——那一档不该逼用户点确认，否则确认框会被当成
-    「随手点掉」的东西，等到真变了那次也一样被点掉。
+    Args: app_client, db_session, worker_sessions。
     """
     await _seed_ledger(app_client, db_session, "energy_rebindsame")
     pipeline = await create_pipeline(
@@ -482,7 +490,6 @@ async def test_rebinding_to_the_same_shape_needs_no_confirmation(
             json={"fx_code": "换版同形", "model_version_id": first["id"]},
         )
     )
-    # ⚠ 一次运行只发布得出一个版本，第二版要再跑一遍
     again = await _run_pipeline(app_client, worker_sessions, pipeline["id"])
     second = await _publish(app_client, again["id"], "第二版")
     response = await app_client.patch(

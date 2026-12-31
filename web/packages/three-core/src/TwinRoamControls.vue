@@ -1,13 +1,9 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行态的漫游播放控件：上一段 / 播放暂停 / 下一段。
- * ⚠ 只有这一条浮层是要吃指针事件的（其余浮层一律 `pointer-events: none`），
- * 所以它自己占一小块，不铺满画布——铺满的话 OrbitControls 就收不到拖拽了。
- */
+/** @fileoverview 运行态漫游播放控制组件，提供上一段、播放暂停与下一段操作。 */
 import { DtButton } from '@dt/ui'
 import { computed } from 'vue'
 
-const props = defineProps<{ playing: boolean }>()
+const props = defineProps<{ playing: boolean; inline?: boolean }>()
 
 const emit = defineEmits<{ toggle: []; next: []; prev: [] }>()
 
@@ -15,7 +11,13 @@ const toggleLabel = computed(() => (props.playing ? '暂停漫游' : '播放漫�
 </script>
 
 <template>
-  <div class="twin-roam" data-test="twin-roam-controls">
+  <div
+    class="twin-roam"
+    :class="{ 'twin-roam--inline': inline }"
+    data-test="twin-roam-controls"
+    role="group"
+    aria-label="漫游控制"
+  >
     <DtButton
       variant="ghost"
       size="sm"
@@ -23,7 +25,13 @@ const toggleLabel = computed(() => (props.playing ? '暂停漫游' : '播放漫�
       aria-label="上一段漫游"
       @click="emit('prev')"
     />
-    <DtButton variant="soft" size="sm" @click="emit('toggle')">
+    <DtButton
+      class="twin-roam__play"
+      variant="soft"
+      size="sm"
+      :icon="playing ? 'pause' : 'play'"
+      @click="emit('toggle')"
+    >
       {{ toggleLabel }}
     </DtButton>
     <DtButton
@@ -49,5 +57,18 @@ const toggleLabel = computed(() => (props.playing ? '暂停漫游' : '播放漫�
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   transform: translateX(-50%);
+}
+
+.twin-roam--inline {
+  position: static;
+  flex: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  transform: none;
+
+  .twin-roam__play {
+    min-width: 104px;
+  }
 }
 </style>

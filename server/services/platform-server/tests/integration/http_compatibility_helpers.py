@@ -1,4 +1,4 @@
-"""完整 HTTP 写面种合法配置，兼容回归不再临时放宽数据库约束。"""
+"""提供基于完整 HTTP 配置契约的兼容性测试夹具。"""
 
 from dataclasses import dataclass
 
@@ -9,12 +9,14 @@ from integration.collect_helpers import create_points, create_source, point_item
 
 @dataclass(frozen=True)
 class HttpRows:
+    """封装已创建的 HTTP 数据源与点位标识。"""
+
     source_id: str
     point_id: str
 
 
 async def seeded_http(context: AppContext, fakes: CollectFakes) -> HttpRows:
-    """所有测试输入遵守完整 HTTP 配置校验，样本随外层事务回滚。
+    """创建符合完整配置校验的 HTTP 数据源与点位。
 
     Args: context, fakes。
     """

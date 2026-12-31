@@ -9,7 +9,9 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
+/** 知识库来源卡片展示测试。 */
 describe('KnowledgeSourceCard', () => {
+  /** 验证平台来源类型以中文名称展示而非内部代号。 */
   it('平台来源写「平台接口」而不是 platform', () => {
     const wrapper = mount(KnowledgeSourceCard, {
       props: {

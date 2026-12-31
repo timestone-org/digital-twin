@@ -1,14 +1,10 @@
-/**
- * @fileoverview 结果视图上三处**会说谎**的行为：权重条的基准、触顶的方向、列角色表。
- *
- * 都不是「不够好看」：条子按错基准会把一排真系数画成「谁都不重要」，触顶文案指
- * 反了会让用户往错的一头缩时间范围（设计规格 D-5 / D-6）。
- */
+/** @fileoverview 验证结果视图中权重条缩放基准、取数触顶方向说明及列角色文案映射。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
 
+// 小系数线性回归模型示例载荷
 const TINY_MODEL = {
   model: {
     kind: 'model',
@@ -22,6 +18,11 @@ const TINY_MODEL = {
   },
 }
 
+/**
+ * 构造指定键名与角色的列元数据。
+ * @param key 列标识与显示名
+ * @param role 列角色编码
+ */
 function columnOf(key: string, role: string) {
   return {
     key,
@@ -38,6 +39,7 @@ function columnOf(key: string, role: string) {
   }
 }
 
+// 标记为已触顶的数据帧示例载荷
 const TRUNCATED = {
   frame: {
     kind: 'frame',
@@ -57,8 +59,9 @@ const TRUNCATED = {
   },
 }
 
+/** 模型权重条相对最大系数缩放的展示契约。 */
 describe('权重条的基准', () => {
-  // ⚠ 基准钉死成 1 的话，未标准化量纲上的小系数整排缩成看不见的一丝
+  /** 验证全部系数小于 1 时最大系数条仍占满单侧上限。 */
   it('系数都远小于 1 时，最大的那根仍旧占满半边', () => {
     const wrapper = mount(ResultView, { props: { payload: TINY_MODEL } })
 
@@ -68,6 +71,7 @@ describe('权重条的基准', () => {
     expect(widths[0]).toContain('width: 50%')
   })
 
+  /** 验证其余系数条宽度按与最大系数的绝对值比例计算。 */
   it('其余各根按与最大值的比例收，不是一律贴边', () => {
     const wrapper = mount(ResultView, { props: { payload: TINY_MODEL } })
 
@@ -75,6 +79,7 @@ describe('权重条的基准', () => {
     expect(second).toContain('width: 12.5%')
   })
 
+  /** 验证系数全为 0 时所有条宽均为 0%。 */
   it('系数全是 0 时不除以 0，条子收成 0 宽', () => {
     const zeroed = {
       model: {
@@ -91,9 +96,9 @@ describe('权重条的基准', () => {
   })
 })
 
+/** 取数触顶告警文案方向契约。 */
 describe('取数触顶的方向', () => {
-  // ⚠ 取数是反扫取最新的 limit 行（`dataset/services/record_read.py::scan_window`），
-  // 触顶时丢的是**更早**那批。指反了的话用户会往错的一头缩时间范围
+  /** 验证触顶提示明确说明保留最新并舍弃更早数据。 */
   it('说清丢的是更早那批、留下的是最新那批', () => {
     const text = mount(ResultView, { props: { payload: TRUNCATED } }).text()
 
@@ -103,7 +108,9 @@ describe('取数触顶的方向', () => {
   })
 })
 
+/** 列角色标签映射契约。 */
 describe('列角色表', () => {
+  /** 验证 ignored 列角色展示可读中文标签。 */
   it('后端真会产出的 ignored 认得出来，不是一个空徽标', () => {
     const text = mount(ResultView, { props: { payload: TRUNCATED } }).text()
 

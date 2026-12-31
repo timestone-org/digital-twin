@@ -1,62 +1,56 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏运行态：整屏铺满、等比缩放、订阅实时值，不带任何编辑手柄。
- *
- * ⚠ 这一页刻意不套 AppShell：大屏是拿去投到墙上的，左边挂一条导航就废掉了
- * 设计尺寸的等比关系。返回入口做成悬浮的，鼠标不动时淡出。
- */
-import { getModule } from '@dt/modules'
+/** @fileoverview 大屏运行态页面，负责全屏等比展示大屏内容并订阅实时数据。 */
+import { TABLE_EVIDENCE, type TableEvidence, getModule } from '@dt/modules'
 import {
-  INTERACTION_KEY,
   NodeModal,
   NodeTree,
   buildNodeTree,
   mergeCardChrome,
   computeStageGeometry,
-  createInteractionRuntime,
   type GetModuleManifest,
 } from '@dt/runtime'
 import { DtButton, DtEmpty, DtPageState, DtSpinner } from '@dt/ui'
 import {
+  provide,
+  shallowRef,
   computed,
   onBeforeUnmount,
   onMounted,
   ref,
   watch,
   type CSSProperties,
-  provide,
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { fetchPointHistory } from '@/api/pointHistories'
+import ReadingEvidenceDialog from './components/ReadingEvidenceDialog.vue'
 import {
-  installDashboardDataSources,
   installDashboardModules,
   installDashboardSeries,
+  useDatasetSeriesEpochs,
   useSeriesEpoch,
 } from '@/bootstrap/dashboard'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
-import { loadInteractions } from '@/features/dashboard/loadInteractions'
+import { usePreviousPage } from '@/composables/usePreviousPage'
+import { useDashboardPlayback } from '@/features/dashboard/useDashboardPlayback'
 import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import RealtimeOfflineNotice from '@/components/RealtimeOfflineNotice.vue'
-import { useDashboardValues } from '@/composables/useDashboardValues'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { dashboardTopic } from '@/runtime/pointFrames'
-import { createPointSubscribe } from '@/runtime/pointStream'
-import { fetchDatasetSeries } from '@/runtime/seriesReader'
 import { useEmbedContext } from '@/features/embed/context'
 
-// 鼠标停下多久之后把返回入口淡掉
-const CHROME_IDLE_MS = 2400
+const CHROME_IDLE_MS = 2400 // 返回入口自动隐藏等待时间（毫秒）
 
 const route = useRoute()
 const router = useRouter()
+const previous = usePreviousPage(router)
 const embed = useEmbedContext()
 
-// ⚠ 运行态页面必须自己装配：直连本路由时没有任何别的页面替它注册过模块，
-// 不装的话每一格都是「未知模块类型」，且没有报错
 installDashboardModules()
 
+/**
+ * 获取指定模块类型的清单定义。
+ * @param moduleType 模块类型标识
+ */
 const getManifest: GetModuleManifest = (moduleType: string) =>
   getModule(moduleType)
 
@@ -64,74 +58,70 @@ const file = useDashboardDoc()
 
 const channel = useRealtimeChannel()
 
-const subscribe = createPointSubscribe(channel, () => {
-  const current = file.dashboard.value
-  return current === null ? null : dashboardTopic(current.id)
-})
-installDashboardDataSources({
-  subscribe,
-  fetchHistory: fetchPointHistory,
-  fetchDatasetSeries,
-})
+const { nodes, displayedHandle, readyHandle, interaction, values } =
+  useDashboardPlayback(
+    file,
+    {
+      requested: dashboardId,
+      handleOf: (current) => current.id,
+      push: (target) =>
+        router.push({
+          name: 'dashboard-view',
+          params: { dashboardId: target },
+        }),
+      replace: (target) =>
+        router.replace({
+          name: 'dashboard-view',
+          params: { dashboardId: target },
+        }),
+    },
+    {
+      channel,
+      topic: dashboardTopic,
+    },
+  )
 
-const nodes = computed(() => file.dashboard.value?.nodes ?? [])
-// ⚠ 取当前**已加载**的那张屏而不是地址栏里的 id：切屏期间地址已经换了、文档还没到，
-// 按地址走会让上一屏的画面配上新屏的订阅
-// 第三支是连接态：通道断了、屏上还挂着最后已知值时，每一格自己标出「数据可能过期」
-const values = useDashboardValues(
-  () => nodes.value,
-  () => file.dashboard.value?.id ?? '',
-  { subscribe, connectionState: () => channel.connectionState.value },
+const hasDatasetBindings = computed(() =>
+  nodes.value.some((node) =>
+    node.bindings.some((binding) => binding.sourceKind === 'dataset'),
+  ),
 )
 
-// 时序槽的取数与刷新节拍叠在实时那一份之上，整屏一个节拍。
-// ⚠ 必须排在 `useDashboardValues` 之后：两次注入的是同一个键，后者整份覆盖前者
 installDashboardSeries({
   readPoint: values.read,
   readBinding: values.readBinding,
   connectionState: () => channel.connectionState.value,
   seriesEpoch: useSeriesEpoch(),
+  datasetEpoch: useDatasetSeriesEpochs(channel, () =>
+    readyHandle.value === '' || !hasDatasetBindings.value
+      ? null
+      : dashboardTopic(readyHandle.value),
+  ),
 })
 
+provide(
+  'dt.moduleLoading',
+  (type: string) => getManifest(type)?.loadingTitle ?? '',
+)
+const selected = shallowRef<TableEvidence | null>(null)
+/** 关闭读数依据弹窗并清除选中态。 */
+function closeEvidence() {
+  selected.value?.clear()
+  selected.value = null
+}
+if (!embed.isEmbedded.value)
+  provide(TABLE_EVIDENCE, (row: TableEvidence) => {
+    selected.value = row
+  })
+const rowBindings = computed(
+  () =>
+    nodes.value.find((n) => n.id === selected.value?.nodeId)?.bindings ?? [],
+)
+watch([displayedHandle, interaction.activeModal], closeEvidence)
 const tree = computed(() => buildNodeTree(nodes.value, getManifest))
 
-// 大屏级卡片外观缺省；模块级覆盖由渲染宿主自己读 config.__cardStyle
 const cardChrome = computed(() =>
   mergeCardChrome(file.dashboard.value?.chromeJson.card, null),
-)
-
-/**
- * 跨屏跳转：全仓只有这一处知道「怎么跳」——引擎只算出目标句柄。
- * ⚠ 自跳挡在这里而不是引擎里：`push` 到同一路由既不重载也不报错，
- * 表现正好是「点了没反应」，而引擎不该认识「当前是哪张屏」这件事。
- */
-function goToDashboard(handle: string): void {
-  if (handle === '' || handle === file.dashboard.value?.id) return
-  void router.push({
-    name: 'dashboard-view',
-    params: { dashboardId: handle },
-  })
-}
-
-// 联动引擎：规则来自 chromeJson，节点表一换整套易失态清零重放。
-// ⚠ 当前句柄取**已加载**的那张屏而不是地址栏：切屏期间地址已经换了、文档还没到，
-// 按地址走会让上一屏的页签先跳到新屏那一格
-const interaction = createInteractionRuntime({
-  navigate: goToDashboard,
-  currentHandle: () => file.dashboard.value?.id ?? '',
-})
-provide(INTERACTION_KEY, interaction)
-watch(
-  () => file.dashboard.value,
-  (current) => {
-    loadInteractions(
-      interaction,
-      current?.chromeJson ?? {},
-      nodes.value,
-      getManifest,
-    )
-  },
-  { immediate: true },
 )
 
 const design = computed(() => ({
@@ -149,6 +139,11 @@ const stageStyle = computed<CSSProperties>(() => ({
   transformOrigin: 'top left',
 }))
 
+const backStyle = computed<CSSProperties>(() => ({
+  '--dt-dashboard-scale': stage.value.scale,
+  '--dt-dashboard-letterbox-y': `${stage.value.offsetY}px`,
+}))
+
 const host = ref<HTMLElement | null>(null)
 useDashboardTheme(host, () => file.dashboard.value?.themeJson)
 let observer: ResizeObserver | null = null
@@ -156,6 +151,7 @@ let observer: ResizeObserver | null = null
 const chromeVisible = ref(true)
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 显示返回入口并重置自动隐藏计时。 */
 function keepChromeAwake(): void {
   chromeVisible.value = true
   if (idleTimer !== null) clearTimeout(idleTimer)
@@ -164,17 +160,22 @@ function keepChromeAwake(): void {
   }, CHROME_IDLE_MS)
 }
 
+/** 读取当前路由中的大屏标识。 */
 function dashboardId(): string {
   const raw = route.params.dashboardId
   if (Array.isArray(raw)) return raw[0] ?? ''
   return raw ?? ''
 }
 
+/** 返回上一页，无历史记录时回到工作台。 */
 function back(): void {
-  void router.push('/')
+  if (previous.value !== null) {
+    router.back()
+    return
+  }
+  void router.replace('/')
 }
 
-// 地址栏里换一张屏（联动的跨屏跳转）也要重新加载，不能只在挂载时取一次
 watch(
   () => dashboardId(),
   (id) => {
@@ -206,12 +207,16 @@ onBeforeUnmount(() => {
     class="relative h-screen w-screen overflow-hidden bg-surface-base text-text-primary"
     @mousemove="keepChromeAwake"
   >
-    <!-- ⚠ 整屏的加载/错误态只留给「手上一张都没有」：跨屏跳转时把画面整片换掉，
-         墙上每跳一次先白一下。取数失败时 docIo 会把文档置空，于是照样落到这里 -->
     <div
       v-if="file.dashboard.value === null"
       class="flex h-full items-center justify-center"
     >
+      <span
+        v-if="file.loading.value"
+        role="status"
+        class="text-sm text-text-secondary"
+        >正在打开大屏…</span
+      >
       <DtPageState
         :loading="file.loading.value"
         :error="file.error.value"
@@ -220,8 +225,14 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div v-else data-test="dashboard-stage" :style="stageStyle">
+    <div
+      v-else
+      class="dt-dashboard-stage"
+      data-test="dashboard-stage"
+      :style="stageStyle"
+    >
       <NodeTree
+        :key="displayedHandle"
         :nodes="tree.roots"
         :design="design"
         :get-manifest="getManifest"
@@ -239,7 +250,6 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- ⚠ 一个节点都没有的屏整片是底色：跳过来的人分不清是没内容还是没加载出来 -->
     <div
       v-if="file.dashboard.value !== null && nodes.length === 0"
       data-test="dashboard-empty"
@@ -247,13 +257,11 @@ onBeforeUnmount(() => {
     >
       <DtEmpty
         icon="layout-grid"
-        title="这张大屏还没有内容"
-        hint="在编辑器里加上模块并保存后，这里就会显示。"
+        title="当前大屏暂无内容"
+        hint="请在编辑器中添加模块并保存。"
       />
     </div>
 
-    <!-- 换屏期间上一屏留在原地，所以必须说出来：不声不响地留着，就成了
-         「看起来在跑、实际停在上一张」。同样摆在 chrome 的淡出之外 -->
     <div
       v-if="file.loading.value && file.dashboard.value !== null"
       data-test="dashboard-switching"
@@ -264,17 +272,41 @@ onBeforeUnmount(() => {
       正在切换大屏…
     </div>
 
-    <!-- ⚠ 摆在 chrome 的淡出之外：这条是故障告知，不是装饰 -->
     <RealtimeOfflineNotice />
+    <ReadingEvidenceDialog
+      v-if="selected && !embed.isEmbedded.value"
+      :row="selected"
+      :bindings="rowBindings"
+      :read="values.read"
+      @close="closeEvidence"
+    />
 
     <div
       v-if="!embed.isEmbedded.value"
-      class="absolute left-4 top-4 transition-opacity duration-300"
-      :class="chromeVisible ? 'opacity-100' : 'opacity-0'"
+      class="dashboard-back absolute left-4 top-4 transition-opacity duration-300 focus-within:opacity-100"
+      :class="chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'"
+      :style="backStyle"
     >
       <DtButton size="sm" variant="soft" icon="chevron-left" @click="back">
-        返回工作台
+        {{ previous === null ? '返回工作台' : '返回上一页' }}
       </DtButton>
     </div>
   </div>
 </template>
+
+<style scoped lang="scss">
+.dt-dashboard-stage:has(:deep([data-dashboard-control-corner='top-left']))
+  ~ .dashboard-back {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.dt-dashboard-stage:has(:deep(.twin-scene__controls--bottom))
+  ~ .dashboard-back {
+  top: auto;
+  bottom: calc(
+    var(--dt-dashboard-letterbox-y) + 4.5rem * max(1, var(--dt-dashboard-scale))
+  );
+  left: 50%;
+  transform: translateX(-50%);
+}
+</style>

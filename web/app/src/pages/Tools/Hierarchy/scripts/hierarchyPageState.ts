@@ -2,7 +2,14 @@
 import { useAuthStore } from '@/stores/auth'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
-import { computed, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
+import {
+  computed,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from 'vue'
 import { blank, clone, signature, drawingSignature } from './mutations'
 import { SAMPLE } from './sample'
 import type { Drawing, ExportFormat } from './types'
@@ -16,6 +23,7 @@ import {
 import { useHierarchyProjects } from './useHierarchyProjects'
 import { useHierarchySaving } from './useHierarchySaving'
 
+/** 创建层级图页面聚合的响应式状态与生命周期依赖。 */
 export function createState() {
   const auth = useAuthStore(),
     toast = useToast(),
@@ -34,6 +42,11 @@ export function createState() {
     isNewOpen = ref(false),
     newTitle = ref('未命名层级图'),
     useSample = ref(false)
+  watch(saving.projectId, () => {
+    mode.value = 'edit'
+    drawing.value = null
+    isHistoryOpen.value = false
+  })
   const busy = computed(
     () => projects.loading.value || compute.busy.value || files.busy.value,
   )
@@ -61,9 +74,18 @@ export function createState() {
   }
 }
 
+/** 编排层级图页面项目切换、排版、出图与导入导出操作的控制器。 */
 export class Controller {
+  /**
+   * 构造层级图页面控制器。
+   * @param state 页面聚合响应式状态
+   */
   constructor(readonly state: ReturnType<typeof createState>) {}
 
+  /**
+   * 安全执行页面操作并在失败时展示错误提示。
+   * @param action 待执行的异步或同步操作
+   */
   safe = async (action: () => Promise<unknown> | void) => {
     try {
       await action()
@@ -73,6 +95,7 @@ export class Controller {
       )
     }
   }
+  /** 在用户确认后重新加载当前项目的服务端版本。 */
   reload = async () => {
     const confirmed = await this.state.confirm.ask({
       title: '重新加载服务器版本？',
@@ -86,11 +109,17 @@ export class Controller {
     this.state.mode.value = 'edit'
     this.state.drawing.value = null
   }
+  /**
+   * 打开指定项目并复位为编辑模式。
+   * @param id 目标项目标识
+   */
   open = async (id: string) => {
+    if (this.state.busy.value) return
     await this.state.projects.open(id)
     this.state.mode.value = 'edit'
     this.state.drawing.value = null
   }
+  /** 根据当前新建弹窗选项创建空白或示例层级图项目。 */
   create = async () => {
     const document = this.state.useSample.value
       ? clone(SAMPLE)
@@ -98,9 +127,8 @@ export class Controller {
     document.title = this.state.newTitle.value
     await this.state.projects.create(document)
     this.state.isNewOpen.value = false
-    this.state.mode.value = 'edit'
-    this.state.drawing.value = null
   }
+  /** 将当前编辑文档复制为新项目。 */
   duplicate = async () => {
     this.state.editor.applyDrafts()
     const document = this.state.editor.document.value
@@ -109,25 +137,27 @@ export class Controller {
       ...clone(document),
       title: `${document.title.slice(0, 75)} · 副本`,
     })
-    this.state.mode.value = 'edit'
   }
+  /** 删除当前项目并打开剩余首项或返回列表视图。 */
   remove = async () => {
     if (!(await this.state.projects.remove())) return
-    this.state.editor.document.value = null
-    this.state.saving.projectId.value = ''
-    this.state.drawing.value = null
+    this.state.saving.install(null)
     const first = this.state.projects.items.value[0]
     if (first) await this.state.projects.open(first.id)
+    if (!this.state.saving.projectId.value) await this.state.address.showList()
   }
+  /** 自动整理当前图文档的画布节点布局并校验期间无冲突变更。 */
   arrange = async () => {
     this.state.editor.applyDrafts()
     const document = this.state.editor.document.value
     if (!document) return
+    const projectId = this.state.saving.projectId.value
     const before = signature(document),
       result = await this.state.compute.run({
         action: 'arrange',
         document: clone(document),
       })
+    if (projectId !== this.state.saving.projectId.value) return
     if (before !== signature(this.state.editor.document.value)) {
       this.state.toast.warning('整理期间配置已变化，请重新整理')
       return
@@ -139,15 +169,18 @@ export class Controller {
         viewport: current.viewport,
       })
   }
+  /** 生成当前文档的标准图纸并切换至出图预览模式。 */
   draw = async () => {
     this.state.editor.applyDrafts()
     const document = this.state.editor.document.value
     if (!document) return
+    const projectId = this.state.saving.projectId.value
     const before = drawingSignature(document),
       result = await this.state.compute.run({
         action: 'draw',
         document: clone(document),
       })
+    if (projectId !== this.state.saving.projectId.value) return
     if (before !== drawingSignature(this.state.editor.document.value)) return
     if (result?.kind === 'drawing') {
       this.state.drawing.value = result.drawing
@@ -155,6 +188,10 @@ export class Controller {
       this.state.mode.value = 'drawing'
     }
   }
+  /**
+   * 应用草稿后按指定格式导出当前图文档。
+   * @param format 目标导出格式
+   */
   exportFile = async (format: ExportFormat) => {
     this.state.editor.applyDrafts()
     if (this.state.editor.document.value)
@@ -163,16 +200,21 @@ export class Controller {
         clone(this.state.editor.document.value),
       )
   }
+  /** 导出空白 Excel 层级图配置模板。 */
+  exportTemplate = () =>
+    this.state.files.exportFile('xlsx', blank('层级图导入模板'))
+
+  /**
+   * 导入用户选择的配置文件并创建为新项目。
+   * @param selected 用户选中的文件列表
+   */
   importFiles = async (selected: File[]) => {
     const file = selected[0]
     if (!file) return
     const document = await this.state.files.importFile(file)
-    if (document) {
-      await this.state.projects.create(document)
-      this.state.mode.value = 'edit'
-      this.state.drawing.value = null
-    }
+    if (document) await this.state.projects.create(document)
   }
+  /** 保存当前修改、加载版本历史并打开历史抽屉。 */
   history = async () => {
     await this.state.saving.flush()
     await this.state.projects.loadHistory()
@@ -180,6 +222,12 @@ export class Controller {
   }
 }
 
+/**
+ * 判断当前预览图纸是否落后于最新编辑内容。
+ * @param drawing 当前渲染的标准图结果
+ * @param drawnSignature 生成该图纸时的文档摘要
+ * @param editor 当前文档编辑状态
+ */
 function previewOutdated(
   drawing: ShallowRef<Drawing | null>,
   drawnSignature: Ref<string>,

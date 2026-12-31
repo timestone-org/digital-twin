@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 点位候选行：展示身份、描述及来源，发出选择事件。 */
+/** @fileoverview 点位候选列表项，展示点位信息及来源并触发选择事件。 */
 import { computed } from 'vue'
 import type { CollectPoint, PointMatchOut } from '@dt/contracts'
 import { DtTag } from '@dt/ui'

@@ -1,8 +1,4 @@
-"""发布 / 取消发布 / 公开只读走完整条 HTTP 路径。
-
-⚠ 这一层守的是「撤回是真的」：重复发布必须换新令牌、旧链接必须当场 404，
-而这两件事在单测里看不出来——它们要的是同一张屏在库里被改过两次。
-"""
+"""验证大屏发布、撤回、发布状态查询与匿名公开访问契约。"""
 
 from typing import Any
 
@@ -28,21 +24,19 @@ from platform_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-PUBLIC_URL = f"{API_PREFIX}/public-dashboards"
-HTTP_OK = 200
-HTTP_CREATED = 201
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
-CODE_DASHBOARD_NOT_FOUND = 41002
-CODE_NOT_PUBLISHED = 41016
-MISSING_ID = "00000000-0000-7000-8000-000000000000"
+PUBLIC_URL = f"{API_PREFIX}/public-dashboards"  # 公开大屏只读路由前缀
+HTTP_OK = 200  # 请求成功状态码
+HTTP_CREATED = 201  # 创建成功状态码
+HTTP_FORBIDDEN = 403  # 权限不足状态码
+HTTP_NOT_FOUND = 404  # 资源未找到状态码
+CODE_DASHBOARD_NOT_FOUND = 41002  # 大屏不存在业务错误码
+CODE_NOT_PUBLISHED = 41016  # 大屏未发布业务错误码
+MISSING_ID = "00000000-0000-7000-8000-000000000000"  # 不存在的测试标识
 
 
 def strip_identity(client: httpx.AsyncClient) -> None:
-    """摘掉客户端上的签名身份头，之后的请求就是一个匿名访客。
+    """移除客户端请求头中的身份信息以模拟匿名访问。
 
-    ⚠ 不能只置空某一个头：`get_caller` 只要认不出身份就 401，用例会因为
-    「验签失败」而绿，而不是因为「这条路由本来就不要身份」。
     Args: client。
     """
     for name in list(client.headers):
@@ -55,7 +49,7 @@ async def publish(
     dashboard_id: str,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    """发布一张大屏。
+    """发起大屏发布请求。
 
     Args: client, dashboard_id, headers。
     """
@@ -69,7 +63,7 @@ async def unpublish(
     dashboard_id: str,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    """撤回公开。
+    """发起大屏取消发布请求。
 
     Args: client, dashboard_id, headers。
     """
@@ -79,7 +73,7 @@ async def unpublish(
 
 
 async def published_token(client: httpx.AsyncClient, dashboard_id: str) -> str:
-    """发布一次并回它的公开令牌。
+    """发布指定大屏并返回生成的公开令牌。
 
     Args: client, dashboard_id。
     """
@@ -91,7 +85,7 @@ async def published_token(client: httpx.AsyncClient, dashboard_id: str) -> str:
 
 
 async def make_blank(client: httpx.AsyncClient) -> str:
-    """建一张空白大屏并回它的 id。
+    """创建空白大屏并返回其标识。
 
     Args: client。
     """
@@ -101,7 +95,7 @@ async def make_blank(client: httpx.AsyncClient) -> str:
 
 
 async def make_published(client: httpx.AsyncClient) -> tuple[str, str]:
-    """建一张屏并发布，回 `(大屏 id, 公开令牌)`。
+    """创建并发布大屏，返回大屏标识与公开令牌。
 
     Args: client。
     """
@@ -110,7 +104,7 @@ async def make_published(client: httpx.AsyncClient) -> tuple[str, str]:
 
 
 async def make_withdrawn(client: httpx.AsyncClient) -> tuple[str, str]:
-    """建一张屏、发布、再撤回，回 `(大屏 id, 已失效的令牌)`。
+    """创建、发布后撤回大屏，返回大屏标识与已失效令牌。
 
     Args: client。
     """
@@ -120,10 +114,8 @@ async def make_withdrawn(client: httpx.AsyncClient) -> tuple[str, str]:
 
 
 async def make_twin_node(client: httpx.AsyncClient, dashboard_id: str) -> str:
-    """建一个带绑定槽的节点并回它的 id。
+    """创建支持绑定槽位的孪生视图节点并返回其标识。
 
-    ⚠ 用 `twin-view` 而不是默认的 `header`：清单里只有它声明了绑定槽，
-    往 `header` 上挂绑定会被「这个模块没有这个槽」挡在 400。
     Args: client, dashboard_id。
     """
     node = await make_node(
@@ -135,7 +127,7 @@ async def make_twin_node(client: httpx.AsyncClient, dashboard_id: str) -> str:
 
 
 async def bind_static(client: httpx.AsyncClient, node_id: str) -> None:
-    """给一个节点挂一条常量绑定。
+    """为指定节点添加一条静态绑定。
 
     Args: client, node_id。
     """
@@ -151,7 +143,7 @@ async def bind_static(client: httpx.AsyncClient, node_id: str) -> None:
 
 
 def field_keys_of(payload: dict[str, Any]) -> list[str]:
-    """公开出参里全部节点的绑定槽名。
+    """提取公开载荷中所有节点的绑定槽位键列表。
 
     Args: payload。
     """
@@ -165,6 +157,10 @@ def field_keys_of(payload: dict[str, Any]) -> list[str]:
 async def test_publishing_turns_the_dashboard_public(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证发布大屏后其公开状态为真且生成非空令牌。
+
+    Args: app_client。
+    """
     dashboard_id, token = await make_published(app_client)
     detail = await app_client.get(f"{DASHBOARDS_URL}/{dashboard_id}")
     assert data_of(detail)["is_public"] is True
@@ -174,6 +170,10 @@ async def test_publishing_turns_the_dashboard_public(
 async def test_the_public_link_needs_no_credentials_at_all(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证匿名访客可通过公开令牌读取大屏内容。
+
+    Args: app_client。
+    """
     _, token = await make_published(app_client)
     strip_identity(app_client)
     response = await app_client.get(f"{PUBLIC_URL}/{token}")
@@ -184,7 +184,10 @@ async def test_the_public_link_needs_no_credentials_at_all(
 async def test_republishing_mints_a_new_token_and_kills_the_old_link(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 不换新的话「取消发布再发布」拿旧链接照样能看，撤回就是一句空话
+    """验证重新发布生成新令牌并使旧公开链接立即失效。
+
+    Args: app_client。
+    """
     dashboard_id, first = await make_published(app_client)
     second = await published_token(app_client, dashboard_id)
     assert second != first
@@ -198,6 +201,10 @@ async def test_republishing_mints_a_new_token_and_kills_the_old_link(
 async def test_unpublishing_closes_the_public_link(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证取消发布清空令牌并关闭公开访问链接。
+
+    Args: app_client。
+    """
     dashboard_id, token = await make_published(app_client)
     withdrawn = await unpublish(app_client, dashboard_id)
     assert withdrawn.status_code == HTTP_OK
@@ -210,7 +217,10 @@ async def test_unpublishing_closes_the_public_link(
 async def test_a_withdrawn_link_is_indistinguishable_from_a_made_up_one(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 分开回会让人拿旧链接试出「这张屏确实存在过」
+    """验证已撤回令牌与虚构令牌返回完全一致的未找到响应。
+
+    Args: app_client。
+    """
     _, token = await make_withdrawn(app_client)
     withdrawn = await app_client.get(f"{PUBLIC_URL}/{token}")
     invented = await app_client.get(f"{PUBLIC_URL}/never-issued-token")
@@ -222,6 +232,10 @@ async def test_a_withdrawn_link_is_indistinguishable_from_a_made_up_one(
 async def test_unpublishing_twice_is_not_an_error(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复取消发布保持幂等且返回成功。
+
+    Args: app_client。
+    """
     dashboard_id, _ = await make_withdrawn(app_client)
     again = await unpublish(app_client, dashboard_id)
     assert again.status_code == HTTP_OK
@@ -231,7 +245,10 @@ async def test_unpublishing_twice_is_not_an_error(
 async def test_the_same_idempotency_key_replays_the_first_token(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 网络抖动导致的重试不该把上一秒刚发出去的链接换掉
+    """验证相同幂等键重试发布时复用首个公开令牌。
+
+    Args: app_client。
+    """
     dashboard_id = await make_blank(app_client)
     key = {"Idempotency-Key": "publish-once"}
     first = await publish(app_client, dashboard_id, key)
@@ -243,6 +260,10 @@ async def test_the_same_idempotency_key_replays_the_first_token(
 async def test_publishing_a_missing_dashboard_is_a_plain_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证发布不存在的大屏返回未找到错误。
+
+    Args: app_client。
+    """
     response = await publish(app_client, MISSING_ID)
     assert response.status_code == HTTP_NOT_FOUND
     assert response.json()["code"] == CODE_DASHBOARD_NOT_FOUND
@@ -251,7 +272,10 @@ async def test_publishing_a_missing_dashboard_is_a_plain_404(
 async def test_an_editor_cannot_publish_a_dashboard(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # 公开一张屏是把它交给全互联网，编辑权限不够
+    """验证仅具编辑权限的调用方无法发布大屏。
+
+    Args: app_client, sign。
+    """
     editor = sign([DASHBOARD_VIEW, DASHBOARD_EDIT])
     response = await publish(app_client, MISSING_ID, editor)
     assert response.status_code == HTTP_FORBIDDEN
@@ -260,6 +284,10 @@ async def test_an_editor_cannot_publish_a_dashboard(
 async def test_an_editor_cannot_unpublish_a_dashboard(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅具编辑权限的调用方无法取消发布大屏。
+
+    Args: app_client, sign。
+    """
     editor = sign([DASHBOARD_VIEW, DASHBOARD_EDIT])
     response = await unpublish(app_client, MISSING_ID, editor)
     assert response.status_code == HTTP_FORBIDDEN
@@ -270,7 +298,7 @@ async def read_publication(
     dashboard_id: str,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    """读一张屏此刻的发布态。
+    """读取指定大屏当前的发布状态。
 
     Args: client, dashboard_id, headers。
     """
@@ -282,8 +310,10 @@ async def read_publication(
 async def test_the_publication_read_hands_back_the_live_link(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 没有这条读面，已公开的屏重开分享面就再也拿不到自己那条链接——
-    # 只能靠再发布一次，而再发布会把已经发出去的那条当场作废
+    """验证查询发布状态返回当前有效的公开令牌。
+
+    Args: app_client。
+    """
     dashboard_id, token = await make_published(app_client)
     response = await read_publication(app_client, dashboard_id)
     assert response.status_code == HTTP_OK
@@ -294,6 +324,10 @@ async def test_the_publication_read_hands_back_the_live_link(
 async def test_the_publication_read_follows_a_republish(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重新发布后查询发布状态同步返回新令牌。
+
+    Args: app_client。
+    """
     dashboard_id, first = await make_published(app_client)
     second = await published_token(app_client, dashboard_id)
     assert second != first
@@ -304,6 +338,10 @@ async def test_the_publication_read_follows_a_republish(
 async def test_the_publication_read_of_a_withdrawn_screen_is_empty(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已撤回大屏的发布状态为未公开且令牌为空。
+
+    Args: app_client。
+    """
     dashboard_id, _ = await make_withdrawn(app_client)
     payload = data_of(await read_publication(app_client, dashboard_id))
     assert payload["is_public"] is False
@@ -313,7 +351,10 @@ async def test_the_publication_read_of_a_withdrawn_screen_is_empty(
 async def test_the_dashboard_detail_still_hides_the_public_token(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 令牌只走发布面：详情面归 view，把它带上等于让只读用户也能把屏发出去
+    """验证大屏详情接口不暴露公开令牌字段。
+
+    Args: app_client。
+    """
     dashboard_id, _ = await make_published(app_client)
     detail = data_of(await app_client.get(f"{DASHBOARDS_URL}/{dashboard_id}"))
     assert "public_token" not in detail
@@ -322,7 +363,10 @@ async def test_the_dashboard_detail_still_hides_the_public_token(
 async def test_an_editor_cannot_read_the_public_link(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # 看得见这张屏与能把它交给全互联网不是同一件事
+    """验证仅具编辑权限的调用方无法读取公开令牌。
+
+    Args: app_client, sign。
+    """
     dashboard_id, _ = await make_published(app_client)
     editor = sign([DASHBOARD_VIEW, DASHBOARD_EDIT])
     response = await read_publication(app_client, dashboard_id, editor)
@@ -332,6 +376,10 @@ async def test_an_editor_cannot_read_the_public_link(
 async def test_reading_the_publication_of_a_missing_dashboard_is_a_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在大屏的发布状态时返回未找到错误。
+
+    Args: app_client。
+    """
     response = await read_publication(app_client, MISSING_ID)
     assert response.status_code == HTTP_NOT_FOUND
     assert response.json()["code"] == CODE_DASHBOARD_NOT_FOUND
@@ -340,6 +388,10 @@ async def test_reading_the_publication_of_a_missing_dashboard_is_a_404(
 async def test_publication_lists_distinct_draft_targets_without_issuing_tokens(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证发布状态仅列出有权限可见的未发布跳转目标。
+
+    Args: app_client, sign。
+    """
     source = await make_blank(app_client)
     project_id = await make_project(app_client, name="跨屏验收")
     draft = await make_dashboard(
@@ -386,6 +438,10 @@ async def test_publication_lists_distinct_draft_targets_without_issuing_tokens(
 async def test_the_public_payload_carries_no_internal_fields(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公开大屏载荷不包含内部标识与管理字段。
+
+    Args: app_client。
+    """
     _, token = await make_published(app_client)
     strip_identity(app_client)
     payload = data_of(await app_client.get(f"{PUBLIC_URL}/{token}"))
@@ -396,6 +452,10 @@ async def test_the_public_payload_carries_no_internal_fields(
 async def test_the_public_payload_carries_the_node_tree(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公开大屏载荷完整返回节点树与绑定信息。
+
+    Args: app_client。
+    """
     dashboard_id = await make_blank(app_client)
     await bind_static(
         app_client, await make_twin_node(app_client, dashboard_id)
@@ -410,6 +470,10 @@ async def test_the_public_payload_carries_the_node_tree(
 async def test_the_public_node_hides_its_owning_dashboard(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公开载荷中的节点隐藏所属大屏标识并保留几何属性。
+
+    Args: app_client。
+    """
     dashboard_id = await make_blank(app_client)
     await make_node(app_client, dashboard_id=dashboard_id)
     token = await published_token(app_client, dashboard_id)
@@ -423,7 +487,7 @@ async def test_the_public_node_hides_its_owning_dashboard(
 async def set_navigate_rule(
     client: httpx.AsyncClient, dashboard_id: str, target_id: str
 ) -> None:
-    """给一张屏配一条「点它跳到另一张屏」的联动规则。
+    """为大屏配置单条跨屏跳转联动规则。
 
     Args: client, dashboard_id, target_id。
     """
@@ -453,7 +517,7 @@ async def set_mixed_navigate_rules(
     public_id: str,
     missing_id: str,
 ) -> None:
-    """保存直跳与按值跳转。
+    """为大屏保存直跳与按值跳转的混合联动规则。
 
     Args: client, source_id, draft_id, public_id, missing_id。
     """
@@ -491,7 +555,7 @@ async def set_mixed_navigate_rules(
 async def public_payload(
     client: httpx.AsyncClient, token: str
 ) -> dict[str, Any]:
-    """匿名读一张公开屏。
+    """匿名请求公开大屏并返回载荷数据。
 
     Args: client, token。
     """
@@ -503,8 +567,10 @@ async def public_payload(
 async def test_a_jump_target_comes_back_as_the_targets_public_token(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 登录态的句柄是目标屏的 id：原样下发既泄露内部标识，公开态也跳不动
-    # （公开路由要的是令牌）。改写成目标屏自己的令牌（ADR-0021）
+    """验证公开载荷将已发布跳转目标改写为目标公开令牌。
+
+    Args: app_client。
+    """
     target_id, target_token = await make_published(app_client)
     source_id = await make_blank(app_client)
     await set_navigate_rule(app_client, source_id, target_id)
@@ -520,7 +586,10 @@ async def test_a_jump_target_comes_back_as_the_targets_public_token(
 async def test_a_jump_to_an_unpublished_screen_is_not_offered_at_all(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 不是改成空串：留着规则，源控件仍摆出可点击外观、点下去什么也不发生
+    """验证指向未发布大屏的跳转规则在公开载荷中被移除。
+
+    Args: app_client。
+    """
     target_id = await make_blank(app_client)
     source_id = await make_blank(app_client)
     await set_navigate_rule(app_client, source_id, target_id)
@@ -535,7 +604,10 @@ async def test_a_jump_to_an_unpublished_screen_is_not_offered_at_all(
 async def test_withdrawing_the_target_closes_the_jump_immediately(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 目标撤回之后，源屏的公开载荷当场就不该再带那条规则——令牌是现查的
+    """验证目标大屏撤回发布后源屏公开载荷立即移除对应跳转。
+
+    Args: app_client。
+    """
     target_id, _target_token = await make_published(app_client)
     source_id = await make_blank(app_client)
     await set_navigate_rule(app_client, source_id, target_id)
@@ -554,8 +626,10 @@ async def test_withdrawing_the_target_closes_the_jump_immediately(
 async def test_republishing_the_target_hands_out_the_new_token(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 每次发布都换令牌，旧链接当场失效。源屏里那条规则必须跟着换，否则它会
-    # 一直把人往一条已经作废的链接上送
+    """验证目标大屏重新发布后源屏公开载荷返回最新令牌。
+
+    Args: app_client。
+    """
     target_id, first_token = await make_published(app_client)
     source_id = await make_blank(app_client)
     await set_navigate_rule(app_client, source_id, target_id)

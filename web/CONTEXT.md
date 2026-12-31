@@ -1,9 +1,6 @@
 # web 上下文
 
-HTTP 的完整创建与编辑入口须在先行读取兼容版本交付、全部旧读者退出后发布。
-读取出参保留 `CollectReadableProtocol`；完整创建协议 `CollectProtocol` 已包含
-HTTP。先行兼容版本与安全回滚下限见
-[ADR-0003](docs/adr/0003-HTTP读取兼容先于创建入口.md)。
+HTTP 采集的发布顺序和回滚下限见[系统 ADR-0057](../docs/adr/0057-HTTP采集复用点位管线并限制出站目标.md#发布顺序与回滚下限)。读取出参保留 `CollectReadableProtocol`，完整创建协议 `CollectProtocol` 已包含 HTTP。兼容阶段的菜单与提交守卫见 [ADR-0003](docs/adr/0003-HTTP读取兼容先于创建入口.md)。
 
 前端整体算**一个上下文**。内部按能力切成若干 `@dt/*` 包，加一个应用壳。
 
@@ -21,23 +18,11 @@ HTTP。先行兼容版本与安全回滚下限见
 | **令牌对**       | access + refresh。刷新一次即轮换两枚                                       |
 | **规则计算模型** | `rule_calculation`，按明确规则输出核算与结构化依据；术语归属业务平台上下文 |
 
+**当前大屏**指运行页正在展示其文档的大屏。请求另一张大屏后，当前大屏仍是原来的一张，直到新文档就绪或原画面撤下。
+
 ## 2. 包与依赖方向
 
-结构选择与取舍见 [`web/docs/adr/0001`](docs/adr/0001-前端采用source-only-pnpm-workspace.md)。
-
-```
-L0  零依赖     contracts    tokens    security
-L1  基础                      ui
-L2  应用壳                    app
-```
-
-| 包              | 内容                                                          | 依赖              |
-| --------------- | ------------------------------------------------------------- | ----------------- |
-| `@dt/contracts` | 后端类型、错误码、权限码、控件轴                              | ——                |
-| `@dt/tokens`    | 设计 token（`tokens.scss`）、主题预设与注入引擎、运行时读取面 | ——                |
-| `@dt/security`  | 权限判定、令牌解析、登录态存储与跨标签同步                    | ——                |
-| `@dt/ui`        | 基础组件（DtButton / DtInput / DtField / DtIcon / DtSpinner） | contracts, tokens |
-| `@dt/app`       | 应用壳：路由、store、页面                                     | 全部              |
+共享包分四层，应用壳消费这些包。同层也有方向限制，例如 `modules` 可以引用 `twin2d`。结构选择见 [`web/docs/adr/0001`](docs/adr/0001-前端采用source-only-pnpm-workspace.md)。各层成员、同层依赖方向与允许的直接依赖统一查阅[前端分层表](../docs/agents/project-structure-typescript.md#2-包的分层与依赖方向)及[依赖检查](../scripts/gates/check_web_deps.py)。
 
 四条铁律：不许成环；`packages/*` 不许依赖 `app/`；只从包的公开出口引用，
 不许深链 `@dt/ui/src/...`；零依赖层保持零依赖。
@@ -70,9 +55,11 @@ app/src/styles/
   换肤时硬编码色是第一个出问题的地方。
 - `@dt/ui` 的三档控件尺寸由 `packages/ui/src/styles/_control.scss` 的 mixin 统一给：
   各组件各抄一遍会出现「同一档不同高、不同字号」的静默漂移。
+- 强调和状态文字使用对应的 `*-on-surface`，填充与描边使用原色。Tailwind 的 `text-*` 由单独的文字颜色命名空间桥接。
 - app 侧的断点与共用混入在 `app/src/styles/_tokens-bridge.scss`。
-- ⚠ `@keyframes` 定义在全局 `_animations.scss`，**不放 SFC 的 scoped 块**：
-  scoped 会给块内 keyframes 改名加 hash，跨组件复用必然失配。
+- `@keyframes` 放在全局 `_animations.scss`。应用专用动效归 `app/src/styles/`，
+  共享包的动效归 `packages/tokens/src/`，由 `tokens.scss` 加载，供应用和 Storybook 共用。
+  组件的触发条件与时序仍在 scoped 样式里。
 
 ### 3.1 换肤
 
@@ -129,6 +116,9 @@ token 都以它为首选；系统等宽体继续只服务代码、密钥、地�
 
 ### 3.4 字阶与表单排版
 
+大屏模块在清单中用 `help` 给复杂配置提供字段旁的问号说明。`when` 默认读取同级字段，
+嵌套字段声明 `scope: 'root'` 时读取当前模块的顶层配置。批量编辑按选中模块的交集显示。
+
 管理界面字阶由 `@dt/tokens` 的 `--font-size-*` 统一提供：页面标题 20px、弹窗
 标题 18px、分区标题 16px、正文 14px、紧凑控件与标签 13px、辅助说明不低于
 12px（按浏览器 16px 基准换算为 rem）。字号与控件高度独立，紧凑档仍为 32px。
@@ -145,6 +135,11 @@ Tailwind 的 `text-2xs` / `text-3xs` 同样使用说明字阶；SVG 坐标字、
 按 `items-end` 或垂直居中排成一行。
 
 ## 页面入口
+
+AI 入口同时遵循构建开关和无 AI 网关的 HTML 标记。专属路由和导航共用
+[页面判定](app/src/config/aiFeatures.ts)，业务页面用 `AI_ENABLED` 控制增强功能。
+无 AI 时挑点弹窗保留基于平台的关键词候选、筛选与身份核对。
+具体部署和验证见[整合说明](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md#无-ai-兼容回归)。
 
 所有浏览器页面统一挂载在 `/ai/`，例如 `/ai/login`、`/ai/knowledge` 与
 `/ai/public/<token>`。Vite 的 base 与 Vue Router history 使用同一前缀；
@@ -172,7 +167,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 
 1. **轮换必须串行**：刷新令牌一次性，服务端换出新的就把旧的拉黑。标签内靠
    `inFlightRefresh` 合并并发，标签之间靠 `withSessionLock` 排他且进临界区先
-   重读存储；少一层就会有标签拿着已作废的那枚去换，被判成重放后静默登出。
+   重读存储。Web Locks 不可用或等待超时时允许退化，失败后重新读取最新会话，避免清除其他标签已写入的新令牌。
 2. **别的标签动过登录态要跟上**：`subscribeSessionChange` 收 `storage` 事件。
    事件里的 `newValue` 可能已过时，回调一律重读存储，不信事件载荷。
 3. **回跳只允许站内相对路径**（`safeReturnTarget`），否则是开放重定向。
@@ -209,6 +204,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 - 新增页面或通用交互前，先查 [`@dt/ui 组件目录`](packages/ui/README.md) 的选用规则与适用范围。
 - **先用 `@dt/ui`**：页面要用的通用交互件先在库里找，没有就**先扩展库**再用；
   库内部同理（`DtModal` 的关闭按钮用 `DtButton`）。带业务语义的组合件才留在页面。
+- 页面顶栏的主要新增动作使用带图标与可见文字的紧凑按钮。导航与刷新用中性次操作。表单弹窗页脚的「取消」使用常规尺寸与中性 ghost，同组主要操作保持相同尺寸。
 - **`app/` 可以用 Tailwind，`packages/*` 一律不许**——包要能脱离本应用活着。
 - 组件样式一律 **SCSS**，取值只来自 `@dt/tokens` 的 CSS 变量。
 - 框体出现的动效走 `@dt/tokens` 的 `--motion-*` 与全局 `dt-overlay-enter`：
@@ -220,7 +216,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 - **测试全部在成员自己的 `tests/` 下**，目录镜像 `src/`，不与源码同放。
 - **页面目录 `pages/<Route>/` 用 `PascalCase`**，主组件固定 `index.vue`，
   页面私有组件放同目录 `components/`。
-- 两条都由 `scripts/check_structure_web.py` 执行，不靠评审记忆。
+- 两条都由 `scripts/gates/check_structure_web.py` 执行，不靠评审记忆。
 - **`@dt/ui` 的 story 全部在 `packages/ui/stories/`**，一个组件一份
   `<组件名>.stories.ts`，与 `src/`、`tests/` 平级——理由同测试：`src/` 下只留
   会被打包的东西，覆盖率与结构闸的口径也不必再分辨哪些文件是给人看的。
@@ -248,17 +244,17 @@ typecheck 与 lint 对下面这些**双双放行**，只能靠契约测试：
 
 ```bash
 cd web
-pnpm install
-pnpm dev            # 起开发服务器，/api 代到 127.0.0.1:8004
+pnpm install --frozen-lockfile
+pnpm dev            # 开发服务器默认 5173，/api 和 /oss 代理到边缘网关 127.0.0.1:8080
 pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm test:coverage
 pnpm build
-pnpm storybook       # @dt/ui 的组件展示，:6006；顶栏可切 7 套主题
+pnpm storybook       # @dt/ui 的组件展示，:6006；顶栏可切内置主题
 pnpm storybook:build # 出静态站到 packages/ui/storybook-static/
-python3 ../scripts/check_structure_web.py
+uv run --python 3.12 --no-project python ../scripts/gates/check_structure_web.py
 ```
 
 > Node 经 nvm 安装；非交互 shell 里先补 PATH 再执行 `pnpm`。
@@ -272,6 +268,4 @@ CSV 导入默认按当前数据源内的点位编码新增或更新，也可选�
 
 ## 报告工作面
 
-`pages/Reports` 按模板、编辑、生成记录、定时规则分路由。四类业务节点在结构化
-正文中保持身份，编辑器不在浏览器里另造 Word。报告接口类型由 platform OpenAPI
-生成到 `@dt/contracts` 的 `report.ts`，字段契约与生成一致性同时校验。
+`pages/Reports` 按模板、编辑、生成记录、定时规则分路由。四类业务节点在结构化正文中保持身份并按稳定 `node_id` 承接试算值；未试算时按与 Word 同口径的 CJK 列宽权重与图幅渲染纸面骨架，编辑器内嵌图片直传 `/report-assets:upload` 并在浏览器端鉴权拉取回显。大屏 `report-view` 通过 `report-template` 控件直选模板，使用 `/report-renders/latest` 与只读预览接口展示最新报告（适应宽度缩放、水印叠层与 4K DPR 补偿），公开匿名大屏严禁加载私有报告。报告接口类型由 platform OpenAPI 生成到 `@dt/contracts` 的 `report.ts`，字段契约与生成一致性同时校验。

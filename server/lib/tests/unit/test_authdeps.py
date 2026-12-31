@@ -1,8 +1,4 @@
-"""闸 2 的三件依赖：身份、权限码、服务级密钥。
-
-⚠ 这是绕过边缘直连端口时**唯一**还生效的一道。它放宽一点点，那个端口就是一个
-无需口令的超管接口。
-"""
+"""验证身份识别、权限码校验与服务级密钥鉴权依赖的契约。"""
 
 import uuid
 
@@ -24,18 +20,18 @@ from lib.web.authdeps import (
     build_auth_deps,
 )
 
-SECRET = "unit-test-edge-signing-secret-0123456789"
-SERVICE_KEY = "unit-test-service-key-0123456789abcdef"
-CODES = ("ac:view", "ac:manage")
+SECRET = "unit-test-edge-signing-secret-0123456789"  # 测试用签名密钥
+SERVICE_KEY = "unit-test-service-key-0123456789abcdef"  # 测试用服务级密钥
+CODES = ("ac:view", "ac:manage")  # 测试用权限码元组
 
-AUTH = build_auth_deps(
+AUTH = build_auth_deps(  # 测试复用的鉴权依赖集合
     signing_secret_of=lambda _request: SECRET,
     service_key_of=lambda _request: SERVICE_KEY,
 )
 
 
 def request_of(headers: dict[str, str]) -> Request:
-    """一条只带请求头的最小请求。
+    """构造仅包含指定请求头的最小 HTTP 请求对象。
 
     Args: headers。
     """
@@ -47,7 +43,7 @@ def request_of(headers: dict[str, str]) -> Request:
 
 
 def signed_headers(codes: tuple[str, ...] = CODES) -> dict[str, str]:
-    """一组完全合法的签名身份头。
+    """生成携带有效签名与指定权限码的身份请求头。
 
     Args: codes。
     """
@@ -70,7 +66,7 @@ def signed_headers(codes: tuple[str, ...] = CODES) -> dict[str, str]:
 
 
 async def caller_of(codes: tuple[str, ...] = CODES) -> CallerContext:
-    """走一遍身份依赖，拿到调用者。
+    """通过鉴权依赖解析携带指定权限码的调用方上下文。
 
     Args: codes。
     """
@@ -78,17 +74,19 @@ async def caller_of(codes: tuple[str, ...] = CODES) -> CallerContext:
 
 
 async def test_signed_headers_yield_the_caller() -> None:
+    """验证合法签名请求头可解析出包含预期权限码的调用方。"""
     caller = await caller_of()
     assert caller.permissions == frozenset(CODES)
 
 
 async def test_headers_without_a_signature_are_401() -> None:
+    """验证缺失签名请求头时拒绝访问并抛出未认证异常。"""
     with pytest.raises(Unauthenticated):
         await AUTH.caller(request_of({}))
 
 
 async def test_a_message_mapper_can_say_which_step_failed() -> None:
-    """默认只给一句话；调用方可以按原因换成更具体的说明。"""
+    """验证自定义错误文案映射器可按失败原因输出说明。"""
     auth = build_auth_deps(
         signing_secret_of=lambda _request: SECRET,
         service_key_of=lambda _request: SERVICE_KEY,
@@ -99,49 +97,54 @@ async def test_a_message_mapper_can_say_which_step_failed() -> None:
 
 
 async def test_holding_every_code_passes() -> None:
+    """验证具备全部所需权限码的调用方通过校验。"""
     dependency = AUTH.require(*CODES)
     caller = await caller_of()
     assert await dependency(caller) is caller
 
 
 async def test_missing_one_code_is_403() -> None:
+    """验证缺失任一所需权限码时抛出权限不足异常。"""
     dependency = AUTH.require(*CODES)
     with pytest.raises(PermissionDenied):
         await dependency(await caller_of(codes=("ac:view",)))
 
 
 async def test_any_mode_needs_only_one_code() -> None:
+    """验证任一模式仅需具备其中一个权限码即可通过。"""
     dependency = AUTH.require(*CODES, mode=MODE_ANY)
     caller = await caller_of(codes=("ac:view",))
     assert await dependency(caller) is caller
 
 
 async def test_any_mode_still_refuses_a_caller_with_none_of_them() -> None:
+    """验证任一模式下完全不具备所需权限码仍被拒绝。"""
     dependency = AUTH.require(*CODES, mode=MODE_ANY)
     with pytest.raises(PermissionDenied):
         await dependency(await caller_of(codes=("other:code",)))
 
 
 async def test_the_dependency_declares_the_codes_it_wants() -> None:
-    """⚠ 契约测试遍历路由时读这两个标记，比对闸 1 与闸 2 的权限码。"""
+    """验证权限依赖对象对外暴露所需权限码集合与匹配模式属性。"""
     dependency = AUTH.require(*CODES, mode=MODE_ANY)
     assert getattr(dependency, REQUIRED_CODES_ATTR) == frozenset(CODES)
     assert getattr(dependency, REQUIRED_MODE_ATTR) == MODE_ANY
 
 
 async def test_a_missing_service_key_is_refused() -> None:
-    """⚠ 未配置或没带一律拒绝，不是放行——fail-closed。"""
+    """验证请求缺失服务级密钥时默认拒绝访问。"""
     with pytest.raises(Unauthenticated):
         await AUTH.service_key(request_of({}))
 
 
 async def test_a_wrong_service_key_is_refused() -> None:
+    """验证请求携带错误服务级密钥时拒绝访问。"""
     with pytest.raises(Unauthenticated):
         await AUTH.service_key(request_of({"X-Service-Key": "nope"}))
 
 
 async def test_an_unconfigured_service_key_refuses_everyone() -> None:
-    """⚠ 空配置不许变成「谁都放行」。"""
+    """验证服务级密钥为空配置时拒绝所有请求。"""
     auth = build_auth_deps(
         signing_secret_of=lambda _request: SECRET,
         service_key_of=lambda _request: "",
@@ -151,6 +154,6 @@ async def test_an_unconfigured_service_key_refuses_everyone() -> None:
 
 
 async def test_the_exact_service_key_passes() -> None:
-    """它只做校验，不产出身份，故返回 None。"""
+    """验证服务级密钥完全匹配时校验通过且返回空值。"""
     request = request_of({"X-Service-Key": SERVICE_KEY})
     assert await AUTH.service_key(request) is None

@@ -1,27 +1,56 @@
-/** OpenAI 兼容调用面的本地合成模型，格式来源于仓库适配器测试；不证明真实供应商能力。 */
+/**
+ * @fileoverview OpenAI 兼容调用面的本地合成模型服务，用于契约与传输边界验收。
+ */
 const http = require("node:http");
-const stateKey = "assistant-model.validation";
+const stateKey = "assistant-model.validation"; // 合成模型状态存储键
 
+/** 读取当前合成模型状态，缺失时返回默认初始状态。 */
 async function state() {
   const stored = await pm.state.get(stateKey);
   if (stored) return stored;
   return { mode: "normal", records: [], chat: 0, summary: 0 };
 }
+/**
+ * 持久化合成模型状态。
+ * @param value 待保存的状态对象
+ */
 async function save(value) {
   await pm.state.set(stateKey, value);
 }
+/**
+ * 发送 JSON 响应。
+ * @param response HTTP 响应对象
+ * @param status HTTP 状态码
+ * @param value 响应体数据
+ */
 function send(response, status, value) {
   response.writeHead(status, { "Content-Type": "application/json" });
   response.end(JSON.stringify(value));
 }
+/**
+ * 写入一条 SSE 数据分片。
+ * @param response HTTP 响应对象
+ * @param value 分片负载对象
+ */
 function chunk(response, value) {
   response.write("data: " + JSON.stringify(value) + "\n\n");
 }
+/**
+ * 构造助手响应消息对象。
+ * @param text 文本回复内容
+ * @param call 可选的工具调用对象
+ */
 function message(text, call) {
   const answer = { role: "assistant", content: text };
   if (call) answer.tool_calls = [call];
   return answer;
 }
+/**
+ * 构造非流式聊天补全响应体。
+ * @param model 模型名称
+ * @param text 文本回复内容
+ * @param call 可选的工具调用对象
+ */
 function completion(model, text, call) {
   return {
     id: "chatcmpl-local-validation",

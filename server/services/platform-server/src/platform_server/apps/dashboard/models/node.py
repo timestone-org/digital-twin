@@ -1,8 +1,4 @@
-"""画布节点表：万物皆节点，节点可套节点。
-
-⚠ 这里的 node 是**画布节点**，与采集点位（point）和 OPC UA 地址空间节点
-不是一回事，见 docs/DASHBOARD_DESIGN.md §1。
-"""
+"""定义大屏画布节点树的数据表模型，详见 docs/DASHBOARD_DESIGN.md §1。"""
 
 import uuid
 from typing import Any
@@ -18,38 +14,38 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
 
-MAX_CLIENT_KEY_LENGTH = 128
-MAX_MODULE_TYPE_LENGTH = 64
+MAX_CLIENT_KEY_LENGTH = 128  # 客户端节点键最大长度
+MAX_MODULE_TYPE_LENGTH = 64  # 模块类型标识最大长度
 
 
 class DashboardNode(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """画布上的一个渲染单元。
-
-    ⚠ 几何四列在库里叫 `x` / `y` / `w` / `h`（对外口径也是这四个名字），
-    Python 侧写全名——单字母标识由命名闸拦。
-
-    ⚠ 父子外键是 `(parent_id, dashboard_id)` 的复合键，指向本表的
-    `(id, dashboard_id)`：单列外键拦不住「父节点在另一张大屏上」，而那种树
-    读出来是断的，画布上表现为整棵子树凭空消失。
-    """
+    """表示大屏画布上的一个渲染节点及其几何位置与层级关系。"""
 
     __tablename__ = "dashboard_nodes"
 
     dashboard_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboards.id", ondelete="CASCADE"),
         nullable=False,
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
-    client_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    client_key: Mapped[str | None] = mapped_column(
+        portable_key_string(MAX_CLIENT_KEY_LENGTH), nullable=True
+    )
     module_type: Mapped[str] = mapped_column(Text, nullable=False)
     x_px: Mapped[int] = mapped_column("x", Integer, nullable=False)
     y_px: Mapped[int] = mapped_column("y", Integer, nullable=False)
@@ -62,11 +58,10 @@ class DashboardNode(UuidPrimaryKeyMixin, TimestampMixin, Base):
         Boolean, nullable=False, default=True, server_default=text("true")
     )
     config_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
 
     __table_args__ = (
-        # 撞键 409 而不是先到先得：静默合并会让第二个节点被并进第一个
         UniqueConstraint(
             "dashboard_id",
             "client_key",
@@ -89,12 +84,29 @@ class DashboardNode(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "parent_id IS NULL OR parent_id <> id", name="no_self_parent"
         ),
         CheckConstraint(
-            f"length(module_type) BETWEEN 1 AND {MAX_MODULE_TYPE_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    f"length(module_type) BETWEEN 1 AND "
+                    f"{MAX_MODULE_TYPE_LENGTH}"
+                ),
+                mysql=(
+                    f"char_length(module_type) BETWEEN 1 AND "
+                    f"{MAX_MODULE_TYPE_LENGTH}"
+                ),
+            ),
             name="module_type_sized",
         ),
         CheckConstraint(
-            "client_key IS NULL OR "
-            f"length(client_key) BETWEEN 1 AND {MAX_CLIENT_KEY_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    "client_key IS NULL OR "
+                    f"length(client_key) BETWEEN 1 AND {MAX_CLIENT_KEY_LENGTH}"
+                ),
+                mysql=(
+                    "client_key IS NULL OR char_length(client_key) "
+                    f"BETWEEN 1 AND {MAX_CLIENT_KEY_LENGTH}"
+                ),
+            ),
             name="client_key_sized",
         ),
         Index("ix_dashboard_nodes_dashboard_id", "dashboard_id"),

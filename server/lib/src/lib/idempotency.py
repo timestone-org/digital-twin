@@ -1,9 +1,6 @@
-"""幂等键：按 `(端点, 幂等键, 调用者)` 缓存首次结果。
+"""提供按端点、幂等键与调用者维度的首次结果缓存与去重执行能力。
 
-已确认失败释放占位。执行结果无法确认时保留占位，避免再次执行同一操作。
-
-⚠ 没给键就照常执行：调用方给不给键是它的自由，端点只负责「支持」，
-**没给键就没有幂等保证**。
+已确认失败时释放占位，结果无法确认时保留占位以避免重复执行；未传幂等键时直接执行且不提供幂等保证。
 """
 
 import asyncio
@@ -17,29 +14,49 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from lib.cache.protocol import CacheLike
-from lib.errors import AppError, Conflict, DependencyUnavailable
+from lib.errors import (
+    AppError,
+    Conflict,
+    DependencyUnavailable,
+    ValidationFailed,
+)
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
 
-# 重试窗口可能跨越一次发布，故结果至少留 24h
-RESULT_TTL_S = 86_400
-# 「正在处理」的占位比结果短得多：进程崩在中途时，这个键必须自己过期，
-# 否则同一个幂等键会被永久拒绝，而调用方无从得知该等多久。
-CLAIM_TTL_S = 300
-_UNCONFIRMED_MARKER = "outcome_unknown"
+RESULT_TTL_S = 86_400  # 幂等结果保留时长
+CLAIM_TTL_S = 300  # 处理中占位保留时长
+MAX_IDEMPOTENCY_KEY_LENGTH = 256  # 幂等键最大长度
+_UNCONFIRMED_MARKER = "outcome_unknown"  # 结果未知占位标记
 
 _logger = get_logger("lib.idempotency")
 
 
+def _clean_key(key: str) -> str:
+    """校验并去除幂等键首尾空白。
+
+    Args: key。
+    """
+    cleaned = key.strip()
+    if not cleaned:
+        raise ValidationFailed("Idempotency-Key 不能为空")
+    if len(cleaned) > MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise ValidationFailed("Idempotency-Key 长度超出上限")
+    if any(not character.isprintable() for character in cleaned):
+        raise ValidationFailed("Idempotency-Key 包含非法字符")
+    return cleaned
+
+
+def normalize_idempotency_key(key: str | None) -> str | None:
+    """规整可选幂等键，未传时返回 None，非法值直接拒绝。
+
+    Args: key。
+    """
+    return None if key is None else _clean_key(key)
+
+
 @dataclass(frozen=True)
 class IdempotencyStore:
-    """幂等结果的缓存面。
-
-    `namespace` 把键分到各自的命名空间里——共用一个缓存实例的两个服务，
-    同一个端点名撞上同一个幂等键时会互相返回对方的结果。
-    `claim_ttl_s` 是请求未结束时的占位期限。外部写值还需通过
-    `should_reserve_full_window` 只放行已确认未执行的失败。
-    """
+    """提供按命名空间隔离的幂等占位与结果缓存能力。"""
 
     cache: CacheLike
     namespace: str
@@ -50,21 +67,39 @@ class IdempotencyStore:
     def for_database_writes(
         cls, cache: CacheLike, namespace: str
     ) -> "IdempotencyStore":
-        """事务写入使用完整查重窗口。Args: cache, namespace。"""
+        """构造使用完整查重窗口的事务写入幂等存储。Args: cache, namespace。"""
         return cls(cache=cache, namespace=namespace, claim_ttl_s=RESULT_TTL_S)
 
     def __post_init__(self) -> None:
+        """校验幂等占位期限配置为正数。"""
         if self.claim_ttl_s < 1:
             raise ValueError("幂等占位期限必须是正数")
 
     @property
     def _claim_lifetime(self) -> int:
-        """请求没有返回时保留占位的时长。"""
+        """返回当前策略下的占位保留时长。"""
         return (
             RESULT_TTL_S
             if self.should_reserve_full_window
             else self.claim_ttl_s
         )
+
+    async def _lookup_normalized[ResultT: BaseModel](
+        self,
+        *,
+        endpoint: str,
+        key: str,
+        caller: UUID,
+        model: type[ResultT],
+    ) -> ResultT | None:
+        """按已规整的幂等键查询首次成功结果。
+
+        Args: endpoint, key, caller, model。
+        """
+        cached: Any | None = await self.cache.get_json(
+            self._result_key(endpoint, key, caller)
+        )
+        return None if cached is None else model.model_validate(cached)
 
     async def lookup_result[ResultT: BaseModel](
         self,
@@ -74,14 +109,14 @@ class IdempotencyStore:
         caller: UUID,
         model: type[ResultT],
     ) -> ResultT | None:
-        """只读首次成功结果，不认领或执行。
+        """仅查询首次成功结果，不认领占位也不执行操作。
 
         Args: endpoint, key, caller, model。
         """
-        cached: Any | None = await self.cache.get_json(
-            self._result_key(endpoint, key, caller)
+        normalized = _clean_key(key)
+        return await self._lookup_normalized(
+            endpoint=endpoint, key=normalized, caller=caller, model=model
         )
-        return None if cached is None else model.model_validate(cached)
 
     async def run_once[ResultT: BaseModel](
         self,
@@ -92,19 +127,20 @@ class IdempotencyStore:
         model: type[ResultT],
         action: Callable[[], Awaitable[ResultT]],
     ) -> ResultT:
-        """带幂等键就只执行一次，重复请求直接返回首次结果。
+        """按幂等键去重执行操作，重复请求直接返回首次成功结果。
 
         Args: endpoint, key, caller, model, action。
         """
-        if key is None:
+        normalized = normalize_idempotency_key(key)
+        if normalized is None:
             return await action()
-        cached = await self.lookup_result(
-            endpoint=endpoint, key=key, caller=caller, model=model
+        cached = await self._lookup_normalized(
+            endpoint=endpoint, key=normalized, caller=caller, model=model
         )
         if cached is not None:
             return cached
         claim_key, owner = await self._claim(
-            endpoint=endpoint, key=key, caller=caller
+            endpoint=endpoint, key=normalized, caller=caller
         )
         try:
             result = await action()
@@ -116,15 +152,15 @@ class IdempotencyStore:
             if self._should_retain_failure(error):
                 await self._retain_unconfirmed(claim_key, owner, endpoint)
             else:
-                await self.cache.delete_if_owner(claim_key, owner)
+                await self._release_claim(claim_key, owner, endpoint)
             raise
         await self._remember_success(
-            self._result_key(endpoint, key, caller), endpoint, result
+            self._result_key(endpoint, normalized, caller), endpoint, result
         )
         return result
 
     def _should_retain_failure(self, error: Exception) -> bool:
-        """安全窗内仅释放已经确认未执行的操作。Args: error。"""
+        """判定失败时是否保留占位以避免重复执行。Args: error。"""
         if isinstance(error, AppError):
             return error.is_outcome_unknown or (
                 self.should_reserve_full_window
@@ -135,7 +171,7 @@ class IdempotencyStore:
     async def _remember_success(
         self, result_key: str, endpoint: str, result: BaseModel
     ) -> None:
-        """缓存已确认的成功回执。Args: result_key, endpoint, result。"""
+        """保存已确认的成功响应。Args: result_key, endpoint, result。"""
         try:
             await self.cache.set_json(
                 result_key,
@@ -150,10 +186,27 @@ class IdempotencyStore:
                 error=error,
             )
 
+    async def _release_claim(
+        self, claim_key: str, owner: str, endpoint: str
+    ) -> None:
+        """释放已确认未执行的幂等占位。
+
+        Args: claim_key, owner, endpoint。
+        """
+        try:
+            await self.cache.delete_if_owner(claim_key, owner)
+        except DependencyUnavailable as error:
+            _logger.warning(
+                "idempotency_claim_release_failed",
+                "未能释放失败请求的幂等占位，原始业务错误照常返回",
+                endpoint=endpoint,
+                error=error,
+            )
+
     async def _retain_unconfirmed(
         self, claim_key: str, owner: str, endpoint: str
     ) -> None:
-        """保留本次占位并标明结果未知。Args: claim_key, owner, endpoint。"""
+        """延长占位并标记操作结果未知。Args: claim_key, owner, endpoint。"""
         try:
             if await self.cache.renew_if_owner(
                 claim_key,
@@ -163,7 +216,6 @@ class IdempotencyStore:
             ):
                 return
         except DependencyUnavailable:
-            # 核验失败时保留仍在 Redis 的原始占位，首个请求仍报告真实结果。
             pass
         _logger.warning(
             "idempotency_outcome_retention_failed",
@@ -174,7 +226,10 @@ class IdempotencyStore:
     async def _claim(
         self, *, endpoint: str, key: str, caller: UUID
     ) -> tuple[str, str]:
-        """占位，返回缓存键和本次持有者。Args: endpoint, key, caller。"""
+        """认领幂等占位并返回占位键与持有者标识。
+
+        Args: endpoint, key, caller。
+        """
         claim_key = self._claim_key(endpoint, key, caller)
         owner = str(uuid7())
         ttl_s = self._claim_lifetime
@@ -187,17 +242,23 @@ class IdempotencyStore:
         raise Conflict("相同幂等键的请求正在处理中，请稍后重试")
 
     def _result_key(self, endpoint: str, key: str, caller: UUID) -> str:
+        """生成首次成功结果的缓存键。
+
+        Args: endpoint, key, caller。
+        """
         return f"{self.namespace}:idem:result:{_digest(endpoint, key, caller)}"
 
     def _claim_key(self, endpoint: str, key: str, caller: UUID) -> str:
+        """生成幂等占位的缓存键。
+
+        Args: endpoint, key, caller。
+        """
         return f"{self.namespace}:idem:claim:{_digest(endpoint, key, caller)}"
 
 
 def _digest(endpoint: str, key: str, caller: UUID) -> str:
-    """把三元组压成定长摘要。
+    """将端点、幂等键与调用者标识编码为定长摘要。
 
-    ⚠ 幂等键由调用方给，可能很长也可能带冒号——直接拼进缓存键会撞上键名冲突
-    与长度上限。
     Args: endpoint, key, caller。
     """
     raw = json.dumps([endpoint, key, str(caller)], separators=(",", ":"))

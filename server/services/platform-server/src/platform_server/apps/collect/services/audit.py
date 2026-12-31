@@ -4,7 +4,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.collect.models import (
@@ -23,23 +22,6 @@ class AuditActor:
     trace_id: str
 
 
-class _SourceState(BaseModel):
-    protocol: str
-    read_mode: str
-    poll_interval_ms: int
-    is_enabled: bool
-    has_credential: bool
-
-
-class _PointState(BaseModel):
-    data_type: str
-    sampling_interval_ms: int
-    deadband: float
-    archive_enabled: bool
-    archive_max_interval_ms: int
-    archive_retention_days: int | None
-
-
 type Configuration = CollectSource | CollectPoint
 type Snapshot = dict[str, object]
 
@@ -56,21 +38,21 @@ class ConfigurationChange:
 def snapshot(item: Configuration) -> Snapshot:
     """取配置的脱敏快照。Args: item。"""
     if isinstance(item, CollectSource):
-        return _SourceState(
-            protocol=item.protocol,
-            read_mode=item.read_mode,
-            poll_interval_ms=item.poll_interval_ms,
-            is_enabled=item.is_enabled,
-            has_credential=item.credential_enc is not None,
-        ).model_dump()
-    return _PointState(
-        data_type=item.data_type,
-        sampling_interval_ms=item.sampling_interval_ms,
-        deadband=item.deadband,
-        archive_enabled=item.archive_enabled,
-        archive_max_interval_ms=item.archive_max_interval_ms,
-        archive_retention_days=item.archive_retention_days,
-    ).model_dump()
+        return {
+            "protocol": item.protocol,
+            "read_mode": item.read_mode,
+            "poll_interval_ms": item.poll_interval_ms,
+            "is_enabled": item.is_enabled,
+            "has_credential": item.credential_enc is not None,
+        }
+    return {
+        "data_type": item.data_type,
+        "sampling_interval_ms": item.sampling_interval_ms,
+        "deadband": float(item.deadband),
+        "archive_enabled": item.archive_enabled,
+        "archive_max_interval_ms": item.archive_max_interval_ms,
+        "archive_retention_days": item.archive_retention_days,
+    }
 
 
 def record_configuration(

@@ -1,8 +1,4 @@
-"""命令总线的传输面：Redis list 做的一问一答，platform 是**发起端**。
-
-键名与信封字段的唯一真源是 `collectwire`，采集侧用的是同一份（ADR-0017）。
-零业务逻辑：载荷怎么解释归 `command_bus.py`。
-"""
+"""定义采集命令的异步请求应答传输协议与实现。"""
 
 import asyncio
 import json
@@ -26,7 +22,7 @@ _logger = get_logger("platform.collect.bus")
 
 
 class CommandTransport(Protocol):
-    """发起一次命令并等应答的最小面。真实现打 Redis，测试用进程内假件。"""
+    """采集命令请求与应答的传输协议。"""
 
     async def call(
         self,
@@ -41,19 +37,17 @@ class CommandTransport(Protocol):
         """
         ...
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        """关闭传输连接并释放资源。"""
+        ...
 
 
 class RedisCommandTransport:
-    """Redis list 实现。驱动异常一律收敛成 `DependencyUnavailable`。"""
+    """基于外部命令队列的异步命令传输实现。"""
 
     def __init__(self, *, url: str, block_s: float) -> None:
-        """按连接串初始化。构造不连网。
-
-        Args: url, block_s（一次等应答的最长时长）。
-        """
+        """按连接配置初始化传输实例。Args: url, block_s。"""
         socket_s = block_s + BLOCK_SOCKET_MARGIN_S
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
         self._client: Redis = (
             Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
                 url,
@@ -70,13 +64,8 @@ class RedisCommandTransport:
         request_id: str,
         timeout_s: float,
     ) -> dict[str, Any] | None:
-        """在同一个时限内投请求并等应答，超时返回 None。
+        """在指定时限内发送命令并等待应答。
 
-        ⚠ 本层**不重试**：一条链路只有一层负责重试，而写值这条链路一层都不许
-        重试（runtime-resilience §4.2 与 §2）。
-        ⚠ traceparent 在这一层兜底盖一次：总线不会自动传播链路，漏了它链路就在
-        这一跳齐断——platform 握着完整调用链，collector 那边只剩一段无根的日志
-        （observability §4.2）。调用方给了就用调用方的。
         Args: envelope, request_id, timeout_s。
         """
         stamped = {TRACEPARENT_KEY: current_traceparent(), **dict(envelope)}
@@ -103,6 +92,7 @@ class RedisCommandTransport:
         await self._client.aclose()
 
     async def _run(self, awaitable: Any) -> Any:
+        """执行底层传输操作并转换连接异常。Args: awaitable。"""
         try:
             return await awaitable
         except RedisError as error:
@@ -112,12 +102,7 @@ class RedisCommandTransport:
 
 
 def _decode(raw: object) -> dict[str, Any] | None:
-    """把 BLPOP 的回包解成应答信封；解不出给 None。
-
-    ⚠ 一条坏应答不许抛成 500：它与「现场没答复」对调用方是同一件事——
-    这次命令没有结论。
-    Args: raw。
-    """
+    """解析命令应答载荷；格式无效时返回 None。Args: raw。"""
     if not isinstance(raw, list | tuple):
         return None
     fields = tuple(cast("Sequence[object]", raw))
@@ -135,5 +120,4 @@ def _decode(raw: object) -> dict[str, Any] | None:
             "command_reply_not_object", "应答不是 JSON 对象，按无结论处理"
         )
         return None
-    # JSON 的边界：未知类型在这里收敛成有类型的信封，不许流进业务层
     return cast("dict[str, Any]", decoded)

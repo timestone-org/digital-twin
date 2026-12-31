@@ -16,20 +16,22 @@ from docx.text.parfmt import ParagraphFormat
 
 from platform_server.apps.report.services.ooxml import XmlElement
 
+# WordprocessingML 命名空间
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# DrawingML 命名空间
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
 @dataclass(frozen=True)
 class DocumentDefaults:
-    """不向原件回写的文档缺省格式。"""
+    """只读的文档默认字体与段落格式。"""
 
     font: Font
     paragraph: ParagraphFormat
 
 
 def document_defaults(document: Document) -> DocumentDefaults:
-    """将文档默认属性收敛为 python-docx 的格式读口。Args: document。"""
+    """读取文档级默认字体与段落格式。Args: document。"""
     styles = cast(XmlElement, document.styles.element)
     run = cast(CT_R, parse_xml(f'<w:r xmlns:w="{_W[1:-1]}"/>'.encode()))
     paragraph = cast(CT_P, parse_xml(f'<w:p xmlns:w="{_W[1:-1]}"/>'.encode()))
@@ -52,6 +54,7 @@ def document_defaults(document: Document) -> DocumentDefaults:
 
 
 def _theme_family(document: Document) -> str | None:
+    """读取文档主题中的默认西文字体名称。Args: document。"""
     try:
         part = document.part.part_related_by(RELATIONSHIP_TYPE.THEME)
     except (KeyError, ValueError):

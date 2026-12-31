@@ -1,7 +1,6 @@
 /** @fileoverview 工作流 JSON 文件预检、导入表单与下载状态。 */
 import type {
   ModelingImportInspection,
-  ModelingPipelineSummary,
   ModelingPipelineImportInput,
 } from '@dt/contracts'
 import { useToast } from '@dt/ui'
@@ -11,13 +10,14 @@ import * as transfer from '@/api/modelingTransfer'
 import { newIdempotencyKey } from '@/api/idempotency'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import { downloadJson } from '@/utils/downloadJson'
+import { usePipelineExport } from './usePipelineExport'
 import {
   describeImportError,
   jsonFingerprint,
   readDocument,
 } from './pipelineTransferFile'
 
+/** 管理工作流导入弹窗的表单状态、校验与请求控制。 */
 function useImportForm() {
   const isOpen = ref(false)
   const isReading = ref(false)
@@ -28,6 +28,7 @@ function useImportForm() {
   const name = ref('')
   const description = ref('')
   const fileName = ref('')
+  const folderId = ref<string | null>(null)
   const reading = useRacedFetch()
   const saving = useRacedFetch()
   const attempt = ref<{ payload: string; key: string } | null>(null)
@@ -57,6 +58,7 @@ function useImportForm() {
     name,
     description,
     fileName,
+    folderId,
     reading,
     saving,
     attempt,
@@ -65,8 +67,14 @@ function useImportForm() {
   }
 }
 
+/** 工作流导入表单状态对象类型。 */
 type ImportForm = ReturnType<typeof useImportForm>
 
+/**
+ * 为当前导入请求载荷获取或复用幂等键。
+ * @param form 导入表单状态对象
+ * @param input 待提交的导入请求体
+ */
 function submissionKey(
   form: ImportForm,
   input: ModelingPipelineImportInput,
@@ -78,6 +86,10 @@ function submissionKey(
   return form.attempt.value.key
 }
 
+/**
+ * 关闭工作流导入弹窗并重置临时状态。
+ * @param form 导入表单状态对象
+ */
 function closeImport(form: ImportForm): void {
   if (form.isSaving.value) return
   form.reading.cancel()
@@ -88,6 +100,11 @@ function closeImport(form: ImportForm): void {
   form.fileName.value = ''
 }
 
+/**
+ * 读取所选工作流 JSON 文件并发起导入预检。
+ * @param form 导入表单状态对象
+ * @param files 用户选择的文件列表
+ */
 async function selectImport(form: ImportForm, files: File[]): Promise<void> {
   const file = files[0]
   if (!file || form.isSaving.value) return
@@ -118,6 +135,11 @@ async function selectImport(form: ImportForm, files: File[]): Promise<void> {
   )
 }
 
+/**
+ * 提交已通过预检的工作流导入请求。
+ * @param form 导入表单状态对象
+ * @param onImported 导入成功后的回调
+ */
 async function submitImport(
   form: ImportForm,
   onImported: (id: string) => void,
@@ -130,6 +152,7 @@ async function submitImport(
     code: form.code.value.trim(),
     name: form.name.value.trim(),
     description: form.description.value.trim() || null,
+    ...(form.folderId.value === null ? {} : { folder_id: form.folderId.value }),
   }
   await form.saving.run(
     (signal) =>
@@ -151,30 +174,10 @@ async function submitImport(
   )
 }
 
-function usePipelineExport() {
-  const exportingId = ref<string | null>(null)
-  const exporting = useRacedFetch()
-  const toast = useToast()
-
-  async function exportSaved(row: ModelingPipelineSummary): Promise<void> {
-    if (exportingId.value !== null) return
-    exportingId.value = row.id
-    await exporting.run((signal) => transfer.exportPipeline(row.id, signal), {
-      ok: (document) => {
-        downloadJson(document, `${row.code}_工作流`)
-        toast.success('已导出已保存的工作流定义')
-      },
-      fail: (caught) => toast.error(describeError(caught)),
-      settled: () => {
-        exportingId.value = null
-      },
-    })
-  }
-
-  onBeforeUnmount(exporting.cancel)
-  return { exportingId, exportSaved }
-}
-
+/**
+ * 提供工作流 JSON 文件预检导入与导出下载能力。
+ * @param onImported 导入成功后的回调
+ */
 export function usePipelineTransfer(onImported: (id: string) => void) {
   const form = useImportForm()
   onBeforeUnmount(form.reading.cancel)
@@ -182,6 +185,10 @@ export function usePipelineTransfer(onImported: (id: string) => void) {
   return {
     ...form,
     ...usePipelineExport(),
+    open: (folderId: string | null) => {
+      form.folderId.value = folderId
+      form.isOpen.value = true
+    },
     close: () => closeImport(form),
     select: (files: File[]) => selectImport(form, files),
     submit: () => submitImport(form, onImported),

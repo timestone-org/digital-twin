@@ -1,6 +1,5 @@
 /**
- * @fileoverview 画布手势：平移、拖动只在结束时提交一次、框选、连线，
- * 以及每次手势结束都要把窗口上的监听摘掉。
+ * @fileoverview 验证画布平移、拖动、框选、连线手势交互及事件监听清理行为。
  */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,19 +8,24 @@ import { defineComponent, h } from 'vue'
 import { useCanvasPointer } from '@/pages/Modeling/Canvas/scripts/useCanvasPointer'
 import type { CanvasPoint } from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
 
-/** 屏幕坐标直接当画布坐标，让断言只盯手势本身。 */
+/**
+ * 将输入坐标原样返回作为画布坐标。
+ * @param left 横坐标
+ * @param top 纵坐标
+ */
 function identity(left: number, top: number): CanvasPoint {
   return { left, top }
 }
 
 /**
- * 把组合式装进一个宿主组件里跑。
- * ⚠ 直接调会让 `onBeforeUnmount` 找不到组件实例，Vue 会告警——而闸门要求零告警。
+ * 在宿主组件中挂载并初始化画布手势组合式函数。
+ * @param hooks 手势事件回调集合
  */
 function setup(hooks: ReturnType<typeof handlers>) {
   let pointer!: ReturnType<typeof useCanvasPointer>
   const wrapper = mount(
     defineComponent({
+      /** 初始化画布手势组合式状态。 */
       setup() {
         pointer = useCanvasPointer(identity, hooks)
         return () => h('div')
@@ -31,6 +35,7 @@ function setup(hooks: ReturnType<typeof handlers>) {
   return { pointer, wrapper }
 }
 
+/** 构造画布手势回调桩集合。 */
 function handlers() {
   return {
     onPan: vi.fn(),
@@ -41,16 +46,30 @@ function handlers() {
   }
 }
 
+/**
+ * 构造指针按下事件。
+ * @param left 客户端横坐标
+ * @param top 客户端纵坐标
+ */
 function down(left: number, top: number): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: left, clientY: top })
 }
 
+/**
+ * 派发指针移动事件。
+ * @param left 客户端横坐标
+ * @param top 客户端纵坐标
+ */
 function move(left: number, top: number): void {
   window.dispatchEvent(
     new PointerEvent('pointermove', { clientX: left, clientY: top }),
   )
 }
 
+/**
+ * 派发指针抬起事件。
+ * @param target 可选的目标元素
+ */
 function up(target: EventTarget | null = null): void {
   const event = new PointerEvent('pointerup', { bubbles: true })
   if (target === null) window.dispatchEvent(event)
@@ -61,7 +80,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 画布手势交互测试组。 */
 describe('画布手势', () => {
+  /** 验证平移按增量向视口汇报位移。 */
   it('平移把屏幕位移交给视口，并且是增量不是累计', () => {
     const hooks = handlers()
     const { pointer } = setup(hooks)
@@ -77,6 +98,7 @@ describe('画布手势', () => {
     ])
   })
 
+  /** 验证拖动过程连续汇报位移且仅在松手时提交结束回调。 */
   it('拖动过程中逐帧给位移，但只在松手时提交一次撤销', () => {
     const hooks = handlers()
     const { pointer } = setup(hooks)
@@ -94,6 +116,7 @@ describe('画布手势', () => {
     expect(hooks.onDragEnd).toHaveBeenCalledExactlyOnceWith(['n1', 'n2'])
   })
 
+  /** 验证框选仅在松手时提交起止坐标。 */
   it('框选在松手时给出两个角，中途不提交', () => {
     const hooks = handlers()
     const { pointer } = setup(hooks)
@@ -109,6 +132,7 @@ describe('画布手势', () => {
     )
   })
 
+  /** 验证连线结束时向回调传递落点元素。 */
   it('连线在松手时把落点那个元素交出去，由调用方去认接点', () => {
     const hooks = handlers()
     const { pointer } = setup(hooks)
@@ -126,6 +150,7 @@ describe('画布手势', () => {
     target.remove()
   })
 
+  /** 验证手势结束后回到空闲态并移除窗口事件监听。 */
   it('手势结束回到 idle，窗口上的监听也摘干净', () => {
     const remove = vi.spyOn(window, 'removeEventListener')
     const { pointer } = setup(handlers())
@@ -138,6 +163,7 @@ describe('画布手势', () => {
     expect(remove).toHaveBeenCalledWith('pointerup', expect.any(Function))
   })
 
+  /** 验证移动距离未达阈值时判定为点击而非拖动。 */
   it('没超过阈值的一下算「点」不算「拖」', () => {
     const { pointer } = setup(handlers())
 
@@ -147,6 +173,7 @@ describe('画布手势', () => {
     expect(pointer.hasMoved.value).toBe(false)
   })
 
+  /** 验证组件卸载时清理未结束手势注册的窗口监听。 */
   it('组件卸载时手势还没结束，监听照样要摘掉', () => {
     const remove = vi.spyOn(window, 'removeEventListener')
     const { pointer, wrapper } = setup(handlers())
@@ -157,6 +184,7 @@ describe('画布手势', () => {
     expect(remove).toHaveBeenCalledWith('pointermove', expect.any(Function))
   })
 
+  /** 验证超过阈值后标记为已发生拖动。 */
   it('拖过一段之后 hasMoved 立起来，用来区分点选与拖动', () => {
     const { pointer } = setup(handlers())
 

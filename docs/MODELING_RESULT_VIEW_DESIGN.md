@@ -1,16 +1,12 @@
 # 分析建模：算子结果展示规格
 
-> 目标（用户原话）：**「美化数据分析模块中每一个算子的结果展示，尽可能展示完整的数据、各种对比图形、公式等。」**
->
-> 本文是唯一可施工的设计规格，合成自三份提案（A 前端为主 / B 契约扩容 / C 问题导向）与三份评审（可施工性 / 数据正确性 / 视觉与信息设计）。评审挑出的每一条硬伤在 §11 逐条落到决策。
->
-> §5 定义基础的 24 个算子；当前注册表已有 30 个，包含选列、历史平移、周期编码、无监督切分、异常检测和能源业务规则。现行数量与完整输出覆盖由算子目录、默认配置和输出矩阵契约验证。
+> 本文保留结果展示的设计和评审依据。示例中的算子数量对应初版范围。当前实现以[现行配置与结果面约束](#现行配置与结果面约束)、[算子目录](../server/services/platform-server/src/platform_server/apps/modeling/operators/__init__.py)和[画布](../web/app/src/pages/Modeling/Canvas/)为准。
 
 ---
 
-## 1. 现状与病症
+## 1. 初版界面与设计动机
 
-### 1.1 用户实际看到的两级界面，没有第三级
+### 1.1 改造前的两级界面
 
 | 级 | 位置 | 内容 |
 |---|---|---|
@@ -484,16 +480,14 @@ RUN_REPORT_MAX_BYTES  = 2 * 1024 * 1024
 
 ## 6. 公式渲染方案
 
-### 决策：HTML + CSS 手排，骨架在前端、实参从摘要与 config 代入。不引 KaTeX / MathJax，不用 MathML。
+### LaTeX 排版与离线显示
 
-**为什么不引 KaTeX**（离线、包体、主题、无障碍四条全占）：
-- **离线无 CDN**：产品跑在工控内网。KaTeX 的公开发布件是 JS 数十 KB gzip + **一整套 woff2 数学字体（约 60 个文件）** + 一份必须**全局引入**的 dist CSS，全部要打进产物。仓里已有前科：nginx 不认 `.mjs`、字体走 CDN 在内网拿不到。
-- **包体敏感**：全局 dist CSS 计入首屏 **100KB CSS 预算**（`scripts/gates/check_bundle_budget.py:20-23`）；样式表只能是 `.scss`（`check_web_styles.py:96-120`），第三方 dist CSS 只能经 `.scss` 转手；引依赖还要单独的锁文件 PR + 许可闸（KaTeX 是 MIT，进白名单，但流程照走）+ 一份 ADR（引新依赖类别是 ADR 的四条触发条件之一）。
-- **跟随暗色主题**：主题引擎把 token 写成宿主元素的**内联变量**（`packages/tokens/src/theme.ts:30-57`），HTML 排的公式六套预设白拿；KaTeX 的内建配色要另行覆盖。
-- **无障碍**：HTML 公式就是普通文本——读屏原生朗读、可选中、可复制（KaTeX 的 HTML 输出选中复制是乱的）、能被 Ctrl+F 找到。
-- **需求量根本不够**：本模块真正需要二维排版的只有**分式 8 处、根号 3 处、Σ 上下限 4 处**，其余全是行内线性式。
+算子结果、逐列拟合、图例和模型库的 `PREDICT` 预览共用 `MathFormula.vue`。
+KaTeX、样式与数学字体由应用本地提供，随建模页面按需加载。公式继承当前主题文字颜色，
+同时输出可视公式和供辅助技术读取的 MathML。中文说明使用应用字体。
 
-**为什么不用 MathML**：零依赖、常青浏览器都支持（构建目标 `es2022`，`web/app/vite.config.ts:44`），但字形依赖**系统数学字体**——Linux 容器里若无 STIX 会退化成普通字形，且不带自动断行。本产品要在客户现场的 Windows 与容器里都长一个样。
+`formulaLatex.ts` 将目录约定的符号、函数和结构化公式转换成 LaTeX。列名、形参和配置值经过
+`mathText` 转义，按原文展示。渲染器关闭可信命令并限制展开次数及尺寸，排版失败时显示纯文本。
 
 ### 数据模型：公式**不进摘要**
 
@@ -502,20 +496,24 @@ RUN_REPORT_MAX_BYTES  = 2 * 1024 * 1024
 ```ts
 // scripts/formula.ts
 type FormulaNode =
-  | { node: 'run';   terms: FormulaTerm[] }
+  | { node: 'run';   terms: FormulaTerm[]; startsLine?: boolean }
   | { node: 'frac';  over: FormulaNode[]; under: FormulaNode[] }
   | { node: 'sqrt';  of: FormulaNode[] }
   | { node: 'sum';   from: string; to: string; of: FormulaNode[] }
   | { node: 'cases'; rows: { when: string; then: FormulaNode[] }[] }
-interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'warn' }
+interface FormulaTerm {
+  text: string
+  kind: 'var' | 'num' | 'op' | 'name' | 'warn'
+  label?: { before: string; value: string; after: string }
+}
 ```
 
 - **骨架**在 `scripts/formulaCatalog.ts`，按 `operator code + formula id` 建键。
 - **实参**从该次 `report` / `preview.fitted` / 模型 `hyper_params` / `ModelingRun.graph.nodes[].config` 取。新运行冻结校验后的有效配置，包含实际默认值；旧记录缺失时显示条件式或缺失说明，不能拿当前 schema 的默认值冒充历史参数。
 
-**排版**：分式 = 两行 + `border-top: 1px solid currentColor`；根号 = `√` + 一个带 `border-top` 的 span；上下标 `<sub>/<sup>`；`cases` = 左侧 `border-left` + grid 两列。变量名 `--font-mono`，数值 `--font-digit`，运算符前后各 `0.25em`。
-
-**折行**：`display:flex; flex-wrap:wrap; column-gap:.25em`，每一「项」（`+ 3.21·温度`）是一个不可断的 `<span class="term">` → **换行只发生在运算符前，永不断在变量名中间**。这是 CSS 天然能做而 KaTeX 做不到的。
+分式、根式、求和及分段条件分别使用 `\frac`、`\sqrt`、`\sum` 和 `cases`。
+并列等式按基线对齐，空间不足时各自换行。长线性组合按项折行，保留系数与列名的对应关系。
+单项超宽时允许在公式区域内横向滚动，不截断列名。
 
 **两态**：
 - 符号态（折叠时那一行）：`ŷ = β₀ + Σ βⱼ·xⱼ`
@@ -525,11 +523,9 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 - **有实参且实参就是结论**的展开：`clip_outlier` 的定界、`standardize` 的 z、`linear`/`logistic` 的判别式、`pca` 的 pc 展开、`split_dataset` 的 $n_{\text{test}}$。共 6 处。
 - **纯口径说明**的折叠：MAPE 定义、分位数插值、总体 vs 样本标准差、各类 keep 判据。指标为 `null` 时对应那一条**自动展开**（回答「为什么是无定义」）。
 
-**复制**：右上角一个按钮，复制**纯文本 ASCII**：`y = 1403.2 + 3.21*温度 - 0.84*负荷`。**不复制 LaTeX**——用户要拿它去 Excel 或台账 `PREDICT()` 公式里核对，LaTeX 对他没用。
-
-**代价**：`formula.ts` ~110 行 + `formulaCatalog.ts` ~280 行 + `FormulaBlock.vue` ~140 行 = 约 530 行、零依赖、零字节、全部可被行覆盖闸覆盖。
-
-**复议条件**（写进 `formula.ts` 文件头）：若将来要展示矩阵推导、多行等式对齐或积分超过三处，再单独开 ADR + 锁文件 PR 引 KaTeX。
+右上角的复制按钮调用 `formulaText`，保留当前符号态或代入态的纯文本，例如
+`y = 1403.2 + 3.21*温度 - 0.84*负荷`。模型注册与绑定预览直接复制原始 `PREDICT` 调用，
+保留引号、参数顺序和列占位符。
 
 ---
 
@@ -576,144 +572,13 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 
 ---
 
-## 8. 新增与改动的文件清单
+## 8. 实现入口
 
-### 8.1 后端新增（`server/services/platform-server/src/platform_server/apps/modeling/`）
+[算子报告覆盖](../server/services/platform-server/tests/contract/test_modeling_report_coverage.py)、[字节预算](../server/services/platform-server/tests/contract/test_modeling_report_bytes.py)与[画布测试](../web/app/tests/pages/Modeling/)分别检查输出、容量和显示。
 
-| 路径 | 职责 | 行 |
-|---|---|---|
-| `operators/reporting.py` | `ReportBlock` dataclass + 8 种 block 的构造函数 + `BLOCK_KINDS` / `ZONES` 花名册（契约测试遍历它） | 190 |
-| `operators/steps.py` | 块的算料：分箱、占用降采样、归因聚合、样例值截取、漏斗 | 290 |
-| `operators/modelstats.py` | 训练分、共线性判读、PDP 网格、每特征训练区间、限深代表树序列化 | 250 |
-| `services/report_budget.py` | `REPORT_MAX_BYTES` 裁剪：按 zone 优先级降档、`dropped` 留痕、逐块硬上限 | 130 |
-| `migrations/versions/xxxx_add_report_json.py` | 扩展步：`modeling_node_runs` 加 `report_json`（nullable JSONB，无回填，`lock_timeout`） | 40 |
+## 9. 交付范围
 
-### 8.2 后端改动
-
-| 路径 | 改什么 | 增删行 |
-|---|---|---|
-| `services/preview.py` | `fit_budget` 走完 `_stripped` 复量 + 再降一档；`_stripped` **扩黑名单**；`_column_stat` 补 `coerce_failed`/`std`/`p25`/`p75`；帧摘要补 `index_min`/`index_max` | +70 |
-| `services/run_executor.py` | `_Budget.take` 按实际字节记账；合并 `result.report` | +25 |
-| `services/node_task.py` | `NodeResult.report` 字段 + `report=operator.report()` | +10 |
-| `services/run_dispatch.py` | 落 `report_json` | +8 |
-| `services/presenters.py` | `to_node_out` 装 `report` 与 `fitted` | +8 |
-| `schemas/run.py` | `NodeRunOut` 加 `report` / `fitted` | +6 |
-| `models/run.py` | `report_json` 列 | +6 |
-| `operators/base.py` | `report()` 默认 `()` | +12 |
-| `operators/estimators.py` | 保留 PCA `explained_variance_ratio_`、线性 `rank_`/`singular_`、逻辑 `n_iter_`+类目计数、树 `importances`/深度/叶子数 | +90 |
-| `operators/source.py` · `join.py` · `cleaning.py` · `preprocess.py` · `feature.py` · `reduction.py` · `timefeature.py` · `window.py` · `model.py` · `trees.py` · `evaluate.py` · `diagnostics.py` | 各算子的 `report()`（10–40 行 / 个，逻辑一律外置到 `steps.py`/`modelstats.py`） | +520 |
-| `operators/payloads.py` | `MetricsPayload` 加 `breakdown` / `n` / `positive_label_text` / `quantiles` / `worst_rows` / `fold_layout` / `pairs`（残差分析） | +30 |
-| `operators/join.py` | `_nearest` 改双指针（顺带降复杂度） | +25 |
-| `operators/feature.py` | 标准化后清 `unit`（D-9） | +6 |
-| `operators/evaluate.py` | `pairs` 头切改等距抽样；分类补空测试集检查；`positive_label_text` | +30 |
-| `openapi.json` | 重导（**不计入 PR 行数**） | — |
-
-**⚠ 拆分前置**：`operators/cleaning.py` 实测 **577/600**（装 4 个算子）、`operators/model.py` 实测 **580/600**（装 3 个）。两者都要先拆，见 PR-0。
-
-### 8.3 前端新增（`web/app/src/pages/Modeling/Canvas/`）
-
-| 路径 | 职责 | 行 |
-|---|---|---|
-| `components/ReportBlocks.vue` | **唯一**块派发点：按 `ZONE_ORDER` 分区 → 按 `block.kind` 查常量表 → `<component :is>`；查不到交给 `UnknownBlock` | 100 |
-| `components/StatCards.vue` | ② 区：指标卡网格（`DtCard` + `DtDigits` + `DtTag` + `DtHelpTip`） | 100 |
-| `components/BarList.vue` | 图元件：四 mode 横条（HTML） | 210 |
-| `components/HistogramChart.vue` | 图元件：直方 + 参考线 + 双色 + 正态曲线 + 离轴柱 | 240 |
-| `components/ScatterPlot.vue` | 图元件：四 mode 散点（由 `ScatterChart.vue` 升级） | 250 |
-| `components/TimelineBand.vue` | 图元件：时间/行区间段 | 190 |
-| `components/MatrixTable.vue` | 图元件：n×n 热力表 + 边栏（`DtTable`） | 210 |
-| `components/FormulaBlock.vue` | ④ 区：公式（自引用递归） | 140 |
-| `components/UnknownBlock.vue` | 认不出的块：照实说明 + 折叠 JSON | 45 |
-| `components/UnknownView.vue` | 兑现 §8.4 的「格式化 JSON 兜底」，替换 `ResultView.vue:93` 的 `DtEmpty` | 55 |
-| `components/TruncationNotice.vue` | 四档截断 | 85 |
-| `components/ProvenanceBar.vue` | ⑥ 区：出处 + 下载 | 65 |
-| `scripts/reportBlocks.ts` | `report` 的类型与安全读取器（全部走既有 `asRecord/asNumber/asList`，**禁 `as` 断言**） | 200 |
-| `scripts/zones.ts` | `ZONE_ORDER` 常量 + 分区归组 | 45 |
-| `scripts/formula.ts` | `FormulaNode` 模型 + 纯 ASCII 序列化 | 110 |
-| `scripts/formulaCatalog.ts` | 24 个算子的公式骨架与代入函数 | 280 |
-| `scripts/svgScale.ts` | `bounds`（含全等值时人为撑开跨度免除零）/ `project` / `niceTicks`，从 `ScatterChart`+`ResidualChart` 抽出共用 | 75 |
-| `scripts/matrixStats.ts` | 由 `labels`/`matrix` 推每类 P/R/F1/支持度、行列合计、真实 vs 预测占比 | 85 |
-
-### 8.4 前端改动
-
-| 路径 | 改什么 | 增删行 |
-|---|---|---|
-| `components/ResultView.vue` | 六区骨架 + 节点级/端口级分层 + 锚点条 + 多端口页签 | +90 |
-| `components/ResultDialog.vue` | `width` → `min(72rem, 92vw)` | +2 |
-| `components/FrameView.vue` | D-6 触顶文案方向；`ROLE_LABELS` 删幽灵 `index` 补 `ignored`；列统计表 `sortable`；空值率横条；「完整数据」默认折叠 + `max-height` 内滚 | +80 |
-| `components/ModelView.vue` | D-1 颜色、D-4 判据换 `servingChannel`、D-5 条基准、可服务性文案；权重条抽进 `BarList` | +60 |
-| `components/MetricsView.vue` | 拆成派发外壳（回归三件套→`ScatterPlot`/`HistogramChart`，分类→`MatrixTable`，breakdown→`BarList`）；原生 `:title` → `DtHelpTip`；「量纲免责」文案改对；`isPairsTrimmed` | −40/+70 |
-| `components/ResidualChart.vue` | **删除**，调用点改 `HistogramChart` | −111 |
-| `components/ScatterChart.vue` | **改名升级**为 `ScatterPlot.vue` | — |
-| `components/CanvasMenu.vue` · `CanvasToolbar.vue` · `EditorCanvas.vue` · `ModelingNode.vue` | D-1 的另外 7 处非法颜色 | +7 |
-| `scripts/preview.ts` | 读 `classes` / `labels` / `matrix` / `indexMs`（毫秒原值）/ `isPairsTrimmed`；`isFitted` 判据 | +55 |
-| `scripts/numbers.ts` | D-2：`niceNumber` 改真四位有效数字 + 极小量走指数；注释一并改对 | +18 |
-| `scripts/nodeHeadline.ts` | D-3：删 `short()` 改用 `niceNumber`；白名单补 `score_mean`/`residual_mean` 等 | +20 |
-| `scripts/metricBands.ts` | 补 9 个键的中文名（`residual_*` 5 + `folds`/`score_*` 4）；`unknown` 档提示文案改对 | +30 |
-| `scripts/useResultPanel.ts` | 取 `report` / `fitted` | +18 |
-| `packages/contracts/src/modeling.ts` | `ModelingNodeRun` 加 `report` / `fitted` | +6 |
-
-**⚠ 净增量必须为 0 的两个文件**：`Canvas/index.vue` 实测 **490/500**、`scripts/useCanvasPage.ts` 实测 **199/200**。所有新接线进 `ResultView` 或新 `scripts/`。
-
----
-
-## 9. 分期与 PR 切分
-
-**约束**：≤400 变更行、≤20 文件、`server/services` 下只碰 1 个服务（`web/` 不计入服务数，故后端 + 前端可同 PR，但行数跨两侧合计）。`openapi.json` / `dist` / `coverage` 不计入行数。**本次改动没有任何功能性规模豁免可用**——三类豁免（机械化 / 新代码单元首次落地 / 新大屏模块首次落地）里只有第一类适用于 PR-0。
-
-### 阶段一：先修（4 个 PR，一周内可全绿）
-
-| PR | 范围 | 行 | 服务 | 依赖 |
-|---|---|---|---|---|
-| **PR-0** | `[机械] refactor(platform-server)`：拆 `cleaning.py`(577/600) 与 `model.py`(580/600)，纯文件搬运不改一行逻辑。**挂机械化豁免** | ~600（豁免） | platform-server | — |
-| **PR-1** | `fix(web)`：D-1 的 11 处非法颜色 + D-6 触顶文案方向 + `ROLE_LABELS` + D-5 权重条基准。纯样式与文案，逐行可评审 | 90 / 8 文件 | web | — |
-| **PR-2** | `fix(web)`：D-2 `niceNumber` 改真四位有效数字 **+ D-3 删 `nodeHeadline.short()` 复制品**（两处必须同批，否则同一个数在卡片与弹窗里显示成两样）+ 一条「两处口径一致」的用例 | 120 / 5 文件 | web | — |
-| **PR-3** | `fix(web)`：D-4 树模型假警报（判据换 `servingChannel === 'binary'`）+ 可服务性旧文案 + D-8 `isPairsTrimmed`。**⚠ 现有用例不会红**（夹具 `serving_channel:'json'`，实测已核），必须**新增**两条用例：通道 B 的模型不许被说成没训出来 / 通道 A 的 `fitted:{}` 仍要报 | 150 / 4 文件 | web | — |
-
-### 阶段二：零后端的兑现（4 个 PR，投入产出比最高）
-
-| PR | 范围 | 行 | 依赖 |
-|---|---|---|---|
-| **PR-4** | `feat(web)`：`svgScale.ts` + `HistogramChart.vue`（由 `ResidualChart` 升格，含退化分支用例：空数据 / 全同号 / 单箱 / 负区间） | 380 / 5 | PR-1 |
-| **PR-5** | `feat(web)`：`BarList.vue` 四 mode + 退化分支用例（空列表 / 全零 / 全负 / 单项 / 超 60 项截断） | 390 / 4 | PR-1 |
-| **PR-6** | `feat(web)`：`matrixStats.ts` + `MatrixTable.vue` + `preview.ts` 读 `labels`/`matrix`/`classes` + 退化用例（1×1 / 20×20 / 正类不在 labels 里 / 空矩阵） | 400 / 6 | PR-5 |
-| **PR-7** | `feat(web)`：`MetricsView` 拆成派发外壳 → 分类评估落地（混淆矩阵 + 每类 P/R/F1/支持度 + 类别分布 + 正类判定）+ `metricBands` 补 9 键与文案修正 | 390 / 8 | PR-6 |
-
-> 阶段二结束时，分类评估从「一张图都没有」变成全模块最完整的一屏，**后端一行都没改**。
-
-### 阶段三：字节账与契约（3 个 PR，无 UI 变化）
-
-| PR | 范围 | 行 | 服务 | 依赖 |
-|---|---|---|---|---|
-| **PR-8** | `fix(platform-server)`：`fit_budget` 复量 + `_stripped` 扩黑名单 + `run_executor` 按实际字节记账 + **一条用非帧摘要喂的上限用例** + 一条钉住「按实际字节」新语义的用例 | 180 / 4 | platform-server | PR-0 |
-| **PR-9** | `feat(platform-server)`：`report_json` 迁移（单独提交）+ `ReportBlock`/`reporting.py` 花名册 + `NodeResult.report` + `run_dispatch` + `NodeRunOut.report`/`fitted` + `presenters` + **重导 `openapi.json`** + 契约用例。**零算子接入**，所有 `report()` 返回 `()` | 330 / 12 | platform-server | PR-8 |
-| **PR-10** | `feat(web)`：`reportBlocks.ts` + `zones.ts` + `ReportBlocks.vue` + `UnknownView`/`UnknownBlock`/`TruncationNotice`/`ProvenanceBar` + `ResultView` 六区骨架 + `ResultDialog` 宽度 + 契约类型 + **块 kind 双向契约测试** | 400 / 14 | web | PR-9 |
-
-### 阶段四：算子接入（10 个 PR）
-
-| PR | 范围 | 行 | 服务 | 依赖 |
-|---|---|---|---|---|
-| **PR-11** | `feat(platform-server)`：`steps.py` + `report_budget.py` + `ledger_source` / `ledger_join` 的 `report()`（含 `coerce_failed` 进列统计、`_nearest` 双指针） | 390 / 8 | platform-server | PR-9 |
-| **PR-12** | `feat(platform-server)`：`cast_type` / `drop_missing` / `filter_rows` 的 `report()` | 350 / 6 | platform-server | PR-11 |
-| **PR-13** | `feat(platform-server)`：`resample`（含 `tz_offset_minutes`、`position_of` 提循环外）/ `fill_missing` / `clip_outlier` 的 `report()` | 390 / 7 | platform-server | PR-11 |
-| **PR-14** | `feat(platform-server)`：`standardize`（含清 `unit`）/ `one_hot`（unseen 与 blank 分开）/ `select_feature`（`degraded_reason` 按 `len(downstream_splits)!=1` 的真条件） | 380 / 7 | platform-server | PR-11 |
-| **PR-15** | `feat(platform-server)`：`estimators.py` 保留 PCA 解释方差 + `pca` / `time_feature` / `lag_feature` / `rolling_feature` 的 `report()` | 370 / 7 | platform-server | PR-11 |
-| **PR-16** | `feat(web)`：`ScatterPlot.vue` 升级（四 mode + 轴刻度 + 参考带）+ `TimelineBand.vue` + 退化用例 | 390 / 5 | web | PR-10 |
-| **PR-17** | `feat(web)`：`ReportBlocks` 步骤分区 / `StatCards` / `ProvenanceBar` 落地 + source + preprocess 九个算子的块渲染接线 + 四档截断空态 | 390 / 8 | web | PR-16 |
-| **PR-18** | `feat(web)`：feature 七个算子的块渲染接线（含 pca 载荷热力、one_hot 命中条、select_feature 排行与两条告警） | 350 / 6 | web | PR-17 |
-| **PR-19** | `feat(platform-server)`：`modelstats.py` + `split_dataset`（含 `index_min/max`、provenance 说明）/ `linear_regression`（训练分 + 秩亏 + 每列 σ）/ `logistic_regression`（类目计数 + 收敛）的 `report()` | 390 / 8 | platform-server | PR-13 |
-| **PR-20** | `feat(platform-server)`：`tree_regressor` 的 `report()`（`importances` + 集成结构 + 训练区间 + PDP + 限深代表树） | 380 / 5 | platform-server | PR-19 |
-
-### 阶段五：公式与评估收口（3 个 PR）
-
-| PR | 范围 | 行 | 服务 | 依赖 |
-|---|---|---|---|---|
-| **PR-21** | `feat(web)`：`formula.ts` + `FormulaBlock.vue` + `formulaCatalog.ts` 的 model 类四条 + 复制成 ASCII + **formula id 双向契约测试** | 390 / 6 | web | PR-16 |
-| **PR-22** | `feat(platform-server)`：evaluate 五个算子——`breakdown` 字段 + `feature_importance` 搬出 `metrics` + `cross_validate` 逐折与折布局 + `residual_analysis` 的 pairs/时间索引/51 分位 + 回归的截前行数/分位/最差 N 行 + 头切改等距抽样 + 分类空测试集检查 | 390 / 7 | platform-server | PR-13 |
-| **PR-23** | `feat(web)`：evaluate + model 的块渲染接线 + `formulaCatalog` 补齐其余 20 条 + 六套主题截图核对 + 多端口页签 | 400 / 9 | web | PR-21, PR-22 |
-
-**合并节奏**：main 的并发组只留一个 pending run，连着合会让中间几个提交 cancelled 且零作业。**一次最多合两个 PR，然后盯完那轮流水线再合下一批。**
-
----
+按[工程协作规范](agents/engineering-workflow.md)组织评审。下文的阶段编号仅用于追溯设计讨论。
 
 ## 10. 测试策略
 
@@ -745,22 +610,13 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
    > 最坏帧只造一份、24 条负载共用，另有两条用例守着夹具本身：帧一被改窄改短就先红（否则往下加算子的人塞一份三列小帧就能让最坏字节全绿）。**唯一没有上限的那一维是列名长度**——讲解按它逐字带走，夹具按现场最长的那一类命名。
    > 实测最紧的一份是 `pca`（59 个主成分，53KB / 64KB）；把 `MAX_LOADINGS` 与 `MAX_LOADING_WIDTH` 各调大一档（20 → 40）这条契约当场红，而 `test_modeling_pca_report.py` 里那条最坏字节用例照绿。
 
-### 10.3 视觉验收（三份提案全缺）
+### 10.3 视觉验收
 
-整个项目的目标是**外观**，而三份提案的验证手段全是单测与闸门。用仓里的现成配方：临时 vitest spec 导 DOM + `npx sass` 编样式 + 无头 Chrome 按 **1100 / 1440 / 1600** 三档截图。
+按 1280×720、1920×1080 和 3840×2160 三档桌面视口操作并截图。覆盖定界表、分布图、混淆矩阵、多端口切换、回归诊断、树模型及长列名，核对主题对比度、截断提示和导出状态。
 
-- **必截清单**：`clip_outlier`（定界表 + 分布图，公式代入的范例）、`classification_metrics`（混淆矩阵，热力对比度）、`split_dataset`（两端口页签 + 时间轴）、`linear_regression`（公式 + 三张诊断图）、`tree_regressor`（PDP + 代表树）、`ledger_source`（漏斗 + 时间轴 + 长列名）。
-- **六套预设各截一遍**（评审 3 挑出的半透明色阶问题只能这么发现）。
-- 每个 PR 的描述里贴改动前后的对比图。
+### 10.4 本地验证
 
-### 10.4 闸门自检（本地必跑）
-
-- `scripts/ci-local.sh --fast` **不跑 diff-cover**，增量覆盖 ≥85% 的红灯只在合进 main 之后出现 → **每个 PR 推之前单独跑一次 `diff-cover`**。
-- `check_web_styles.py:164-178` 判的是朴素的 `"<table" in read(path)`——**规格里「matrix 用 HTML `<table>` 语义」这句话不许原样进注释**（本仓已有「注释里的 `<style>` 字面量骗过样式闸」「正则字面量骗过断言闸」两次前科）。
-- `check_comments.py`：24 条 `report()` 里的说明文案按「注释只做四件事、禁变更史」写，长解释放 `docs/MODELING_DESIGN.md` 而不是代码注释。
-- `check_ts_style.py`：SFC ≤500 行、`use*.ts` ≤200 行、props ≤10、**模板嵌套 ≤6 层**（`MatrixTable` 别用多层嵌套循环）。
-
----
+运行 `scripts/ci-local.sh --fast` 及改动涉及的定向测试，按[CI 闸门地图](agents/ci-gates.md)核对覆盖率和构建结果。
 
 ## 11. 风险与已知坑（评审挑出的硬伤逐条处理）
 
@@ -802,23 +658,21 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 | R-34 | **`MetricsView` 的「单位」冲突**：`${niceNumber(v)}${unitOf(key)}`，一列叫 `mape` 时无量纲的 ΔR²=0.12 会印成「0.12%」；一列叫 `r2` 时画布卡片会印「R² 0.12」（评审 2 独家发现） | **已规避**：`breakdown` 把列名彻底搬出 `metrics` 字典（§4.3），键空间冲突随之消失。PR-7 同批在 `metricBands` 加一条「动态键语境不查 SPECS/UNITS」的开关兜底 |
 | R-35 | **`report_json` 迁移与运行明细保留期的关系** | **已确认无碍**：节点级明细本就有保留期（`services/retention.py:39-40,79`，每流水线保留 N 次 + 90 天），新列跟着一起清 |
 
-### 接受而不规避的三条
+### 初版取舍
 
 | # | 项 | 为什么接受 |
 |---|---|---|
 | N-1 | **一次扩展步迁移的成本** | §4.2 已论证：塞进 `preview_json` 会让界面长相取决于数据宽度，代价更大。且 `fitted_json` 是同一张表上的现成先例 |
-| N-2 | **24 个 PR、约三到四周的合并窗口** | main 并发组只留一个 pending run，节奏本就受限；且阶段一二（7 个 PR）就能交付分类评估这一屏，不必等全部做完 |
 | N-3 | **`report` 会跟着 24 份预取一起下载** | 已用 `REPORT_MAX_BYTES = 64KB` 定死上限（24 × 64KB ≈ 1.5MB 最坏值，且实际块基本在几 KB）。若日后发现首次打开画布变慢，正解是给 `NodeRunSummaryOut` 加 `has_report` 布尔、按需拉，而不是调大上限 |
 
 ---
 
-## 12. 已拍板的五条
+## 12. 初版展示决策
 
 | # | 问题 | 决定 |
 |---|---|---|
 | Q1 | 结果弹窗宽度 | **改成 `min(72rem, 92vw)`**。它是 `ResultDialog` 自己的 prop，只影响这一个弹窗；而 `FrameView` 的两张表写死 `min-width:52rem`，56rem 下今天就在横滚 |
 | Q2 | 新增的块存哪儿 | **新增 `modeling_node_runs.report_json` 列**，一次扩展步迁移（可空 JSONB、无回填、`lock_timeout`）。不塞进 `preview_json`——那会让界面长相取决于数据宽度 |
-| Q3 | 验收节奏 | **27 个 PR 全部做完再验收**，不设中途验收点 |
 | Q4 | `_metrics_of` 取第一个 metrics 节点的既有缺陷 | **本批修掉**（PR-22）：判据收紧成「operator code 在 `{regression_metrics, classification_metrics}` 白名单里且 metrics 非空」。存量模型版本的 `metrics_json` **不回填**，只影响新发布的版本 |
 | Q5 | 逻辑回归的概率列与 ROC / PR / 校准 / 可拖阈值 | **本批就做**，单列阶段六（PR-24～PR-26） |
 
@@ -858,13 +712,9 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 
 **网格是 59 档，不是 200 档**：曲线与网格都走 `breakdown` 块，而 `reporting.MAX_ITEMS = 60` 是它的逐项上限，`evalcurves.GRID_POINTS = MAX_ITEMS - 1`——留出的那一格给 ROC 的「全判负类」锚点，不留的话多算的那一截会被无声截掉。实测这四块合计约 20KB（ROC 5.0KB · PR 6.2KB · 校准 1.6KB · 网格 6.9KB），在 `REPORT_MAX_BYTES` 里仍然宽裕；⚠ 要更密的网格就得给 `breakdown` 单开一档更大的上限，那是契约变更，不在本期。
 
-### 13.4 PR 切分
+### 13.4 检查入口
 
-| PR | 范围 | 行 | 服务 | 依赖 |
-|---|---|---|---|---|
-| **PR-24** | `feat(platform-server)`：逻辑回归产概率列 + `positive_threshold` 超参 + `describe_columns` 同步 + 推理侧照用 + 契约用例（声明与实测一致 / 多分类不产列 / 阈值进 `serving_json`） | 320 / 7 | platform-server | PR-19 |
-| **PR-25** | `feat(platform-server)`：`classification_metrics` 出 ROC / PR / 校准三条曲线与阈值网格的块 + 逐算子最坏字节用例 | 300 / 5 | platform-server | PR-24, PR-22 |
-| **PR-26** | `feat(web)`：`ScatterPlot` 加 `curve` mode + `ThresholdSlider.vue` + 三条曲线与滑杆接线 + 退化用例（单类 / 全同概率 / 空网格 / 多分类无概率列） | 390 / 6 | web | PR-25, PR-23 |
+[概率曲线](../web/app/tests/pages/Modeling/probabilityCurves.spec.ts)和[阈值边界](../web/app/tests/pages/Modeling/thresholdBoundary.spec.ts)覆盖概率与交互行为。
 
 ### 13.5 风险
 

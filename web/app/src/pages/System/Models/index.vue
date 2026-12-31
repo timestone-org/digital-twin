@@ -1,73 +1,139 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型管理：供应商目录、各用途走哪个模型、订阅账号，以及两个消费方
- * 此刻真在用什么（ADR-0039）。
- *
- * ⚠ 两个码：`llm:view` 看目录，`llm:manage` 改目录、测试端点与订阅账号
- * 登录（ADR-0041：登录态挂在那一路供应商上）。
- * ⚠ 目录没开（后端没配加密密钥）时供应商与用途两栏如实说「没开」并指向配置项，
- * 不摆一个永远空着的列表。
- */
-import { computed, onMounted, ref } from 'vue'
-import type { LlmProvider } from '@dt/contracts'
+/** @fileoverview 模型管理页面，提供供应商配置、用途分配与当前生效状态管理。 */
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import type {
+  DtSegmentedOption,
+  LlmProvider,
+  PointEmbeddingRebuildMode,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtCard, DtNotice, useConfirm, useToast, DtIconButton } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtNotice,
+  DtPageState,
+  DtSegmented,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import * as llm from '@/api/llmProviders'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
+import { EMBEDDING_PURPOSE } from '@/features/knowledge/embeddingSetup'
 import { useAuthStore } from '@/stores/auth'
-import SubscriptionAccounts from './components/SubscriptionAccounts.vue'
 import EffectiveModelsCard from './components/EffectiveModelsCard.vue'
 import ProviderFormDialog from './components/ProviderFormDialog.vue'
-import ProviderTable from './components/ProviderTable.vue'
+import ProviderWorkspace from './components/ProviderWorkspace.vue'
 import PurposeBoard from './components/PurposeBoard.vue'
-import { subscriptionAccounts } from './scripts/subscriptions'
 import { useModelCatalog } from './scripts/useModelCatalog'
+
+// 页面顶部分区页签配置
+const SECTIONS: readonly DtSegmentedOption[] = [
+  { value: 'providers', label: '供应商', icon: 'server' },
+  { value: 'purposes', label: '用途分配', icon: 'link' },
+  { value: 'effective', label: '当前生效', icon: 'activity' },
+]
 
 const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const catalog = useModelCatalog()
+const route = useRoute()
+const router = useRouter()
 
+const section = ref('providers')
+const selectedId = ref<string | null>(null)
 const formOpen = ref(false)
 const editing = ref<LlmProvider | null>(null)
 const probing = ref<string | null>(null)
+const creatingEmbedding = ref(false)
 
 const canManage = computed(() => auth.can([PERMISSION_CODES.llmManage], 'all'))
-/**
- * 要先登录的那几路。⚠ 按后端下发的形态判，不按名字猜。
- * 登录态挂在那一行供应商上（ADR-0041），故只有目录里的那几路摆得出面板。
- */
-const accounts = computed(() =>
-  subscriptionAccounts(catalog.providers.value, catalog.kinds.value),
+const guided = computed(
+  () =>
+    route.path === '/system/models' &&
+    route.query.purpose === EMBEDDING_PURPOSE,
+)
+const returnBase = computed(() =>
+  typeof route.query.baseId === 'string' ? route.query.baseId : undefined,
+)
+const returnTo = computed(() => ({
+  path: '/knowledge',
+  query: { baseId: returnBase.value },
+}))
+const visiblePurposes = computed(() =>
+  guided.value
+    ? catalog.purposes.value.filter((row) => row.purpose === EMBEDDING_PURPOSE)
+    : catalog.purposes.value,
+)
+const embeddingKinds = computed(() =>
+  catalog.kinds.value.filter(
+    (kind) =>
+      kind.consumers.includes('knowledge') &&
+      kind.model_kinds.includes('embedding'),
+  ),
+)
+watch(
+  guided,
+  (show) => {
+    if (show) section.value = 'purposes'
+  },
+  { immediate: true },
 )
 
-/**
- * 订阅账号那一节只在真有这么一路、且持 llm:manage 时摆出来：
- * 没配的部署不该出现一个点了报错的登录键，没那个码的人也不该看见它。
- */
-const showsAccounts = computed(
-  () => canManage.value && accounts.value.length > 0,
-)
-
+/** 打开新建供应商弹窗。 */
 function openCreate(): void {
+  section.value = 'providers'
+  creatingEmbedding.value = false
   editing.value = null
   formOpen.value = true
 }
 
+/** 打开新建嵌入模型供应商弹窗。 */
+function openEmbeddingProvider(): void {
+  creatingEmbedding.value = true
+  editing.value = null
+  formOpen.value = true
+}
+
+/**
+ * 打开编辑供应商弹窗。
+ * @param provider 待编辑的供应商
+ */
 function openEdit(provider: LlmProvider): void {
+  creatingEmbedding.value = false
   editing.value = provider
   formOpen.value = true
 }
 
+/**
+ * 提示操作结果并刷新模型目录。
+ * @param message 提示消息
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await catalog.reload()
 }
 
+/**
+ * 保存后选中该供应商并刷新目录。
+ * @param message 提示消息
+ * @param providerId 已保存的供应商 ID
+ */
+async function afterSave(message: string, providerId: string): Promise<void> {
+  selectedId.value = providerId
+  await afterWrite(message)
+}
+
+/**
+ * 探测指定供应商的连接状态并提示结果。
+ * @param provider 待探测的供应商
+ */
 async function probe(provider: LlmProvider): Promise<void> {
+  if (probing.value !== null) return
   probing.value = provider.id
   try {
     const result = await llm.probeProvider(provider.id)
@@ -80,147 +146,286 @@ async function probe(provider: LlmProvider): Promise<void> {
   }
 }
 
+/**
+ * 删除指定供应商，存在关联用途时提示拦截。
+ * @param provider 待删除的供应商
+ */
 async function remove(provider: LlmProvider): Promise<void> {
+  if (removing.has(provider.id)) return
   const inUse = provider.assigned_purposes.length
-  // 删不掉时只说原因，与角色页「下面还有账号」同一个说法；不弹一个两颗键同义的框
   if (inUse > 0) {
     toast.warning(
-      `「${provider.name}」还被 ${inUse} 个用途指着，删不掉：先把那些用途改指别处。`,
+      `供应商「${provider.name}」仍用于 ${inUse} 个用途。请先调整用途分配，再删除供应商。`,
     )
     return
   }
   const ok = await confirm.ask({
     title: '删除供应商',
-    message: `将删除「${provider.name}」及它的密钥，且不可恢复。`,
+    message: `删除供应商「${provider.name}」将同时删除其密钥，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })
-  if (!ok) return
+  if (!ok || removing.has(provider.id)) return
+  removing.add(provider.id)
   try {
     await catalog.remove(provider)
     await afterWrite('供应商已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    removing.delete(provider.id)
   }
 }
 
-/** 在途的用途写入；连点保存时第二下直接丢掉，不发两个 PUT。 */
-const assigning = new Set<string>()
+const assigning = ref<ReadonlySet<string>>(new Set())
+const removing = new Set<string>()
 
+/**
+ * 更新指定用途的变更锁定状态。
+ * @param purpose 用途标识
+ * @param busy 是否处于变更中
+ */
+function setAssigning(purpose: string, busy: boolean): void {
+  const next = new Set(assigning.value)
+  if (busy) next.add(purpose)
+  else next.delete(purpose)
+  assigning.value = next
+}
+
+/**
+ * 保存用途的供应商与模型分配并更新生效状态。
+ * @param purpose 用途标识
+ * @param providerId 供应商 ID
+ * @param modelName 模型名称
+ */
 async function assign(
   purpose: string,
   providerId: string,
   modelName: string,
 ): Promise<void> {
-  if (assigning.has(purpose)) return
-  assigning.add(purpose)
+  if (assigning.value.has(purpose)) return
+  setAssigning(purpose, true)
+  const target =
+    guided.value && purpose === EMBEDDING_PURPOSE ? returnTo.value : null
   try {
     await catalog.assign(purpose, providerId, modelName)
-    toast.success('用途已更新，两侧十秒内生效')
+    if (target && guided.value && target.query.baseId === returnBase.value) {
+      toast.success('用途已更新，两侧十秒内生效')
+      await router.push(target)
+    } else {
+      await catalog.reloadEffective()
+      if (
+        (purpose === 'platform.embedding' || purpose === EMBEDDING_PURPOSE) &&
+        catalog.pointEmbedding.value?.is_rebuild_required
+      ) {
+        toast.success(
+          '用途已更新，请点击「重新生成向量」使新的智能搜索嵌入模型生效',
+        )
+      } else {
+        toast.success('用途已更新，两侧十秒内生效')
+      }
+    }
+  } catch (caught) {
+    toast.error(describeError(caught))
+  } finally {
+    setAssigning(purpose, false)
+  }
+}
+
+/**
+ * 确认后清除指定用途的模型分配。
+ * @param purpose 用途标识
+ */
+async function clear(purpose: string): Promise<void> {
+  if (assigning.value.has(purpose)) return
+  const row = catalog.purposes.value.find((one) => one.purpose === purpose)
+  const label = row?.label ?? purpose
+  const ok = await confirm.ask({
+    title: '清除用途分配',
+    message: `确定清除「${label}」的模型分配吗？清除后将恢复默认配置或停用该功能。`,
+    confirmText: '清除',
+    danger: true,
+  })
+  if (!ok || assigning.value.has(purpose)) return
+  setAssigning(purpose, true)
+  try {
+    await catalog.clear(purpose)
+    toast.success('已清除用途分配')
     await catalog.reloadEffective()
   } catch (caught) {
     toast.error(describeError(caught))
   } finally {
-    assigning.delete(purpose)
+    setAssigning(purpose, false)
   }
 }
 
-async function clear(purpose: string): Promise<void> {
+/**
+ * 触发点位语义向量重建或失败重试。
+ * @param mode 重建模式
+ */
+async function rebuildPoints(mode: PointEmbeddingRebuildMode): Promise<void> {
+  if (mode === 'full') {
+    const current = catalog.pointEmbedding.value
+    const total = current?.total_points ?? 0
+    const modelLabel = current?.configured?.model_name ?? '当前配置的嵌入模型'
+    const ok = await confirm.ask({
+      title: '重新生成点位向量',
+      message: `将使用「${modelLabel}」重新生成全部 ${total} 个采集点位的语义向量。生成期间智能检索将自动退回关键词匹配，完成后自动恢复语义检索。`,
+      confirmText: '开始生成',
+    })
+    if (!ok) return
+  }
   try {
-    await catalog.clear(purpose)
-    toast.success('已清除，那一侧退回环境变量里的配置')
-    await catalog.reloadEffective()
+    await catalog.rebuildPoints(mode)
+    toast.success(
+      mode === 'retry_failed'
+        ? '已触发失败点位向量重试'
+        : '已启动点位向量重新生成',
+    )
   } catch (caught) {
     toast.error(describeError(caught))
   }
 }
 
 onMounted(() => void catalog.reload())
+onUnmounted(() => catalog.dispose())
 </script>
 
 <template>
-  <AppShell title="模型管理" subtitle="供应商、各用途走哪个模型、订阅账号">
+  <AppShell
+    title="模型管理"
+    subtitle="配置 AI 助手、知识库与智能搜索使用的模型"
+  >
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.llmManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
-          :disabled="catalog.isDisabled.value"
-          variant="solid"
-          intent="primary"
+          :disabled="
+            catalog.isDisabled.value || catalog.kinds.value.length === 0
+          "
           icon="plus"
-          label="新建供应商"
           @click="openCreate"
-        />
+        >
+          新建供应商
+        </DtButton>
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0：AppShell 的 main 不再滚动；本页分几节，滚动交给下面那层 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <!-- ⚠ PermGuard 是片段没有根节点，滚动容器得是它外面这一层 div -->
-      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-        <PermGuard :codes="[PERMISSION_CODES.llmView]" explain>
-          <DtNotice v-if="catalog.isDisabled.value" intent="warning">
-            这套部署还没开模型供应商目录：给 platform-server 配上
-            <code>PLATFORM_LLM_PROVIDER_SECRET</code>
-            再回来。此刻助手与知识库各用各的环境变量配置。
-          </DtNotice>
-
-          <DtCard
-            title="供应商"
-            subtitle="按类型配：兼容端点填地址与密钥，订阅账号改为登录一次"
+      <PermGuard :codes="[PERMISSION_CODES.llmView]" explain>
+        <div
+          v-if="guided"
+          class="flex shrink-0 flex-wrap items-center gap-3 text-sm"
+        >
+          <RouterLink class="text-accent-on-surface underline" :to="returnTo">
+            返回原知识库
+          </RouterLink>
+          <RouterLink
+            class="text-accent-on-surface underline"
+            to="/system/models"
           >
-            <ProviderTable
-              :providers="catalog.providers.value"
-              :kinds="catalog.kinds.value"
-              :is-loading="catalog.isLoading.value"
+            查看全部模型用途
+          </RouterLink>
+        </div>
+        <DtSegmented
+          v-model="section"
+          :options="SECTIONS"
+          class="shrink-0"
+          aria-label="模型管理分区"
+          variant="tabs"
+        />
+
+        <DtNotice
+          v-if="catalog.isDisabled.value && section !== 'effective'"
+          intent="warning"
+        >
+          当前部署尚未启用模型供应商目录。请为 ai-server 配置
+          <code>AI_LLM_PROVIDER_SECRET</code>。
+        </DtNotice>
+
+        <ProviderWorkspace
+          v-if="!catalog.isDisabled.value"
+          v-show="section === 'providers'"
+          v-model:selected-id="selectedId"
+          :providers="catalog.providers.value"
+          :kinds="catalog.kinds.value"
+          :purposes="catalog.purposes.value"
+          :is-loading="catalog.isLoading.value"
+          :error="catalog.error.value"
+          :probing-id="probing"
+          :can-manage="canManage"
+          @probe="probe"
+          @edit="openEdit"
+          @remove="remove"
+          @retry="catalog.reload()"
+          @account-changed="catalog.reloadEffective()"
+        />
+
+        <div
+          v-if="!catalog.isDisabled.value"
+          v-show="section === 'purposes'"
+          class="min-h-0 flex-1 overflow-y-auto"
+        >
+          <DtCard
+            title="按用途选择模型"
+            subtitle="每个用途可独立选择供应商和模型。"
+          >
+            <DtPageState
+              :loading="
+                catalog.isLoading.value && !catalog.purposes.value.length
+              "
               :error="catalog.error.value"
-              :probing-id="probing"
-              @probe="probe"
-              @edit="openEdit"
-              @remove="remove"
+              :empty="visiblePurposes.length === 0"
+              empty-title="暂无可配置的用途"
               @retry="catalog.reload()"
-            />
+            >
+              <PurposeBoard
+                :purposes="visiblePurposes"
+                :providers="catalog.providers.value"
+                :can-manage="canManage"
+                :enabled-only="guided"
+                :can-add-provider="guided && embeddingKinds.length !== 0"
+                :point-embedding="catalog.pointEmbedding.value"
+                :is-rebuilding-points="catalog.isRebuildingPoints.value"
+                :assigning="assigning"
+                @assign="assign"
+                @clear="clear"
+                @create-provider="openEmbeddingProvider"
+                @rebuild-points="rebuildPoints"
+                @refresh-points="catalog.reloadPointEmbedding()"
+              />
+            </DtPageState>
           </DtCard>
+        </div>
 
+        <div
+          v-show="section === 'effective'"
+          class="min-h-0 flex-1 overflow-y-auto"
+        >
           <DtCard
-            title="用途分配"
-            subtitle="助手与知识库的每一种用途走哪一路的哪个模型；没分配的沿用各自环境变量"
+            title="运行状态"
+            subtitle="由 AI 助手、知识库与智能搜索各自返回。"
           >
-            <PurposeBoard
-              :purposes="catalog.purposes.value"
-              :providers="catalog.providers.value"
-              :can-manage="canManage"
-              @assign="assign"
-              @clear="clear"
-            />
-          </DtCard>
-
-          <DtCard title="当前生效" subtitle="两个消费方自己报回来的状态">
             <EffectiveModelsCard
               :assistant="catalog.assistant.value"
               :knowledge="catalog.knowledge.value"
+              :point-embedding="catalog.pointEmbedding.value"
+              :can-manage="canManage"
+              :is-rebuilding-points="catalog.isRebuildingPoints.value"
+              @rebuild-points="rebuildPoints"
+              @refresh-points="catalog.reloadPointEmbedding()"
             />
           </DtCard>
-
-          <DtCard
-            v-if="showsAccounts"
-            title="订阅账号"
-            subtitle="上面配的每一路订阅各登录一次，助手与知识库共用"
-          >
-            <SubscriptionAccounts
-              :accounts="accounts"
-              @changed="catalog.reloadEffective()"
-            />
-          </DtCard>
-        </PermGuard>
-      </div>
+        </div>
+      </PermGuard>
     </div>
 
     <ProviderFormDialog
       v-model="formOpen"
       :provider="editing"
-      :kinds="catalog.kinds.value"
-      @saved="afterWrite"
+      :kinds="creatingEmbedding ? embeddingKinds : catalog.kinds.value"
+      :default-model-kind="creatingEmbedding ? 'embedding' : undefined"
+      @saved="afterSave"
     />
   </AppShell>
 </template>

@@ -1,12 +1,7 @@
-"""闸 1 对 `/api/v1/platform/modeling-*` 的规则。
-
-阶梯自下而上：981 写兜底 → 983 读 → 985 发起 / 取消运行 → 987 发布与绑定
-→ 989 版本 / 绑定 / 服务的读面 → 991 下载全量结果（要两个码）。
-⚠ 每一级都必须压过它下面那一级，而整摞又都要压过 900 那几条按方法兜底的规则
-——`{_PLATFORM}/*` 的 `*` **跨斜杠**，不压过去就成了拿别的码来删流水线。
-"""
+"""定义平台建模、工作流与开放模型接口的路由鉴权规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
+    DATASET_MANAGE,
     DATASET_RECORD_EXPORT,
     MODELING_MANAGE,
     MODELING_PUBLISH,
@@ -15,9 +10,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PLATFORM = "/api/v1/platform"
+_PLATFORM = "/api/v1/platform"  # 平台服务路由前缀
 
-MODELING_RULES: tuple[RouteRuleSpec, ...] = (
+MODELING_RULES: tuple[RouteRuleSpec, ...] = (  # 建模与工作流路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/modeling-pipelines/*/schedule",
         "PUT",
@@ -31,6 +26,13 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(MODELING_PUBLISH,),
         priority=987,
         description="将指定成功训练模型发布到工作流唯一入口",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/modeling-runs/*:delete",
+        "POST",
+        codes=(MODELING_PUBLISH,),
+        priority=987,
+        description="确认删除终态训练及关联模型和部署",
     ),
     RouteRuleSpec(
         f"{_PLATFORM}/modeling-runs/*",
@@ -107,6 +109,13 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
         ),
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/modeling-model-versions/*:register-formula",
+        "POST",
+        codes=(MODELING_PUBLISH, DATASET_MANAGE),
+        priority=989,
+        description="创建公式并绑定到指定模型版本",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/modeling-bindings*",
         "*",
         codes=(MODELING_PUBLISH,),
@@ -136,7 +145,7 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(MODELING_VIEW, DATASET_RECORD_EXPORT),
         priority=991,
         description=(
-            "下载一次运行的全量结果。⚠ 要**两个**码：那份 CSV 里是台账原始"
+            "下载一次运行的全量结果。⚠ 要两个码：那份 CSV 里是台账原始"
             "数据，「能看」不等于「能带走」。必须压过 983 那条读面规则，"
             "否则只有 `modeling:view` 的账号也能把整段历史拉走"
         ),
@@ -164,8 +173,7 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 模型调用与建模读取共用账号权限
-OPEN_MODEL_RULES: tuple[RouteRuleSpec, ...] = (
+OPEN_MODEL_RULES: tuple[RouteRuleSpec, ...] = (  # 开放模型接口路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/open-models/*",
         "*",

@@ -10,19 +10,29 @@ import {
   importExcel,
 } from '../pages/Tools/Hierarchy/scripts/excel'
 import { DomainError } from '../pages/Tools/Hierarchy/scripts/graph'
+/** 模拟层级图计算 Worker 的测试替身。 */
 export class WorkerFake {
   onmessage: ((event: MessageEvent<ComputeResponse>) => void) | null = null
   onerror: (() => void) | null = null
   terminated = false
+  /** 终止当前模拟 Worker，阻止后续消息回调。 */
   terminate() {
     this.terminated = true
   }
+  /**
+   * 接收计算请求并在完成后通过消息回调返回结果。
+   * @param request 计算请求载荷
+   */
   postMessage(request: ComputeRequest) {
     void this.compute(request).then((response) => {
       if (!this.terminated)
         this.onmessage?.(new MessageEvent('message', { data: response }))
     })
   }
+  /**
+   * 执行指定类型的层级图计算并返回统一响应。
+   * @param request 计算请求载荷
+   */
   async compute(request: ComputeRequest): Promise<ComputeResponse> {
     try {
       if (request.action === 'draw')

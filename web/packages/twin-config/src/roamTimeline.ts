@@ -1,40 +1,26 @@
-/**
- * @fileoverview 漫游轨迹的时间线：把一串视点摊成「飞一段、停一会儿」的序列，
- * 再按喂进来的时长推进出「这一刻镜头该在哪」。纯逻辑，不碰 Vue / three / DOM，
- * 单测直接喂 dt 就能驱动完整一圈。
- */
+/** @fileoverview 漫游轨迹时间线与播放状态机，按时间步长推进相机位姿。 */
 import { isUsablePose } from './cameraSelect'
 import { clampedOr } from './normalizeShared'
 import type { TwinPose } from './roamPose'
 import { RoamSpline, type RoamSplineSegment } from './roamSpline'
 import type { TwinCamera, TwinRoamTour } from './types'
 
-/**
- * 单步推进的上限，ms。
- * ⚠ 标签页切走再回来时一帧的间隔能有几十秒，不夹的话一帧就把整条轨迹走完——
- * 用户切回来只看到镜头已经瞬移到了终点。与 `@dt/three-core` 帧钟的 `MAX_FRAME_S`
- * 同值（本包不许依赖 three-core，两者一致由那边的契约用例守着）。
- */
-export const MAX_ROAM_STEP_MS = 100
+export const MAX_ROAM_STEP_MS = 100 // 单步推进上限（毫秒）
 
-/** 轨迹上的一段：从一个视点飞到下一个，到站再停一会儿。 */
+/** 轨迹上的单段定义，包含起止视点标识。 */
 export interface TwinRoamSegment extends RoamSplineSegment {
-  /** 本段起始视点 id；逐段覆盖按它取。 */
+  /** 本段起始视点标识。 */
   fromId: string
-  /** 本段落点视点 id；编辑器拿它显示「A → B」。 */
+  /** 本段目标视点标识。 */
   toId: string
 }
 
-/** 时间线此刻在干什么。`idle` = 非循环轨迹已经走完，停在终点上。 */
+/** 时间线播放阶段；idle 表示非循环轨迹已结束并停留在终点。 */
 export type TwinRoamPhase = 'flying' | 'holding' | 'idle'
 
 /**
- * 轨迹上能解析出的视点，按 `items` 的顺序。
- * ⚠ 指向已删视点的 id 直接跳过、不占位：留着会让镜头飞向一个不存在的位姿。
- * 悬空 id 本身不在这里清理，由 `collectTwinConfigIssues` 报出来。
- * ⚠ 机位与注视点重合的视点（新建还没取机位）同样跳过：落到这一站画面全黑或乱转，
- * 与默认视点、部件取景同一口径。
- * @param cameras 归一化后的视点
+ * 解析漫游配置中有效且位姿可用的视点列表。
+ * @param cameras 归一化后的视点列表
  * @param tour 归一化后的漫游配置
  */
 export function roamTourStops(
@@ -50,6 +36,10 @@ export function roamTourStops(
     )
 }
 
+/**
+ * 从视点配置提取相机位姿。
+ * @param camera 视点配置
+ */
 function poseOf(camera: TwinCamera): TwinPose {
   return {
     position: camera.position,
@@ -59,9 +49,10 @@ function poseOf(camera: TwinCamera): TwinPose {
 }
 
 /**
- * 一段的两个时长：逐段覆盖优先，缺省取全局值。
- * ⚠ 停留取的是**刚飞完那一段**的设置，也就是起始视点那一条——停留属于前一段
- * 的尾巴，按目的地去取会整体错开一站。
+ * 构建单段漫游定义，逐段时长覆盖优先于全局配置。
+ * @param tour 归一化后的漫游配置
+ * @param from 起始视点
+ * @param to 目标视点
  */
 function segmentOf(
   tour: TwinRoamTour,
@@ -80,9 +71,8 @@ function segmentOf(
 }
 
 /**
- * 把轨迹摊成一段段。可用视点不足两个时给空数组——那不是「播 0 秒」，是这条
- * 轨迹根本不成立，运行态与预览都不该起播。
- * @param cameras 归一化后的视点
+ * 将漫游配置展开为段列表；可用视点不足两个时返回空数组。
+ * @param cameras 归一化后的视点列表
  * @param tour 归一化后的漫游配置
  */
 export function buildRoamSegments(
@@ -97,15 +87,11 @@ export function buildRoamSegments(
     const next = stops[index + 1]
     return next === undefined ? [] : [segmentOf(tour, stop, next)]
   })
-  // 循环时补一段「末站飞回首站」，否则每圈结尾都要瞬移回起点
   if (tour.loop) out.push(segmentOf(tour, last, first))
   return out
 }
 
-/**
- * 一条轨迹的播放状态机。宿主每帧喂一次 `advance`，拿到的位姿直接落到相机上。
- * ⚠ 它自己不持有任何计时器：时间从外面喂进来，测试才能把一整圈压进几次调用里。
- */
+/** 漫游轨迹播放状态机，按外部喂入的时间步长推进当前位姿。 */
 export class RoamTimeline {
   private readonly segments: readonly TwinRoamSegment[]
   private readonly loop: boolean
@@ -116,8 +102,9 @@ export class RoamTimeline {
   private running = false
 
   /**
-   * @param segments `buildRoamSegments` 的输出
-   * @param loop 走完最后一段是否回到第一段
+   * 创建漫游时间线实例。
+   * @param segments 漫游段列表
+   * @param loop 走完最后一段后是否循环回到首段
    */
   constructor(segments: readonly TwinRoamSegment[], loop: boolean) {
     this.segments = segments
@@ -125,20 +112,22 @@ export class RoamTimeline {
     this.spline = new RoamSpline(segments, loop)
   }
 
+  /** 是否正在播放。 */
   get isPlaying(): boolean {
     return this.running
   }
 
-  /** 一段都摊不出来的轨迹：宿主据此不显示控件、不起播。 */
+  /** 是否没有可播放的漫游段。 */
   get isEmpty(): boolean {
     return this.segments.length === 0
   }
 
-  /** 当前在第几段。 */
+  /** 当前段下标。 */
   get segmentIndex(): number {
     return this.index
   }
 
+  /** 当前播放阶段。 */
   get currentPhase(): TwinRoamPhase {
     return this.phase
   }
@@ -183,10 +172,8 @@ export class RoamTimeline {
   }
 
   /**
-   * 推进一步，返回这一刻该落到相机上的位姿；没在播或轨迹不成立给 null。
-   * ⚠ 单步夹在 `MAX_ROAM_STEP_MS` 内，非有限数按 0 算：拿一个几十秒的 dt
-   * 直接算下去，会一帧跨完整条轨迹。
-   * @param deltaMs 距上一次推进过了多久
+   * 按时间步长推进播放并返回当前相机位姿；未播放或轨迹为空时返回 null。
+   * @param deltaMs 距上次推进经过的毫秒数
    */
   advance(deltaMs: number): TwinPose | null {
     if (!this.running || this.isEmpty) return null
@@ -203,12 +190,17 @@ export class RoamTimeline {
     return this.spline.pose(this.index, progress, segment)
   }
 
+  /** 重置到第一段起点。 */
   private rewind(): void {
     this.index = 0
     this.phase = 'flying'
     this.elapsedMs = 0
   }
 
+  /**
+   * 按相对偏移切换目标段并重置该段进度。
+   * @param delta 段偏移量
+   */
   private jump(delta: number): void {
     const count = this.segments.length
     if (count === 0) return
@@ -225,9 +217,8 @@ export class RoamTimeline {
   }
 
   /**
-   * 把这一步的时间摊进当前阶段，跨阶段就逐个结算。
-   * ⚠ 循环次数必须封顶：时长全配成 0 的轨迹（合法配置）会让「结算一个阶段」
-   * 永远推不动时间，没有上限就是一次死循环，页面整个卡死。
+   * 将时间步长分配到当前及后续阶段并按需切换。
+   * @param stepMs 限制后的时间步长（毫秒）
    */
   private consume(stepMs: number): void {
     let left = this.elapsedMs + stepMs
@@ -261,7 +252,6 @@ export class RoamTimeline {
       this.phase = 'flying'
       return true
     }
-    // 非循环走到尾：停在终点位姿上，不弹回起点——弹回去会让人以为又要开始一圈
     this.phase = 'idle'
     this.running = false
     return false

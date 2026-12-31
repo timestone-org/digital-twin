@@ -1,7 +1,9 @@
-"""项目管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供大屏项目的查询、创建、更新与删除业务服务。"""
 
 import uuid
+from typing import Literal
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
@@ -34,7 +36,7 @@ async def list_projects(
     page: PageParams,
     sort: str | None,
 ) -> Page[ProjectOut]:
-    """项目列表。大屏计数批量查，不逐行发查询。
+    """分页查询项目列表并附带各项目下的大屏数量。
 
     Args: session, keyword, page, sort。
     """
@@ -64,7 +66,7 @@ async def list_projects(
 async def get_project(
     session: AsyncSession, project_id: uuid.UUID
 ) -> ProjectOut:
-    """项目详情。
+    """查询指定项目的详细信息。
 
     Args: session, project_id。
     """
@@ -75,7 +77,7 @@ async def get_project(
 async def create_project(
     session: AsyncSession, *, payload: ProjectCreateIn
 ) -> ProjectOut:
-    """建项目。
+    """创建新的大屏项目。
 
     Args: session, payload。
     """
@@ -88,7 +90,7 @@ async def create_project(
     project_crud.add(session, project)
     await session.flush()
     _logger.info("project_created", "项目已创建", project_id=str(project.id))
-    return await _present(session, project)
+    return to_project_out(project, dashboard_count=0)
 
 
 async def update_project(
@@ -97,7 +99,7 @@ async def update_project(
     project_id: uuid.UUID,
     payload: ProjectUpdateIn,
 ) -> ProjectOut:
-    """改项目。缺省的字段不动。
+    """更新指定项目的指定字段。
 
     Args: session, project_id, payload。
     """
@@ -111,25 +113,37 @@ async def update_project(
 async def delete_project(
     session: AsyncSession, *, project_id: uuid.UUID
 ) -> None:
-    """删项目。下面还有大屏时拒绝——级联删会连着整棵节点树一起消失。
+    """删除空的大屏项目；项目下仍存在大屏时拒绝删除。
 
     Args: session, project_id。
     """
-    project = await require_project(session, project_id)
+    project = await require_project(session, project_id, lock="update")
     if await dashboard_crud.count_by_project(session, project.id) > 0:
         raise ProjectNotEmpty("该项目下还有大屏，请先删除大屏")
-    _logger.info("project_deleted", "项目已删除", project_id=str(project.id))
     await project_crud.delete(session, project)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        raise ProjectNotEmpty("该项目下还有大屏，请先删除大屏") from error
+    _logger.info("project_deleted", "项目已删除", project_id=str(project.id))
 
 
 async def require_project(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    lock: Literal["update", "key_share"] | None = None,
 ) -> DashboardProject:
-    """取项目，取不到即 404。
+    """获取指定项目，不存在时抛出未找到错误。
 
-    Args: session, project_id。
+    Args: session, project_id, lock。
     """
-    project = await project_crud.get(session, project_id)
+    if lock is None:
+        project = await project_crud.get(session, project_id)
+    else:
+        project = await project_crud.get_locked(
+            session, project_id, is_deleting=lock == "update"
+        )
     if project is None:
         raise ProjectNotFound("项目不存在")
     return project
@@ -138,6 +152,10 @@ async def require_project(
 async def _present(
     session: AsyncSession, project: DashboardProject
 ) -> ProjectOut:
+    """组装包含大屏数量的项目对外响应模型。
+
+    Args: session, project。
+    """
     counts = await project_crud.dashboard_counts(
         session, frozenset({project.id})
     )

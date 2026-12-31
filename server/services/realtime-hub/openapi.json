@@ -7,6 +7,7 @@
   "paths": {
     "/api/v1/realtime/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_realtime_health_get",
         "responses": {
           "200": {
@@ -26,6 +27,7 @@
     },
     "/api/v1/realtime/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_realtime_ready_get",
         "responses": {
           "200": {

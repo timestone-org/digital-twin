@@ -1,7 +1,4 @@
-/**
- * @fileoverview MCP 写确认桥：只认服务端保存的调用和票据，用户决定后领取实际回执。
- * 取消不使用回合中止信号；确认后停止仍等待实际结果，见 ADR-0031。
- */
+/** @fileoverview MCP 写操作确认桥，协调服务端准备票据、用户确认与执行回执。 */
 import type { AssistantMcpWritePrepare, AssistantToolCall } from '@dt/contracts'
 
 import { decideMcpWrite, prepareMcpWrite } from '@/api/assistant'
@@ -11,11 +8,13 @@ import {
   ToolReceiptUnavailableError,
 } from './toolReceipts'
 
+/** 写确认界面的交互句柄。 */
 export interface McpWritePresentation {
   decision: Promise<boolean>
   complete: (error: string | null) => void
 }
 
+/** 展示写操作确认并收集用户决定的处理函数。 */
 export type McpWriteConfirmHandler = (
   request: AssistantMcpWritePrepare,
   signal?: AbortSignal,
@@ -23,17 +22,30 @@ export type McpWriteConfirmHandler = (
 
 let handler: McpWriteConfirmHandler | null = null
 
+/**
+ * 注册全局 MCP 写确认处理函数。
+ * @param next 确认处理函数
+ */
 export function setMcpWriteConfirmHandler(next: McpWriteConfirmHandler): void {
   handler = next
 }
 
+/**
+ * 注销指定的 MCP 写确认处理函数。
+ * @param given 已注册的处理函数
+ */
 export function clearMcpWriteConfirmHandler(
   given: McpWriteConfirmHandler,
 ): void {
   if (handler === given) handler = null
 }
 
-/** 通过可信界面确认已保存的调用；SSE 中的参数不进入决定请求。 */
+/**
+ * 发起 MCP 写操作确认并返回服务端回执。
+ * @param sessionId 会话 ID
+ * @param call 待执行的工具调用
+ * @param signal 可选的中止信号
+ */
 export async function runMcpWrite(
   sessionId: string,
   call: AssistantToolCall,
@@ -57,6 +69,13 @@ export async function runMcpWrite(
   return await finishWrite(sessionId, prepared, confirmed, presentation)
 }
 
+/**
+ * 提交用户确认决定并处理服务端回执与界面状态。
+ * @param sessionId 会话 ID
+ * @param prepared 准备阶段的确认数据
+ * @param confirmed 用户是否确认执行
+ * @param presentation 确认界面句柄
+ */
 async function finishWrite(
   sessionId: string,
   prepared: AssistantMcpWritePrepare,
@@ -91,10 +110,20 @@ async function finishWrite(
   }
 }
 
+/**
+ * 按确认结果包装执行输出或取消标记。
+ * @param output 服务端返回的原始输出
+ * @param confirmed 用户是否确认执行
+ */
 function receiptOutput(output: unknown, confirmed: boolean): unknown {
   return confirmed ? output : new CancelledToolReceipt(output)
 }
 
+/**
+ * 向服务端请求写操作确认准备信息。
+ * @param sessionId 会话 ID
+ * @param callId 工具调用 ID
+ */
 async function prepareWrite(
   sessionId: string,
   callId: string,
@@ -106,6 +135,10 @@ async function prepareWrite(
   }
 }
 
+/**
+ * 将未知异常转换为回执不可用错误。
+ * @param error 捕获到的异常
+ */
 function unavailable(error: unknown): ToolReceiptUnavailableError {
   const reason = error instanceof Error ? error.message : '连接异常'
   return new ToolReceiptUnavailableError(

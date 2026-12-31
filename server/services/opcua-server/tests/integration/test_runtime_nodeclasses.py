@@ -1,12 +1,4 @@
-"""节点类别与父子树：上位机 Browse 到的形状必须与管理面说的一致。
-
-⚠ 这一组的价值全在**真实客户端**上。管理面自己说「建了一个 Object」不算数
-——它只是在问它自己。只有让 `asyncua.Client` 读回 `NodeClass.Object`、
-并顺着 BrowsePath 找到子节点，才算证明形状真的建对了。
-
-⚠ 父节点缺失时**报错而不是挂到根下**：静默改挂点会让上位机按 BrowsePath
-寻址时全部落空，而它拿到的错误只是「找不到节点」，与真实原因隔得极远。
-"""
+"""验证节点类别、父子层级树构建与 BrowsePath 寻址契约。"""
 
 import socket
 from collections.abc import AsyncIterator
@@ -33,29 +25,29 @@ from opcua_server.apps.instance.runtime.instance import (
 )
 from opcua_server.apps.instance.runtime.pki import PkiStore
 
-OPEN_PROFILE = SecurityProfile(
+OPEN_PROFILE = SecurityProfile(  # 开放匿名测试安全配置
     allow_anonymous=True, allow_insecure_transport=True
 )
 
-PLANT = NodeDefinition(
+PLANT = NodeDefinition(  # 根节点工厂对象
     identifier="plant",
     browse_name="Plant",
     node_class="object",
 )
-LINE = NodeDefinition(
+LINE = NodeDefinition(  # 子级产线对象
     identifier="plant.line1",
     browse_name="Line1",
     node_class="object",
     parent_identifier="plant",
 )
-TEMPERATURE = NodeDefinition(
+TEMPERATURE = NodeDefinition(  # 产线温度变量节点
     identifier="plant.line1.temperature",
     browse_name="Temperature",
     data_type="double",
     initial_value=20.5,
     parent_identifier="plant.line1",
 )
-SERIAL = NodeDefinition(
+SERIAL = NodeDefinition(  # 工厂序列号属性节点
     identifier="plant.serial",
     browse_name="Serial",
     node_class="property",
@@ -64,18 +56,18 @@ SERIAL = NodeDefinition(
     parent_identifier="plant",
 )
 
-TREE = (PLANT, LINE, TEMPERATURE, SERIAL)
+TREE = (PLANT, LINE, TEMPERATURE, SERIAL)  # 测试层级节点树
 
 
 def _free_port() -> int:
-    """要一个当前空闲的端口。"""
+    """获取当前可用的回环监听端口。"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind((LOOPBACK, 0))
         return int(probe.getsockname()[1])
 
 
 def _node_id(identifier: str) -> str:
-    """标识对应的完整 NodeId。
+    """构造自定义命名空间下的完整节点标识。
 
     Args: identifier。
     """
@@ -83,6 +75,10 @@ def _node_id(identifier: str) -> str:
 
 
 def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
+    """构造测试运行实例规格。
+
+    Args: port, nodes。
+    """
     return InstanceSpec(
         instance_id=uuid4(),
         name="plant-tree",
@@ -96,12 +92,19 @@ def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
 
 @pytest.fixture
 def pki(tmp_path: Path) -> PkiStore:
+    """提供使用临时目录的证书存储。
+
+    Args: tmp_path。
+    """
     return PkiStore(tmp_path, valid_days=30)
 
 
 @pytest.fixture
 async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
-    """一台建好整棵树的实例，用完必停。"""
+    """启动包含完整层级节点树的测试实例并在结束后停止。
+
+    Args: pki。
+    """
     running = RunningInstance(_spec(_free_port(), nodes=TREE), pki=pki)
     await running.start()
     try:
@@ -112,7 +115,10 @@ async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
 
 @pytest.fixture
 async def client(instance: RunningInstance) -> AsyncIterator[Client]:
-    """一条连上去的真实上位机会话。"""
+    """提供连接到测试实例的真实客户端会话。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as connected:
         yield connected
 
@@ -120,7 +126,10 @@ async def client(instance: RunningInstance) -> AsyncIterator[Client]:
 async def test_object_node_is_really_an_object_for_the_client(
     client: Client,
 ) -> None:
-    """⚠ 建成 Variable 而报成功，是最容易溜过去的一种静默失败。"""
+    """验证对象节点在客户端侧的节点类别为 Object。
+
+    Args: client。
+    """
     node_class = await client.get_node(_node_id("plant")).read_node_class()
     assert node_class == ua.NodeClass.Object
 
@@ -128,6 +137,10 @@ async def test_object_node_is_really_an_object_for_the_client(
 async def test_property_node_is_really_a_property_for_the_client(
     client: Client,
 ) -> None:
+    """验证属性节点在客户端侧的节点类别为 Variable。
+
+    Args: client。
+    """
     node_class = await client.get_node(
         _node_id("plant.serial")
     ).read_node_class()
@@ -137,6 +150,10 @@ async def test_property_node_is_really_a_property_for_the_client(
 async def test_variable_under_a_nested_object_is_readable(
     client: Client,
 ) -> None:
+    """验证嵌套对象下的变量节点可被客户端读取。
+
+    Args: client。
+    """
     value = await client.get_node(
         _node_id("plant.line1.temperature")
     ).read_value()
@@ -144,7 +161,10 @@ async def test_variable_under_a_nested_object_is_readable(
 
 
 async def test_the_tree_is_reachable_by_browse_path(client: Client) -> None:
-    """按 BrowsePath 寻址——父子关系挂错时这里会落空。"""
+    """验证节点树可通过 BrowsePath 逐层寻址到目标节点。
+
+    Args: client。
+    """
     objects = client.get_objects_node()
     found = await objects.get_child(
         [
@@ -159,7 +179,10 @@ async def test_the_tree_is_reachable_by_browse_path(client: Client) -> None:
 async def test_child_hot_added_under_an_object_is_readable_at_once(
     instance: RunningInstance, client: Client
 ) -> None:
-    """在**已打开的会话**上热加子节点，当场可读且不必重连。"""
+    """验证在已有会话上向对象热增子节点后可立即读取且会话不断开。
+
+    Args: instance, client。
+    """
     before = instance.sessions()[0].session_id
     await instance.add_node(
         NodeDefinition(
@@ -178,7 +201,10 @@ async def test_child_hot_added_under_an_object_is_readable_at_once(
 async def test_removing_an_object_takes_its_subtree_with_it(
     instance: RunningInstance, client: Client
 ) -> None:
-    """⚠ 只删自己会让子节点在库里被级联删掉、地址空间里还留着。"""
+    """验证删除父对象节点时会级联删除其子树节点。
+
+    Args: instance, client。
+    """
     await instance.remove_node("plant.line1")
     with pytest.raises(ua.UaStatusCodeError):
         await client.get_node(_node_id("plant.line1.temperature")).read_value()
@@ -189,6 +215,10 @@ async def test_removing_an_object_takes_its_subtree_with_it(
 async def test_removing_an_object_keeps_its_siblings(
     instance: RunningInstance, client: Client
 ) -> None:
+    """验证删除对象节点不会影响同级节点。
+
+    Args: instance, client。
+    """
     await instance.remove_node("plant.line1")
     value = await client.get_node(_node_id("plant.serial")).read_value()
     assert value == "P-01"
@@ -197,7 +227,10 @@ async def test_removing_an_object_keeps_its_siblings(
 async def test_hot_add_with_an_unknown_parent_is_rejected(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 不许静默改挂到根下——上位机的 BrowsePath 会整片失效。"""
+    """验证热增节点引用不存在父节点时被拒绝。
+
+    Args: instance。
+    """
     orphan = NodeDefinition(
         identifier="plant.orphan",
         browse_name="Orphan",
@@ -212,6 +245,10 @@ async def test_hot_add_with_an_unknown_parent_is_rejected(
 async def test_building_a_tree_with_a_missing_parent_fails_loudly(
     pki: PkiStore,
 ) -> None:
+    """验证启动包含缺失父节点的节点树时抛出未找到错误。
+
+    Args: pki。
+    """
     lonely = NodeDefinition(
         identifier="a",
         browse_name="A",
@@ -224,6 +261,7 @@ async def test_building_a_tree_with_a_missing_parent_fails_loudly(
 
 
 def test_order_by_depth_puts_parents_first() -> None:
+    """验证按深度排序保证父节点位于子节点之前。"""
     ordered = order_by_depth([TEMPERATURE, SERIAL, LINE, PLANT])
     placed = [definition.identifier for definition in ordered]
     assert placed.index("plant") < placed.index("plant.line1")
@@ -231,7 +269,7 @@ def test_order_by_depth_puts_parents_first() -> None:
 
 
 def test_a_parent_cycle_fails_loudly() -> None:
-    """成环时排不出「先父后子」，必须报错而不是死循环。"""
+    """验证父子关系成环时排序抛出启动失败错误。"""
     left = NodeDefinition(
         identifier="left", browse_name="L", parent_identifier="right"
     )

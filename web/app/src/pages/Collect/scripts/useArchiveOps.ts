@@ -1,13 +1,4 @@
-/**
- * @fileoverview 点位表上的多选与「记录历史」开关：行内即时保存 + 批量开关。
- *
- * ⚠ 多选本身只管「勾中了哪几行」，批量删除拿的是同一份选择（见 NodeTable）；
- * 换源 / 翻页 / 搜索后由调用方清空选择，避免跨页误批量。
- * ⚠ 批量是并发 N 次 PATCH，部分失败不抛：按成功/失败计数提示，失败的行保持
- * 原状——静默吞掉失败数会让用户以为整批都改成了。
- *
- * 每个动作都是模块级函数、显式收一个 `Ctx`：composable 只负责把 ref 接起来。
- */
+/** @fileoverview 管理点位表多选状态与单条或批量归档开关操作。 */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { CollectPoint } from '@dt/contracts'
 import { useToast } from '@dt/ui'
@@ -17,6 +8,7 @@ import { describeError } from '@/composables/useAsyncList'
 
 import { runBounded } from './runBounded'
 
+/** 归档操作共享的状态与依赖上下文。 */
 interface Ctx {
   toast: ReturnType<typeof useToast>
   reload: () => Promise<void>
@@ -26,22 +18,29 @@ interface Ctx {
   failures: Ref<Map<string, string>>
 }
 
+/** 点位多选与归档操作对外暴露的状态及方法。 */
 export interface ArchiveOps {
   selected: Ref<Set<string>>
   selectedCount: ComputedRef<number>
   batchBusy: Ref<boolean>
-  /** 行内开关正忙的点位 id。 */
+  /** 行内开关正在提交的点位 ID 集合。 */
   rowBusy: Ref<Set<string>>
   failures: Ref<Map<string, string>>
   toggleSelect: (id: string, isOn: boolean) => void
   selectAll: (ids: readonly string[]) => void
   clearSelection: () => void
-  /** 行内即时开关（后端热生效，无需重连）。 */
+  /** 切换单个点位的归档开关。 */
   toggleArchive: (point: CollectPoint, next: boolean) => Promise<void>
-  /** 批量开/关记录历史。 */
+  /** 批量切换选中点位的归档开关。 */
   batchArchive: (next: boolean) => Promise<void>
 }
 
+/**
+ * 切换单个点位的记录历史开关并刷新列表。
+ * @param ctx 归档操作上下文
+ * @param point 目标点位
+ * @param next 目标开关状态
+ */
 async function toggleArchive(
   ctx: Ctx,
   point: CollectPoint,
@@ -65,6 +64,11 @@ async function toggleArchive(
   }
 }
 
+/**
+ * 批量切换已选中点位的记录历史开关并保留失败项。
+ * @param ctx 归档操作上下文
+ * @param next 目标开关状态
+ */
 async function batchArchive(ctx: Ctx, next: boolean): Promise<void> {
   const selection = ctx.selected.value
   const ids = [...selection]
@@ -100,6 +104,12 @@ async function batchArchive(ctx: Ctx, next: boolean): Promise<void> {
   }
 }
 
+/**
+ * 更新单个点位的选中状态。
+ * @param ctx 归档操作上下文
+ * @param id 点位 ID
+ * @param isOn 是否选中
+ */
 function toggleSelect(ctx: Ctx, id: string, isOn: boolean): void {
   const next = new Set(ctx.selected.value)
   if (isOn) next.add(id)
@@ -108,8 +118,8 @@ function toggleSelect(ctx: Ctx, id: string, isOn: boolean): void {
 }
 
 /**
- * 造一套记录历史操作。
- * @param reload 改动落库后刷新当前页
+ * 创建点位多选与记录历史开关操作状态。
+ * @param reload 变更完成后刷新列表的回调
  */
 export function useArchiveOps(reload: () => Promise<void>): ArchiveOps {
   const ctx: Ctx = {

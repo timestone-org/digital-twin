@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 地址空间的树。DOM 是摊平的一串 `treeitem`，层级靠
- * `aria-level` / `aria-setsize` / `aria-posinset` 表达——这是 ARIA 认可的
- * flattened tree 形态，也让键盘漫游只需要在一个一维数组上移动。
- *
- * ⚠ 「父节点不在本页」的标记不许省：那一支是被分页截断后挂到根上的，
- * 不标出来会让人以为层级本来就是平的。
- *
- * ⚠ 只有一个 `treeitem` 可 tab 到（roving tabindex）。整棵树若每行都可 tab，
- * 一个几百点的地址空间会让键盘用户按几百次 Tab 才能走出这个区域。
- */
+/** @fileoverview 展示地址空间树并支持键盘导航与节点选择。 */
 import { nextTick, ref, watch } from 'vue'
 
 import { DtIcon, DtTag } from '@dt/ui'
@@ -28,15 +18,17 @@ const emit = defineEmits<{
   collapse: [nodeId: string]
 }>()
 
-/** 键盘焦点所在行。与「选中」分开：可以先漫游再回车选。 */
 const activeIndex = ref(0)
 const itemRefs = ref<HTMLElement[]>([])
 
+/**
+ * 获取树行对应的图标名称。
+ * @param row 树节点行数据
+ */
 function iconOf(row: NodeTreeRow): string {
   return iconOfClass(row.node.node_class)
 }
 
-/** 行数变了（搜索、展开）时把焦点索引夹回有效范围。 */
 watch(
   () => props.rows.length,
   (length) => {
@@ -44,7 +36,6 @@ watch(
   },
 )
 
-// 选中项换了（比如从别处跳过来）就把键盘焦点也挪过去，两者不该脱节
 watch(
   () => props.selectedId,
   (id) => {
@@ -54,19 +45,31 @@ watch(
   },
 )
 
+/**
+ * 将键盘焦点移动到指定行。
+ * @param index 目标行索引
+ */
 async function focusRow(index: number): Promise<void> {
   activeIndex.value = index
   await nextTick()
   itemRefs.value[index]?.focus()
 }
 
-/** ArrowRight：收着就展开，展开了就进第一个子节点。 */
+/**
+ * 处理右方向键：展开节点或聚焦首个子节点。
+ * @param row 当前行数据
+ * @param index 当前行索引
+ */
 function onRight(row: NodeTreeRow, index: number): void {
   if (row.hasChildren && !row.isExpanded) emit('expand', row.node.id)
   else if (row.hasChildren) void focusRow(index + 1)
 }
 
-/** ArrowLeft：展开着就收起，已收起就回到父节点那一行。 */
+/**
+ * 处理左方向键：折叠节点或聚焦父节点。
+ * @param row 当前行数据
+ * @param index 当前行索引
+ */
 function onLeft(row: NodeTreeRow, index: number): void {
   if (row.hasChildren && row.isExpanded) {
     emit('collapse', row.node.id)
@@ -81,6 +84,12 @@ function onLeft(row: NodeTreeRow, index: number): void {
   }
 }
 
+/**
+ * 处理树节点行的键盘导航与选择操作。
+ * @param event 键盘事件
+ * @param row 当前行数据
+ * @param index 当前行索引
+ */
 function onKeydown(
   event: KeyboardEvent,
   row: NodeTreeRow,
@@ -103,6 +112,11 @@ function onKeydown(
   handler()
 }
 
+/**
+ * 选中被点击的节点并同步焦点行。
+ * @param row 当前行数据
+ * @param index 当前行索引
+ */
 function onClick(row: NodeTreeRow, index: number): void {
   activeIndex.value = index
   emit('select', row.node.id)
@@ -132,8 +146,6 @@ function onClick(row: NodeTreeRow, index: number): void {
       @click="onClick(row, index)"
       @keydown="onKeydown($event, row, index)"
     >
-      <!-- ⚠ 折叠钮是行内的独立热区，点它不该顺带选中——两个动作分开，
-           「看看下面有什么」与「我要操作这个节点」是两回事 -->
       <span
         v-if="row.hasChildren"
         class="node-caret"
@@ -176,13 +188,11 @@ function onClick(row: NodeTreeRow, index: number): void {
     background: var(--surface-raised);
   }
 
-  // ⚠ 焦点环不能省：roving tabindex 下键盘用户全靠它知道自己在哪一行
   &:focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: -2px;
   }
 
-  // 选中态与页签一致：强调色的浅色底 + 强调色文字，跨全部内置主题都成立
   &.is-active {
     background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
     color: var(--text-primary);

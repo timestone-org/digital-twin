@@ -1,28 +1,27 @@
+/** @fileoverview 计算右键菜单高度并将菜单落点钳位在视口边界内。 */
+
+const MENU_WIDTH = 208 // 菜单估算宽度。
+const ITEM_HEIGHT = 34 // 单条菜单项高度。
+const SEPARATOR_HEIGHT = 9 // 分隔线高度。
+const MENU_PADDING = 8 // 菜单上下内边距总和。
+const GAP = 8 // 菜单与视口边缘最小留白。
+
 /**
- * @fileoverview 右键菜单的落点钳位。
- *
- * ⚠ 必须双向锁边：只锁右下的话，小视口里菜单会被顶出左上角，前几项永远点不到。
- * ⚠ 高度按**当前条目数**估而不是按最长的那份写死：这个菜单的长度随选中几张卡片
- * 变化，按最长的估会让短菜单被顶得离指针老远，看着像点歪了。
+ * 计算菜单的估算高度。
+ * @param items 菜单项数量。
+ * @param groups 菜单分组数量。
  */
-
-/** 菜单宽度，与样式表里的 `min-width` 一致。 */
-const MENU_WIDTH = 208
-/** 一条菜单项与一条分隔线各占的高度，加上菜单自己的上下内边距。 */
-const ITEM_HEIGHT = 34
-const SEPARATOR_HEIGHT = 9
-const MENU_PADDING = 8
-
-/** 与视口边缘的最小留白。 */
-const GAP = 8
-
-/** 一份菜单大概有多高。 */
 export function menuHeightOf(items: number, groups: number): number {
   const separators = Math.max(0, groups - 1)
   return MENU_PADDING + items * ITEM_HEIGHT + separators * SEPARATOR_HEIGHT
 }
 
-/** 把落点钳进视口。`size` 是这份菜单的条目数与分组数。 */
+/**
+ * 将菜单坐标钳位在视口安全范围内。
+ * @param at 期望落点坐标。
+ * @param viewport 视口宽高。
+ * @param size 菜单条目数与分组数。
+ */
 export function clampMenu(
   at: { x: number; y: number },
   viewport: { width: number; height: number },

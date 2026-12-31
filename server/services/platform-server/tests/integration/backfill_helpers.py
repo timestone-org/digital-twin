@@ -1,8 +1,4 @@
-"""回填用例共用的时间轴与跑一次的捷径。
-
-⚠ 时间轴挂在**真实的此刻**上而不是写死的常量：`start_backfill` 自己取 `now`
-（它要据此算尾部避让），冻不住。故样本按「几个桶之前」种，断言也按同一把尺子。
-"""
+"""提供回填集成用例共用的相对时间轴与执行辅助能力。"""
 
 import asyncio
 import uuid
@@ -42,43 +38,35 @@ from platform_server.apps.dataset.services.buckets import (
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
 from platform_server.apps.dataset.services.sessions import Sessions
 
-SHANGHAI = "Asia/Shanghai"
-HOUR = timedelta(hours=1)
-HOUR_MS = 3_600_000
-POINT = "meter_kwh"
+SHANGHAI = "Asia/Shanghai"  # 测试默认时区
+HOUR = timedelta(hours=1)  # 小时时间跨度
+HOUR_MS = 3_600_000  # 小时毫秒数
+POINT = "meter_kwh"  # 默认测试点位编码
+# 回填接口路径模板
 BACKFILL_URL = "/api/v1/platform/dataset-tables/{table_id}/backfill"
 
 
 def backfill_url(table_id: str) -> str:
-    """一张台账的回填地址。
-
-    Args: table_id。
-    """
+    """生成指定台账的回填接口地址。Args: table_id。"""
     return BACKFILL_URL.format(table_id=table_id)
 
 
 def current_bucket() -> datetime:
-    """此刻所在的那个小时桶（还开着，永远不许回填）。"""
+    """返回当前时刻所在的小时桶起始时间。"""
     return bucket_start(
         utcnow(), interval=bucket_interval(HOUR_MS), timezone=SHANGHAI
     )
 
 
 def bucket_ago(hours: int) -> datetime:
-    """当前桶往前数 `hours` 个小时桶。
-
-    Args: hours。
-    """
+    """返回相对当前桶向前偏移指定小时数的时间桶。Args: hours。"""
     return current_bucket() - hours * HOUR
 
 
 async def aggregate_table(
     client: httpx.AsyncClient, **overrides: Any
 ) -> dict[str, Any]:
-    """建一张按小时聚合的台账。
-
-    Args: client, overrides。
-    """
+    """创建按小时聚合的测试台账。Args: client, overrides。"""
     return await create_table(
         client,
         collect_mode="aggregate",
@@ -89,24 +77,18 @@ async def aggregate_table(
 
 @dataclass(frozen=True)
 class Backfiller:
-    """把「起一次回填并等它收摊」收成一步。
-
-    ⚠ 自己建一个起跑口，不用容器上那个：容器上那个是**只记不跑**的替身
-    （端点用例要它，见 `unit/dataset_fakes.RecordingRunner`）。这里三件都换成
-    用例这一侧的——会话工厂走用例那条回滚事务、取数走真的归档表、报脏走进程内
-    的集合，任务态那一件则与容器共用，好让端点也读得到同一份进度。
-    """
+    """封装回填任务启动、直接执行与状态读取的测试辅助器。"""
 
     context: AppContext
     archive: ArchiveWriter
     stopped: asyncio.Event = field(default_factory=asyncio.Event)
-    #: 单批的预算。调到极小就能验「超时的那一批整个不算数」
+    # 单批执行超时秒数
     batch_timeout_s: float = 60.0
 
     async def start(
         self, table_id: str, *, since: datetime, until: datetime
     ) -> dict[str, Any]:
-        """起一次回填并等它跑完，回终态。
+        """启动回填任务并等待执行结束后返回进度状态。
 
         Args: table_id, since, until。
         """
@@ -128,12 +110,7 @@ class Backfiller:
     async def run_now(
         self, table_id: str, *, since: datetime, until: datetime
     ) -> BackfillJobState:
-        """不经起跑口，直接把任务本体跑一遍，回终态。
-
-        ⚠ 用例要在起跑**之前**按下取消标志，而 `start_backfill` 会先清掉它
-        （那正是它该做的）——走那条路径就永远测不到批边界上的取消。
-        Args: table_id, since, until。
-        """
+        """直接执行回填任务并返回最终状态。Args: table_id, since, until。"""
         table = await table_crud.get(self.context.session, uuid.UUID(table_id))
         assert table is not None
         now = utcnow()
@@ -153,7 +130,7 @@ class Backfiller:
         return state
 
     def runner(self) -> BackfillRunner:
-        """一个真的起跑口，协作者全换成用例这一侧的。"""
+        """构造用于测试环境的回填启动器。"""
         return BackfillRunner(
             sessions=self.sessions,
             history=ReadOnlyHistorySource(database=self.archive.database),
@@ -163,7 +140,7 @@ class Backfiller:
         )
 
     def job_context(self) -> BackfillContext:
-        """跑一次回填要的协作者与预算。"""
+        """构造单次回填执行上下文。"""
         return BackfillContext(
             sessions=self.sessions,
             history=ReadOnlyHistorySource(database=self.archive.database),
@@ -176,12 +153,12 @@ class Backfiller:
 
     @property
     def jobs(self) -> BackfillJobs:
-        """任务态的读写口，与应用同一份。"""
+        """返回当前测试环境的回填任务状态存储。"""
         return self.context.backfill.jobs
 
     @property
     def sessions(self) -> Sessions:
-        """用例那条回滚事务的会话工厂，与 HTTP 那侧共用同一条连接。"""
+        """返回当前测试环境的会话工厂。"""
         return self.context.backfill.sessions
 
 
@@ -191,13 +168,7 @@ async def seed(
     *values: float,
     minute: int = 5,
 ) -> None:
-    """往一个桶里均匀种几条读数。
-
-    ⚠ 同一个桶种第二批时要换 `minute`：点位历史的主键是
-    `(source_id, point_code, ts)`，撞上就是一条 UniqueViolation，
-    而它看起来像被测代码写重了。
-    Args: archive, bucket, values, minute。
-    """
+    """向指定时间桶写入一组测试读数。Args: archive, bucket, values, minute。"""
     await archive.write(
         POINT,
         [

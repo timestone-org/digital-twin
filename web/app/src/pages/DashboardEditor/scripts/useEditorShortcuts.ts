@@ -1,8 +1,4 @@
-/**
- * @fileoverview 把键盘手势装到 window 上；键位判定在 `shortcutKeys.ts`。
- * ⚠ window 监听用 AbortController 持有并在卸载时 abort：编辑器是会被切走的路由，
- * 留下的监听会在别的页面上继续吞掉撤销键。
- */
+/** @fileoverview 在编辑器激活期间监听全局键盘快捷键并分发至对应操作处理器。 */
 
 import { onMounted, onUnmounted } from 'vue'
 import { useWorkspacePage } from '@/features/workspace/context'
@@ -24,21 +20,27 @@ export type {
 
 import type { EditorShortcutHandlers } from './shortcutKeys'
 
+/** 编辑器快捷键注册配置。 */
 export interface EditorShortcutOptions {
   handlers: EditorShortcutHandlers
-  /** 帮助/预览这类覆盖层打开时为真：全部手势让位，只留 Esc 关它。 */
+  /** 覆盖层打开时暂停其余快捷键，仅保留 Esc 退出。 */
   suspended?: () => boolean
 }
 
 /**
- * 装上快捷键。须在 setup 内调用。
- * @param options 处理器与「暂时让位」的判定
+ * 注册编辑器键盘快捷键并在页面卸载时自动清理。
+ * @param options 快捷键处理器与暂停判定配置
  */
 export function useEditorShortcuts(options: EditorShortcutOptions): void {
   const page = useWorkspacePage()
   const { handlers } = options
   let listeners: AbortController | null = null
 
+  /**
+   * 根据快捷键动作类型调用对应的处理函数。
+   * @param action 解析后的快捷键动作
+   * @param event 原始键盘事件
+   */
   function run(action: ShortcutAction, event: KeyboardEvent): void {
     if (action === 'nudge') {
       const arrow = ARROWS[event.key]
@@ -54,6 +56,10 @@ export function useEditorShortcuts(options: EditorShortcutOptions): void {
     handlers[action]()
   }
 
+  /**
+   * 处理全局按键事件并按当前页面与焦点状态分发动作。
+   * @param event 键盘事件
+   */
   function onKeyDown(event: KeyboardEvent): void {
     if (page?.active.value === false) return
     if (options.suspended?.() === true) {
@@ -61,7 +67,6 @@ export function useEditorShortcuts(options: EditorShortcutOptions): void {
       return
     }
     const formFocused = isFormFocused()
-    // 表单里的 Esc = 退出输入焦点：判定层不吃这一下，这里只把焦点收走
     if (event.key === 'Escape' && formFocused) {
       const active = document.activeElement
       if (active instanceof HTMLElement) active.blur()

@@ -6,15 +6,20 @@ from datetime import datetime
 from pydantic import JsonValue
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.modeling.models.base import Base
 
 
@@ -23,22 +28,20 @@ class ModelingCommand(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "modeling_commands"
 
-    account_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    scope: Mapped[str] = mapped_column(Text)
+    account_user_id: Mapped[uuid.UUID] = mapped_column(portable_uuid())
+    scope: Mapped[str] = mapped_column(portable_key_string(128))
     requested_operation: Mapped[str | None] = mapped_column(Text, nullable=True)
-    key_hash: Mapped[str] = mapped_column(Text)
+    key_hash: Mapped[str] = mapped_column(portable_key_string(64))
     request_hash: Mapped[str] = mapped_column(Text)
     state: Mapped[str] = mapped_column(Text)
     http_status: Mapped[int | None] = mapped_column(Integer)
     result_json: Mapped[dict[str, JsonValue] | None] = mapped_column(
-        JSONB(none_as_null=True)
+        portable_json(is_none_as_null=True)
     )
     error_json: Mapped[dict[str, JsonValue] | None] = mapped_column(
-        JSONB(none_as_null=True)
+        portable_json(is_none_as_null=True)
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    completed_at: Mapped[datetime | None] = mapped_column(utc_datetime())
     trace_id: Mapped[str] = mapped_column(Text)
 
     __table_args__ = (

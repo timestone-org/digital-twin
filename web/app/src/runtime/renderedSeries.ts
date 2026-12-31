@@ -1,13 +1,14 @@
-/** @fileoverview 页面内渲染序列快照；验收只读此处，不另发历史请求。 */
+/** @fileoverview 维护页面内已渲染绑定序列的只读快照，供外部检查而不重复发起请求。 */
 import type { BindingView } from '@dt/contracts'
 import type { BindingSlot, RuntimeDataSource } from '@dt/runtime'
 
+/** 按节点与绑定查询已渲染序列槽位的函数类型。 */
 export type ReadRenderedSeries = (
   nodeId: string,
   binding: BindingView,
 ) => BindingSlot | undefined
 
-/** 每次发布带独立所有权，旧组件卸载不能清掉新组件的快照。 */
+/** 创建带写入、读取与清空能力的渲染序列快照容器。 */
 export function createRenderedSeries(): {
   observe: NonNullable<RuntimeDataSource['observeSeries']>
   read: ReadRenderedSeries

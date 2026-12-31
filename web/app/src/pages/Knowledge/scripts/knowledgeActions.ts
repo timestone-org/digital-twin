@@ -1,7 +1,4 @@
-/**
- * @fileoverview 知识库页的动作：建库删库、传文档、重新解析、删文档、检索。
- * 每个动作回「跑成了没有」，页面按它决定要不要弹成功提示；失败原因在 `state.error`。
- */
+/** @fileoverview 知识库页面的业务操作，涵盖库维护、文档管理、上传与检索。 */
 import type { KnowledgeBaseMetadataPatch } from '@dt/contracts'
 import {
   createBase,
@@ -24,14 +21,17 @@ import {
 } from './knowledgeState'
 import type { KnowledgeState } from './knowledgeState'
 
-/** 建库时固定用的检索策略：关键词与向量两路一起召回。 */
-const DEFAULT_STRATEGY = 'hybrid'
+const DEFAULT_STRATEGY = 'hybrid' // 新建知识库默认检索策略
 
 /**
- * 取能力与库清单，并选中第一个。
+ * 取能力与库清单，恢复仍可见的目标库。
  * @param state 页面状态
+ * @param baseId 从配置页返回的知识库标识
  */
-export async function reload(state: KnowledgeState): Promise<void> {
+export async function reload(
+  state: KnowledgeState,
+  baseId?: string,
+): Promise<void> {
   if (state.isDisposed.value) return
   state.error.value = ''
   state.isLoading.value = true
@@ -58,34 +58,72 @@ export async function reload(state: KnowledgeState): Promise<void> {
     },
   )
   if (!isCurrent || state.isDisposed.value) return
-  const first = state.bases.value[0]
-  if (state.selectedId.value === '' && first !== undefined) {
-    state.selectedId.value = first.id
+  const target = state.bases.value.find((base) => base.id === baseId)
+  if (target && target.id !== state.selectedId.value) {
+    await select(state, target.id)
+  } else if (state.selectedId.value === '' && state.bases.value[0]) {
+    state.selectedId.value = state.bases.value[0].id
     await refreshDocuments(state)
   }
 }
 
 /**
- * 切到另一个库。
- * ⚠ 顺手清掉上一次的检索结果：留着的话，用户会以为那是新库里的召回。
+ * 切换当前选中的知识库并清空旧检索结果。
  * @param state 页面状态
- * @param baseId 切到哪个库
+ * @param baseId 目标知识库标识
  */
 export async function select(
   state: KnowledgeState,
   baseId: string,
 ): Promise<void> {
   cancelSearch(state)
-  if (state.selectedId.value !== baseId) state.documents.value = []
+  if (state.selectedId.value !== baseId) {
+    state.documents.value = []
+    state.documentTotal.value = 0
+    state.documentPage.value = 1
+  }
   state.selectedId.value = baseId
   await guarded(state, () => refreshDocuments(state))
 }
 
 /**
- * 建一个库并切过去。
+ * 切换文档列表页码并重新拉取当前页文档。
  * @param state 页面状态
- * @param name 库名
- * @param description 一句说明，可以为空
+ * @param page 目标页码
+ */
+export async function setDocumentPage(
+  state: KnowledgeState,
+  page: number,
+): Promise<void> {
+  if (!Number.isFinite(page)) return
+  const next = Math.max(1, Math.trunc(page))
+  if (next === state.documentPage.value) return
+  state.documentPage.value = next
+  await guarded(state, () => refreshDocuments(state))
+}
+
+/**
+ * 调整文档列表每页条数并回到第一页重新拉取。
+ * @param state 页面状态
+ * @param size 新的每页条数
+ */
+export async function setDocumentSize(
+  state: KnowledgeState,
+  size: number,
+): Promise<void> {
+  if (!Number.isFinite(size)) return
+  const next = Math.max(1, Math.trunc(size))
+  if (next === state.documentSize.value) return
+  state.documentSize.value = next
+  state.documentPage.value = 1
+  await guarded(state, () => refreshDocuments(state))
+}
+
+/**
+ * 新建知识库并切换为当前选中项。
+ * @param state 页面状态
+ * @param name 知识库名称
+ * @param description 知识库说明
  */
 export async function create(
   state: KnowledgeState,
@@ -100,9 +138,10 @@ export async function create(
   })
 }
 
-/** 将确认的修改合入相应库，切库后仍按原库 ID 更新列表。
+/**
+ * 保存知识库元数据修改并更新对应列表项。
  * @param state 页面状态
- * @param baseId 编辑时选定的库
+ * @param baseId 目标知识库标识
  * @param changes 实际修改的字段
  */
 export async function editMetadata(
@@ -119,9 +158,9 @@ export async function editMetadata(
 }
 
 /**
- * 删一个库。
+ * 删除指定知识库并在需要时清空当前选中项。
  * @param state 页面状态
- * @param baseId 删哪个
+ * @param baseId 待删除知识库标识
  */
 export async function drop(
   state: KnowledgeState,
@@ -137,18 +176,20 @@ export async function drop(
   })
 }
 
-/** 「这份内容已经在这个库里了」；见 knowledge-server `apps/knowledge/errors.py`。 */
-const DUPLICATE_DOCUMENT_CODE = 42308
+const DUPLICATE_DOCUMENT_CODE = 42308 // 重复文档错误码
 
+/** 批量上传结果统计。 */
 interface UploadTally {
   uploaded: number
   duplicates: string[]
   failures: string[]
-  /** 只传一份时原样抛出那句原因，不套汇总。 */
   single: boolean
 }
 
-/** 一批里有重复或失败时的那句汇总；全成功给空串。 */
+/**
+ * 生成包含重复或失败明细的上传汇总文案；全部成功时返回空串。
+ * @param tally 批量上传结果统计
+ */
 function tallyText(tally: UploadTally): string {
   if (tally.duplicates.length === 0 && tally.failures.length === 0) return ''
   const parts = [`已传 ${tally.uploaded} 份`]
@@ -164,11 +205,11 @@ function tallyText(tally: UploadTally): string {
 }
 
 /**
- * 传一份并把结局记进账里。
+ * 上传单个文件并记录结果与进度。
  * @param state 页面状态
- * @param baseId 传进哪个库
- * @param file 这一份
- * @param tally 这一批的账
+ * @param baseId 目标知识库标识
+ * @param file 待上传文件
+ * @param tally 当前批次结果统计
  */
 async function uploadOne(
   state: KnowledgeState,
@@ -198,12 +239,9 @@ async function uploadOne(
 }
 
 /**
- * 逐个传文件，回传成了几份。
- * ⚠ 一个一个传而不是并发：并发几份大文件时，进度条只能显示其中一个，
- * 而用户看到的是「卡住了」。
- * ⚠ 一份失败不拦后面的：重复的那份记作跳过，最后一句话说清哪几份没进库。
+ * 逐个上传文件并返回成功数量；单文件失败时保留原始错误。
  * @param state 页面状态
- * @param files 用户选的文件
+ * @param files 待上传文件列表
  */
 export async function addFiles(
   state: KnowledgeState,
@@ -231,9 +269,9 @@ export async function addFiles(
 }
 
 /**
- * 重新解析一份文档。
+ * 重新排队解析指定文档并刷新文档列表。
  * @param state 页面状态
- * @param documentId 哪一份
+ * @param documentId 目标文档标识
  */
 export async function reparse(
   state: KnowledgeState,
@@ -246,9 +284,9 @@ export async function reparse(
 }
 
 /**
- * 删一份文档。
+ * 删除指定文档并刷新文档列表与库统计。
  * @param state 页面状态
- * @param documentId 哪一份
+ * @param documentId 目标文档标识
  */
 export async function removeDocument(
   state: KnowledgeState,
@@ -262,7 +300,7 @@ export async function removeDocument(
 }
 
 /**
- * 跑一次检索。发出去的那句记在 `searched` 上，召回高亮按它算。
+ * 对当前知识库执行检索并记录已检索语句。
  * @param state 页面状态
  */
 export async function search(state: KnowledgeState): Promise<void> {

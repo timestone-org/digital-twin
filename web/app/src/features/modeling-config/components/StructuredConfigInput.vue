@@ -54,6 +54,7 @@ const status = computed<ConfigStatus>(() =>
 )
 watch(status, (value) => emit('status', value), { immediate: true })
 
+/** 将当前合法的编辑内容应用到流水线配置。 */
 function apply(): void {
   if (props.isReadonly || parsed.value.value === null) return
   emit('update:modelValue', parsed.value.value)

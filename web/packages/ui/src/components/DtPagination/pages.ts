@@ -1,54 +1,53 @@
 /**
- * @fileoverview 分页器的取值契约与纯算术：总页数、条目区间、带省略号的页码序列。
- * 独立成 `.ts` 模块有两个理由：不挂载组件就能把边界（0 条、单页、首尾窗口）钉死；
- * 类型从 `.vue` 里 export 时 typescript-eslint 解析不出来，消费方会报一片 unsafe-any。
+ * @fileoverview 分页器取值类型与纯计算工具，包含总页数、条目区间及带省略号的页码序列生成。
  */
 
-/** 不省略时最多直出几个页码。 */
-const MAX_PLAIN_PAGES = 7
-/** 省略时首尾之间保留的页码个数。 */
-const WINDOW = 3
+const MAX_PLAIN_PAGES = 7 // 不省略时最多直接展示的页码数
+const WINDOW = 3 // 省略模式下首尾之间保留的页码数
 
-/** 每页条数的缺省备选值。 */
-export const DT_PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100]
+export const DT_PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100] // 每页条数默认选项
 
-/**
- * 分页信息。DtDataView 拿到它才渲染分页器，不分页的用法不给这个 prop。
- *
- * ⚠ `page` 是 1 起的页码，与后端 `Page.page` 同一口径；换算成 offset 是调用方的事。
- */
+/** 分页状态配置。 */
 export interface DtPaginationState {
   page: number
   size: number
   total: number
-  /** 缺省用 `DT_PAGE_SIZE_OPTIONS`。 */
+  /** 每页条数可选列表。 */
   sizeOptions?: readonly number[] | undefined
 }
 
+/** 页码项描述。 */
 export interface DtPageNumberItem {
   kind: 'page'
   page: number
   key: string
 }
 
+/** 页码省略号项描述。 */
 export interface DtPageGapItem {
   kind: 'gap'
   key: 'gap-start' | 'gap-end'
 }
 
+/** 分页条渲染项联合类型。 */
 export type DtPageItem = DtPageNumberItem | DtPageGapItem
 
+/** 当前页条目序号区间。 */
 export interface DtItemRange {
   from: number
   to: number
 }
 
+/**
+ * 构造单个页码项。
+ * @param page 页码值
+ */
 function pageItem(page: number): DtPageNumberItem {
   return { kind: 'page', page, key: `p${page}` }
 }
 
 /**
- * 闭区间内的页码项。
+ * 生成闭区间内的连续页码项数组。
  * @param from 起始页码
  * @param to 结束页码
  */
@@ -58,15 +57,19 @@ function numbers(from: number, to: number): DtPageNumberItem[] {
   return items
 }
 
-/** 总页数。一条都没有也算一页，否则页码条整个消失，看着像控件坏了。 */
+/**
+ * 计算总页数，无数据时至少返回 1。
+ * @param total 总条数
+ * @param size 每页条数
+ */
 export function pageCount(total: number, size: number): number {
   if (size <= 0) return 1
   return Math.max(1, Math.ceil(total / size))
 }
 
 /**
- * 把越界或非法的页码收回 `[1, count]`。
- * @param page 调用方给的页码
+ * 将页码限制在有效范围内。
+ * @param page 输入页码
  * @param count 总页数
  */
 export function clampPage(page: number, count: number): number {
@@ -75,8 +78,8 @@ export function clampPage(page: number, count: number): number {
 }
 
 /**
- * 当前页覆盖的条目序号，1 起的闭区间；一条都没有时两端都是 0。
- * @param page 已收回范围内的当前页
+ * 计算当前页覆盖的条目序号闭区间，无数据时两端为 0。
+ * @param page 当前页码
  * @param size 每页条数
  * @param total 总条数
  */
@@ -90,8 +93,8 @@ export function itemRange(
 }
 
 /**
- * 页码序列：首尾常驻、当前页两侧各留一个，中间折成省略号。
- * @param current 已收回范围内的当前页
+ * 生成带省略号的页码显示序列。
+ * @param current 当前页码
  * @param count 总页数
  */
 export function buildPageItems(current: number, count: number): DtPageItem[] {

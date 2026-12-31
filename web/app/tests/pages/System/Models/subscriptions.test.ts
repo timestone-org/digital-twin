@@ -1,15 +1,10 @@
-/**
- * @fileoverview 哪几路要摆登录面板。
- *
- * 守两件在界面上完全看不出来的事：按形态判而不是按名字猜（形态是后端下发的，
- * 与后端校验同源）；只摆目录里的那几路——登录态挂在那一行供应商上（ADR-0041），
- * 目录之外的那一路无处存登录态，摆出来点下去是一条指不回任何地方的错。
- */
+/** @fileoverview 订阅账号登录面板筛选规则的单元测试。 */
 import { describe, expect, it } from 'vitest'
 import type { LlmProvider, LlmProviderKind } from '@dt/contracts'
 
 import { subscriptionAccounts } from '@/pages/System/Models/scripts/subscriptions'
 
+// 供应商形态测试清单
 const KINDS: LlmProviderKind[] = [
   {
     code: 'openai_compat',
@@ -37,6 +32,10 @@ const KINDS: LlmProviderKind[] = [
   },
 ]
 
+/**
+ * 构造供应商测试数据。
+ * @param over 需要覆盖的字段
+ */
 function provider(over: Partial<LlmProvider> = {}): LlmProvider {
   return {
     id: 'p1',
@@ -57,11 +56,14 @@ function provider(over: Partial<LlmProvider> = {}): LlmProvider {
   }
 }
 
+/** 测试需要展示登录面板的订阅账号筛选逻辑。 */
 describe('要登录的那几路', () => {
+  /** 验证端点类型供应商不会生成登录面板项。 */
   it('端点那一形态不摆登录面板', () => {
     expect(subscriptionAccounts([provider()], KINDS)).toEqual([])
   })
 
+  /** 验证目录中的订阅型供应商均按标识与名称返回。 */
   it('目录里每一路订阅账号各摆一份，键是那一路的 id', () => {
     const listed = subscriptionAccounts(
       [
@@ -77,9 +79,8 @@ describe('要登录的那几路', () => {
     ])
   })
 
+  /** 验证目录中不存在订阅型供应商时返回空列表。 */
   it('目录里一路订阅型都没有时什么都不摆', () => {
-    // ⚠ 登录态挂在那一行供应商上：目录之外没有可挂的地方，摆出来的面板
-    // 点下去是一条指不回任何地方的错
     expect(subscriptionAccounts([provider()], KINDS)).toEqual([])
     expect(subscriptionAccounts([], KINDS)).toEqual([])
   })

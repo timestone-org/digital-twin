@@ -1,25 +1,24 @@
-/**
- * @fileoverview 空调原始数据页的取值规则：默认区间、区间校验、默认画哪几条、
- * 以及把聚合序列摊成 DtLineChart 要的形状。都是纯函数，与 Vue 无关。
- */
+/** @fileoverview 空调原始数据页的时间区间、默认指标及图表序列转换工具函数。 */
 import type { AcMetric, RawSeries } from '@dt/contracts'
 import type { DtChartPoint, DtChartSeries } from '@dt/ui'
 
-/** 折线图一次最多画几条：再多就分不清颜色，也读不出交叉。 */
-export const MAX_CHARTED_METRICS = 8
+export const MAX_CHARTED_METRICS = 8 // 同时展示的曲线指标上限
 
-const HOUR_MS = 3_600_000
+const HOUR_MS = 3_600_000 // 单小时毫秒数
 
+/** 原始数据查询时间区间。 */
 export interface RawRangeValue {
   from: string
   to: string
 }
 
+/** 快捷时间区间选项。 */
 export interface RangePreset {
   hours: number
   label: string
 }
 
+// 快捷时间区间预设
 export const RANGE_PRESETS: readonly RangePreset[] = [
   { hours: 1, label: '近 1 小时' },
   { hours: 6, label: '近 6 小时' },
@@ -27,9 +26,9 @@ export const RANGE_PRESETS: readonly RangePreset[] = [
 ]
 
 /**
- * 截止到 `now`、往前若干小时的区间。
- * @param hours 回看多少小时
- * @param now 当前时刻，由调用方注入以便测试
+ * 计算截止到指定时刻往前若干小时的时间区间。
+ * @param hours 回看小时数
+ * @param now 基准时刻
  */
 export function rangeOfLastHours(hours: number, now: Date): RawRangeValue {
   const end = now.getTime()
@@ -40,19 +39,16 @@ export function rangeOfLastHours(hours: number, now: Date): RawRangeValue {
 }
 
 /**
- * 截止到此刻、往前若干小时。
- * ⚠ 时钟只在这里读：组件里出现 `new Date()` 会被风格闸拦下，也让用例没法固定时间。
- * @param hours 回看多少小时
+ * 计算截止到当前时刻往前若干小时的时间区间。
+ * @param hours 回看小时数
  */
 export function recentRange(hours: number): RawRangeValue {
   return rangeOfLastHours(hours, new Date())
 }
 
 /**
- * 区间是否可以拿去取数；不行时给一句能显示的原因。
- * ⚠ 只挡「填不全」与「倒置」这两条本地就看得出的：跨度上限由后端按数据集定，
- * 在前端再抄一份必然与后端漂开，超限一律等后端的 41613。
- * @param range 当前区间
+ * 校验时间区间在本地是否合法，不合法时返回提示文案。
+ * @param range 待校验的时间区间
  */
 export function rangeProblem(range: RawRangeValue): string | null {
   if (range.from === '' || range.to === '') return '请把开始与结束时间都选上'
@@ -61,8 +57,8 @@ export function rangeProblem(range: RawRangeValue): string | null {
 }
 
 /**
- * 默认勾选的指标：目录里标了 `is_charted_by_default` 的那些，至多 8 条。
- * @param metrics 当前数据集的全部指标
+ * 提取数据集目录中默认展示的指标键列表。
+ * @param metrics 指标目录
  */
 export function defaultMetrics(metrics: readonly AcMetric[]): string[] {
   return metrics
@@ -72,11 +68,9 @@ export function defaultMetrics(metrics: readonly AcMetric[]): string[] {
 }
 
 /**
- * 把聚合序列摊成折线图的系列。
- * ⚠ 桶里没有取值时给 `null` 而不是跳过这个点：跳过会让断档被连成一条直线，
- * 而 null 才画成缺口。
- * @param series 后端给的聚合结果
- * @param metrics 当前数据集的指标目录，用来取名字、量纲与 Y 轴分组
+ * 将聚合序列转换为折线图系列数据。
+ * @param series 原始数据聚合序列
+ * @param metrics 指标目录
  */
 export function toChartSeries(
   series: RawSeries,
@@ -93,7 +87,6 @@ export function toChartSeries(
       key,
       name: found?.name ?? key,
       unit: found?.unit ?? '',
-      // 分组直接当轴用：同组共用一条 Y 轴，温度与湿度因此各占一边
       axis: found?.group ?? 'default',
       points,
     }
@@ -101,9 +94,9 @@ export function toChartSeries(
 }
 
 /**
- * 勾选指标时的下一份取值；到上限就不再加。
- * @param selected 当前已选
- * @param metric 被点的指标
+ * 切换指标勾选状态并返回新的指标键列表。
+ * @param selected 当前已选指标键
+ * @param metric 目标指标键
  */
 export function toggleMetric(
   selected: readonly string[],

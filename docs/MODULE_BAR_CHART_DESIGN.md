@@ -62,7 +62,7 @@ config 侧的数组里；「配了 6 组先接 2 组」是常态，实体钉行�
 
 ## 2. 两档的类目轴不是一回事
 
-这是本模块与参考仓 BK 的 `bar` 差别最大的一处：BK 的 `grouped/stacked/percent`
+这是本模块与旧系统的 `bar` 差别最大的一处：旧系统的 `grouped/stacked/percent`
 由**手填的静态矩阵**驱动，option 形状与「一行一个系列 × 时间桶做类目」根本不同，
 **逐行照抄它的 `option.ts` 只会得到一份画不出东西的合法 option**。
 
@@ -221,12 +221,14 @@ echarts 的图例只认两条路径来认领一个名字：**名字等于某条 
 | 分段 | 键 |
 |---|---|
 | 数据 | `title` · `items`（数组，7 个子字段） · `valueSource` · `emptyText` |
-| 样式 | `chartStyle` · `barWidth` · `barRadius` · `palette` · `barGradient` / `barGradientTo` / `barTopAlpha` / `barOpacity` · `unit` · `precision` |
+| 样式 | `chartStyle` · `barShape` · `barWidth` · `barRadius` · `palette` · `barGradient` / `barGradientTo` / `barTopAlpha` / `barOpacity` · `unit` · `precision` |
 | 坐标轴 | `xAxisName` · `yAxisName` · `xLabelInterval` · `yScale` · `boundaryGap` · `axisLabelFontSize` · `axisNameFontSize` |
 | 图例 / 提示框 / 数据标签 | `showLegend`（缺省**开**） · `showTooltip` · `showValueLabel`（缺省关） · 三个字号 · `labelColor` |
 | 参考线 / 动画 | `refLines` · `animation` · `animationDuration` |
 
 行内 7 个子字段：`name` · `unit` · `precision` · `color` · `stack` · `plot` · `axis`。
+
+- `barShape` 缺省为 `rect`。实时纵向并排档可以选择 `peak`，每个类目用一个从零线到实际读数的峰形。绑定、轴归属、标签和联动值沿用原系列。只有绘制峰形的数值轴需要包含零点，其他轴按自适应配置计算量程。历史并排柱始终绘制为矩形。
 
 ⚠ **`showLegend` 缺省开**（片段工厂的缺省是关）：图例是逐行四档唯一的承载面，
 关着的话「取不到」与「等首帧」在屏上一个字都没有。
@@ -278,7 +280,7 @@ echarts 6 的缺省行为（按外框收缩，连轴名一起算）比它更精�
   前面一行一断线，后面每一行的颜色都跟着挪一格，屏上看着像换了一套配色。
 - 逐行固定色压过色板，只填 `var(--…)` 引用才跟着换肤走。
 - **绝不写 `color: ''`**：echarts 会把空串当成一种颜色画出透明的柱；取不到就省掉那个键（`withColor()`）。
-- ⚠ BK 的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
+- ⚠ 旧系统的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
 - 提示框的函数 formatter 返回值被 echarts 原样 `innerHTML`，逐段过 `escapeHtml()`；
   反过来柱面标签走 canvas，不解析 HTML 实体，转义了只会把 `&` 显示成 `&amp;`。
   两处口径相反，各钉一条用例。

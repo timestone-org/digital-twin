@@ -1,8 +1,6 @@
-"""历史回填对着真库跑：补出来的行、不动的水位、收尾重算与取消。
+"""台账历史回填集成测试。
 
-⚠ 这一层必须打真库：桶聚合的 `time_bucket(…, timezone => …)`、`last(v, ts)
-FILTER (…)` 与 `jsonb || (EXCLUDED - text[])` 三样都只有真跑一遍才作数。
-计划那一侧（三道 clamp、切批）在 `tests/unit/test_dataset_backfill_plan.py`。
+验证回填写入结果、水位保持、幂等更新、修正保留、公式收尾计算及取消关停语义。
 """
 
 import uuid
@@ -29,7 +27,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 async def a_point_table(context: AppContext, archive: ArchiveWriter) -> str:
-    """一张绑了一个点位、按小时平均的台账，回它的 id。
+    """创建绑定点位且按小时平均的台账并返回其标识。
 
     Args: context, archive。
     """
@@ -49,6 +47,7 @@ async def a_point_table(context: AppContext, archive: ArchiveWriter) -> str:
 async def test_closed_buckets_in_the_range_become_rows(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
+    """验证区间内已闭合桶会生成带样本数的采集行。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0, 20.0, 30.0)
     await seed(archive, bucket_ago(5), 40.0)
@@ -62,7 +61,6 @@ async def test_closed_buckets_in_the_range_become_rows(
     assert state["written_rows"] == 2
     rows = await rows_of(app_context.client, table_id)
     assert [row["values"]["均温"] for row in rows] == [20.0, 40.0]
-    # ⚠ 样本数不是装饰：3 个样本的均值与 3600 个样本的均值长得一模一样
     assert [row["samples"]["均温"] for row in rows] == [3, 1]
     assert [row["source"] for row in rows] == ["collect", "collect"]
 
@@ -70,8 +68,7 @@ async def test_closed_buckets_in_the_range_become_rows(
 async def test_backfill_never_advances_the_collector_watermark(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 水位是**向前采集**的进度，回填补的是它身后的历史。推一下的后果是采集器
-    # 从此跳过中间那一段，而它看起来只是「那几天没有数据」
+    """验证历史回填不会推进向前采集水位。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(4), 5.0)
 
@@ -85,8 +82,7 @@ async def test_backfill_never_advances_the_collector_watermark(
 async def test_an_empty_bucket_writes_no_row_at_all(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 一格都算不出来的桶写出去就是一行永远解释不清的空记录，而它在图上与一个
-    # 真实的零点长得一模一样（D3）
+    """验证无样本的时间桶不会写入空记录行。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(7), 1.0)
 
@@ -102,8 +98,7 @@ async def test_an_empty_bucket_writes_no_row_at_all(
 async def test_running_the_same_range_twice_updates_the_same_row(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 行标识由桶身份 uuid5 派生（D2）：构造式一变，重跑一次同一段就会让每个
-    # 桶再长出一行，而两行看起来都对
+    """验证重复回填同一区间会原地更新同一行。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -122,7 +117,7 @@ async def test_running_the_same_range_twice_updates_the_same_row(
 async def test_a_manual_correction_survives_a_backfill(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 人工修正独占 `overrides_json`，回填与采集一样绝不覆盖它（D4）
+    """验证人工修正值在回填重跑后依然保留生效。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -145,8 +140,7 @@ async def test_a_manual_correction_survives_a_backfill(
 async def test_formula_columns_are_computed_after_the_last_batch(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 收尾重算是回填的一部分：最后一次 upsert 之后新行的 `computed_json` 还
-    # 空着，停在那里等于留下一批「原始值有、公式值没有」的行
+    """验证回填收尾阶段会计算公式列结果。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await create_column(
         app_context.client,
@@ -171,8 +165,7 @@ async def test_formula_columns_are_computed_after_the_last_batch(
 async def test_every_written_batch_reports_the_table_as_dirty(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 回填自开会话、不经请求级事务，故要自己报脏。漏报的表现是大屏数值静默
-    # 不更新，没有任何告警（§16）
+    """验证写入数据的回填批次会标记台账为脏。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     table = await app_context.client.get(
         f"/api/v1/platform/dataset-tables/{table_id}"
@@ -189,6 +182,7 @@ async def test_every_written_batch_reports_the_table_as_dirty(
 async def test_a_table_without_point_columns_says_so_instead_of_failing(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
+    """验证缺少点位列的台账回填会完成并给出提示。Args: app_context, archive。"""
     table = await aggregate_table(app_context.client)
     await create_column(app_context.client, str(table["id"]), key="产量")
 
@@ -204,7 +198,7 @@ async def test_a_table_without_point_columns_says_so_instead_of_failing(
 async def test_a_cancel_stops_the_run_at_a_batch_boundary(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 取消在**批边界**生效，绝不留写了一半的批
+    """验证取消请求会在批边界停止回填且不写半批。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -222,8 +216,7 @@ async def test_a_cancel_stops_the_run_at_a_batch_boundary(
 async def test_starting_a_run_clears_the_flag_the_last_one_left(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 上一次任务留下的取消标志会把这一次刚起的回填在第一个批边界直接毙掉，
-    # 而回执里只说「已取消」，看不出取消的是上一次
+    """验证启动新回填会清除上一次遗留的取消标记。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -240,8 +233,7 @@ async def test_starting_a_run_clears_the_flag_the_last_one_left(
 async def test_a_process_shutdown_stops_the_run_and_says_it_was_cut_short(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 关停与用户按的取消是两件事：前者要让人看出「它没跑完」，
-    # 后者是「不用跑了」
+    """验证进程关停会中止回填并标记为失败原因。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -259,8 +251,7 @@ async def test_a_process_shutdown_stops_the_run_and_says_it_was_cut_short(
 async def test_the_lock_is_released_once_the_job_is_done(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 锁与任务态是两个键：跑完要放掉锁、留住进度。合成一个的话，「上一次
-    # 跑完的记录」会把下一次回填永久挡在门外
+    """验证回填完成后允许立即发起下一次回填。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
     backfiller = Backfiller(app_context, archive)
@@ -273,8 +264,10 @@ async def test_the_lock_is_released_once_the_job_is_done(
 async def test_losing_the_single_flight_lock_stops_the_run(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 续不上就立刻停手：锁已经不在自己手上，意味着**别人正在**改写同一段，
-    # 两边接着写只会互相覆盖。这里的任务从没抢过锁，故第一次续锁必然失败
+    """验证失去单飞控制权后停止后续批次并保留已提交行。
+
+    Args: app_context, archive。
+    """
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
 
@@ -284,14 +277,13 @@ async def test_losing_the_single_flight_lock_stops_the_run(
 
     assert state.status == "failed"
     assert "锁" in state.message
-    # 已经提交的那一批仍然有效：停手不等于回滚
     assert state.written_rows == 1
 
 
 async def test_a_batch_that_blows_its_budget_leaves_no_half_batch(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 一批一个事务、一个预算：超时就是这一批整个不算数
+    """验证单批超时会失败且不留下部分写入结果。Args: app_context, archive。"""
     table_id = await a_point_table(app_context, archive)
     await seed(archive, bucket_ago(6), 10.0)
 
@@ -307,8 +299,10 @@ async def test_a_batch_that_blows_its_budget_leaves_no_half_batch(
 async def test_a_formula_that_cannot_compile_does_not_fail_the_backfill(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 原始值已经补进去了，界面该看到的是「补完了，但公式没算」，
-    # 而不是一句「回填失败」——后者会让人以为行也没写进去
+    """验证公式编译失败不影响原始值回填完成并记录说明。
+
+    Args: app_context, archive。
+    """
     table_id = await a_point_table(app_context, archive)
     await create_column(
         app_context.client,
@@ -333,10 +327,8 @@ async def test_a_formula_that_cannot_compile_does_not_fail_the_backfill(
 
 
 async def _break_the_formula(context: AppContext, table_id: str) -> None:
-    """把公式列改成一条自引用的环，绕过保存时的校验直接写库。
+    """构造自引用公式以模拟已存在的无效公式列。
 
-    ⚠ 只有用例这么干：保存那一面本来就拦得住环（`formula_cycles`），
-    而回填要能在库里**已经**有一条坏公式时照样把原始值补完。
     Args: context, table_id。
     """
     columns = await column_crud.list_by_table(

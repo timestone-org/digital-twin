@@ -1,4 +1,4 @@
-"""BDM 组装载荷与特征帧可以跨真实进程传递。"""
+"""验证数据组装结果与特征帧可跨独立执行进程传递。"""
 
 import multiprocessing
 import os
@@ -25,6 +25,7 @@ def build_with_pid(
     window: BdmWindow,
     now: datetime,
 ) -> Frame:
+    """构造特征帧并以当前进程号替换结果行。Args: reads, source, window, now。"""
     frame = _build_frame(reads, source, window, now)
     return replace(frame, rows=((os.getpid(),),))
 
@@ -32,6 +33,7 @@ def build_with_pid(
 async def test_assembly_runs_in_another_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证特征帧组装在独立进程中执行。Args: monkeypatch。"""
     pool = NodePool(
         factory=lambda: ProcessPoolExecutor(
             max_workers=1, mp_context=multiprocessing.get_context("spawn")
@@ -39,6 +41,7 @@ async def test_assembly_runs_in_another_process(
     )
 
     def respond(_request: httpx.Request) -> httpx.Response:
+        """返回固定的时序采样响应。Args: _request。"""
         return series_response([{"ct": "2026-10-25 00:00:00", "value": 3}])
 
     monkeypatch.setattr(bdm_frame, "_build_frame", build_with_pid)

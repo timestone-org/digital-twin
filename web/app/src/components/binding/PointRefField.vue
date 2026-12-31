@@ -1,26 +1,16 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一条绑定「指向哪个点位」的那一行：点位身份 + 一个挑点按钮。
- * 实时点位与历史序列两种来源把点位身份存在不同字段上，但这一行的样子完全相同，
- * 故只留一份；差异由调用方传进来的 `nodeKey` 与写回路径承担。
- *
- * 身份摆成一只只读值框（与上面那只下拉同高同底），而不是随内容涨的徽标：
- * `node_key` 前半截是 36 字的 source_id，撑得比整条右栏还宽。
- */
+/** @fileoverview 点位引用字段，展示当前绑定点位并触发选择弹窗。 */
 import { DtButton } from '@dt/ui'
 import { computed } from 'vue'
 
 import { usePointLabel } from '@/composables/usePointLabel'
 
 const props = defineProps<{
-  /** 当前指向的点位身份；空串 = 还没挑。 */
+  /** 当前绑定的点位标识，空串表示未选择。 */
   nodeKey: string
-  /**
-   * 外层 `DtField` 给的控件 id 与描述 id。
-   * ⚠ 不接的话，`DtField` 的 `<label for>` 指向一个不存在的元素：读屏念不出
-   * 这一行叫什么，点标签也不会聚焦到挑点按钮上。
-   */
+  /** 关联表单标签的控件标识。 */
   controlId?: string | undefined
+  /** 关联辅助说明元素的标识。 */
   describedby?: string | undefined
 }>()
 
@@ -28,25 +18,26 @@ const emit = defineEmits<{ pick: [] }>()
 
 const label = usePointLabel(() => props.nodeKey)
 
-const SEPARATOR = ':'
+const SEPARATOR = ':' // 点位标识分隔符
+// UUID 数据源前缀匹配规则
+const UUID_SOURCE_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:$/i
 
-/**
- * 把 `{source_id}:{point_code}` 拆成前后两截，认得出编码就把它单独摆出来。
- * ⚠ 只切第一个冒号：source_id 是 UUID 不含冒号，而 point_code 可以含。
- */
 const parts = computed(() => {
   const at = props.nodeKey.indexOf(SEPARATOR)
-  if (at < 0) return { source: '', code: props.nodeKey }
+  if (at < 0) return { source: '', code: props.nodeKey, hideSource: false }
+  const source = props.nodeKey.slice(0, at + 1)
+  const code = props.nodeKey.slice(at + 1)
   return {
-    source: props.nodeKey.slice(0, at + 1),
-    code: props.nodeKey.slice(at + 1),
+    source,
+    code,
+    hideSource: code !== '' && UUID_SOURCE_RE.test(source),
   }
 })
 </script>
 
 <template>
   <div class="dt-point-ref">
-    <!-- 全串挂 title：认人看点位名，要核对身份时靠悬停 -->
     <span
       v-if="nodeKey !== '' && label !== null"
       class="dt-point-ref__value dt-point-ref__value--named"
@@ -57,17 +48,18 @@ const parts = computed(() => {
         · {{ label.source }}
       </span>
     </span>
-    <!-- 名字没查到时退回身份串：省略号吃掉的是 source_id -->
     <span
       v-else-if="nodeKey !== ''"
       class="dt-point-ref__value"
       :title="nodeKey"
     >
-      <span class="dt-point-ref__source">{{ parts.source }}</span>
+      <span v-if="!parts.hideSource" class="dt-point-ref__source">{{
+        parts.source
+      }}</span>
       <span class="dt-point-ref__code">{{ parts.code }}</span>
     </span>
     <span v-else class="dt-point-ref__value dt-point-ref__value--empty">
-      还没挑点位
+      尚未选择点位
     </span>
     <DtButton
       :id="props.controlId"
@@ -78,7 +70,7 @@ const parts = computed(() => {
       :aria-describedby="props.describedby"
       @click="emit('pick')"
     >
-      挑点位
+      选择点位
     </DtButton>
   </div>
 </template>
@@ -115,7 +107,6 @@ const parts = computed(() => {
     }
   }
 
-  // 两截都能被省略号吃，但 source_id 先吃：点位编码才是认人的那一截
   &__source,
   &__code {
     min-width: 0;
@@ -134,7 +125,6 @@ const parts = computed(() => {
     color: var(--text-primary);
   }
 
-  // 点位名是认人的那一截：先保住它，数据源名只用剩下的地方
   &__name,
   &__origin {
     overflow: hidden;

@@ -1,14 +1,8 @@
-/**
- * @fileoverview 造特征这七个算子的公式骨架（规格 §5 的 9–15 条）。
- *
- * ⚠ 标准差一律是**总体口径**（除 n，不是 n−1）：写不写出来决定了用户拿 Excel
- * 的 STDEV 核对时对不对得上——两家默认口径正好相反。
- * ⚠ 滞后与滚动按**行序**而不是按时刻走：中间插了一步改行序的算子，这两个算子
- * 会整片错，而图上的校验也拦不住。
- */
+/** @fileoverview 特征工程算子的公式展示规格定义。 */
 import type { FormulaNode } from './formula'
 import {
   cases,
+  columnOf,
   frac,
   nameOf,
   numOf,
@@ -36,13 +30,11 @@ import {
 import { niceNumber } from './numbers'
 import { recordOf } from './reportBlocks'
 
-/** 载荷项里最多摊开这么多列，再多公式会横过一屏。 */
-const MAX_TERMS = 6
+const MAX_TERMS = 6 // 公式中最多展开的项数
 
 /**
- * 代入了中心与跨度的那一行。⚠ 跨度为 0 时不画那条分式：除数是 0 的式子印出来
- * 比不印更糟。
- * Args: head——列名与它那份拟合参数。
+ * 生成代入中心与尺度参数后的标准化公式行。
+ * @param head 列名与对应的拟合参数
  */
 function scaleLine(head: [string, Record<string, unknown>] | null) {
   if (head === null) return null
@@ -50,18 +42,28 @@ function scaleLine(head: [string, Record<string, unknown>] | null) {
   const scale = numberIn(head[1], 'scale')
   if (center === null || scale === null || scale === 0) return null
   return [
-    run(varOf(`z(${head[0]})`), opOf('=')),
-    frac([run(varOf(head[0]), opOf('−'), numOf(center))], [run(numOf(scale))]),
+    run(columnOf(head[0], 'z(', ')'), opOf('=')),
+    frac(
+      [run(columnOf(head[0]), opOf('−'), numOf(center))],
+      [run(numOf(scale))],
+    ),
   ]
 }
 
+/**
+ * 构建标准化或归一化算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function standardScale(context: FormulaContext): FormulaSpec {
   const head = firstParams(fitParamsOf(blockAt(context.blocks, 'fits')))
   const method = textAt(context.config, 'method')
   const isZ = method !== 'minmax'
   return {
     id: 'scale',
-    title: isZ ? '每个数怎么缩成 z' : '每个数怎么缩到 0–1',
+    title: isZ ? 'Z 分数标准化' : '最小值与最大值归一化',
+    help: isZ
+      ? '原值减去均值后除以标准差，结果表示该值偏离均值的标准差倍数。'
+      : '以拟合数据的最小值和最大值为基准，分别映射到 0 和 1。超出拟合范围的新值可能小于 0 或大于 1。',
     symbolic: [
       run(varOf('z_j'), opOf('=')),
       frac(
@@ -74,16 +76,20 @@ function standardScale(context: FormulaContext): FormulaSpec {
     isOpen: true,
     legend: isZ
       ? [
-          { symbol: 'μ_j', text: '这一列在训练行上的均值' },
+          { symbol: 'μ_j', text: '当前列在训练集中的均值' },
           { symbol: 'σ_j', text: '训练行上的标准差（总体口径，除 n）' },
         ]
-      : [{ symbol: 'min_j / max_j', text: '这一列在训练行上的最小值与最大值' }],
+      : [{ symbol: 'min_j / max_j', text: '当前列在训练集中的最小值和最大值' }],
     notes: [
-      '⚠ 界面上这一列的均值不会正好是 0：μ 只在训练行上学，而列统计是在整帧上算的。这不是「标准化没生效」。',
+      '标准化参数基于训练样本，列统计基于全部样本。因此，标准化后的全列均值可能不为 0。',
     ],
   }
 }
 
+/**
+ * 构建独热编码算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function oneHotRule(context: FormulaContext): FormulaSpec {
   const items = breakdownItems(blockAt(context.blocks, 'breakdown'))
   const names = items
@@ -93,7 +99,8 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
   const cap = numberAt(context.config, 'max_categories')
   return {
     id: 'encode',
-    title: '一个类目变成哪一列',
+    title: '独热编码与类别映射',
+    help: '将每个保留类别转换为一列。样本属于该类别时记为 1，否则记为 0。',
     symbolic: [
       run(
         varOf('e_{j,c}(x)'),
@@ -105,7 +112,7 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
     filled:
       names.length === 0
         ? null
-        : [run(nameOf('这一步造出'), ...names.map((one) => varOf(one)))],
+        : [run(nameOf('新增特征列'), ...names.map((one) => columnOf(one)))],
     fallback: names.length === 0 ? NO_BLOCK : null,
     isOpen: false,
     legend: [
@@ -116,11 +123,15 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
       { symbol: '1[·]', text: '成立记 1，不成立记 0' },
     ],
     notes: [
-      '⚠ 没见过的类目不报错，整排编成全零；本来就是空的那一格也是全零——两种在编码之后长得一模一样，要调的东西却不同。',
+      '未知类别与缺失值均编码为全零。两者在编码后无法区分，请结合原始数据分别核查。',
     ],
   }
 }
 
+/**
+ * 构建特征选择评分算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function selectScore(context: FormulaContext): FormulaSpec {
   const method = textAt(context.config, 'method')
   const topK = numberAt(context.config, 'top_k')
@@ -129,7 +140,7 @@ function selectScore(context: FormulaContext): FormulaSpec {
   const cut = items.length === 0 ? null : cutLine(items, topK)
   return {
     id: 'score',
-    title: isVariance ? '方差怎么打分' : '相关系数怎么打分',
+    title: isVariance ? '特征评分 · 方差' : '特征评分 · 相关系数',
     symbolic: isVariance
       ? [
           run(varOf('s_j'), opOf('=')),
@@ -146,7 +157,7 @@ function selectScore(context: FormulaContext): FormulaSpec {
     fallback: cut === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 's_j', text: '第 j 列的分' },
+      { symbol: 's_j', text: '第 j 列的特征评分' },
       {
         symbol: 'k',
         text: `留下前几名 top_k${topK === null ? '' : ` = ${niceNumber(topK)}`}`,
@@ -154,14 +165,18 @@ function selectScore(context: FormulaContext): FormulaSpec {
     ],
     notes: [
       isVariance
-        ? '⚠ 方差跟着量纲走：单位大的列天然分高。上游没做标准化时，这份排名读的其实是「谁的单位大」。'
-        : '只取两边都非空的行算相关系数：空得多的列，分是在很少几行上算出来的。',
+        ? '方差受计量单位和取值范围影响。若上游未执行标准化，请先核对不同特征的量纲是否可比。'
+        : '相关系数仅使用两列均非空的样本计算。缺失值较多时，有效样本数可能不足。',
       '按 (分数降序, 列名) 排，前 k 名留下。',
     ],
   }
 }
 
-/** 第 k 名与第 k+1 名之间那条线：分数断层在哪比排名本身更能指导调参。 */
+/**
+ * 生成保留阈值与下一候选分数的截断说明行。
+ * @param items 评分明细列表
+ * @param topK 保留的特征数量
+ */
 function cutLine(
   items: readonly Record<string, unknown>[],
   topK: number | null,
@@ -187,13 +202,18 @@ function cutLine(
   ]
 }
 
+/**
+ * 构建主成分分析算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function pcaTerms(context: FormulaContext): FormulaSpec {
   const items = fitParamsOf(blockAt(context.blocks, 'fits'))
   const head = firstParams(items)
   const filled = head === null ? null : pcTerms(head[0], head[1])
   return {
     id: 'component',
-    title: '一条主成分是怎么加出来的',
+    title: '主成分的线性组合',
+    help: '主成分由多个原始特征按权重组合而成，用更少的变量保留数据中的主要变化。',
     symbolic: [
       run(varOf('z_k'), opOf('=')),
       sum('j = 1', 'J', [run(varOf('w_kj'), opOf('·'), varOf('(x_j − μ_j)'))]),
@@ -207,13 +227,16 @@ function pcaTerms(context: FormulaContext): FormulaSpec {
       { symbol: 'J', text: '压之前的列数' },
     ],
     notes: [
-      'pc1…pcK 没有物理含义：读它只能看哪几列的权重大。',
-      '⚠ 这一步要求上游先把缺失填掉：压的这几列里只要有一格是空，整步当场报错。',
+      '主成分 pc1…pcK 由原始特征线性组合得到，可结合特征权重解释各主成分。',
+      '降维输入列含有缺失值时，当前步骤将失败。请先在上游填充缺失值。',
     ],
   }
 }
 
-/** 一条主成分里的一项：权重、中心点与列名，缺一样就不成一项。 */
+/**
+ * 解析单条主成分载荷项。
+ * @param raw 原始载荷项数据
+ */
 function pcTerm(
   raw: unknown,
 ): { key: string; weight: number; center: number } | null {
@@ -225,7 +248,11 @@ function pcTerm(
   return { key, weight, center }
 }
 
-/** 一条主成分的代入式。⚠ 负权重拆成减号：连着写会印成「+ −0.51」。 */
+/**
+ * 生成单条主成分的线性组合展开式。
+ * @param key 主成分列名
+ * @param params 主成分拟合参数
+ */
 function pcTerms(
   key: string,
   params: Record<string, unknown>,
@@ -235,14 +262,14 @@ function pcTerms(
   const terms = raw.slice(0, MAX_TERMS).map((one) => pcTerm(one))
   const kept = terms.filter((one) => one !== null)
   if (kept.length === 0) return null
-  const line = [varOf(key), opOf('=')]
+  const line = [columnOf(key), opOf('=')]
   for (const one of kept) {
     if (line.length > 2) line.push(opOf(one.weight < 0 ? '−' : '+'))
     else if (one.weight < 0) line.push(opOf('−'))
     line.push(
       numOf(Math.abs(one.weight)),
       opOf('·'),
-      varOf(`(${one.key} − ${niceNumber(one.center)})`),
+      columnOf(one.key, '(', ` − ${niceNumber(one.center)})`),
     )
   }
   const total = numberIn(params, 'terms_total') ?? kept.length
@@ -251,6 +278,10 @@ function pcTerms(
   return [run(...line, ...tail)]
 }
 
+/**
+ * 构建时间特征提取算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function timeParts(context: FormulaContext): FormulaSpec {
   const axis = blockAt(context.blocks, 'axis')
   const offset =
@@ -258,7 +289,7 @@ function timeParts(context: FormulaContext): FormulaSpec {
   const parts = textsAt(context.config, 'parts')
   return {
     id: 'parts',
-    title: '时刻怎么拆成这几列',
+    title: '时间特征提取规则',
     symbolic: [
       run(varOf('t_local'), opOf('='), varOf('t'), opOf('+'), varOf('Δ')),
       run(
@@ -289,18 +320,23 @@ function timeParts(context: FormulaContext): FormulaSpec {
       { symbol: 'ts_is_weekend', text: '周几 ≥ 5 记 1，否则记 0' },
     ],
     notes: [
-      `这次造的是：${parts.length === 0 ? '按配置那几档' : parts.join('、')}。`,
-      '⚠ 口径差一个时区，这几列整体偏几个小时，而每个数看着都在正常范围里。',
+      `本次提取的时间特征为${parts.length === 0 ? '所选项目' : parts.join('、')}。`,
+      '业务时区设置不正确时，提取出的时间特征可能整体偏移。请核对时区设置。',
     ],
   }
 }
 
+/**
+ * 构建滞后特征算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function lagShift(context: FormulaContext): FormulaSpec {
   const lags = numbersAt(context.config, 'lags')
   const kept = [...new Set(lags)].sort((left, right) => left - right)
   return {
     id: 'shift',
-    title: '滞后列的每一格取的是哪一行',
+    title: '滞后特征取值规则',
+    help: '滞后期数按行计算。例如滞后 1 期取上一行的值，实际时间跨度取决于相邻记录的间隔。',
     symbolic: [
       run(varOf('x@lagL_i'), opOf('=')),
       cases([
@@ -329,22 +365,26 @@ function lagShift(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'L', text: '往回取几行' },
-      { symbol: 'i', text: '行序，不是时刻' },
+      { symbol: 'i', text: '行序号，按当前数据顺序计数' },
     ],
     notes: [
-      '⚠ 按行序取，不按时刻：中间插了一步改行序的算子，这一列会整片错。',
-      '⚠ 前 L 行是空值不是 0：填 0 会把「还没有历史」说成「历史上是 0」。',
-      '⚠ 用了这一步的流水线上不了线：推理时拿不到那几行历史。',
+      '滞后特征按行顺序计算。若上游改变了行顺序，请核对记录是否仍按时间排列。',
+      '前 L 行缺少足够的历史记录，结果保留为空值，不补零。',
+      '此算子依赖历史记录，当前在线推理无法提供这些记录，因此包含该算子的模型无法部署。',
     ],
   }
 }
 
+/**
+ * 构建滚动窗口特征算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function rollingWindow(context: FormulaContext): FormulaSpec {
   const width = numberAt(context.config, 'window')
   const stats = textsAt(context.config, 'stats')
   return {
     id: 'window',
-    title: '一格滚动值是在哪几行上算的',
+    title: '滚动窗口统计范围',
     symbolic: [
       run(
         varOf('S_i'),
@@ -370,16 +410,17 @@ function rollingWindow(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'W', text: '窗口长度，含当前行' },
-      { symbol: 'm_i', text: '这一格实际用上了几个非空值' },
+      { symbol: 'm_i', text: '当前窗口内参与计算的非空样本数' },
     ],
     notes: [
-      `这次算的是：${stats.length === 0 ? '按配置那几档' : stats.join('、')}。`,
-      '⚠ 分母是逐行不同的 m_i：窗口里的空值先被滤掉再折，所以缺失多的那一段上「近 3 期均值」可能只是一个点的值——它与满窗口的均值在图上长得一模一样。',
-      `不满窗口的前 ${width === null ? 'W − 1' : niceNumber(width - 1)} 行给空值，不给 0。`,
+      `本次统计指标为${stats.length === 0 ? '所选项目' : stats.join('、')}。`,
+      '计算时排除空值，各行的有效样本数 m_i 可能不同。例如 3 期窗口中若有 2 期缺失，均值仅由 1 个样本确定。',
+      `前 ${width === null ? 'W − 1' : niceNumber(width - 1)} 行未形成完整窗口，结果保留为空值，不补零。`,
     ],
   }
 }
 
+// 特征工程算子与公式规格列表映射
 export const FEATURE_FORMULAS = {
   standardize: [standardScale],
   one_hot: [oneHotRule],

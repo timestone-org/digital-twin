@@ -1,10 +1,5 @@
 /**
- * @fileoverview 守 5 种预置连线样式：id / 中文名 / 主色逐值同参考项目，芯线那一遍逐值
- * 同 `.topo-edge`，流动、箭头、非活跃三档的取值不许漂；以及流动那一遍挂的类名与
- * `twin2d.scss` 里的 keyframes 确实是一对（两处都从文件里读，不手抄）。
- *
- * ⚠ 守的是「预置数据慢慢长回渲染分支」这条没有任何一步会报错的退化：预置库里每一个
- * 数都只在这里被钉住一次，改了它而这里没红，就说明它其实没人在乎——那才是该删的时候。
+ * @fileoverview 预置连线样式测试，验证样式清单、描边结构、箭头与标签配置、归一化恒等及流动动画关联。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,12 +16,11 @@ import {
 import { TWIN_2D_PALETTE } from '../../src/presets/palette'
 import type { Twin2dEdgeStyle } from '../../src/types'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
-const RENDER = join(process.cwd(), 'packages', 'twin2d', 'src', 'render')
-const SCSS = join(RENDER, 'twin2d.scss')
-const EDGE_LAYER = join(RENDER, 'Twin2dEdgeLayer.vue')
+const RENDER = join(process.cwd(), 'packages', 'twin2d', 'src', 'render') // 渲染源码目录路径
+const SCSS = join(RENDER, 'twin2d.scss') // 渲染样式表路径
+const EDGE_LAYER = join(RENDER, 'Twin2dEdgeLayer.vue') // 连线层组件路径
 
-/** 参考项目 `BUILTIN_EDGE_KINDS` 的 5 条：id / 中文名 / 主色（`--chart-series-1..5`） */
+// 参考预置连线样式标识、名称与主色列表
 const REFERENCE: readonly (readonly [string, string, string])[] = [
   ['waste-heat', '余热', '#62ff8a'],
   ['steam', '蒸汽', '#ff5c7a'],
@@ -35,34 +29,47 @@ const REFERENCE: readonly (readonly [string, string, string])[] = [
   ['water', '水流', '#7bd5ff'],
 ]
 
+/**
+ * 按标识查找预置连线样式，缺失时抛出错误。
+ * @param id 连线样式标识
+ */
 function presetOf(id: string): Twin2dEdgeStyle {
   const found = TWIN_2D_EDGE_PRESETS.find((style) => style.id === id)
   if (found === undefined) throw new Error(`没有预置连线样式 ${id}`)
   return found
 }
 
+/**
+ * 读取指定路径的 UTF-8 文本内容。
+ * @param path 目标文件路径
+ */
 function read(path: string): string {
   return readFileSync(path, 'utf8')
 }
 
+/** 验证预置连线样式清单与主色来源。 */
 describe('预置连线样式的清单', () => {
+  /** 验证预置连线数量与顺序一致。 */
   it('刚好 5 种，id 与文档序逐字同参考项目', () => {
     expect(TWIN_2D_EDGE_PRESETS.map((style) => style.id)).toEqual(
       REFERENCE.map(([id]) => id),
     )
   })
 
+  /** 验证预置连线标识互不重复。 */
   it('id 不重复', () => {
     const ids = new Set(TWIN_2D_EDGE_PRESETS.map((style) => style.id))
     expect(ids.size).toBe(TWIN_2D_EDGE_PRESETS.length)
   })
 
+  /** 验证各预置连线名称与主色匹配参考表。 */
   it.each(REFERENCE)('%s 的中文名与主色逐值', (id, name, accent) => {
     const style = presetOf(id)
     expect(style.name).toBe(name)
     expect(style.accent).toBe(accent)
   })
 
+  /** 验证所有主色均来自统一调色板。 */
   it('主色都取自调色板，没有第二处字面 hex', () => {
     const swatches = new Set<string>(Object.values(TWIN_2D_PALETTE))
     for (const style of TWIN_2D_EDGE_PRESETS) {
@@ -70,6 +77,7 @@ describe('预置连线样式的清单', () => {
     }
   })
 
+  /** 验证身份表调色板键与产出主色一致。 */
   it('身份表的调色板键与产出的主色对得上', () => {
     for (const def of TWIN_2D_EDGE_PRESET_DEFS) {
       expect(twin2dEdgePreset(def).accent).toBe(TWIN_2D_PALETTE[def.paletteKey])
@@ -77,9 +85,11 @@ describe('预置连线样式的清单', () => {
   })
 })
 
+/** 验证预置连线样式的内部结构与默认属性。 */
 describe('一种连线的结构', () => {
   const style = presetOf('waste-heat')
 
+  /** 验证连线包含宽底与窄芯两遍描边。 */
   it('两遍描边：宽底在下、窄芯在上', () => {
     expect(style.strokes.map((pass) => pass.id)).toEqual(['base', 'core'])
     expect(style.strokes[0]?.width).toBe(6)
@@ -88,6 +98,7 @@ describe('一种连线的结构', () => {
     )
   })
 
+  /** 验证芯线描边参数与预期一致。 */
   it('芯线那一遍逐值同参考项目的 .topo-edge', () => {
     expect(style.strokes[1]).toEqual({
       id: 'core',
@@ -101,12 +112,14 @@ describe('一种连线的结构', () => {
     })
   })
 
+  /** 验证默认走线方式与拐角半径。 */
   it('走线跟随几何层缺省，拐角半径 8', () => {
     expect(style.route).toBe('auto')
     expect(style.cornerRadius).toBe(TWIN_2D_DEFAULT_CORNER_RADIUS)
     expect(style.cornerRadius).toBe(8)
   })
 
+  /** 验证仅末端配置箭头标记及默认参数。 */
   it('只有末端画箭头，取值逐值同参考项目', () => {
     expect(style.startMarker).toEqual({ kind: 'none' })
     expect(style.endMarker).toEqual({
@@ -118,6 +131,7 @@ describe('一种连线的结构', () => {
     })
   })
 
+  /** 验证非活跃态连线外观参数。 */
   it('非活跃档压透明度、拉直虚线，颜色沿用边色', () => {
     expect(style.inactive).toEqual({
       opacity: 0.5,
@@ -126,6 +140,7 @@ describe('一种连线的结构', () => {
     })
   })
 
+  /** 验证标签字体与底板配置并保持缺省颜色与字距。 */
   it('标签的字色与字距刻意缺席（缺席 = 跟随边色与主题）', () => {
     expect(style.label.font).toEqual({
       family: 'var(--font-digit)',
@@ -138,6 +153,7 @@ describe('一种连线的结构', () => {
     expect(style.label.box?.border.style).toBe('none')
   })
 
+  /** 验证五种预置连线共享相同的结构配置。 */
   it('五种的结构与描边完全同形，差的只有 id / 名字 / 主色', () => {
     for (const other of TWIN_2D_EDGE_PRESETS) {
       expect(other.strokes).toEqual(style.strokes)
@@ -149,7 +165,9 @@ describe('一种连线的结构', () => {
   })
 })
 
+/** 验证全部预置连线样式满足归一化恒等。 */
 describe('预置连线过一遍归一化恒等', () => {
+  /** 验证单条预置连线经归一化后保持不变。 */
   it.each(TWIN_2D_EDGE_PRESETS.map((style) => [style.id, style] as const))(
     '%s',
     (_id, style) => {
@@ -158,7 +176,9 @@ describe('预置连线过一遍归一化恒等', () => {
   )
 })
 
+/** 验证预置连线流动动画配置与样式表对应关系。 */
 describe('流动动画', () => {
+  /** 验证全部预置连线启用一致的流动动画参数。 */
   it('五种都开流动，dash 与芯线同段长、基准 0.8s', () => {
     for (const style of TWIN_2D_EDGE_PRESETS) {
       expect(style.flow).toEqual({
@@ -169,6 +189,7 @@ describe('流动动画', () => {
     }
   })
 
+  /** 验证虚线段数为偶数且周期总长大于零。 */
   it('dash 段数是偶数，dashoffset 终点才等于一个完整周期', () => {
     for (const style of TWIN_2D_EDGE_PRESETS) {
       const sum = style.flow.dash.reduce((total, seg) => total + seg, 0)
@@ -177,6 +198,7 @@ describe('流动动画', () => {
     }
   })
 
+  /** 验证组件流动类名与样式表规则及关键帧名称一致。 */
   it('连线层挂的类名与 scss 里的规则、keyframes 三处对得上', () => {
     const layer = read(EDGE_LAYER)
     const scss = read(SCSS)
@@ -189,6 +211,7 @@ describe('流动动画', () => {
     expect(scss).toContain(`@keyframes ${keyframes ?? ''}`)
   })
 
+  /** 验证关键帧终点使用注入的 CSS 变量。 */
   it('那条 keyframes 的终点是注入进来的 --t2-dash-end，不是写死的 -20', () => {
     const scss = read(SCSS)
     const body = /@keyframes t2-dash\s*\{([\s\S]*?)\n\}/.exec(scss)?.[1] ?? ''

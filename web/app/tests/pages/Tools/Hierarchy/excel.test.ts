@@ -9,6 +9,7 @@ import {
 } from '../../../../src/pages/Tools/Hierarchy/scripts/excel'
 import { required } from '../../../../src/pages/Tools/Hierarchy/scripts/required'
 
+/** 验证导出再导入保留多上级、前导零、坐标、纸宽与特殊文本。 */
 it('保留多上级、中文、前导零、坐标、宽度和文本等号', async () => {
   const document = structuredClone(SAMPLE)
   const node = required(document.nodes[0])
@@ -22,12 +23,17 @@ it('保留多上级、中文、前导零、坐标、宽度和文本等号', asyn
   const empty = { ...document, nodes: [], edges: [] }
   expect(await importExcel((await exportExcel(empty)).buffer)).toEqual(empty)
 })
+/**
+ * 基于示例文档导出工作簿并执行自定义编辑后返回二进制内容。
+ * @param edit 对工作簿执行修改的回调。
+ */
 async function edited(edit: (book: ExcelJS.Workbook) => void) {
   const book = new ExcelJS.Workbook()
   await book.xlsx.load((await exportExcel(SAMPLE)).buffer)
   edit(book)
   return new Uint8Array(await book.xlsx.writeBuffer()).buffer
 }
+/** 验证导入新增的无 ID 节点并在缺少坐标时自动整理布局。 */
 it('新增无 ID 的节点并在缺坐标时整理全图', async () => {
   const buffer = await edited((book) => {
     const nodes = required(book.getWorksheet('节点'))
@@ -40,6 +46,7 @@ it('新增无 ID 的节点并在缺坐标时整理全图', async () => {
   expect(document.nodes.find((node) => node.code === 'NEW')?.id).toBeTruthy()
   expect(required(document.nodes[0]).position.y).toBe(50)
 })
+/** 验证拒绝包含公式、重复编号、悬空连接与非法坐标的工作簿。 */
 it.each([
   ['节点', 'A2', { formula: '1+1', result: 2 }, /节点.*2.*公式/],
   ['节点', 'A3', 'Z1-01', /节点.*3.*重复/],
@@ -54,6 +61,7 @@ it.each([
     await expect(importExcel(buffer)).rejects.toThrow(error)
   },
 )
+/** 验证拒绝循环引用、损坏压缩目录及超出大小限制的文件。 */
 it('拒绝循环、损坏压缩目录和超限文件', async () => {
   const cyclic = await edited((book) => {
     required(book.getWorksheet('连接')).addRow(['Z2-01', 'Z1-01'])

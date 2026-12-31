@@ -3,6 +3,13 @@ import type { Group, Position, Row } from './diagramTypes'
 import { GAP, MARGIN } from './diagramTypes'
 import { required } from './required'
 import type { GraphNode } from './types'
+/**
+ * 计算同行节点在保持顺序与间距下的期望位置约束块。
+ * @param ordered 按当前横坐标排序的同行节点
+ * @param positions 节点位置映射
+ * @param groups 连线分组列表
+ * @param step 相邻节点中心步长
+ */
 function branchBlocks(
   ordered: GraphNode[],
   positions: Map<string, Position>,
@@ -51,6 +58,12 @@ function branchBlocks(
   })
   return blocks
 }
+/**
+ * 在已有下游分支的锚点节点之间均匀分布其余节点。
+ * @param ordered 按当前横坐标排序的同行节点
+ * @param positions 节点位置映射
+ * @param groups 连线分组列表
+ */
 function spreadBetweenAnchors(
   ordered: GraphNode[],
   positions: Map<string, Position>,
@@ -71,6 +84,14 @@ function spreadBetweenAnchors(
         first + ((last - first) * (i - left)) / (right - left)
   }
 }
+/**
+ * 调整各行父节点横坐标以贴近子分支并保持同行顺序与最小间距。
+ * @param rows 展示行列表
+ * @param positions 节点位置映射
+ * @param groups 连线分组列表
+ * @param width 画布总宽度
+ * @param gutter 右侧走线通道预留宽度
+ */
 export function alignBranches(
   rows: Row[],
   positions: Map<string, Position>,

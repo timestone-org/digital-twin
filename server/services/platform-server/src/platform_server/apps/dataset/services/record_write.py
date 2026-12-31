@@ -1,12 +1,4 @@
-"""记录的写侧：录入、编辑、删除，以及写完之后的重算与报脏。
-
-⚠ 改 `ts` 必须**先删后插**：`ts` 是分区键，就地 UPDATE 不合法（§4.3b）。
-行标识与录入署名原样带过去，前端持有的引用不会失效。
-⚠ 两份 JSONB 都是**合并写**而不是整体覆盖：只覆盖本次显式提交过的录入列，
-点位汇总列的采集原值与已删列的残值一律留着（§4.3a）。
-⚠ 按周期聚合的台账上录入一行要对齐到桶、并落在采集那一行的 `row_id` 上：
-否则同一个桶长出第二行，而两行看起来都对（§14.1 D-B）。
-"""
+"""提供台账数据行的录入、编辑、删除与单行公式重算服务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -15,23 +7,26 @@ from datetime import datetime, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
-from lib.utils.timeutils import to_utc, utcnow
+from lib.utils.timeutils import utcnow
 from platform_server.apps.dataset.crud import (
     column_crud,
     record_crud,
+)
+from platform_server.apps.dataset.crud.session_route import (
+    record_session_of,
+    record_store_of,
 )
 from platform_server.apps.dataset.crud.table import AGGREGATE_MODE
 from platform_server.apps.dataset.errors import (
     DatasetRecordAmbiguous,
     DatasetRecordInvalid,
     DatasetRecordNotFound,
-    DatasetRecordSlotTaken,
 )
 from platform_server.apps.dataset.models import (
     DatasetColumn,
@@ -62,6 +57,7 @@ from platform_server.apps.dataset.services.presenters import to_record_out
 from platform_server.apps.dataset.services.record_compute import (
     build_scope,
     compute_row,
+    has_formula_columns,
 )
 from platform_server.apps.dataset.services.record_history import (
     ComputeScope,
@@ -76,48 +72,55 @@ from platform_server.apps.dataset.services.record_values import (
     require_filled,
     sanitize,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
+from platform_server.apps.dataset.services.sessions import (
+    BorrowedSessions,
+    ReadReleasedSessions,
+    Sessions,
+    release_read_session,
+)
 from platform_server.apps.dataset.services.table_service import (
     require_table,
 )
 
-# 数据行主键的约束名
-_RECORD_KEY = "pk_dataset_records"
 _logger = get_logger("platform.dataset.record")
 
 
 @dataclass(frozen=True)
 class RecordWriter:
-    """记录写入所需的会话、报脏口、时区和操作人。
-
-    ⚠ 打成一个对象而不是逐个透传：函数的形参上限是 5，而写路径天然还要带上
-    会话、路径参数与请求体。
-    """
+    """台账记录写入所需的协作者与权限上下文。"""
 
     dirty: DatasetDirtyLog
     timezone: tzinfo
     actor: Actor
-    sessions: Sessions
+    has_override_permission: bool = False
 
     async def prepare(
-        self, table_id: uuid.UUID
+        self, table_id: uuid.UUID, *, session: AsyncSession
     ) -> tuple[DatasetTable, list[DatasetColumn], ComputeScope]:
-        """准备列、公式和固定模型，再开始写入记录。Args: table_id。"""
-        async with self.sessions.session() as read:
-            table = await require_table(read, table_id)
-            columns = await column_crud.list_by_table(read, table_id)
-            scope = await build_scope(
-                read, columns=columns, timezone=self.timezone
-            )
-        return table, columns, await prepare_models(self.sessions, scope)
+        """加载目标台账、列定义与公式求值作用域，避免嵌套检出连接或长占事务。
+
+        Args: table_id, session。
+        """
+        can_release = not session.in_transaction()
+        table = await require_table(session, table_id)
+        columns = await column_crud.list_by_table(session, table_id)
+        scope = await build_scope(
+            session, columns=columns, timezone=self.timezone
+        )
+        if can_release:
+            session.expunge(table)
+            for column in columns:
+                session.expunge(column)
+            await release_read_session(session)
+            model_sessions: Sessions = ReadReleasedSessions(session)
+        else:
+            model_sessions = BorrowedSessions(session)
+        return table, columns, await prepare_models(model_sessions, scope)
 
 
 @dataclass(frozen=True)
 class RecordLocator:
-    """一行的定位：台账 + 行标识 + 数据时间。
-
-    ⚠ 带上 `ts` 才能直接命中 chunk；不带就是跨 chunk 扫描（§6.1）。
-    """
+    """台账数据行的定位标识。"""
 
     table_id: uuid.UUID
     row_id: uuid.UUID
@@ -126,7 +129,7 @@ class RecordLocator:
 
     @property
     def is_millisecond(self) -> bool:
-        """旧查询传入的是完整毫秒。"""
+        """判断是否携带兼容毫秒精度的时间定位参数。"""
         return (
             self.is_legacy
             and self.ts is not None
@@ -141,15 +144,21 @@ async def create_record(
     table_id: uuid.UUID,
     payload: RecordCreateIn,
 ) -> RecordWriteOut:
-    """录入一行。按周期聚合的台账上那个桶已有行时合并进去，口径同编辑。
+    """录入一条台账记录，目标时间桶已有记录时执行合并更新。
 
     Args: session, writer, table_id, payload。
     """
-    table, columns, scope = await writer.prepare(table_id)
+    table, columns, scope = await writer.prepare(table_id, session=session)
     values = sanitize(payload.values, columns, actor=writer.actor)
+    _require_override_permission(writer, values)
     require_filled(values.values, columns)
     _require_some_value(values, columns)
-    slot = await _slot_of(session, writer, table, _stamp(payload.ts))
+    slot = await _slot_of(
+        session,
+        writer,
+        table,
+        utcnow() if payload.ts is None else payload.ts,
+    )
     if slot.existing is not None:
         record = await _merge_into(session, scope, slot.existing, values)
     else:
@@ -166,7 +175,7 @@ async def create_record(
 
 @dataclass(frozen=True)
 class _Slot:
-    """新录入的一行落在哪：台账、数据时间、行标识，以及那个桶里已有的行。"""
+    """待写入数据行的目标位置与同桶已有记录。"""
 
     table_id: uuid.UUID
     ts: datetime
@@ -180,7 +189,7 @@ async def _slot_of(
     table: DatasetTable,
     stamp: datetime,
 ) -> _Slot:
-    """人工台账原样用给定时刻；按周期聚合的台账对齐到桶、取采集那一行的身份。
+    """解析新记录对应的台账时间桶、行标识及已有记录。
 
     Args: session, writer, table, stamp。
     """
@@ -204,7 +213,7 @@ async def _merge_into(
     record: DatasetRecord,
     values: SanitizedValues,
 ) -> DatasetRecord:
-    """把一次录入合并进同一个桶里已有的那一行，口径与编辑相同。
+    """将录入值合并写入同桶已有的数据行。
 
     Args: session, scope, record, values。
     """
@@ -227,7 +236,7 @@ async def _insert(
     values: SanitizedValues,
     actor: Actor,
 ) -> DatasetRecord:
-    """按落点新插一行并算好公式列。
+    """创建并保存一条新台账记录及其公式计算结果。
 
     Args: session, scope, slot, values, actor。
     """
@@ -242,37 +251,15 @@ async def _insert(
     record = _new_record(slot, values, actor)
     record.computed_json = computed
     record.compute_error = errors or None
-    record_crud.add(session, record)
-    await _flush_new(session)
+    await record_crud.insert_one(session, record)
     return record
-
-
-async def _flush_new(session: AsyncSession) -> None:
-    """flush 新插的一行；桶上那一行被别的写入抢先占了就报冲突。
-
-    ⚠ 桶上的行标识是确定的：先查后插挡不住同时到的两次写，后到的撞主键。
-    ⚠ 超表的约束名带分块前缀（如 `1311_1311_pk_dataset_records`），只能比后缀。
-    Args: session。
-    """
-    try:
-        await session.flush()
-    except IntegrityError as error:
-        cause = getattr(error.orig, "__cause__", None)
-        name = getattr(cause, "constraint_name", None)
-        if not (isinstance(name, str) and name.endswith(_RECORD_KEY)):
-            raise
-        raise DatasetRecordSlotTaken(
-            "这个时段刚有人录入，请刷新后再试"
-        ) from error
 
 
 def _require_some_value(
     values: SanitizedValues, columns: Sequence[DatasetColumn]
 ) -> None:
-    """有录入列的台账上，一格值都没有的新行拒收。
+    """校验存在人工录入列的台账至少填写一项数值。
 
-    ⚠ 没有录入列的台账除外：只有公式列的行本就不带原值，只有点位列的行由采集
-    填、由人工修正改，空着建出来是它的正常形态。
     Args: values, columns。
     """
     has_inputs = any(column.source == "manual" for column in columns)
@@ -297,22 +284,25 @@ async def update_record(
     locator: RecordLocator,
     payload: RecordUpdateIn,
 ) -> RecordWriteOut:
-    """改一行的原始值，公式列随之重算。
+    """更新指定数据行的原始值、时间戳与公式计算结果。
 
     Args: session, writer, locator, payload。
     """
-    table, columns, scope = await writer.prepare(locator.table_id)
+    table, columns, scope = await writer.prepare(
+        locator.table_id, session=session
+    )
     record = await require_record(session, locator)
+    original_ts = record.ts
     values = sanitize(payload.values, columns, actor=writer.actor)
+    _require_override_permission(writer, values)
     merged = merge_values(record.values_json, values)
     require_filled(merged, columns)
     overrides = merge_overrides(record.overrides_json, values)
     stamp = record.ts
-    if payload.ts is not None:
-        requested = to_utc(payload.ts)
-        # 旧表单提交原毫秒时间时保留数据库里更精确的原值。
-        if not locator.is_millisecond or requested != locator.ts:
-            stamp = requested
+    if payload.ts is not None and (
+        not locator.is_millisecond or payload.ts != locator.ts
+    ):
+        stamp = payload.ts
     _require_bucket_kept(record, stamp)
     saved = await _persist(
         session,
@@ -327,14 +317,27 @@ async def update_record(
         table_id=str(table.id),
         row_id=str(saved.row_id),
     )
-    return await write_out(session, scope, saved)
+    return await write_out(
+        session, scope, saved, affected_since=min(original_ts, saved.ts)
+    )
+
+
+def _require_override_permission(
+    writer: RecordWriter, values: SanitizedValues
+) -> None:
+    """校验涉及点位列人工修正的操作具备对应权限。
+
+    Args: writer, values。
+    """
+    if (values.overrides or values.cleared) and not (
+        writer.has_override_permission
+    ):
+        raise PermissionDenied("没有人工修正点位数据的权限")
 
 
 def _require_bucket_kept(record: DatasetRecord, stamp: datetime) -> None:
-    """行标识由桶派生的行（采集行与落在桶上的录入行）不许改数据时间。
+    """校验按桶派生的记录未更改数据时间。
 
-    ⚠ 这种行的 row_id 由桶派生：挪走之后下一拍会在原桶再插一行同 row_id 的
-    行，按 row_id 取行从此不确定。
     Args: record, stamp。
     """
     if stamp == record.ts:
@@ -354,17 +357,19 @@ def _require_bucket_kept(record: DatasetRecord, stamp: datetime) -> None:
 async def delete_record(
     session: AsyncSession, writer: RecordWriter, *, locator: RecordLocator
 ) -> RecordDeleteOut:
-    """删一行。删之前先探一次下游过期——删掉之后就问不出来了。
+    """删除指定数据行并返回是否存在下游过期影响。
 
     Args: session, writer, locator。
     """
     table = await require_table(session, locator.table_id)
     record = await require_record(session, locator)
     columns = await column_crud.list_by_table(session, table.id)
-    scope = await build_scope(
-        session, columns=columns, timezone=writer.timezone
-    )
-    has_stale = await _detect_stale(session, scope, record)
+    has_stale = False
+    if has_formula_columns(columns):
+        scope = await build_scope(
+            session, columns=columns, timezone=writer.timezone
+        )
+        has_stale = await _detect_stale(session, scope, record)
     await record_crud.delete_one(session, record)
     mark_dirty(session, writer.dirty, table.code)
     _logger.info(
@@ -381,10 +386,8 @@ async def delete_record(
 async def recompute_row(
     session: AsyncSession, scope: ComputeScope, record: DatasetRecord
 ) -> None:
-    """就地重算一行的公式列。
+    """重算并更新单条数据行的公式列结果。
 
-    ⚠ 改完人工修正必须跟着重算：不重算的话，表格会同时显示「修正后的原始值」
-    与「按修正前的值算出来的公式值」。
     Args: session, scope, record。
     """
     if scope.plan.is_empty:
@@ -405,7 +408,7 @@ async def recompute_row(
 
 @dataclass(frozen=True)
 class _Draft:
-    """编辑之后这一行该长什么样。"""
+    """待持久化的数据行目标字段集合。"""
 
     ts: datetime
     values: dict[str, Any]
@@ -418,7 +421,7 @@ async def _persist(
     record: DatasetRecord,
     draft: _Draft,
 ) -> DatasetRecord:
-    """把草稿落库：`ts` 变了走先删后插，没变就地改。
+    """计算公式并将草稿更新持久化至目标记录。
 
     Args: session, scope, record, draft。
     """
@@ -438,25 +441,21 @@ async def _persist(
         record.overrides_json = draft.overrides or None
         record.computed_json = computed
         record.compute_error = errors or None
-        await session.flush()
+        await record_crud.save_one(session, record)
         return record
     moved = _moved_record(record, draft)
     moved.computed_json = computed
     moved.compute_error = errors or None
+    await record_crud.insert_one(session, moved)
     await record_crud.delete_one(session, record)
-    # ⚠ 删完要把旧实例摘出会话：它还在身份映射里，之后任何一次 flush 都可能
-    # 为它发一条 UPDATE，而那一行已经不在了
-    session.expunge(record)
-    record_crud.add(session, moved)
-    await session.flush()
+    if record_store_of(session) is None:
+        record_session_of(session).expunge(record)
     return moved
 
 
 def _moved_record(record: DatasetRecord, draft: _Draft) -> DatasetRecord:
-    """搬到新时刻上的那一行。
+    """基于原记录元数据构造迁往新时间的数据行。
 
-    ⚠ `row_id` 与录入署名原样带过去：前端持有的引用不失效，而「谁录的」这笔账
-    也不该因为改了一次数据时间就换人。
     Args: record, draft。
     """
     return DatasetRecord(
@@ -476,7 +475,7 @@ def _moved_record(record: DatasetRecord, draft: _Draft) -> DatasetRecord:
 def _new_record(
     slot: _Slot, values: SanitizedValues, actor: Actor
 ) -> DatasetRecord:
-    """按清洗结果装出一行。
+    """根据落点与清洗结果构造新数据行对象。
 
     Args: slot, values, actor。
     """
@@ -493,34 +492,46 @@ def _new_record(
 
 
 async def write_out(
-    session: AsyncSession, scope: ComputeScope, record: DatasetRecord
+    session: AsyncSession,
+    scope: ComputeScope,
+    record: DatasetRecord,
+    *,
+    affected_since: datetime | None = None,
 ) -> RecordWriteOut:
-    """一次写入的回执，带上「有没有让别的行过期」。
+    """构造包含下游过期探测结果的数据行写入响应。
 
-    Args: session, scope, record。
+    Args: session, scope, record, affected_since。
     """
     return RecordWriteOut(
         record=to_record_out(record),
-        has_stale_downstream=await _detect_stale(session, scope, record),
+        has_stale_downstream=await _detect_stale(
+            session, scope, record, affected_since=affected_since
+        ),
     )
 
 
 async def _detect_stale(
-    session: AsyncSession, scope: ComputeScope, record: DatasetRecord
+    session: AsyncSession,
+    scope: ComputeScope,
+    record: DatasetRecord,
+    *,
+    affected_since: datetime | None = None,
 ) -> bool:
-    """这次写入会不会让别的行的公式结果失真。
+    """判断本次变更是否可能导致其他行的公式结果过期。
 
-    ⚠ 整表聚合（`*_ALL`）过期不能只看「之后」：改一行会改掉整列的
-    min/max/sum，比它更早的行同样不准了（§5.10）。
-    Args: session, scope, record。
+    Args: session, scope, record, affected_since。
     """
     if scope.plan.needs_whole:
         return await record_crud.has_other_rows(
             session, table_id=record.table_id, row_id=record.row_id
         )
     if scope.plan.needs_history:
+        since = record.ts if affected_since is None else affected_since
         return await record_crud.has_rows_after(
-            session, table_id=record.table_id, ts=record.ts
+            session,
+            table_id=record.table_id,
+            ts=since,
+            exclude_row_id=record.row_id,
         )
     return False
 
@@ -528,7 +539,7 @@ async def _detect_stale(
 async def require_record(
     session: AsyncSession, locator: RecordLocator
 ) -> DatasetRecord:
-    """取这张台账下的一行，取不到即 404。
+    """按定位信息读取台账记录，不存在时抛出未找到异常。
 
     Args: session, locator。
     """
@@ -557,18 +568,8 @@ async def require_record(
 
 
 def _zone_name(zone: tzinfo) -> str:
-    """桶网格要的时区名。
+    """获取时区对象的规范名称。
 
     Args: zone。
     """
     return zone.key if isinstance(zone, ZoneInfo) else str(zone)
-
-
-def _stamp(given: datetime | None) -> datetime:
-    """数据时间：给了就用给的，没给取此刻。
-
-    ⚠ 一律归一到 UTC aware：客户端可能送上来一个不带时区的串，而 `ts` 是
-    `timestamptz` 列——naive 值进不去，报的是驱动层的类型错误。
-    Args: given。
-    """
-    return utcnow() if given is None else to_utc(given)

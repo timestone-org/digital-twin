@@ -1,23 +1,24 @@
-"""非 HTTP 角色（worker / publisher）共用的装配假件。
+"""非 HTTP 角色（worker / publisher）共用的装配测试替身。"""
 
-⚠ 关停次序靠一本共享账本记：两个角色的收摊顺序都是「先停活、后关资源」，
-而顺序写错既不报错也不失败，只会让在途工作拿着一个已经关掉的连接池。
-"""
-
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import cast
+from unittest.mock import MagicMock
 
 from pydantic import SecretStr
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import Cache, PubSub
 from lib.cache.protocol import CacheLike
+from lib.crypto import SecretCipher
 from lib.db import Database, ReadOnlySqlSource
 from lib.idempotency import IdempotencyStore
 from lib.stream import RedisStream
 from lib.testing import FakeObjectStore, InMemoryCache
 from platform_server.apps.collect.services import (
     CommandBus,
-    CredentialCipher,
     PlanNotifier,
     SubscriptionWatchers,
 )
@@ -29,15 +30,18 @@ from platform_server.apps.dashboard.services import (
     SubscriptionViewers,
     load_module_catalog,
 )
+from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.container import (
     IDEMPOTENCY_NAMESPACE,
     Container,
+    PublisherParts,
+    WorkerLeases,
 )
 from platform_server.lease import Lease
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
-from platform_server.settings import ROLE_WORKER, Settings
+from platform_server.settings import ROLE_PUBLISHER, ROLE_WORKER, Settings
 from unit.collect_fakes import (
     FakeChannelPublisher,
     FakeCommandTransport,
@@ -47,8 +51,8 @@ from unit.dataset_fakes import dataset_parts
 from unit.opcua_fakes import FakeNodeWriter
 from unit.publish_fakes import FakeSnapshotSource, FakeViewerSource
 
-PLACEHOLDER = "wiring-test"
-PLAN_CHANNEL = "collect:plan:changed"
+PLACEHOLDER = "wiring-test"  # 装配配置占位值
+PLAN_CHANNEL = "collect:plan:changed"  # 计划变更订阅频道名
 
 
 @dataclass
@@ -59,13 +63,31 @@ class FakeDependency:
     ledger: list[str]
     is_reachable: bool = True
 
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        """启动装配测试的运行参数表为空。"""
+        session = MagicMock(spec=AsyncSession)
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = []
+        session.execute.return_value = result
+        session.scalars.return_value = result.scalars.return_value
+        session.scalar.return_value = None
+        yield session
+
     async def ping(self) -> bool:
+        """返回预设可达状态。"""
         return self.is_reachable
 
     async def dispose(self) -> None:
+        """记录依赖销毁步骤。"""
         self.ledger.append(self.name)
 
     async def close(self) -> None:
+        """记录依赖关闭步骤。"""
+        self.ledger.append(self.name)
+
+    async def aclose(self) -> None:
+        """记录异步客户端关闭步骤。"""
         self.ledger.append(self.name)
 
 
@@ -77,6 +99,7 @@ class LedgerSnapshotSource(FakeSnapshotSource):
     ledger: list[str] = field(default_factory=list[str])
 
     async def close(self) -> None:
+        """记录快照源关闭步骤。"""
         self.ledger.append(self.name)
 
 
@@ -89,15 +112,19 @@ class LedgerLease:
     is_renewable: bool = True
 
     async def acquire(self) -> bool:
+        """返回预设租约获取结果。"""
         return self.is_grantable
 
     async def renew(self) -> bool:
+        """返回预设租约续期结果。"""
         return self.is_renewable
 
     async def release(self) -> None:
+        """记录租约让位步骤。"""
         self.ledger.append("lease_released")
 
     async def close(self) -> None:
+        """记录租约关闭步骤。"""
         self.ledger.append("lease")
 
 
@@ -158,12 +185,37 @@ def _idempotency(cache: CacheLike) -> IdempotencyStore:
     return IdempotencyStore(cache=cache, namespace=IDEMPOTENCY_NAMESPACE)
 
 
+def _publisher_parts(ledger: list[str]) -> PublisherParts:
+    """构造实时发布角色专用的替身依赖集合。Args: ledger。"""
+    return PublisherParts(
+        viewer_database=cast(
+            Database, FakeDependency("viewer_database", ledger)
+        ),
+        viewers=SubscriptionViewers(source=FakeViewerSource()),
+        collect_watchers=SubscriptionWatchers(source=FakeViewerSource()),
+        dataset_watchers=DatasetWatchers(source=FakeViewerSource()),
+        lease=cast(Lease, LedgerLease(ledger=ledger)),
+    )
+
+
+def _worker_leases(ledger: list[str]) -> WorkerLeases:
+    """构造后台任务角色专用的替身租约集合。Args: ledger。"""
+    return WorkerLeases(
+        ac_publish=cast(Lease, LedgerLease(ledger=ledger)),
+        ac_daily=cast(Lease, LedgerLease(ledger=ledger)),
+        dataset=cast(Lease, LedgerLease(ledger=ledger)),
+        dataset_retention=cast(Lease, LedgerLease(ledger=ledger)),
+        modeling_retention=cast(Lease, LedgerLease(ledger=ledger)),
+        report_scheduler=cast(Lease, LedgerLease(ledger=ledger)),
+        redis=cast(Redis, FakeDependency("lease_redis", ledger)),
+    )
+
+
 def build_container(ledger: list[str], *, settings: Settings) -> Container:
     """一个装着假依赖的组合根。
 
     Args: ledger, settings。
     """
-    # cast 的理由：这几件只需要满足 ping/dispose/close，容器本身不做类型校验
     return Container(
         settings=settings,
         database=cast(Database, FakeDependency("database", ledger)),
@@ -186,23 +238,21 @@ def build_container(ledger: list[str], *, settings: Settings) -> Container:
         ),
         pubsub=cast(PubSub, FakeDependency("pubsub", ledger)),
         snapshots=LedgerSnapshotSource(ledger=ledger),
-        viewers=SubscriptionViewers(source=FakeViewerSource()),
-        collect_watchers=SubscriptionWatchers(source=FakeViewerSource()),
-        viewer_database=cast(
-            Database, FakeDependency("viewer_database", ledger)
-        ),
         realtime=_realtime(),
-        lease=cast(Lease, LedgerLease(ledger=ledger)),
-        ac_publish_lease=cast(Lease, LedgerLease(ledger=ledger)),
-        ac_daily_lease=cast(Lease, LedgerLease(ledger=ledger)),
         nodes=cast(OpcuaClient, FakeNodeWriter()),
         object_store=FakeObjectStore(),
         model_inference=InferencePool(),
-        credential_cipher=CredentialCipher("c" * 32),
+        credential_cipher=SecretCipher("c" * 32, label="collect-credential"),
         dataset=dataset_parts(
             cast(Database, FakeDependency("backfill", ledger)),
             settings,
-            cast(Lease, LedgerLease(ledger=ledger)),
-            cast(Lease, LedgerLease(ledger=ledger)),
+        ),
+        publisher_parts=(
+            _publisher_parts(ledger)
+            if settings.app_role == ROLE_PUBLISHER
+            else None
+        ),
+        worker_leases=(
+            _worker_leases(ledger) if settings.app_role == ROLE_WORKER else None
         ),
     )

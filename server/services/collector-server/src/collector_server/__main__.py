@@ -1,8 +1,4 @@
-"""collector-server 进程入口。容器 `CMD` 直接用这个可执行名。
-
-⚠ 起的是 uvicorn，但**没有业务路由**：HTTP 只服务探针，采集跑在 lifespan
-里的后台任务上（见 app.py）。
-"""
+"""采集服务进程入口，仅提供健康与就绪探针服务。"""
 
 from collector_server.app import build_app
 from collector_server.settings import Settings
@@ -11,7 +7,7 @@ from lib.web import serve_http
 
 
 def main() -> None:
-    """构造配置与应用并起探针服务。"""
+    """加载配置并启动采集服务进程。"""
     settings = load_settings_or_exit(Settings)
     serve_http(build_app(settings), settings)
 

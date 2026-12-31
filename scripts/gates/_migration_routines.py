@@ -4,16 +4,18 @@ import re
 from collections.abc import Iterator, Sequence
 from typing import NamedTuple
 
-_TOKEN = re.compile(
+_TOKEN = re.compile(  # SQL 词法单元匹配模式
     r"(?P<line>--)|(?P<block>/\*)|(?P<quoted>[eE]'|'|\")"
     r"|(?P<dollar>\$(?:[^\W\d]\w*)?\$)|(?P<word>[^\W\d][\w$]*)"
     r"|(?P<symbol>\S)"
 )
-_COMMENT_EDGE = re.compile(r"/\*|\*/")
-_QUALIFIED_RETURN_WITH_OPTION = 4
+_COMMENT_EDGE = re.compile(r"/\*|\*/")  # 块注释开闭标记
+_QUALIFIED_RETURN_WITH_OPTION = 4  # 带修饰选项的限定返回类型词元数
 
 
 class Token(NamedTuple):
+    """单个 SQL 词法单元及其原文区间。"""
+
     kind: str
     value: str
     start: int
@@ -66,7 +68,6 @@ def _tokens(sql: str) -> Iterator[Token]:
                 return
             position = end
             if opening == '"':
-                # 引用名区分大小写，SQL 双写的引号才代表名字中的一个引号。
                 identifier = sql[match.end() : end - 1].replace('""', '"')
                 yield Token("identifier", identifier, match.start(), end)
             else:
@@ -78,6 +79,10 @@ def _tokens(sql: str) -> Iterator[Token]:
 def _literal_end(
     sql: str, position: int, opening: str, kind: str
 ) -> int | None:
+    """定位引号字符串或美元引用块的结束位置。
+
+    Args: sql, position, opening, kind。
+    """
     if kind == "quoted":
         return _quoted_end(sql, position, opening)
     end = sql.find(opening, position)
@@ -85,12 +90,14 @@ def _literal_end(
 
 
 def _is_name(token: Token, expected: str) -> bool:
+    """判断词元是否匹配指定的 SQL 名称。Args: token, expected。"""
     if token.kind == "identifier":
         return token.value == expected
     return token.kind == "word" and token.value == expected.upper()
 
 
 def _builtin_trigger(tokens: Sequence[Token]) -> bool:
+    """判断是否显式声明返回内置触发器类型。Args: tokens。"""
     if len(tokens) < _QUALIFIED_RETURN_WITH_OPTION:
         return False
     schema, dot, name, option = tokens[:_QUALIFIED_RETURN_WITH_OPTION]

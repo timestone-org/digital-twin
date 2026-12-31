@@ -1,7 +1,4 @@
-/**
- * @fileoverview 手柄模式的回落规则：旋转档只留给转得动的实体——箭头，
- * 以及钉死朝向的信息牌；换成别的选中或朝向档改走时都要退回平移。
- */
+/** @fileoverview 编辑器变换手柄模式在旋转与平移间回落规则的测试。 */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { nextTick, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -12,6 +9,10 @@ import {
   type TwinSelection,
 } from '@/pages/TwinEditor/scripts/types'
 
+/**
+ * 构造测试用孪生配置。
+ * @param overrides 需要覆盖的配置字段
+ */
 function configOf(overrides: Record<string, unknown> = {}): TwinConfig {
   return normalizeTwinConfig({
     arrows: [{ id: 'r1' }],
@@ -24,6 +25,10 @@ function configOf(overrides: Record<string, unknown> = {}): TwinConfig {
   })
 }
 
+/**
+ * 初始化手柄模式测试状态。
+ * @param selection 初始选中对象
+ */
 function setup(selection: TwinSelection | null = null) {
   const current = ref<TwinSelection | null>(selection)
   const config = ref<TwinConfig | null>(configOf())
@@ -34,7 +39,9 @@ function setup(selection: TwinSelection | null = null) {
   return { current, config, mode }
 }
 
+/** 测试旋转模式在不同选中与配置下的保留与回落。 */
 describe('旋转档的去留', () => {
+  /** 验证选中箭头时允许保持旋转模式。 */
   it('选中箭头时旋转档留得住', async () => {
     const { current, mode } = setup({ kind: 'arrows', id: 'r1' })
     mode.value = 'rotate'
@@ -45,6 +52,7 @@ describe('旋转档的去留', () => {
     expect(mode.value).toBe('rotate')
   })
 
+  /** 验证选中固定朝向信息牌时允许保持旋转模式。 */
   it('钉死朝向的信息牌旋转档留得住', async () => {
     const { current, mode } = setup()
     current.value = { kind: 'panels', id: 'fixed-1' }
@@ -57,7 +65,7 @@ describe('旋转档的去留', () => {
     expect(mode.value).toBe('rotate')
   })
 
-  // ⚠ 跟随相机的牌朝向每帧被相机接管，留在旋转档上是三个转不出效果的圆环
+  /** 验证切换至跟随相机信息牌时回落为平移模式。 */
   it('跟随相机的信息牌退回平移', async () => {
     const { current, mode } = setup({ kind: 'panels', id: 'fixed-1' })
     mode.value = 'rotate'
@@ -68,6 +76,7 @@ describe('旋转档的去留', () => {
     expect(mode.value).toBe('translate')
   })
 
+  /** 验证信息牌改为跟随相机时立即回落为平移模式。 */
   it('朝向档从钉死改走时当场退回平移', async () => {
     const { current, config, mode } = setup({ kind: 'panels', id: 'fixed-1' })
     mode.value = 'rotate'
@@ -84,6 +93,7 @@ describe('旋转档的去留', () => {
     expect(current.value).toEqual({ kind: 'panels', id: 'fixed-1' })
   })
 
+  /** 验证选中锚点或单例配置段时回落为平移模式。 */
   it('选中换成锚点或单例段时退回平移', async () => {
     const { current, mode } = setup({ kind: 'arrows', id: 'r1' })
     mode.value = 'rotate'

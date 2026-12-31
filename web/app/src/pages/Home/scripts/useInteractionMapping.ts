@@ -1,9 +1,12 @@
-/** @fileoverview 当前导入包的联动补选状态。 */
+/** @fileoverview 当前导入包的联动引用映射确认状态。 */
 import { computed, ref, watch } from 'vue'
 import type { DashboardExportPayload } from '@dt/contracts'
 import { inspectImportInteractions } from '@/features/dashboard/importInteractions'
 
-/** 文件、模板或会话变化时重新确认全部旧引用。 */
+/**
+ * 管理导入包中联动引用的目标节点映射。
+ * @param payload 当前导入包的读取函数
+ */
 export function useInteractionMapping(
   payload: () => DashboardExportPayload | null,
 ) {
@@ -35,6 +38,11 @@ export function useInteractionMapping(
       references.map(({ value }) => [value, choices.value.get(value) ?? '']),
     )
   })
+  /**
+   * 为指定联动引用设置或清除目标节点映射。
+   * @param reference 待映射的旧引用标识
+   * @param key 目标节点标识
+   */
   function choose(reference: string, key: string): void {
     if (
       review.value?.references.some((item) => item.value === reference) !== true

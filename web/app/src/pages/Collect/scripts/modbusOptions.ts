@@ -1,25 +1,25 @@
-/**
- * @fileoverview Modbus TCP 连接参数的提交前校验，与采集侧 modbus_tcp/driver.py 的
- * `KNOWN_OPTIONS` 与取值范围同口径。不在这里拦，写错的键要等采集进程接手时才以
- * 「配置有误」离线，离表单已经很远了。
- */
+/** @fileoverview Modbus TCP 连接参数的提交前范围与合法性校验。 */
 
-/** 整数参数与它的允许范围（含两端）。 */
+// 整数类型连接参数及其允许闭区间
 const INTEGER_OPTIONS: Readonly<Record<string, readonly [number, number]>> = {
   device_id: [0, 247],
   max_registers_per_request: [1, 125],
   max_bits_per_request: [1, 2000],
   max_requests_per_cycle: [1, 8],
 }
-const ORDER_OPTIONS = new Set(['byte_order', 'word_order'])
+const ORDER_OPTIONS = new Set(['byte_order', 'word_order']) // 字节序与字序参数名
 
-/** 表单提示里列出的可配参数名。 */
+// 支持配置的全部连接参数名
 export const MODBUS_OPTION_KEYS: readonly string[] = [
   ...Object.keys(INTEGER_OPTIONS),
   ...ORDER_OPTIONS,
 ]
 
-/** 一个参数的不合规原因；合规给 null。@param key 参数名 @param value 取值 */
+/**
+ * 校验单个连接参数的键名与取值；合规时返回 null。
+ * @param key 参数名
+ * @param value 参数取值
+ */
 function optionProblem(key: string, value: string): string | null {
   const range = INTEGER_OPTIONS[key]
   if (range !== undefined) {
@@ -37,8 +37,8 @@ function optionProblem(key: string, value: string): string | null {
 }
 
 /**
- * 校验全部连接参数，返回第一条不合规原因。
- * @param options 连接参数
+ * 校验全部连接参数并返回第一条不合规原因。
+ * @param options 连接参数键值映射
  */
 export function validateModbusOptions(
   options: Readonly<Record<string, string>>,

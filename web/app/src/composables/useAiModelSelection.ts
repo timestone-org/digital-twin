@@ -6,15 +6,18 @@ import type { AiConversation } from './useAiConversation'
 import { adoptRow, pickModel, type ModelChoice } from './useAiModelChoice'
 import { useRacedFetch, type RacedFetch } from './useRacedFetch'
 
+/** 模型选择提交与待核验状态。 */
 export interface ModelSelectionStatus {
   isPicking: boolean
   isUnconfirmed: boolean
 }
+/** 模型选择控制所需的会话与对话依赖。 */
 interface SelectionParts {
   choice: Ref<ModelChoice>
   sessionId: Ref<string | null>
   chat: AiConversation
 }
+/** 模型选择控制内部运行状态。 */
 interface SelectionState {
   isPickingModel: Ref<boolean>
   isModelUnconfirmed: Ref<boolean>
@@ -101,6 +104,7 @@ async function pick(
 ): Promise<void> {
   if (!canPick(parts, state)) return
   const id = parts.sessionId.value
+  /** 判断响应是否仍归属发起切换时的会话。 */
   const ownsResponse = () => isCurrent(parts, state, id)
   state.isPickingModel.value = true
   try {

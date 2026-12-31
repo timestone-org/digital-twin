@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtInput 的展示：三档尺寸、五种 type、前后插槽与四种状态。
- * 原生属性（placeholder / readonly / maxlength …）经 $attrs 直落 input，不另立 prop。
+ * @fileoverview DtInput 的展示：三档尺寸、五种输入类型、前后插槽与多种状态。
  */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
@@ -45,11 +44,13 @@ const meta = {
 } satisfies Meta<typeof DtInput>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtInput },
+    /** 初始化演练场输入状态。 */
     setup() {
       const value = ref('')
       return { args, value }
@@ -83,7 +84,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 四种状态：常态、必填、禁用、出错。出错时 hint 让位给 error。 */
+/** 展示常态、必填、禁用、只读与出错状态。 */
 export const 状态: Story = {
   render: (args) => ({
     components: { DtInput },
@@ -106,7 +107,7 @@ export const 状态: Story = {
   }),
 }
 
-/** 五种 type。password 只影响原生行为，显隐开关由 trailing 插槽自己搭。 */
+/** 展示五种输入类型。 */
 export const 输入类型: Story = {
   render: (args) => ({
     components: { DtInput },
@@ -140,6 +141,7 @@ export const 输入类型: Story = {
 export const 前后插槽: Story = {
   render: (args) => ({
     components: { DtButton, DtIcon, DtInput },
+    /** 初始化搜索、密码与显隐状态。 */
     setup() {
       const keyword = ref('')
       const secret = ref('')
@@ -181,13 +183,15 @@ export const 前后插槽: Story = {
   }),
 }
 
-/** 回车与按键：`enter` 只在非组合输入时抛，中文输入法回车确认候选词不会误触发。 */
+/** 回车提交示例，中文输入法组合确认时不误触发。 */
 export const 回车提交: Story = {
   render: (args) => ({
     components: { DtInput },
+    /** 初始化输入关键词与提交记录状态。 */
     setup() {
       const keyword = ref('')
       const submitted = ref<string[]>([])
+      /** 提交非空关键词并保留最近五条记录。 */
       function onEnter(): void {
         if (keyword.value.trim() === '') return
         submitted.value = [keyword.value, ...submitted.value].slice(0, 5)

@@ -36,10 +36,9 @@
 包内按职责分文件：`specs.py` 三种记录的形状、`permissions.py` 权限码、
 `roles.py` 内置角色、`rules_<服务>.py` 各服务前缀的路由规则，`__init__.py` 把
 `ROUTE_RULES` 拼起来并保持 `PERMISSIONS` / `ROLES` / `ROUTE_RULES` 三个名字不变。
-⚠ **一个服务前缀的规则必须待在同一个文件里**：`fnmatch` 的 `*` 跨斜杠，窄规则
-与兜底的优先级阶梯只有并排看才检查得出来。
+同一前缀可按业务拆分文件，生效顺序由合并后的优先级决定。`fnmatch` 的 `*` 跨斜杠，检查窄规则时须同时核对兜底规则。
 
-当前 25 码 / 8 组 / 2 个内置角色 / 101 条内置路由规则。
+岗位角色配置、授权来源与发布顺序见 [认证与权限治理](../../../docs/AUTHORIZATION_DESIGN.md)。
 
 ## 3. 三道闸
 
@@ -82,6 +81,8 @@
 
 全权账号对前三条豁免。判定看的是**内置码集**，不是角色名。
 
+并发授权写请求使用同一 PostgreSQL 事务锁。锁内重新读取操作者权限与账号状态，并在同一事务里完成授权判定、写入和审计。生成口令或密钥散列在取锁前完成。锁冲突返回 409，调用者读取最新状态后重新确认写请求。
+
 ## 5. URL 形状
 
 对外 `/api/v1/auth/<资源复数>`，动作端点 `POST …:verb`。内部面挂 `/internal/v1/`，
@@ -91,71 +92,32 @@
 |---|---|
 | `POST /sessions` · `POST /sessions:refresh` · `POST /sessions:revoke` | （空，需边缘免认证 location） |
 | `POST /sessions:from-api-key` | （空，但仍经边缘用 API 密钥认证；端点内再次校验） |
-| `POST /registrations` | （空，同上；默认未开放） |
-| `GET|PATCH /users/me` · `POST /users/me:change-password` | （空，任意登录用户） |
-| `GET /users*` · `GET /roles*` | `user:view` |
-| `POST /users` · `PATCH|POST /users/*` | `user:manage` |
+| `POST /registrations` | （边缘免认证入口，注册功能默认关闭） |
+| `GET /users/me` · `PATCH /users/me` · `POST /users/me:change-password` | （空，任意登录用户） |
+| `GET /users*` | `user:view` |
+| `GET /roles*` | `user:view` **或** `role:manage` |
+| `POST /users` | `user:manage` **且** `user:grant` |
+| `PATCH /users/*` · `POST /users/*` | `user:manage` |
 | `DELETE /users/*` | `user:delete` |
 | `POST /users/*:assign-role` · `PUT /users/*/permissions` | `user:grant` |
-| `POST|PATCH|PUT|DELETE /roles*` | `role:manage` |
-| `GET /permissions*` | `user:view` **或** `role:manage` |
+| 写入 `/roles*` | `role:manage` |
+| `GET /permissions*` | `user:view`、`role:manage`、`route_rule:manage` 任一 |
 | `GET /route-rules*` | `route_rule:view` |
-| `POST|PATCH|DELETE /route-rules*` | `route_rule:manage` |
+| 写入 `/route-rules*` | `route_rule:manage` |
 
 ⚠ `/users/me*` 的规则优先级必须高于 `/users*`：后者要 `user:view`，
 普通用户查自己会在闸 1 就被 403，到不了服务端的自查分支。
 
 ⚠ `/api/v1/auth/*` **故意不设 catch-all**：未枚举路径落到「受管前缀无规则 = 拒绝」。
 
-### 5.1 `/api/v1/platform` 的六面共存
+### 5.1 平台路由优先级
 
-这个前缀下住着六套码，靠 priority 分层。**读上一行要先读下一行**：
+平台共用 `/api/v1/platform` 前缀。对照 [平台规则](src/auth_server/apps/auth/catalog/rules_platform.py)、[大屏](src/auth_server/apps/auth/catalog/rules_dashboard.py)、[建模](src/auth_server/apps/auth/catalog/rules_modeling.py) 和 [报告](src/auth_server/apps/auth/catalog/rules_report.py) 检查实际路径、HTTP 方法及权限组合。
 
-| priority | 模式 | 码 |
-|---|---|---|
-| 972 | `dataset-tables*/overrides:clear` | `dataset:override` |
-| 970 | `dataset-tables*/records*/overrides`（`*` 方法） | `dataset:override` |
-| 968 | `dataset-tables*/records*`（GET） | `dataset:view` |
-| 966 | `dataset-tables*/records*`（`*` 方法） | `dataset:record:write` |
-| 964 | `dataset-tables*:recompute` | `dataset:backfill` |
-| 962 | `dataset-tables*`（GET） | `dataset:view` |
-| 960 | `dataset-tables*`（`*` 方法） | `dataset:manage` |
-| 957 | `formulas*`（GET） | `formula:view` |
-| 955 | `formulas*`（`*` 方法） | `formula:manage` |
-| 940 | `collect-sources/*:test` · `…:browse` · `collect-points/*:write` | `collect:operate` |
-| 940 | `point-histories:aggregate` | `collect:view` |
-| 932 | `collect-*` · `point-histories*`（GET） | `collect:view` |
-| 930 | `collect-*` · `point-histories*`（`*` 方法） | `collect:manage` |
-| 922 | `assets*`（GET） | `asset:view` |
-| 921 | `assets*`（`*` 方法） | `asset:manage` |
-| 920 | `dashboards/*:validate` | `dashboard:view` |
-| 915 | `dashboard-projects` 与 `dashboards` 的建删 | `dashboard:manage` |
-| 912 | `dashboard*` · `module-types*`（GET） | `dashboard:view` |
-| 910 | `dashboard*`（`*` 方法） | `dashboard:edit` |
-| 906 / 905 | `ac-models/*:recommend` · `…:predict` | `ac:view` |
-| 900 | `/api/v1/platform/*` 按五种方法兜底 | `ac:view` / `ac:manage` |
-
-⚠ 动作端点（含 `:verb`）必须排在前缀兜底之上：`*` 跨斜杠，`dashboard*` 同样
-匹配 `…:validate` 的完整路径，排反了就是「只读用户点自检被 403」。
-
-⚠ 三条写兜底用 `*` 方法而不是逐个方法列：漏一种方法它就落到 900 那五条上，
-表现是「持 `ac:manage` 的账号能改大屏、改采集配置、删素材」。
-
-⚠ 素材自成一族而不是挂在 `dashboard:*` 下：一个模型可以被十张大屏引用，
-把删素材的权力顺带发给每个能编大屏的人，一次误删会同时打穿那十张屏。
-
-⚠ `:replace-layout` 要的正是 910 那个码，故**不另立规则**——一条判定相同的
-窄规则会被冗余自检判成噪音。「没写」不等于「漏了」，由契约测试证明。
-
-⚠ 台账那七级里，**同一个 `*` 跨斜杠的坑要连着躲两次**：960 的写兜底会吞掉
-`GET dataset-tables/…`（靠 962 压回来），而 966 的记录写兜底又会吞掉
-`GET …/records`（靠 968 压回来）与 `…/records/{id}/overrides`（靠 970 压回来）。
-少压一级的表现都是 403：只读用户翻不出一行数据，或者能录一行数据的人顺手就能
-改掉现场采回来的自动值。
-
-⚠ `formulas*` 两级**与台账那七级是并列的两摞**，不是它的延伸：公式库的路径里
-没有 `dataset-tables` 段，落不进那摞里的任何一条。少了这两条它会掉进 900 的
-方法兜底，表现是「改一条影响全部台账的公式只要 `ac:manage`」。
+- 优先级 900 的通用规则按方法要求 `ac:view` 或 `ac:manage`。其他业务资源须有更高优先级的规则，避免误用空调权限。
+- 预测、推荐和关机首次失标试算需要 `ac:view`。发现外库对象需要 `ac:manage`。查看工作流候选需要同时具备 `ac:view` 与 `modeling:view`，保存绑定需要 `ac:manage` 与 `modeling:publish`。
+- 采集配置管理与现场操作分开。大屏编辑不自动授予素材管理权。台账记录写入、手工覆盖、回填及公式管理分别判权。
+- 变更后用路由矩阵验证边缘和端点的判定一致。已有安装须执行认证种子并核实实际规则。
 
 ## 6. 数据
 
@@ -194,9 +156,12 @@
 
 更改自己的密码或管理员重置密码时，账号在同一事务中获得新的刷新代次。此前签发的刷新令牌在下一次续期时收到 401，使用新密码登录会签发当前代次的令牌。未改密的存量账号继续接受原有刷新令牌，散列参数维护沿用当前代次。
 
-先扩展数据库，再将正常登录、本人改密、管理员重置和会话续期都切换到已升级的 auth 副本。旧版本忽略刷新代次，回滚窗口内这四个入口需要继续由识别代次的副本提供服务。
+停用账号时同样更换刷新代次。重新启用允许重新登录，此前的刷新令牌保持失效。
+账号令牌的访问时长配置范围为 1 至 900 秒。
 
-⚠ **access token 不可吊销**：名单只在 `consume_refresh` 里查，`decode_access` 不查。
+先扩展数据库，再将正常登录、本人改密、管理员重置、账号停用和会话续期都切换到已升级的 auth 副本。回滚到忽略刷新代次的版本时，这些入口需要继续由识别代次的副本提供服务。
+
+⚠ **access token 不可吊销**：名单只在 `consume_refresh_grant` 里查，`decode_access` 不查。
 它靠的是 900 秒的短有效期，所以**有效期不许调长**——那等于签一把收不回来的钥匙。
 
 签名密钥支持「主密钥签发 + 密钥集校验」，否则一次轮换就是一次全站强制重新登录。
@@ -236,7 +201,7 @@ Redis 不可达时**退回逐次 argon2 而不是拒绝**——这一层是性�
 
 `POST /api/v1/auth/sessions:from-api-key` 只接受 `Authorization: Bearer dtk_…`，
 不接受普通 access token。边缘先按现有 `/verify` 路径校验一次，端点内再调用
-`ApiKeyService.authenticate`，避免直连服务端口绕过校验。永久密钥与有限期密钥
+`ApiKeyService.verify_detached`，避免直连服务端口绕过校验。永久密钥与有限期密钥
 使用同一条交换路径；伪造、吊销或过期密钥仍返回同一条 401 错误，不泄漏密钥
 是否存在。成功只返回：
 
@@ -253,13 +218,7 @@ Redis 不可达时**退回逐次 argon2 而不是拒绝**——这一层是性�
 
 ## 8. 本地命令
 
-```bash
-cd server/services/auth-server
-uv run alembic upgrade head     # 建表
-uv run python -m scripts.seed   # 写权限码、内置角色、路由规则、种子账号
-uv run auth-server              # 起服务（默认 8004）
-uv run pytest -q                # 全量测试
-```
+从仓库根进入 `server/services/auth-server`，按 [README 的命令清单](README.md#命令)运行迁移、认证种子、服务与测试。默认端口 8004。
 
 ## 报告权限
 
@@ -272,3 +231,5 @@ uv run pytest -q                # 全量测试
 `hierarchy:view` 查看和导出自己的层级图，`hierarchy:manage` 创建、编辑、导入、删除
 和恢复自己的项目。闸 1 规则集中在 `catalog/rules_hierarchy.py`，与层级图端点
 按实际路由逐项比对；项目归属由 hierarchy-server 再次校验。
+
+外部 Agent 连接平台 MCP 时复用账号 API 密钥。对 MCP 入口的认证允许发现操作，具体读写仍按目标业务路径重新鉴权，见 [ADR-0068](../../../docs/adr/0068-外部Agent通过平台MCP操作配置面.md)。

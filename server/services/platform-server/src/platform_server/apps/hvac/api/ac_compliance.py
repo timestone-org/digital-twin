@@ -39,7 +39,7 @@ async def get_compliance_policy(
     timezone: TimezoneDep,
     _viewer: ViewDep,
 ) -> ApiResponse[CompliancePolicyOut]:
-    """读一台空调的两季达标配置，连同此刻生效的季节。
+    """查询空调的两季达标配置及当前生效季节。
 
     Args: ac_unit_id, session, timezone, _viewer。
     """
@@ -62,9 +62,7 @@ async def put_compliance_policy(
     timezone: TimezoneDep,
     _manager: ManageDep,
 ) -> ApiResponse[CompliancePolicyOut]:
-    """一个事务里保存冬季日期与两套达标范围。
-
-    ⚠ 启用冬季之后，旧的 `PUT /metric-limits` 会被拒绝。
+    """保存空调的冬季日期及两季指标达标范围。
 
     Args: ac_unit_id, payload, session, timezone, _manager。
     """

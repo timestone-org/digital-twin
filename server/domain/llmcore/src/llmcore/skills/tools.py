@@ -1,8 +1,8 @@
-"""宿主共同使用的技能加载、资源读取与工具契约查询规格。"""
+"""定义宿主共用的技能加载、资源读取与工具说明查询规格。"""
 
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
-METADATA_SPECS: tuple[ToolSpec, ...] = (
+METADATA_SPECS: tuple[ToolSpec, ...] = (  # 内置元数据工具规格
     ToolSpec(
         name="skills.load",
         description=(

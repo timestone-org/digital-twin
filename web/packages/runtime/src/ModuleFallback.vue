@@ -1,14 +1,13 @@
 <script setup lang="ts">
 /**
- * @fileoverview 模块硬失败时的占位：整格换成它，**只影响这一格**。
- * 清单缺失、异步 chunk 加载失败、渲染抛错三种成因由 `ModuleRenderer` 判定并给出文案。
+ * @fileoverview 单个模块加载或渲染失败时的隔离占位提示组件。
  */
 import { DtIcon } from '@dt/ui'
 
 defineProps<{
-  /** 这一格出了什么事。 */
+  /** 失败标题文案。 */
   title: string
-  /** 具体原因，来自异常消息或未知的模块类型；空串表示没有更多可说的。 */
+  /** 失败原因详情文案；空串表示不展示详情。 */
   detail: string
 }>()
 </script>
@@ -45,7 +44,6 @@ defineProps<{
     font-weight: 600;
   }
 
-  // 原因可能很长；截断但保留 title 属性，鼠标停上去看得全
   &__detail {
     max-width: 90%;
     color: var(--text-secondary);

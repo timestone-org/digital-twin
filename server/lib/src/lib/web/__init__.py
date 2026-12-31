@@ -1,8 +1,13 @@
-"""HTTP 装配件。对外口径见 docs/agents/api-contract.md。"""
+"""导出 HTTP 应用装配、中间件、分页、响应与流式传输公共接口。
 
-from lib.web.bootstrap import ReadinessProbe, Runtime, create_app
+口径见 docs/agents/api-contract.md。
+"""
+
+from lib.web.bootstrap import ApiSurface, ReadinessProbe, Runtime, create_app
 from lib.web.middleware import RequestContextMiddleware
 from lib.web.pagination import (
+    MAX_OFFSET,
+    MAX_PAGE,
     CursorPage,
     CursorParams,
     Page,
@@ -19,10 +24,15 @@ from lib.web.response import (
     ok,
 )
 from lib.web.server import serve_http
+from lib.web.streaming import ClosingStreamingResponse, closing_iterator
 
 __all__ = [
+    "MAX_OFFSET",
+    "MAX_PAGE",
     "SUCCESS_CODE",
     "ApiResponse",
+    "ApiSurface",
+    "ClosingStreamingResponse",
     "CursorPage",
     "CursorParams",
     "Page",
@@ -30,6 +40,7 @@ __all__ = [
     "ReadinessProbe",
     "RequestContextMiddleware",
     "Runtime",
+    "closing_iterator",
     "create_app",
     "cursor_params",
     "decode_cursor",

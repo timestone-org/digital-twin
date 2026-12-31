@@ -1,37 +1,33 @@
 <script setup lang="ts" generic="TRow extends { id: string }">
 /**
- * @fileoverview DtTable —— 列定义驱动的表格，全仓表格只有这一套皮肤。
- * 单元格走具名插槽 `cell-<key>`，插槽名的正确性由
- * app/tests/contract/data-view-slots.contract.spec.ts 兜。
+ * @fileoverview DtTable 通用表格组件，按列定义渲染表头、排序、固定列、横向滚动阴影与单元格插槽。
  */
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
+
+const SCROLL_EPSILON = 1 // 判定横向滚动触边时的像素容差
 
 const props = withDefaults(
   defineProps<{
     columns: readonly DtTableColumn[]
     rows: readonly TRow[]
     sort?: DtTableSort | null | undefined
-    /** 表格最小宽度，窄屏下由滚动容器横向滚动。 */
+    /** 表格最小宽度，窄屏下横向滚动展示。 */
     minWidth?: string | undefined
-    /**
-     * 列宽按 `column.width` 严格排布（`table-layout: fixed`）。
-     *
-     * ⚠ 默认的 auto 布局下 `column.width` **只是建议**：浏览器按内容重新分配，
-     * 实测一列写着 10rem 却排出 206px、另一列没写宽度就被压到 76px。开着它，
-     * 写多少就是多少，没写宽度的那些列平分剩余空间——想让某一列吃掉剩余空间，
-     * 就只留它一列不写宽度。
-     * ⚠ 开了它，单元格不再被内容撑开，长文本必须自己 truncate，否则会溢出到
-     * 相邻列上（组件不给 td 加 overflow: hidden——那会连按钮的焦点环一起裁掉）。
-     */
+    /** 是否启用固定列宽排布。 */
     fixedLayout?: boolean | undefined
     caption?: string | undefined
-    /**
-     * 吃满外层给的高度、超出部分在自己的滚动容器里滚。
-     * 默认关：单独使用时高度由外层容器决定，开着会在非 flex 父级里白占一格。
-     */
+    /** 是否铺满外层容器高度并在组件内部滚动。 */
     fill?: boolean | undefined
-    /** 隐去指定列的表头文字，列名仍作为可访问名称保留。 */
+    /** 隐去表头文字但保留可访问名称的列键列表。 */
     hiddenHeaderKeys?: readonly string[] | undefined
   }>(),
   {
@@ -46,26 +42,55 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:sort': [value: DtTableSort] }>()
 
 defineSlots<{
+  [key: `header-${string}`]: (props: { column: DtTableColumn }) => unknown
   [key: `cell-${string}`]: (props: { row: TRow; index: number }) => unknown
 }>()
 
-/** 读屏要靠它播报当前排序方向，光有箭头图标等于没有。 */
+/**
+ * 返回列头当前应播报的排序方向状态。
+ * @param column 列定义
+ */
 function ariaSort(column: DtTableColumn): 'ascending' | 'descending' | 'none' {
   if (!column.sortable || props.sort?.key !== column.key) return 'none'
   return props.sort.desc ? 'descending' : 'ascending'
 }
 
+/**
+ * 响应列头点击并触发排序状态切换。
+ * @param column 被点击的列定义
+ */
 function onSort(column: DtTableColumn): void {
   if (!column.sortable) return
   const active = props.sort?.key === column.key
   emit('update:sort', { key: column.key, desc: active && !props.sort?.desc })
 }
+
+/**
+ * 判断指定列是否隐藏表头可见文字。
+ * @param column 列定义
+ */
 function isHeaderHidden(column: DtTableColumn): boolean {
   return props.hiddenHeaderKeys.includes(column.key)
 }
 
 /**
- * 贴边列的类名：只认首列 start、末列 end，其余位置的声明不生效。
+ * 在鼠标悬停时为溢出截断的单元格同步完整文本提示。
+ * @param event 表格内的鼠标悬停事件
+ */
+function handleOverflowTitle(event: MouseEvent): void {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const cell = target.closest('td, th')
+  if (!cell || cell.closest('table') !== event.currentTarget) return
+
+  const clipped = [target, cell].find((el) => el.scrollWidth > el.clientWidth)
+  const title = clipped?.textContent?.trim()
+  if (title) cell.setAttribute('title', title)
+  else cell.removeAttribute('title')
+}
+
+/**
+ * 返回首列或末列固定定位时所需的样式类名。
  * @param column 列定义
  * @param index 列序号
  */
@@ -75,14 +100,80 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
   if (column.sticky === 'end' && isLast) return 'is-sticky-end'
   return null
 }
+
+const scrollHost = useTemplateRef<HTMLElement>('scrollHost')
+const tableHost = useTemplateRef<HTMLTableElement>('tableHost')
+const canScrollStart = ref(false)
+const canScrollEnd = ref(false)
+const hasStickyColumns = computed(
+  () =>
+    props.columns[0]?.sticky === 'start' ||
+    props.columns.at(-1)?.sticky === 'end',
+)
+let scrollObserver: ResizeObserver | null = null
+
+/** 断开并清理当前横向滚动尺寸观察器。 */
+function stopScrollObserver(): void {
+  scrollObserver?.disconnect()
+  scrollObserver = null
+}
+
+/** 依据当前容器横向溢出与滚动位置更新固定列阴影提示状态。 */
+function syncScrollShadow(): void {
+  const el = scrollHost.value
+  if (!el || !hasStickyColumns.value) {
+    canScrollStart.value = false
+    canScrollEnd.value = false
+    return
+  }
+  const maxScrollLeft = el.scrollWidth - el.clientWidth
+  canScrollStart.value =
+    maxScrollLeft > SCROLL_EPSILON && el.scrollLeft > SCROLL_EPSILON
+  canScrollEnd.value =
+    maxScrollLeft > SCROLL_EPSILON &&
+    el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPSILON
+}
+
+/** 按固定列存在状态启停容器尺寸观察器并同步阴影。 */
+function syncScrollObserver(): void {
+  stopScrollObserver()
+  syncScrollShadow()
+  if (!hasStickyColumns.value || typeof ResizeObserver === 'undefined') return
+  scrollObserver = new ResizeObserver(syncScrollShadow)
+  if (scrollHost.value) scrollObserver.observe(scrollHost.value)
+  if (tableHost.value) scrollObserver.observe(tableHost.value)
+}
+
+onMounted(syncScrollObserver)
+
+onBeforeUnmount(stopScrollObserver)
+
+watch(hasStickyColumns, syncScrollObserver, { flush: 'post' })
+
+watch(
+  () => [props.columns.length, props.rows.length, props.minWidth],
+  syncScrollShadow,
+  { flush: 'post' },
+)
 </script>
 
 <template>
-  <div class="dt-table__scroll" :class="{ 'is-fill': fill }">
+  <div
+    ref="scrollHost"
+    class="dt-table__scroll"
+    :class="{
+      'is-fill': fill,
+      'is-scrolled-start': canScrollStart,
+      'is-scrolled-end': canScrollEnd,
+    }"
+    @scroll.passive="syncScrollShadow"
+  >
     <table
+      ref="tableHost"
       class="dt-table"
       :class="{ 'is-fixed': fixedLayout }"
       :style="{ minWidth }"
+      @mouseover="handleOverflowTitle"
     >
       <caption v-if="caption" class="dt-table__caption">
         {{
@@ -106,37 +197,41 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
             :aria-sort="ariaSort(column)"
             :aria-label="isHeaderHidden(column) ? column.label : undefined"
           >
-            <button
-              v-if="column.sortable"
-              type="button"
-              class="dt-table__sort"
-              :aria-label="isHeaderHidden(column) ? column.label : undefined"
-              @click="onSort(column)"
-            >
-              <template v-if="!isHeaderHidden(column)">{{
+            <span v-if="isHeaderHidden(column)" class="dt-table__hidden-label">
+              {{ column.label }}
+            </span>
+            <slot :name="`header-${column.key}`" :column="column">
+              <button
+                v-if="column.sortable"
+                type="button"
+                class="dt-table__sort"
+                :aria-label="isHeaderHidden(column) ? column.label : undefined"
+                @click="onSort(column)"
+              >
+                <template v-if="!isHeaderHidden(column)">{{
+                  column.label
+                }}</template>
+                <DtIcon
+                  v-if="sort?.key === column.key"
+                  class="dt-table__arrow"
+                  :name="sort.desc ? 'chevron-down' : 'chevron-up'"
+                  :size="12"
+                />
+              </button>
+              <template v-else-if="!isHeaderHidden(column)">{{
                 column.label
               }}</template>
-              <DtIcon
-                v-if="sort?.key === column.key"
-                :name="sort.desc ? 'chevron-down' : 'chevron-up'"
-                :size="12"
-              />
-            </button>
-            <template v-else-if="!isHeaderHidden(column)">{{
-              column.label
-            }}</template>
+            </slot>
           </th>
         </tr>
       </thead>
       <tbody>
-        <!-- ⚠ key 取 id 不取下标：下标做 key 会在删中间行时把状态串到相邻行 -->
         <tr v-for="(row, index) in rows" :key="row.id">
           <td
             v-for="(column, col) in columns"
             :key="column.key"
             :class="[`is-${column.align ?? 'left'}`, stickyClass(column, col)]"
           >
-            <!-- ⚠ 插槽名拼错不报错，只会渲染成这个占位符 -->
             <slot :name="`cell-${column.key}`" :row="row" :index="index">
               —
             </slot>
@@ -150,7 +245,6 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
 <style scoped lang="scss">
 @use '../../styles/control' as ctl;
 
-// 贴边单元格的不透明底：面板色多半半透明，叠在页面底色上才盖得住滚过去的内容
 @mixin opaque-fill($tint: null) {
   @if $tint {
     background:
@@ -169,8 +263,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 .dt-table__scroll {
   overflow-x: auto;
 
-  // 铺满态下横纵两个方向都在这里滚，sticky 表头贴的就是这个容器的顶。
-  // ⚠ 漏了 min-height: 0 就永远撑破外层而不是内部滚动：flex 子项默认 min-height:auto
   &.is-fill {
     flex: 1;
     min-height: 0;
@@ -188,16 +280,28 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     table-layout: fixed;
   }
 
+  &:not(.is-fixed) :is(th, td) {
+    max-width: 20rem;
+  }
+
+  &__hidden-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   &__caption {
-    padding: 0 0 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-subtle);
     text-align: left;
-    font-size: 12px;
+    font-size: var(--font-size-caption);
     color: var(--text-disabled);
   }
 
   th {
-    // sticky 表头：长列表滚下去以后，没有表头的一屏数字是读不懂的。
-    // 必须给不透明底色，否则滚上来的行会从字缝里透出来。
     position: sticky;
     top: 0;
     z-index: 2;
@@ -205,10 +309,9 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     @include opaque-fill;
     box-shadow: inset 0 -1px 0 var(--border-subtle);
     font-size: var(--font-size-compact);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-secondary);
     white-space: nowrap;
-    // 定宽列里列名长过列宽时截成省略号：表头不裁切会直接盖到相邻表头上
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -218,9 +321,11 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     border-bottom: 1px solid rgba(var(--accent-primary-rgb), 0.07);
     color: var(--text-secondary);
     vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  // 贴边列：横向滚动时操作列 / 首列不被挤出视口，分界线提示后面还有内容
   td.is-sticky-start,
   td.is-sticky-end {
     position: sticky;
@@ -256,7 +361,9 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   tbody tr {
-    transition: background 0.15s ease;
+    td:not(.is-sticky-start, .is-sticky-end) {
+      transition: background-color var(--motion-fast) ease;
+    }
 
     &:hover td {
       background: $row-hover;
@@ -285,27 +392,68 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   &__sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: 100%;
+    vertical-align: middle;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 0;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
 
     @include ctl.focus-ring;
+
+    &:has(.dt-table__arrow) {
+      min-height: 12px;
+      padding-right: 16px;
+    }
 
     &:hover {
       color: var(--text-secondary);
     }
   }
 
-  @include ctl.reduced-motion {
-    tbody tr {
-      transition: none;
-    }
+  &__arrow {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+}
+
+.dt-table__scroll.is-scrolled-start {
+  .is-sticky-start {
+    box-shadow:
+      inset -1px 0 0 var(--border-default),
+      10px 0 14px -6px var(--fx-scrim);
+  }
+
+  th.is-sticky-start {
+    box-shadow:
+      inset -1px 0 0 var(--border-default),
+      inset 0 -1px 0 var(--border-subtle),
+      10px 0 14px -6px var(--fx-scrim);
+  }
+}
+
+.dt-table__scroll.is-scrolled-end {
+  .is-sticky-end {
+    box-shadow:
+      inset 1px 0 0 var(--border-default),
+      -10px 0 14px -6px var(--fx-scrim);
+  }
+
+  th.is-sticky-end {
+    box-shadow:
+      inset 1px 0 0 var(--border-default),
+      inset 0 -1px 0 var(--border-subtle),
+      -10px 0 14px -6px var(--fx-scrim);
   }
 }
 </style>

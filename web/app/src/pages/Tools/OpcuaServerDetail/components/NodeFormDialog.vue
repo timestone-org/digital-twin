@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 创建节点与编辑节点配置，保留既有节点的 NodeId。
- */
+/** @fileoverview 创建节点与编辑节点配置的弹窗表单。 */
 import { computed, ref, watch } from 'vue'
 import type {
   OpcuaCreatableNodeClass,
@@ -32,9 +30,9 @@ const emit = defineEmits<{
   update: [node: OpcuaNode, input: OpcuaNodeUpdateInput]
 }>()
 
-// 访问权限两档对应的 AccessLevel 掩码：只读 = CurrentRead，可写 = CurrentRead|CurrentWrite
-const ACCESS_LEVELS = { readonly: 1, writable: 3 } as const
-const CURRENT_WRITE = 2
+const ACCESS_LEVELS = { readonly: 1, writable: 3 } as const // 访问权限掩码映射
+const CURRENT_WRITE = 2 // 可写权限位掩码
+/** 节点访问权限选项标识。 */
 type AccessChoice = keyof typeof ACCESS_LEVELS
 
 const identifier = ref('')
@@ -47,7 +45,6 @@ const initialValue = ref('')
 const access = ref<AccessChoice>('readonly')
 const editing = computed(() => props.editNode ?? null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     identifier,
@@ -62,12 +59,18 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
-/** 节点初值为空时由服务端采用类型默认值。@param node 当前节点 */
+/**
+ * 将节点初值转换为表单文本。
+ * @param node 当前编辑的节点，新建时为 null
+ */
 function initialText(node: OpcuaNode | null): string {
   return node?.initial_value == null ? '' : displayValue(node.initial_value)
 }
 
-/** 兼容数据类型为空的变量，其运行时类型默认是 string。@param node 当前节点 */
+/**
+ * 获取节点的数据类型，缺省按默认类型处理。
+ * @param node 当前编辑的节点，新建时为 null
+ */
 function configuredType(node: OpcuaNode | null): OpcuaDataType {
   return node === null ? 'double' : (node.data_type ?? 'string')
 }
@@ -100,7 +103,7 @@ const typeOptions = computed(() =>
   CREATABLE_DATA_TYPES.map((value) => ({ value, label: value })),
 )
 const parentOptions = computed(() => [
-  { value: '', label: '（挂在根下）' },
+  { value: '', label: '根节点' },
   ...props.nodes
     .filter((node) => node.node_class === 'object')
     .map((node) => ({ value: node.id, label: node.browse_name })),
@@ -151,7 +154,10 @@ const canSubmit = computed(
     parsedInitial.value.error === null,
 )
 
-/** 只提交实际修改的配置。@param node 编辑时打开的节点 */
+/**
+ * 构造仅包含变更项的节点更新参数。
+ * @param node 编辑打开时的原节点
+ */
 function updateInput(node: OpcuaNode): OpcuaNodeUpdateInput {
   const input: OpcuaNodeUpdateInput = {}
   const name = browseName.value.trim()
@@ -172,10 +178,12 @@ function updateInput(node: OpcuaNode): OpcuaNodeUpdateInput {
   return input
 }
 
+/** 关闭节点表单弹窗。 */
 function close(): void {
   if (!props.busy) emit('update:modelValue', false)
 }
 
+/** 校验并提交新建或编辑节点表单。 */
 function submit(): void {
   if (!canSubmit.value) return
   const node = editing.value
@@ -191,7 +199,6 @@ function submit(): void {
   }
   if (isVariable.value) {
     input.data_type = dataType.value
-    // 总是显式带上：省略时后端缺省为只读，节点会静默建成不可写
     input.access_level = ACCESS_LEVELS[access.value]
     if (parsedInitial.value.value !== undefined)
       input.initial_value = parsedInitial.value.value
@@ -220,14 +227,19 @@ function submit(): void {
         修改 BrowseName、数据类型或初值后，若实例正在运行，需重启实例才能生效。
       </DtNotice>
 
-      <DtField v-if="editing" label="NodeId">
+      <DtField
+        v-if="editing"
+        label="NodeId"
+        help="上位机通过该标识定位节点。节点标识与浏览名称可分别设置。"
+      >
         <DtInput :model-value="editing.node_id" readonly />
       </DtField>
       <DtField
         v-else
         label="标识"
         required
-        hint="实例内唯一，将拼成 ns=2;s=<标识>"
+        help="该标识用于生成上位机读写节点时使用的 NodeId。"
+        hint="实例内唯一，NodeId 格式为 ns=2;s=<标识>。"
       >
         <DtInput
           v-model="identifier"
@@ -236,7 +248,11 @@ function submit(): void {
         />
       </DtField>
 
-      <DtField label="BrowseName" required hint="上位机浏览时显示的名称">
+      <DtField
+        label="浏览名称（BrowseName）"
+        required
+        help="上位机浏览地址空间时显示的名称，用于在节点树中识别节点。"
+      >
         <DtInput
           v-model="browseName"
           :disabled="busy"
@@ -292,7 +308,12 @@ function submit(): void {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="close">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="close"
+      >
         取消
       </DtButton>
       <DtButton :disabled="!canSubmit" @click="submit">

@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 信息牌检查器：锚定 / 偏移 / 朝向 / 旋转 / 外观 / 字段 / 显隐。
- *
- * ⚠ `anchorId` 与 `position` 二选一，**前者优先**：两个都给时按锚点走，
- * `position` 那份静默不生效。用户配了没反应会找不到原因，所以面板上必须摆明。
- * ⚠ 旋转仅在「固定朝向」模式生效；其余模式的朝向由相机控制，因此隐藏旋转控件。
- */
+/** @fileoverview 信息牌检查器，用于配置标题页脚、读数字段、外观、定位锚定、朝向与显隐规则。 */
 import type { GizmoMode } from '@dt/three-core'
 import {
   TWIN_BILLBOARD_MODES,
@@ -17,16 +11,18 @@ import {
 } from '@dt/twin-config'
 import {
   DtButton,
+  DtCheckbox,
   DtField,
   DtInput,
   DtNotice,
   DtSegmented,
   DtSelect,
 } from '@dt/ui'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import { PANEL_VARIANT_OPTIONS } from '../../scripts/panelVariants'
 import InspectorSection from '../fields/InspectorSection.vue'
+import InspectorTabs from '../fields/InspectorTabs.vue'
 import PanelStyleFields from './PanelStyleFields.vue'
 import PanelFieldList from '../fields/PanelFieldList.vue'
 import type { TwinFrameView } from '../../scripts/coordFrame'
@@ -35,13 +31,14 @@ import Vec3Field from '../fields/Vec3Field.vue'
 import VisibilityFields from '../fields/VisibilityFields.vue'
 
 const props = defineProps<{
+  cameras?: readonly { id: string; name: string }[]
   modelValue: TwinPanel
   anchors: readonly TwinAnchor[]
-  /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
+  /** 当前坐标基准视图。 */
   frame: TwinFrameView
-  /** 视口正在等用户点一个位置。 */
+  /** 是否处于视口位置拾取模式。 */
   picking: boolean
-  /** 视口里坐标轴手柄当前的模式。 */
+  /** 视口坐标轴手柄当前模式。 */
   gizmoMode: GizmoMode
 }>()
 
@@ -52,17 +49,30 @@ const emit = defineEmits<{
   'update:gizmoMode': [GizmoMode]
 }>()
 
+const tab = ref('content')
+// 信息牌属性分组选项
+const TABS = [
+  { value: 'content', label: '内容', icon: 'type' },
+  { value: 'look', label: '外观', icon: 'palette' },
+  { value: 'space', label: '空间', icon: 'focus' },
+] as const
+
+// 视口手柄模式选项
 const GIZMO_OPTIONS = [
   { value: 'translate', label: '平移' },
   { value: 'rotate', label: '旋转' },
 ] as const
 
-/** 分段控件给回来的是裸字符串，对不上就当没改。 */
+/**
+ * 切换视口坐标轴手柄模式。
+ * @param next 选中的手柄模式标识
+ */
 function writeGizmoMode(next: string): void {
   const found = GIZMO_OPTIONS.find((item) => item.value === next)
   if (found !== undefined) emit('update:gizmoMode', found.value)
 }
 
+// 卡片相对锚点方位文案
 const ORIENT_LABELS: Readonly<Record<TwinPanelOrient, string>> = {
   center: '居中（无引线）',
   top: '上方',
@@ -71,9 +81,9 @@ const ORIENT_LABELS: Readonly<Record<TwinPanelOrient, string>> = {
   right: '右侧',
 }
 
-/** 关掉自适应时给的初始宽度。 */
-const FIXED_WIDTH = 240
+const FIXED_WIDTH = 240 // 关闭宽度自适应时的默认宽度
 
+// 卡片朝向模式文案
 const BILLBOARD_LABELS: Readonly<Record<TwinBillboardMode, string>> = {
   face: '面向相机',
   horizontal: '水平跟随',
@@ -98,23 +108,53 @@ const anchorOptions = computed(() => [
 
 const anchored = computed(() => props.modelValue.anchorId !== '')
 
-/** 锚定到一个已经不存在的锚点：那张牌会落在原点，不会报错。 */
+/** 是否锚定到已不存在的锚点。 */
 const danglingAnchor = computed(
   () =>
     anchored.value &&
     !props.anchors.some((anchor) => anchor.id === props.modelValue.anchorId),
 )
 
+/**
+ * 切换指定视点下是否显示当前信息牌。
+ * @param id 视点标识
+ * @param enabled 是否在该视点显示
+ */
+function toggleCamera(id: string, enabled: boolean): void {
+  const ids = new Set(props.modelValue.cameraIds)
+  if (enabled) ids.add(id)
+  else ids.delete(id)
+  write({ cameraIds: [...ids] })
+}
+
+/**
+ * 更新信息牌配置字段。
+ * @param patch 待更新的信息牌字段
+ */
 function write(patch: Partial<TwinPanel>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
-/** 分段控件给回来的是裸字符串，对不上就当没改。 */
+/**
+ * 切换卡片朝向模式。
+ * @param next 选中的朝向模式标识
+ */
 function writeBillboard(next: string): void {
   const found = TWIN_BILLBOARD_MODES.find((item) => item === next)
   if (found !== undefined) write({ billboard: found })
 }
 
+/**
+ * 切换卡片相对锚点的方位。
+ * @param value 选中的方位标识
+ */
+function writeOrient(value: string): void {
+  const orient = TWIN_PANEL_ORIENTS.find((item) => item === value)
+  if (orient !== undefined)
+    write({ style: { ...props.modelValue.style, orient } })
+}
+
+/** 切换视口位置拾取状态。 */
 function togglePick(): void {
   if (props.picking) emit('cancelPick')
   else emit('requestPickPosition')
@@ -122,147 +162,203 @@ function togglePick(): void {
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <InspectorSection title="基本">
-      <DtField label="标题文本" hint="留空时隐藏标题" size="sm">
+  <div class="min-w-0">
+    <InspectorTabs v-model="tab" :options="TABS" label="信息牌属性分组" />
+    <template v-if="tab === 'content'">
+      <InspectorSection title="标题与页脚">
         <DtInput
+          label="标题文本"
+          hint="留空时隐藏标题"
           :model-value="modelValue.name"
           aria-label="标题文本"
           size="sm"
           @update:model-value="write({ name: $event })"
         />
-      </DtField>
 
-      <DtField label="副标题" hint="显示于标题上方，采用大写等宽字体" size="sm">
         <DtInput
+          label="副标题"
+          hint="显示于标题上方，采用大写等宽字体"
           :model-value="modelValue.subtitle"
           aria-label="副标题"
           placeholder="如 COOLING LOOP / SECTOR 04"
           size="sm"
           @update:model-value="write({ subtitle: $event })"
         />
-      </DtField>
 
-      <DtField label="页脚文案" hint="留空时隐藏页脚" size="sm">
         <DtInput
+          label="页脚文案"
+          hint="留空时隐藏页脚"
           :model-value="modelValue.footnote"
           aria-label="页脚文案"
           placeholder="如 OPC-UA / NODE-042"
           size="sm"
           @update:model-value="write({ footnote: $event })"
         />
-      </DtField>
+      </InspectorSection>
+      <InspectorSection title="读数字段">
+        <PanelFieldList
+          :key="modelValue.id"
+          :panel="modelValue"
+          @update:fields="write({ fields: $event })"
+        />
+      </InspectorSection>
+    </template>
+    <PanelStyleFields
+      v-else-if="tab === 'look'"
+      :model-value="modelValue.style"
+      :variant-options="PANEL_VARIANT_OPTIONS"
+      :fixed-width="FIXED_WIDTH"
+      @update:model-value="write({ style: $event })"
+    />
 
-      <DtField label="锚定" size="sm">
+    <template v-else>
+      <InspectorSection title="定位与偏移">
         <DtSelect
+          label="锚定"
           :model-value="modelValue.anchorId"
           :options="anchorOptions"
           aria-label="锚定"
           size="sm"
           @update:model-value="write({ anchorId: $event })"
         />
-      </DtField>
 
-      <DtNotice v-if="anchored" intent="warning" icon="alert-triangle">
-        已启用锚定，信息牌位置由锚点确定。如需使用坐标定位，请选择「不锚定」。
-      </DtNotice>
-      <DtNotice v-if="danglingAnchor" intent="danger" icon="alert-circle">
-        锚点
-        {{ modelValue.anchorId }} 不存在，信息牌将显示于原点。请重新选择锚点。
-      </DtNotice>
-
-      <DtField :label="anchored ? '坐标（当前不生效）' : '坐标'" size="sm">
-        <PositionField
-          :model-value="modelValue.position"
-          :frame="frame"
-          @update:model-value="write({ position: $event })"
-        />
-      </DtField>
-      <template v-if="!anchored">
-        <DtButton
-          variant="soft"
-          size="sm"
-          :icon="picking ? 'close' : 'magnet'"
-          block
-          @click="togglePick"
+        <p
+          v-if="anchored && !danglingAnchor"
+          class="text-xs text-text-secondary"
         >
-          {{ picking ? '取消拾取' : '从视口拾取位置' }}
-        </DtButton>
-        <p v-if="picking" class="text-xs text-text-secondary">
-          点击模型表面，将信息牌定位到所选位置。
+          信息牌位置由锚点确定。调整偏移可移动牌面，选择「不锚定」可编辑独立坐标。
         </p>
-      </template>
+        <DtNotice v-if="danglingAnchor" intent="danger" icon="alert-circle">
+          锚点
+          {{ modelValue.anchorId }}
+          不存在，暂时使用已保存的坐标与偏移。请重新选择锚点。
+        </DtNotice>
 
-      <DtField label="偏移" hint="相对于锚点或配置坐标的位移" size="sm">
-        <Vec3Field
-          :model-value="modelValue.offset"
-          @update:model-value="write({ offset: $event })"
-        />
-      </DtField>
-
-      <DtField
-        label="朝向"
-        hint="水平跟随仅绕竖直轴旋转；固定朝向支持手动设置旋转角度"
-        size="sm"
-      >
-        <DtSegmented
-          :model-value="modelValue.billboard"
-          :options="billboardOptions"
-          aria-label="朝向"
+        <DtField
+          v-if="!anchored || danglingAnchor"
+          :label="danglingAnchor ? '后备坐标' : '坐标'"
           size="sm"
-          block
-          @update:model-value="writeBillboard"
-        />
-      </DtField>
-
-      <template v-if="modelValue.billboard === 'fixed'">
-        <!-- 轴标带度数记号：与上面坐标 / 偏移的 X/Y/Z 区分开，读屏与测试都不撞名 -->
-        <DtField label="旋转" hint="绕 X / Y / Z 轴的欧拉角，度" size="sm">
-          <Vec3Field
-            :model-value="modelValue.rotation"
-            :step="1"
-            :axes="['X°', 'Y°', 'Z°']"
-            @update:model-value="write({ rotation: $event })"
+        >
+          <PositionField
+            :model-value="modelValue.position"
+            :frame="frame"
+            @update:model-value="write({ position: $event })"
           />
         </DtField>
+        <template v-if="!anchored">
+          <DtButton
+            variant="soft"
+            size="sm"
+            :icon="picking ? 'close' : 'magnet'"
+            block
+            @click="togglePick"
+          >
+            {{ picking ? '取消拾取' : '从视口拾取位置' }}
+          </DtButton>
+          <p v-if="picking" class="text-xs text-text-secondary">
+            点击模型表面，将信息牌定位到所选位置。
+          </p>
+        </template>
+
+        <DtCheckbox
+          label="连接牌面与设备定位点"
+          :model-value="modelValue.leaderToOrigin === true"
+          @update:model-value="write({ leaderToOrigin: $event })"
+        />
+        <DtField label="偏移" hint="相对于锚点或配置坐标的位移" size="sm">
+          <Vec3Field
+            :model-value="modelValue.offset"
+            @update:model-value="write({ offset: $event })"
+          />
+        </DtField>
+
+        <DtSelect
+          :model-value="modelValue.style.orient"
+          :options="orientOptions"
+          label="卡片相对锚点"
+          aria-label="卡片相对锚点"
+          hint="选择上、下、左、右可显示引线和锚点标记"
+          size="sm"
+          @update:model-value="writeOrient"
+        />
+      </InspectorSection>
+      <InspectorSection title="朝向与旋转">
         <DtField
-          v-if="!anchored"
-          label="视口操作"
-          hint="在三维视口中拖动坐标轴手柄调整位置或旋转"
+          label="朝向"
+          hint="水平跟随仅绕竖直轴旋转；固定朝向支持手动设置旋转角度"
           size="sm"
         >
           <DtSegmented
-            :model-value="gizmoMode"
-            :options="GIZMO_OPTIONS"
-            aria-label="视口操作"
+            :model-value="modelValue.billboard"
+            :options="billboardOptions"
+            aria-label="朝向"
             size="sm"
             block
-            @update:model-value="writeGizmoMode"
+            @update:model-value="writeBillboard"
           />
         </DtField>
-      </template>
-    </InspectorSection>
 
-    <PanelStyleFields
-      :model-value="modelValue.style"
-      :variant-options="PANEL_VARIANT_OPTIONS"
-      :orient-options="orientOptions"
-      :fixed-width="FIXED_WIDTH"
-      @update:model-value="write({ style: $event })"
-    />
+        <template v-if="modelValue.billboard === 'fixed'">
+          <DtField label="旋转" hint="绕 X / Y / Z 轴的欧拉角，度" size="sm">
+            <Vec3Field
+              :model-value="modelValue.rotation"
+              :step="1"
+              :axes="['X°', 'Y°', 'Z°']"
+              @update:model-value="write({ rotation: $event })"
+            />
+          </DtField>
+          <DtField
+            v-if="!anchored"
+            label="视口操作"
+            hint="在三维视口中拖动坐标轴手柄调整位置或旋转"
+            size="sm"
+          >
+            <DtSegmented
+              :model-value="gizmoMode"
+              :options="GIZMO_OPTIONS"
+              aria-label="视口操作"
+              size="sm"
+              block
+              @update:model-value="writeGizmoMode"
+            />
+          </DtField>
+        </template>
+      </InspectorSection>
 
-    <InspectorSection title="字段">
-      <PanelFieldList
-        :panel="modelValue"
-        @update:fields="write({ fields: $event })"
-      />
-    </InspectorSection>
-
-    <InspectorSection title="显隐">
-      <VisibilityFields
-        :model-value="modelValue.visibility"
-        @update:model-value="write({ visibility: $event })"
-      />
-    </InspectorSection>
+      <InspectorSection title="显隐">
+        <DtField
+          v-if="cameras?.length"
+          label="显示视点"
+          hint="不勾选表示所有视点都显示。切换视点时实时字段保持原绑定。"
+          size="sm"
+        >
+          <div class="flex flex-wrap gap-2">
+            <DtButton
+              v-if="modelValue.cameraIds?.length"
+              size="sm"
+              variant="ghost"
+              @click="write({ cameraIds: [] })"
+              >恢复全部视点</DtButton
+            >
+            <DtCheckbox
+              v-for="camera in cameras"
+              :key="camera.id"
+              :label="camera.name || camera.id"
+              :model-value="modelValue.cameraIds?.includes(camera.id) ?? false"
+              @update:model-value="toggleCamera(camera.id, $event)"
+            />
+          </div>
+        </DtField>
+        <DtCheckbox
+          label="牌面优先显示"
+          :model-value="modelValue.ignoreModelOcclusion === true"
+          @update:model-value="write({ ignoreModelOcclusion: $event })"
+        />
+        <VisibilityFields
+          :model-value="modelValue.visibility"
+          @update:model-value="write({ visibility: $event })"
+        />
+      </InspectorSection>
+    </template>
   </div>
 </template>

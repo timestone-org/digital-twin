@@ -1,4 +1,4 @@
-/** @fileoverview 动画目录选择、播放规则与点位选择的真实组件契约。 */
+/** @fileoverview 动画目录与动画检查器组件测试：验证缺失提示、播放规则编辑、点位选择与搜索筛选。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount, flushPromises } from '@vue/test-utils'
 import { expect, it } from 'vitest'
@@ -8,6 +8,7 @@ import TwinAnimationList from '@/pages/TwinEditor/components/TwinAnimationList.v
 const config = normalizeTwinConfig({
   model: { animations: { controls: [{ clip: 'pump', mode: 'point' }] } },
 })
+/** 验证缺失动画在列表隐藏且加载成功后统一提示待清理。 */
 it('缺失动画不显示，加载成功后统一提示下次保存清理', async () => {
   const wrapper = mount(TwinAnimationList, {
     props: {
@@ -26,6 +27,7 @@ it('缺失动画不显示，加载成功后统一提示下次保存清理', asyn
   expect(wrapper.text()).toContain('下次保存时移除')
   wrapper.unmount()
 })
+/** 验证点位选择、单独试播不改配置以及规则修改通过 patch 上报。 */
 it('直接选择当前动画点位，试播不写配置，规则变更通过patch', async () => {
   const wrapper = mount(TwinAnimationInspector, {
     props: {
@@ -58,6 +60,7 @@ it('直接选择当前动画点位，试播不写配置，规则变更通过patc
   expect(wrapper.text()).toContain('原配置和绑定已保留')
   wrapper.unmount()
 })
+/** 验证无规则动画首次编辑时创建规则且忽略非法枚举值。 */
 it('无规则动画首次修改创建规则，枚举输入只接受有效值', async () => {
   const wrapper = mount(TwinAnimationInspector, {
     props: {
@@ -78,6 +81,7 @@ it('无规则动画首次修改创建规则，枚举输入只接受有效值', a
   await wrapper.setProps({ config })
   wrapper.unmount()
 })
+/** 验证条件、无数据策略与停止策略修改及状态文案切换。 */
 it('修改条件、无数据和停止策略，切换实际状态', async () => {
   const wrapper = mount(TwinAnimationInspector, {
     props: {
@@ -109,6 +113,7 @@ it('修改条件、无数据和停止策略，切换实际状态', async () => {
   expect(wrapper.text()).toContain('固定播放')
   wrapper.unmount()
 })
+/** 验证动画目录搜索、各动画独立状态与重名动画禁用。 */
 it('目录搜索、独立状态与重名动画禁用', async () => {
   const clips = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({
     name,

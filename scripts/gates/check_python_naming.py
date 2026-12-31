@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Python 命名闸：code-style-python.md §1。
+"""Python 命名规范检查闸。
 
-同一个概念在全仓只能有一个名字，而缩写、单字母与丢了单位的量名
-正是它长出第二个名字的入口——读代码的人会以为它们是两种东西。
+校验布尔命名、时间量单位后缀、缩写使用、单字母变量与名字中的类型后缀。
 """
 
 from __future__ import annotations
@@ -23,17 +22,21 @@ from _report import (
     python_test_roots,
 )
 
+# 布尔变量允许的前缀。
 BOOL_PREFIX = ("is_", "has_", "should_", "can_", "allow_", "use_", "require_")
+# 布尔变量允许的后缀。
 BOOL_SUFFIX = ("_enabled", "_disabled", "_available", "_required")
 
-# 带时间语义的量必须把单位写进名字：`TIMEOUT=30` 是秒还是毫秒？
+# 带时间语义的变量名匹配模式。
 TIMED = re.compile(
     r"(?:^|_)(timeout|interval|ttl|delay|duration|period|deadline"
     r"|elapsed|lifetime|expiry|backoff|latency|grace)(?:_|$)"
 )
-UNIT_SUFFIX = re.compile(r"_(s|ms|us|ns|min|minutes|h|d|days|hours|seconds)$")
+UNIT_SUFFIX = re.compile(  # 时间单位后缀匹配模式。
+    r"_(s|ms|us|ns|min|minutes|h|d|days|hours|seconds)$"
+)
 
-# 领域内公认的缩写之外一律写全：读的人不该去猜 svc 是 service 还是 survey
+# 领域内允许的缩写集合。
 ABBREVIATIONS = frozenset(
     {
         "cfg",
@@ -65,24 +68,16 @@ ABBREVIATIONS = frozenset(
         "pwd",
     }
 )
-# 类型标注已经说了它是什么，名字里不必再说一遍。
-# ⚠ 不收 `_set`：审计动作名里的 `_SET` 是动词「设置」，不是集合类型。
+# 名称末尾的类型后缀匹配模式。
 TYPE_IN_NAME = re.compile(r"_(list|dict|tuple|str|int|bool|float|arr|obj)$")
+# 推导式节点类型集合。
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-NUMERIC = ("int", "float")
-# `q` 是 api-contract.md §5.3 钉死的全文搜索参数名，不是随手起的单字母
-CONTRACT_NAMES = frozenset({"q"})
+NUMERIC = ("int", "float")  # 数值类型名集合。
+CONTRACT_NAMES = frozenset({"q"})  # 契约规定的合法单字母参数名。
 
-# 上游 API 定死的形参名——改名即断，本仓无权决定它叫什么。
-# 按文件收窄而非全局放行：否则以后任何一处 `external: bool` 都能溜过去。
-# `external`：asyncua 的 UaProcessor 以 `external=True` **关键字**调用
-# create_session（uaprocessor.py:198），改名即 TypeError。
-# `delete_subs`：覆盖 InternalSession.close_session 时形参名必须与基类一致，
-# 否则 pyright 判 LSP 不兼容——命名闸与类型闸冲突时以第三方定死的那个为准。
-# 两条都由 tests/contract/test_runtime_asyncua_contract.py 钉住。
+# 按文件放行的上游接口固定布尔形参名。
 UPSTREAM_BOOL_NAMES: dict[str, frozenset[str]] = {
     "apps/instance/runtime/sessions.py": frozenset({"external", "delete_subs"}),
-    # Executor.shutdown 的标准关键字，NodePool 依靠这两个参数回收执行器。
     "server/services/platform-server/tests/unit/test_modeling_run_pool.py": (
         frozenset({"wait", "cancel_futures"})
     ),
@@ -90,7 +85,7 @@ UPSTREAM_BOOL_NAMES: dict[str, frozenset[str]] = {
 
 
 def _upstream_allows(path: Path, name: str) -> bool:
-    """这个名字是上游 API 定死的，本仓改不得。
+    """判断指定文件中的布尔名称是否在放行名单中。
 
     Args: path, name。
     """
@@ -101,6 +96,7 @@ def _upstream_allows(path: Path, name: str) -> bool:
 
 
 def _all_python() -> list[Path]:
+    """收集需执行命名检查的全部 Python 源码与测试文件。"""
     found = list(python_sources())
     for root in python_test_roots():
         found.extend(iter_files(root, PY))
@@ -108,7 +104,7 @@ def _all_python() -> list[Path]:
 
 
 def _bound_names(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    """产出模块里全部被绑定的名字（赋值目标、循环变量、形参、异常别名）。
+    """产出模块中全部被绑定的变量、形参与异常别名。
 
     Args: tree。
     """
@@ -122,7 +118,7 @@ def _bound_names(tree: ast.Module) -> Iterator[tuple[int, str]]:
 
 
 def _comprehension_names(tree: ast.Module) -> set[str]:
-    """推导式自己的循环变量——两行内的 i/k/v 是允许的。
+    """收集模块内推导式声明的循环变量名。
 
     Args: tree。
     """
@@ -138,15 +134,13 @@ def _comprehension_names(tree: ast.Module) -> set[str]:
 
 
 def check_boolean_names() -> list[Violation]:
-    """标注为 `bool` 的名字要有 is_/has_/should_ 前缀或 _enabled 后缀。"""
+    """检查布尔标注名称是否符合前缀或后缀约定。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
         if tree is None:
             continue
         for line, name in _annotated_bools(tree):
-            # ⚠ 先剥前导下划线再判前缀：不剥的话私有布尔字段无论叫什么都过不了
-            # （`_is_probing` 也一样），本文件的缩写检查早已是这个口径
             bare = name.lstrip("_")
             if (
                 bare.startswith(BOOL_PREFIX)
@@ -165,6 +159,10 @@ def check_boolean_names() -> list[Violation]:
 
 
 def _annotated_bools(tree: ast.Module) -> Iterator[tuple[int, str]]:
+    """产出模块中标注为布尔类型的变量与形参名。
+
+    Args: tree。
+    """
     for node in ast.walk(tree):
         if isinstance(node, ast.AnnAssign) and _is_bool(node.annotation):
             if isinstance(node.target, ast.Name):
@@ -174,13 +172,16 @@ def _annotated_bools(tree: ast.Module) -> Iterator[tuple[int, str]]:
 
 
 def _is_bool(annotation: ast.expr | None) -> bool:
+    """判断类型标注是否为布尔类型。
+
+    Args: annotation。
+    """
     return isinstance(annotation, ast.Name) and annotation.id == "bool"
 
 
 def _numeric_names(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    """产出确实装着数字的名字：标注为 int/float 的，或赋了数字字面量的。
+    """产出模块中具有数值语义的名称。
 
-    ⚠ 只看名字会把 `NEEDS_TIMEOUT = frozenset(...)` 这类名单也算成时间量。
     Args: tree。
     """
     for node in ast.walk(tree):
@@ -188,6 +189,10 @@ def _numeric_names(tree: ast.Module) -> Iterator[tuple[int, str]]:
 
 
 def _numeric_of(node: ast.AST) -> Iterator[tuple[int, str]]:
+    """提取单个节点上标注为数值或赋值为数字字面量的名称。
+
+    Args: node。
+    """
     if isinstance(node, ast.arg) and _is_numeric(node.annotation):
         yield node.lineno, node.arg
     elif isinstance(node, ast.AnnAssign) and _is_numeric(node.annotation):
@@ -202,6 +207,10 @@ def _numeric_of(node: ast.AST) -> Iterator[tuple[int, str]]:
 
 
 def _is_numeric(annotation: ast.expr | None) -> bool:
+    """判断类型标注是否包含数值类型。
+
+    Args: annotation。
+    """
     if isinstance(annotation, ast.Name):
         return annotation.id in NUMERIC
     if isinstance(annotation, ast.BinOp):
@@ -210,13 +219,17 @@ def _is_numeric(annotation: ast.expr | None) -> bool:
 
 
 def _is_number(value: ast.expr | None) -> bool:
+    """判断表达式是否为数字字面量。
+
+    Args: value。
+    """
     return isinstance(value, ast.Constant) and isinstance(
         value.value, int | float
     )
 
 
 def check_units_in_names() -> list[Violation]:
-    """带时间语义的量必须把单位写进名字。"""
+    """检查带时间语义的数值名称是否包含单位后缀。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -236,7 +249,7 @@ def check_units_in_names() -> list[Violation]:
 
 
 def check_no_abbreviations() -> list[Violation]:
-    """不用缩写，领域内公认的（opcua / ws / id / db）除外。"""
+    """检查绑定名称是否使用允许名单之外的缩写。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -249,7 +262,7 @@ def check_no_abbreviations() -> list[Violation]:
 
 
 def check_no_single_letter_names() -> list[Violation]:
-    """单字母变量只在两行内的推导式里允许。"""
+    """检查是否存在推导式与契约约定之外的单字母变量名。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -264,7 +277,7 @@ def check_no_single_letter_names() -> list[Violation]:
 
 
 def check_no_type_in_name() -> list[Violation]:
-    """名字里不带类型：`node_list` 写成 `nodes`。"""
+    """检查绑定名称是否包含冗余的类型后缀。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -276,7 +289,7 @@ def check_no_type_in_name() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_boolean_names,
     check_units_in_names,
     check_no_abbreviations,

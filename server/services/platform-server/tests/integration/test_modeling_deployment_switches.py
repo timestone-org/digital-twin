@@ -17,11 +17,12 @@ from platform_server.apps.modeling.models import (
     ModelingModelVersion,
 )
 
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-VERSIONS = "/api/v1/platform/modeling-model-versions"
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署接口路径
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
 
 
 async def deployed(client: httpx.AsyncClient, version: str) -> dict:
+    """创建并返回测试用部署资源。Args: client, version。"""
     response = await client.post(
         DEPLOYMENTS,
         json={
@@ -37,6 +38,10 @@ async def deployed(client: httpx.AsyncClient, version: str) -> dict:
 async def test_switch_preserves_code_and_manual_rollback_checks_revision(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证换版保留部署编码且人工回滚校验期望修订号。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     url = f"{DEPLOYMENTS}/{deployment['id']}"
@@ -66,6 +71,10 @@ async def test_switch_preserves_code_and_manual_rollback_checks_revision(
 async def test_signature_change_requires_confirmation_and_keeps_history(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证签名变化须经确认并在切换记录中留痕。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     target = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
     assert target is not None
@@ -90,6 +99,10 @@ async def test_signature_change_requires_confirmation_and_keeps_history(
 async def test_archive_refuses_live_references_and_restores_inactive_version(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证在用资源不可归档且非活跃版本支持归档恢复。
+
+    Args: app_client, db_session。
+    """
     instance, versions = await seed_versions(app_client, db_session)
     await deployed(app_client, versions[0])
     used = await app_client.post(f"{VERSIONS}/{versions[0]}:archive")
@@ -109,6 +122,10 @@ async def test_archive_refuses_live_references_and_restores_inactive_version(
 async def test_version_and_run_lists_expose_instance_and_publication_links(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证版本与运行列表及详情返回所属实例和发布关联。
+
+    Args: app_client, db_session。
+    """
     instance, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     listed = data_of(
@@ -144,6 +161,10 @@ async def test_version_and_run_lists_expose_instance_and_publication_links(
 async def test_retirement_reports_deployment_and_switch_history_as_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证被部署或切换历史引用的版本退役时返回冲突。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     assert (
@@ -165,6 +186,10 @@ async def test_retirement_reports_deployment_and_switch_history_as_conflict(
 async def test_version_deployment_query_uses_constant_sql_count(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证版本关联部署查询的 SQL 次数不随部署数量增长。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     await deployed(app_client, versions[0])
     statements: list[str] = []
@@ -172,6 +197,10 @@ async def test_version_deployment_query_uses_constant_sql_count(
     def record(
         _connection: object, _cursor: object, statement: str, *_rest: object
     ) -> None:
+        """收集执行过的查询语句。
+
+        Args: _connection, _cursor, statement, _rest。
+        """
         if statement.lstrip().upper().startswith("SELECT"):
             statements.append(statement)
 
@@ -202,6 +231,10 @@ async def test_version_deployment_query_uses_constant_sql_count(
 async def test_rule_result_kind_change_requires_confirmation(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证规则结果类型变更切换时须显式确认。
+
+    Args: app_client, db_session。
+    """
     instance, _ = await seed_versions(app_client, db_session)
     versions = await seed_rule_versions(db_session, instance)
     deployment = await deployed(app_client, versions[0])
@@ -218,6 +251,10 @@ async def test_deployment_filters_keep_disabled_and_multiple_services(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证部署筛选保留停用项并支持同一版本的多个服务。
+
+    Args: app_client, db_session。
+    """
     instance, versions = await seed_versions(app_client, db_session)
     first = await deployed(app_client, versions[0])
     db_session.add(
@@ -271,5 +308,9 @@ async def test_deployment_filters_keep_disabled_and_multiple_services(
 async def test_deployment_filter_rejects_invalid_identity(
     app_client: httpx.AsyncClient, query: dict
 ) -> None:
+    """验证无效筛选参数被拒绝并返回参数错误。
+
+    Args: app_client, query。
+    """
     response = await app_client.get(DEPLOYMENTS, params=query)
     assert response.status_code == 400

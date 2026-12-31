@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一个房间连同它里面的空调，画成一个容器。
- *
- * ⚠ 房间不是标签而是**边界**：框在同一个容器里的这几台共处一个热力空间、
- * 会互相影响，这正是这一页要一眼看出来的东西。所以房间即使空着也要画出框，
- * 而不是只列有空调的房间——空房间同样是现场的一个事实。
- */
+/** @fileoverview 单个房间及其所属空调列表的分组卡片。 */
 import type { AcUnit, Room } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtCard, DtHelpTip, DtTag } from '@dt/ui'
@@ -14,8 +8,7 @@ import PermGuard from '@/components/PermGuard.vue'
 
 import AcUnitChip from './AcUnitChip.vue'
 
-/** 只有一台时没有「互相影响」可言，热耦合提示只在两台以上出现。 */
-const COUPLED_FROM = 2
+const COUPLED_FROM = 2 // 启用热耦合提示的最少空调数量
 
 const props = defineProps<{
   room: Room
@@ -32,7 +25,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <DtCard padding="sm" class="room-group">
+  <DtCard padding="sm" class="room-group min-w-0">
     <template #header>
       <div class="room-group__title">
         <span class="room-group__name">{{ props.room.name }}</span>
@@ -45,7 +38,7 @@ const emit = defineEmits<{
         <DtHelpTip
           v-if="props.units.length >= COUPLED_FROM"
           label="热耦合"
-          text="这几台空调共处一个房间，开停会互相影响，后续预测按房间整体算。"
+          text="同一房间内的空调运行状态会相互影响，系统按房间整体工况进行预测。"
         />
       </div>
     </template>
@@ -84,7 +77,7 @@ const emit = defineEmits<{
       />
     </div>
     <p v-else class="room-group__empty">
-      这个房间还没有空调。到「空调台账」建档时选这个房间，或把别处的空调改派过来。
+      当前房间暂无空调。请在「空调台账」中添加空调，或将其他房间的空调改派至此。
     </p>
   </DtCard>
 </template>
@@ -112,11 +105,9 @@ const emit = defineEmits<{
   &__grid {
     display: grid;
     gap: 8px;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
 
-  // 空房间的那句话画成一格虚线占位：它与上面那些实线小卡占同一条格线，
-  // 「这里本该有空调」才看得出来，而不是一段悬空的灰字
   &__empty {
     display: flex;
     align-items: center;

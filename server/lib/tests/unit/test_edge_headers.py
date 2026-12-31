@@ -1,8 +1,4 @@
-"""身份头验签的口径：伪造、篡改、过期、降级标记一律不可信。
-
-⚠ 这是消费方唯一的认证入口。它放宽一点点，绕过边缘直连的那个端口就是一个
-无需口令的超管接口——闸 1 在边缘，绕过边缘时只剩这一层。
-"""
+"""验证签名身份头的验签与拒绝原因契约。"""
 
 import uuid
 
@@ -23,9 +19,9 @@ from lib.auth.edge_headers import (
 )
 from lib.utils.timeutils import utcnow
 
-SECRET = "unit-test-edge-signing-secret-0123456789"
-OTHER_SECRET = "unit-test-another-secret-0123456789abc"
-CODES = ("ac:view", "ac:manage")
+SECRET = "unit-test-edge-signing-secret-0123456789"  # 测试用签名密钥
+OTHER_SECRET = "unit-test-another-secret-0123456789abc"  # 另一组不匹配密钥
+CODES = ("ac:view", "ac:manage")  # 测试用权限码集合
 
 
 def build_headers(
@@ -36,7 +32,7 @@ def build_headers(
     role: str = "管理员",
     has_name_proof: bool = True,
 ) -> dict[str, str]:
-    """造一组签名身份头。默认是一组完全合法的头。
+    """构造一组签名身份头。
 
     Args: codes, secret, lifetime_s, role, has_name_proof。
     """
@@ -65,7 +61,7 @@ def build_headers(
 
 
 def caller_of(headers: dict[str, str]) -> object:
-    """解出调用者；不可信时是 None。
+    """解码请求头并返回调用者身份，不可信时返回 None。
 
     Args: headers。
     """
@@ -73,6 +69,7 @@ def caller_of(headers: dict[str, str]) -> object:
 
 
 def test_valid_headers_yield_the_signed_identity() -> None:
+    """验证合法签名身份头可还原完整调用者身份。"""
     headers = build_headers()
     caller = caller_of(headers)
     assert caller is not None
@@ -83,6 +80,7 @@ def test_valid_headers_yield_the_signed_identity() -> None:
 
 
 def test_legacy_identity_keeps_the_verified_account_id_as_its_display() -> None:
+    """验证缺少用户名证明时沿用已验签账号标识作为用户名。"""
     headers = build_headers(has_name_proof=False)
     caller = caller_of(headers)
     assert caller is not None
@@ -93,13 +91,14 @@ def test_legacy_identity_keeps_the_verified_account_id_as_its_display() -> None:
 
 
 def test_an_incomplete_named_proof_is_rejected_by_the_decoder() -> None:
+    """验证不完整的用户名签名证明会被解码器拒绝。"""
     headers = build_headers()
     headers["X-Auth-Sig-V2"] = ""
     assert caller_of(headers) is None
 
 
 def test_headers_without_any_signature_are_untrusted() -> None:
-    # 客户端可以随手伪造这几个头，没有签名就一律不可信
+    """验证缺少签名的身份头会被判定为不可信。"""
     forged = {
         "X-Auth-User-Id": str(uuid.uuid4()),
         "X-Auth-Role": "admin",
@@ -110,21 +109,24 @@ def test_headers_without_any_signature_are_untrusted() -> None:
 
 
 def test_permissions_tampered_after_signing_are_untrusted() -> None:
+    """验证签名后被篡改的权限头会被判定为不可信。"""
     headers = build_headers(codes=("ac:view",))
     headers["X-Auth-Permissions"] = encode_permissions(CODES)
     assert caller_of(headers) is None
 
 
 def test_signature_from_another_secret_is_untrusted() -> None:
+    """验证由其他密钥签名的身份头会被判定为不可信。"""
     assert caller_of(build_headers(secret=OTHER_SECRET)) is None
 
 
 def test_expired_headers_are_untrusted() -> None:
+    """验证已过期的身份头会被判定为不可信。"""
     assert caller_of(build_headers(lifetime_s=-1)) is None
 
 
 def test_truncation_marker_is_untrusted() -> None:
-    # 权限串被降级成标记时签名覆盖的是完整串，无法验签，只能判不可信
+    """验证携带权限截断标记的身份头会被判定为不可信。"""
     headers = build_headers()
     headers.pop("X-Auth-Permissions")
     headers["X-Auth-Permissions-Truncated"] = "1"
@@ -132,19 +134,21 @@ def test_truncation_marker_is_untrusted() -> None:
 
 
 def test_missing_expiry_is_untrusted() -> None:
+    """验证缺少过期时间的身份头会被判定为不可信。"""
     headers = build_headers()
     del headers["X-Auth-Exp"]
     assert caller_of(headers) is None
 
 
 def test_non_numeric_expiry_is_untrusted() -> None:
+    """验证过期时间非数字的身份头会被判定为不可信。"""
     headers = build_headers()
     headers["X-Auth-Exp"] = "很快"
     assert caller_of(headers) is None
 
 
 def test_user_id_that_is_not_a_uuid_is_untrusted() -> None:
-    # 签名对得上但主体不是合法标识：签发方出了问题，同样不放行
+    """验证用户标识非合法 UUID 的身份头会被判定为不可信。"""
     user_id = "not-a-uuid"
     permissions = encode_permissions(CODES)
     expires_at = int(utcnow().timestamp()) + 60
@@ -165,15 +169,14 @@ def test_user_id_that_is_not_a_uuid_is_untrusted() -> None:
 
 
 def test_empty_permission_set_stays_empty_rather_than_falling_back() -> None:
-    # ⚠ 「解不出权限就当空集」与「本来就是空集」必须走到同一个结果：不放行任何
-    # 需要权限码的端点。这里锁的是后者不会被静默补成全权。
+    """验证空权限集合在验签后保持为空而不回退为更高权限。"""
     caller = caller_of(build_headers(codes=()))
     assert caller is not None
     assert caller.permissions == frozenset()
 
 
 def reason_of(headers: dict[str, str]) -> str:
-    """不可信时卡在哪一步。
+    """解码请求头并返回拒绝原因码。
 
     Args: headers。
     """
@@ -181,14 +184,12 @@ def reason_of(headers: dict[str, str]) -> str:
 
 
 def test_a_trusted_caller_carries_no_reason() -> None:
+    """验证可信调用者不携带拒绝原因。"""
     assert reason_of(build_headers()) == ""
 
 
 def test_every_rejection_says_which_step_it_stopped_at() -> None:
-    """⚠ 五种情况的处置完全不同（重登录 / 走网关 / 联系管理员）。
-
-    合成一句「身份无效」等于让现场自己猜是哪一种。
-    """
+    """验证不同验签失败场景返回各自对应的拒绝原因码。"""
     truncated = build_headers()
     truncated["X-Auth-Permissions-Truncated"] = "1"
     missing = build_headers()
@@ -204,6 +205,7 @@ def test_every_rejection_says_which_step_it_stopped_at() -> None:
 
 
 def test_a_signed_but_malformed_subject_says_so() -> None:
+    """验证主体标识格式非法的已签名请求头返回主体错误原因码。"""
     user_id = "not-a-uuid"
     permissions = encode_permissions(CODES)
     expires_at = int(utcnow().timestamp()) + 60

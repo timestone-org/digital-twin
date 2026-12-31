@@ -12,7 +12,9 @@ const usage = {
   compression_count: 0,
 }
 
+/** 上下文使用率事件解析测试。 */
 describe('上下文使用率', () => {
+  /** 验证合法事件完整保留预算、估算标志与压缩状态。 */
   it('保留服务端的实际预算、估算标志与压缩状态', () => {
     expect(readContextUsage(usage)).toEqual(usage)
     expect(readContextUsage({ ...usage, state: 'compressing' })?.state).toBe(
@@ -23,6 +25,7 @@ describe('上下文使用率', () => {
     ).toMatchObject({ state: 'compressed', compression_count: 2 })
   })
 
+  /** 验证缺少关键字段或数值越界的事件被忽略。 */
   it.each([
     { max_tokens: 0 },
     { used_tokens: -1 },

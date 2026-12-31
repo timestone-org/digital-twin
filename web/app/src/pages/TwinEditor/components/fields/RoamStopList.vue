@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 漫游轨迹的站点清单：从已存的视点里挑着加进来，再上下调序或移出。
- *
- * ⚠ 只许从 `cameras` 里挑、不给手填 id：填错的 id 在运行态是「这一站被跳过」，
- * 界面上什么都不会说。
- * ⚠ 挪位只交换两个**现存**站点占的下标，指向已删视点的悬空 id 原地不动——
- * 按可见清单整份重写会把它连同下面那句警告一起抹掉，用户只是点了一下上移，
- * 却在毫无提示的情况下丢掉一条待处理的记录（与视点切换同一个口径）。
+ * @fileoverview 漫游轨迹站点列表编辑组件，支持从预设视点中添加、排序与移除站点，并保留悬空引用提示。
  */
 import type { TwinCamera, TwinRoamTour } from '@dt/twin-config'
 import { DtButton } from '@dt/ui'
@@ -19,11 +13,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:tour': [TwinRoamTour] }>()
 
+/**
+ * 获取视点的展示名称。
+ * @param camera 目标视点
+ */
 function nameOf(camera: TwinCamera): string {
   return camera.name === '' ? '未命名视点' : camera.name
 }
 
-/** 轨迹上的站点，按飞行顺序；指向已删视点的那些在这里被滤掉。 */
+/** 当前轨迹中仍有效的有序站点列表。 */
 const stops = computed(() =>
   props.tour.items
     .map((id) => props.cameras.find((camera) => camera.id === id))
@@ -31,28 +29,45 @@ const stops = computed(() =>
     .map((camera, order) => ({ camera, order, label: nameOf(camera) })),
 )
 
-/** 还没加进轨迹的视点。 */
+/** 尚未加入轨迹的候选视点列表。 */
 const rest = computed(() => {
   const picked = new Set(props.tour.items)
   return props.cameras.filter((camera) => !picked.has(camera.id))
 })
 
-/** 指向已删视点的 id 个数；运行态会跳过它们，得说出来。 */
+/** 轨迹中指向已删除视点的条目数量。 */
 const dangling = computed(() => props.tour.items.length - stops.value.length)
 
+/**
+ * 更新漫游轨迹的站点标识列表。
+ * @param items 新的站点标识列表
+ */
 function write(items: string[]): void {
   emit('update:tour', { ...props.tour, items })
 }
 
+/**
+ * 将指定视点追加到轨迹末尾。
+ * @param id 待添加的视点标识
+ */
 function add(id: string): void {
   if (props.tour.items.includes(id)) return
   write([...props.tour.items, id])
 }
 
+/**
+ * 将指定视点移出轨迹。
+ * @param id 待移除的视点标识
+ */
 function remove(id: string): void {
   write(props.tour.items.filter((item) => item !== id))
 }
 
+/**
+ * 调整有效站点在轨迹中的顺序。
+ * @param order 有效站点序号
+ * @param delta 移动偏移量（-1 上移，1 下移）
+ */
 function move(order: number, delta: number): void {
   const items = [...props.tour.items]
   const live = items

@@ -39,6 +39,7 @@ watch(
   { immediate: true },
 )
 
+/** 校验并提交知识库名称与描述。 */
 function onSubmit(): void {
   const trimmed = name.value.trim()
   if (trimmed === '' || props.isBusy || (props.initial && !isDirty.value))
@@ -58,16 +59,16 @@ function onSubmit(): void {
     :description="
       props.initial
         ? undefined
-        : '建好后往里传手册与规程；检索走关键词与向量两路的混合策略。'
+        : '创建后可上传手册和规程，供关键词检索与语义检索使用。'
     "
     :dirty="isDirty"
+    :prevent-close="props.isBusy"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <!-- 回车交给表单的隐式提交：再接一个 @enter，同一个请求就发两遍 -->
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <DtInput
         v-model="name"
-        label="名字"
+        label="知识库名称"
         :maxlength="120"
         required
         placeholder="例如：锅炉运维手册"
@@ -76,7 +77,7 @@ function onSubmit(): void {
         v-model="description"
         label="描述"
         :maxlength="1000"
-        hint="选填，说一句这个库装的是什么资料。"
+        hint="选填，可简述资料类型与适用范围。"
         autosize
       />
       <DtNotice v-if="props.error !== ''" intent="danger">
@@ -88,6 +89,7 @@ function onSubmit(): void {
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="props.isBusy"
         @click="emit('update:modelValue', false)"
       >
         取消

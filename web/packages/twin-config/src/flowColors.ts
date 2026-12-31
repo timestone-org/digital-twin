@@ -1,14 +1,8 @@
-/**
- * @fileoverview 能量流的种类配色：种类名 → 颜色规格（`--token` 或 `#rrggbb`）。
- *
- * ⚠ 渲染层与图例必须走同一份：图例上的色块与画面上的管线对不上，比没有图例更糟——
- * 用户会照着图例去认颜色，而那份对照是错的。
- */
+/** @fileoverview 能量流种类的显示名称、主题令牌与默认配色映射。 */
 
-/** 没配种类、或种类不认识时的缺省色。 */
-export const FLOW_COLOR_FALLBACK = '#00cefc'
+export const FLOW_COLOR_FALLBACK = '#00cefc' // 未识别能源种类的默认颜色
 
-/** 各能源种类的内置配色；主题里配了 `--flow-<kind>` 时以主题为准。 */
+// 各能源种类的默认配色映射
 export const FLOW_KIND_COLORS: Readonly<Record<string, string>> = {
   water: '#4cc9ff',
   steam: '#dde5f2',
@@ -21,10 +15,7 @@ export const FLOW_KIND_COLORS: Readonly<Record<string, string>> = {
   air: '#8fe3a5',
 }
 
-/**
- * 编辑器可选的能源种类与中文名，按下拉的显示顺序；图例的中文名也取这一份。
- * ⚠ `power` 是 `electricity` 的旧别名，不再给人选，但图例照样认得它。
- */
+// 可选能源种类与中文名称列表
 export const FLOW_KIND_OPTIONS = [
   { kind: 'water', label: '水' },
   { kind: 'steam', label: '蒸汽' },
@@ -36,7 +27,7 @@ export const FLOW_KIND_OPTIONS = [
   { kind: 'air', label: '空气' },
 ] as const
 
-/** 种类码 → 中文名。 */
+// 能源种类码到中文名称的映射表
 const FLOW_KIND_LABELS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(
     FLOW_KIND_OPTIONS.map((option) => [option.kind, option.label]),
@@ -45,20 +36,19 @@ const FLOW_KIND_LABELS: Readonly<Record<string, string>> = {
 }
 
 /**
- * 种类名 → 给人看的中文名；不认识的种类原样给出。
- * @param kind 能源种类
+ * 获取能源种类对应的中文名称，未识别时原样返回。
+ * @param kind 能源种类标识
  */
 export function flowKindLabel(kind: string): string {
   const trimmed = kind.trim()
   return FLOW_KIND_LABELS[trimmed.toLowerCase()] ?? trimmed
 }
 
-/** 只有这个形状的种类名才拿去拼 CSS 变量名。 */
-const KIND_TOKEN_RE = /^[a-z0-9-]+$/
+const KIND_TOKEN_RE = /^[a-z0-9-]+$/ // 合法主题令牌字符格式
 
 /**
- * 种类名 → 主题 token 名；名字里有别的字符时给 null（拼出来的变量名不合法）。
- * @param kind 能源种类
+ * 将能源种类转换为主题变量名，非法字符返回 null。
+ * @param kind 能源种类标识
  */
 export function flowKindToken(kind: string): string | null {
   const key = kind.trim().toLowerCase()
@@ -66,10 +56,8 @@ export function flowKindToken(kind: string): string | null {
 }
 
 /**
- * 种类名 → 内置配色；不认识的种类给缺省色。
- * ⚠ 这是 token 取不出时的兜底，不是取色的第一顺位——主题里配了 `--flow-<kind>`
- * 的话以主题为准，两边的优先级由渲染层与图例各自照此实现。
- * @param kind 能源种类
+ * 获取能源种类的默认配色，未识别时返回缺省色。
+ * @param kind 能源种类标识
  */
 export function flowKindColor(kind: string): string {
   return FLOW_KIND_COLORS[kind.trim().toLowerCase()] ?? FLOW_COLOR_FALLBACK

@@ -1,8 +1,4 @@
-/**
- * @fileoverview 台账清单只看上游那条支路。
- *
- * ⚠ **列**候选不在这里：它由后端算好经 `:validate` 的 `known_columns` 给下来。
- */
+/** @fileoverview 上游祖先遍历与可用台账清单筛选规则。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
 
@@ -11,6 +7,11 @@ import {
   withAncestorsOf,
 } from '@/pages/Modeling/Canvas/scripts/upstream'
 
+/**
+ * 构造测试用算子定义。
+ * @param code 算子标识
+ * @param category 算子类别
+ */
 function operator(code: string, category: string): ModelingOperator {
   return {
     code,
@@ -29,12 +30,13 @@ function operator(code: string, category: string): ModelingOperator {
   }
 }
 
+// 测试用算子映射表
 const OPERATORS = new Map([
   ['src', operator('src', 'source')],
   ['mid', operator('mid', 'preprocess')],
 ])
 
-/** 两条互不相干的支路：src1 → m1、src2 → m2。 */
+// 包含两条独立支路的测试图
 const GRAPH: ModelingGraph = {
   format_version: '1',
   nodes: [
@@ -73,11 +75,14 @@ const GRAPH: ModelingGraph = {
   ],
 }
 
+/** 验证沿边向上游查找祖先节点的能力。 */
 describe('往上游走', () => {
+  /** 验证结果包含当前节点及其可达的全部上游节点。 */
   it('含它自己，以及顺着边够得到的所有上游', () => {
     expect([...withAncestorsOf(GRAPH, 'm1')].sort()).toEqual(['m1', 's1'])
   })
 
+  /** 验证图中存在环时遍历能够正常终止。 */
   it('图里有环时也走得完，不会转不出来', () => {
     const looped: ModelingGraph = {
       ...GRAPH,
@@ -103,18 +108,20 @@ describe('往上游走', () => {
   })
 })
 
-// ⚠ 拿「图里所有取数节点」凑数的话，另一支的列名会被列进来，
-// 用户勾了要等运行时才报「这一列不存在」
+/** 验证按节点筛选候选台账来源的范围规则。 */
 describe('列候选看哪几张台账', () => {
+  /** 验证仅汇总当前节点上游支路上的取数节点台账。 */
   it('只看上游那条支路上的取数节点', () => {
     expect(sourceTablesFor(GRAPH, OPERATORS, 'm1')).toEqual(['energy'])
     expect(sourceTablesFor(GRAPH, OPERATORS, 'm2')).toEqual(['water'])
   })
 
+  /** 验证取数节点自身返回所选台账。 */
   it('取数节点自己看的是它自己选的那张', () => {
     expect(sourceTablesFor(GRAPH, OPERATORS, 's2')).toEqual(['water'])
   })
 
+  /** 验证未指定目标节点时返回全图台账。 */
   it('不指定节点时看整张图', () => {
     expect(sourceTablesFor(GRAPH, OPERATORS, null).sort()).toEqual([
       'energy',
@@ -122,6 +129,7 @@ describe('列候选看哪几张台账', () => {
     ])
   })
 
+  /** 验证未配置台账编码的取数节点被忽略。 */
   it('还没选台账的取数节点不算数', () => {
     const blank: ModelingGraph = {
       ...GRAPH,
@@ -133,6 +141,3 @@ describe('列候选看哪几张台账', () => {
     expect(sourceTablesFor(blank, OPERATORS, 'm1')).toEqual([])
   })
 })
-
-// ⚠ 收窄口径必须与后端 `graph_walk.known_keys_by_node` 一致：只列台账的全部列
-// 时，下游能勾到一列上游根本不产出的列，而报错要到保存 / 运行才出来

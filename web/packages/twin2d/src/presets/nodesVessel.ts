@@ -1,10 +1,5 @@
 /**
- * @fileoverview 两个储能容器预置节点样式：水箱（`tank`——横向胶囊 + 左图标 + 居中的
- * 标题与读数 + 底沿管接头）与分集水器（`manifold`，`cylinder`——矩形体身 + 两枚椭圆
- * 端盖 + 暖冷双集管线，本体全走 SVG）。取值出自参考项目 topology-view 的 `.tnv-tank`
- * 与 `.tnv-cyl__*` 两段样式块、`TopologyNodeView.vue` 的 `cyl` computed，以及
- * `builtinLibrary` 的 `VESSEL_FIELDS`；口径见
- * docs/MODULE_TWIN_2D_DESIGN.md §7.4、§7.5、§7.7。
+ * @fileoverview 水箱与分集水器两个储能容器预置节点样式。
  */
 import { TWIN_2D_DEFAULT_PLACEHOLDER } from '../constants'
 import { TWIN_2D_LABEL_NATURAL_WHEN, twin2dWithChrome } from './chrome'
@@ -51,25 +46,23 @@ import type {
   Twin2dVecPrim,
 } from '../typesPrim'
 
-/** 两形读数同为 30px */
-const VALUE_SIZE = 30
-/** 危险色，报警档两形都用它 */
-const DANGER = 'var(--state-danger)'
+const VALUE_SIZE = 30 // 容器读数字号
+const DANGER = 'var(--state-danger)' // 报警态危险色 CSS 变量
+const HOVER_SCRIM = 'rgba(0, 0, 0, 0.22)' // 悬停落影底色
 
 /**
- * 罐形 hover 那一层落影的底色。
- * ⚠ 这一档是 `.22`（与方块同值），`box` 一形是 `.24`——参考项目逐值不同，不许统一。
+ * 构建无扩散偏移的发光阴影配置。
+ * @param id 阴影标识
+ * @param blur 模糊半径
+ * @param color 阴影颜色
  */
-const HOVER_SCRIM = 'rgba(0, 0, 0, 0.22)'
-
-/** 一条不掺色的实心发光；选中与报警那两圈用它。 */
 function glowShadow(id: string, blur: number, color: string): Twin2dShadow {
   return { id, inset: false, x: 0, y: 0, blur, spread: 0, color }
 }
 
 /**
- * 一个实时数值槽：`live` 档、无映射表、占位符走节点侧的 em dash。
- * @param spec 槽键、说明字、单位、小数位（null = 整数直出、小数一位）与是否主显
+ * 构建实时数值槽位。
+ * @param spec 槽位配置（键名、显示标签、单位、精度与是否主显）
  */
 function liveSlot(spec: {
   key: string
@@ -93,12 +86,7 @@ function liveSlot(spec: {
   }
 }
 
-/**
- * 读数行的算式：温度与液位拼成一串（§7.4 #29、§7.12 #98）。
- * 每一段按**自己那个槽**的单位与精度出串（`expr.ts` 的 `partText`），拼出来是
- * 「100.0℃ · 0%」，与参考项目的 `${t.toFixed(1)}℃` / `${Math.round(l)}%` 逐字相同。
- * ⚠ 单位与精度只写在下面那张槽位表上一份：算式这一头一个数字都不带，改口径去改槽位。
- */
+// 温度与液位拼接读数表达式
 const READING_EXPR: Twin2dExpr = {
   kind: 'join',
   of: [
@@ -108,11 +96,7 @@ const READING_EXPR: Twin2dExpr = {
   sep: ' · ',
 }
 
-/**
- * 状态槽。
- * ⚠ **不给 `enumMap`**：状态归一走 `toDeviceStatus`，在这里再写一张数值→文案的表
- * 就是给同一件事开第二份真源（§10.2）。
- */
+// 容器状态槽位
 const VESSEL_STATUS_SLOT: Twin2dSlot = {
   key: 'status',
   label: '状态',
@@ -127,7 +111,7 @@ const VESSEL_STATUS_SLOT: Twin2dSlot = {
   expr: null,
 }
 
-/** 读数行那个派生槽；单位与精度落在它引的两个实时槽上，这一层不带。 */
+// 容器组合读数派生槽位
 const VESSEL_READING_SLOT: Twin2dSlot = {
   key: 'reading',
   label: '读数行（温度 · 液位）',
@@ -142,13 +126,8 @@ const VESSEL_READING_SLOT: Twin2dSlot = {
   expr: READING_EXPR,
 }
 
-/**
- * 两形共用的槽位表：参考项目 `VESSEL_FIELDS` 的五个字段逐字照抄，再加一个派生读数槽。
- * 温度与液位的精度就是读数行那两段的精度（§7.4 #29）。
- */
+// 容器节点共用槽位定义表
 const VESSEL_SLOTS: readonly Twin2dSlot[] = [
-  // ⚠ 一位小数：参考项目的读数行是 `toFixed(1)`，缺省的 null 一档会让整数直出，
-  //   于是 100 显「100℃」，旁边又并排一个「63.4℃」，一列对不齐
   liveSlot({
     key: 'temperature_c',
     label: '当前温度',
@@ -156,7 +135,6 @@ const VESSEL_SLOTS: readonly Twin2dSlot[] = [
     precision: 1,
     primary: true,
   }),
-  // ⚠ 目标温度照旧整数直出：参考项目只给当前温度定了一位小数
   liveSlot({
     key: 'target_c',
     label: '目标温度',
@@ -164,7 +142,6 @@ const VESSEL_SLOTS: readonly Twin2dSlot[] = [
     precision: null,
     primary: false,
   }),
-  // ⚠ 液位取整：参考项目那一段是 `Math.round(l)`
   liveSlot({
     key: 'level_pct',
     label: '液位',
@@ -184,9 +161,8 @@ const VESSEL_SLOTS: readonly Twin2dSlot[] = [
 ]
 
 /**
- * 一个四边中点端口。
- * ⚠ `side` 一律给定死的四档而不是 `'auto'`：`auto` 必须在进路由之前解析掉，
- * 流进正交路由会让这一条线从节点中心横穿出去、其余线全对（§4.4）。
+ * 构建位于节点边缘中点的双向连接端口。
+ * @param spec 端口标识、朝向边及周长参数
  */
 function midPort(spec: {
   id: string
@@ -204,10 +180,7 @@ function midPort(spec: {
   }
 }
 
-/**
- * 四边中点：周长参数顺时针绕一圈、原点在左上角，故上 .125 / 右 .375 / 下 .625 / 左 .875。
- * 文档序与参考项目的 `ANCHORS_LRTB` 一致。
- */
+// 容器节点四边中点端口列表
 const VESSEL_PORTS: readonly Twin2dPort[] = [
   midPort({ id: 'l', side: 'left', t: 0.875 }),
   midPort({ id: 'r', side: 'right', t: 0.375 }),
@@ -215,7 +188,10 @@ const VESSEL_PORTS: readonly Twin2dPort[] = [
   midPort({ id: 'b', side: 'bottom', t: 0.625 }),
 ]
 
-/** 读数那一段字：数字字体、30px、强调色加一层 3px 发光。 */
+/**
+ * 构建居中显示的组合读数文本图元。
+ * @param letterSpacing 可选字距
+ */
 function readingText(letterSpacing: number | null): Twin2dTxtPrim {
   return {
     ...txtOf(primBase('reading', IN_FLOW, AUTO_SIZE), {
@@ -235,7 +211,10 @@ function readingText(letterSpacing: number | null): Twin2dTxtPrim {
   }
 }
 
-/** 标题那一段字：18/600、单行省略、完整文本挂 `title`。 */
+/**
+ * 构建居中单行省略的标题文本图元。
+ * @param shadows 文本阴影列表
+ */
 function titleText(shadows: readonly Twin2dShadow[]): Twin2dTxtPrim {
   return {
     ...txtOf(primBase('label-natural', IN_FLOW, AUTO_SIZE), { kind: 'label' }),
@@ -250,22 +229,16 @@ function titleText(shadows: readonly Twin2dShadow[]): Twin2dTxtPrim {
   }
 }
 
-// 水箱（tank）
-
-/** 参考项目 `.tnv-tank` 那三属性的过渡——**没有** `background`，与 `box` 一形不同。 */
+// 水箱外壳过渡配置
 const TANK_TRANSITION: Twin2dTransition = {
   props: ['border-color', 'box-shadow', 'transform'],
   durationMs: TRANSITION_MS,
   easing: 'ease',
 }
 
-/** 图标边长；`.tnv-tank__icon` 是 30×30，比 `box` 一形的 26 大 */
-const TANK_ICON_SIZE = 30
+const TANK_ICON_SIZE = 30 // 水箱图标边长
 
-/**
- * 胶囊底的线性渐变。
- * ⚠ 角度是 **180°**，`box` 与方块两形是 150°——参考项目逐值不同，抄串了整块底色会斜。
- */
+/** 构建水箱外壳线性渐变填充配置。 */
 function tankGradient(): Twin2dFill {
   return {
     kind: 'linear',
@@ -279,11 +252,7 @@ function tankGradient(): Twin2dFill {
   }
 }
 
-/**
- * 底沿那排管接头（§7.4 #30）。
- * ⚠ 透明度落在图元上而不是填充层上：参考项目那条 `opacity: .45` 也在元素上，
- * 挪进填充层会让「整枝变淡」变成「只有色带变淡」。
- */
+/** 构建水箱底沿装饰管接头图元。 */
 function tankStubs(): Twin2dBoxPrim {
   const at: Twin2dPlacement = {
     kind: 'abs',
@@ -316,11 +285,7 @@ function tankStubs(): Twin2dBoxPrim {
   }
 }
 
-/**
- * 标题 + 读数那一列（§7.4 #27、#28、#29）。
- * ⚠ 宽度给 `'100%'` 是参考项目 `flex: 1 1 auto` 的表达：不给的话这一列缩到内容宽、
- * 贴着图标站，而它的两行都是**居中**排的——差别只在「居中于谁」，一处都不报错。
- */
+/** 构建包含标题与读数的水箱主体列图元。 */
 function tankBody(): Twin2dBoxPrim {
   return boxOf(
     primBase('body', IN_FLOW, { w: '100%', h: 'auto' }),
@@ -335,11 +300,7 @@ function tankBody(): Twin2dBoxPrim {
   )
 }
 
-/**
- * 罐形图标。
- * ⚠ `minWidth` 与边长同值，是参考项目 `flex: 0 0 auto` 的表达：flex 子项缺省会收缩，
- * 少了它长标题会把图标挤扁，而图标本身的 `size` 看着仍然是 30。
- */
+/** 构建水箱图标图元。 */
 function tankIcon(): Twin2dIcoPrim {
   const size = { w: TANK_ICON_SIZE, h: TANK_ICON_SIZE }
   return {
@@ -348,7 +309,7 @@ function tankIcon(): Twin2dIcoPrim {
   }
 }
 
-/** 胶囊外壳：1.5px 强调色描边、药丸圆角、180° 渐变底、内发光加外发光（§7.4 #25）。 */
+/** 构建水箱胶囊外壳图元。 */
 function tankFrame(): Twin2dBoxPrim {
   return {
     ...boxOf(
@@ -373,11 +334,7 @@ function tankFrame(): Twin2dBoxPrim {
   }
 }
 
-/**
- * 罐形 hover：根上抬 3px 并放大到 **1.02**（`box` 一形是 1.025、方块是 1.04），
- * 外壳换描边色与三重阴影（§7.4 #25）。
- * ⚠ 参考项目的罐形 hover **不换底色**：`box` 那一档会追加一层径向高光，这里没有。
- */
+/** 构建水箱悬停状态变体。 */
 function tankHoverVariant(): Twin2dVariant {
   return {
     id: 'hover',
@@ -404,15 +361,7 @@ function tankHoverVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 罐形选中：一圈 2px 实色 + 一层外发光（§7.7 #48）。
- * ⚠ 补丁落在 `frame` 而不是 `rootPatch.shadows`：参考项目那条 `box-shadow` 挂在有圆角的
- * 那一层（`.tnv-box` / `.tnv-tank` / `.tnv-square__tile`）上，而本模型的节点根
- * `.t2-node` **没有 border-radius**——`spread: 2` 的实边落在根上会在圆角盒**外**画出
- * 一个直角框，取值全对、只是形状不对，没有一处会报错。
- * ⚠ 整组替换而不是追加：参考项目那条 `box-shadow` 是一个属性，选中时它把常态的内外
- * 发光整条顶掉。
- */
+/** 构建水箱选中状态变体。 */
 function tankSelectedVariant(): Twin2dVariant {
   return {
     id: 'selected',
@@ -437,11 +386,7 @@ function tankSelectedVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 罐形报警：描边转危险色，外壳呼吸、状态点脉冲（§7.7 #49、#53）。
- * ⚠ 参考项目动的是 box-shadow 的浓度，本模型的 keyframes 是固定四档，`breathe` 动的是
- * 整枝不透明度——观感同族但不逐帧相同。
- */
+/** 构建水箱报警状态变体。 */
 function tankAlarmVariant(): Twin2dVariant {
   return {
     id: 'alarm',
@@ -457,42 +402,22 @@ function tankAlarmVariant(): Twin2dVariant {
   }
 }
 
-// 分集水器（cylinder）
-
-/** 圆柱的设计宽，SVG 几何按它折成 0..1 归一值 */
-const CYL_W = 224
-/** 圆柱的设计高 */
-const CYL_H = 126
-/** 体身矩形左右各内缩多少，也是端盖圆心的横坐标 */
-const CYL_BODY_INSET = 10
-/** 双集管线左右各内缩多少 */
-const CYL_LINE_INSET = 14
-/** 端盖的横半径：设计尺内**固定 10**、不随设计高走，落到实例盒上随盒宽等比 */
-const CYL_CAP_RX = 10
-/** 圆柱竖向中线 */
-const CYL_CY = CYL_H / 2
-/** 暖管相对中线的偏移 */
-const CYL_WARM_DY = -3
-/** 冷管相对中线的偏移；⚠ 与暖管的 -3 **不对称**，照抄 */
-const CYL_COOL_DY = 6
-/** 图标边长；`.tnv-cyl__icon` 是 26×26，比罐形的 30 小 */
-const CYL_ICON_SIZE = 26
-
-/** 本体描边线宽 */
-const CYL_INK_WIDTH = 1.2
-/** hover 档的本体线宽 */
-const CYL_HOVER_WIDTH = 1.8
-/** 选中档的本体线宽 */
-const CYL_SELECTED_WIDTH = 2.5
-/** 选中与报警那一圈发光的模糊半径，取自参考项目的 `drop-shadow(0 0 8px …)` */
-const CYL_GLOW_BLUR = 8
+const CYL_W = 224 // 圆柱基准宽度
+const CYL_H = 126 // 圆柱基准高度
+const CYL_BODY_INSET = 10 // 体身矩形左右内缩距离
+const CYL_LINE_INSET = 14 // 集管线左右内缩距离
+const CYL_CAP_RX = 10 // 端盖椭圆横向半径
+const CYL_CY = CYL_H / 2 // 圆柱纵向中线坐标
+const CYL_WARM_DY = -3 // 暖管相对中线偏移量
+const CYL_COOL_DY = 6 // 冷管相对中线偏移量
+const CYL_ICON_SIZE = 26 // 圆柱图标边长
+const CYL_INK_WIDTH = 1.2 // 常态描边线宽
+const CYL_HOVER_WIDTH = 1.8 // 悬停态描边线宽
+const CYL_SELECTED_WIDTH = 2.5 // 选中态描边线宽
+const CYL_GLOW_BLUR = 8 // 选中与报警发光模糊半径
 
 /**
- * 一个设计横坐标折成 0..1 归一值。
- * ⚠ 五枚 vec 的几何一律走这一对而不是直写设计像素：`coord: 'px'` 的坐标不随实例盒走，
- * 而 `paintVec` 的 viewBox 取的正是实例盒尺寸——两者同尺时 `preserveAspectRatio="none"`
- * 一点缩放都不产生，于是节点放宽之后圆柱纹丝不动地留在 224 宽上，右边空出一大块，
- * 而一处都不报错（§7.5）。
+ * 将横向坐标归一化到比例区间。
  * @param px 设计横坐标
  */
 function unitX(px: number): number {
@@ -500,49 +425,33 @@ function unitX(px: number): number {
 }
 
 /**
- * 一个设计纵坐标折成 0..1 归一值。
+ * 将纵向坐标归一化到比例区间。
  * @param px 设计纵坐标
  */
 function unitY(px: number): number {
   return px / CYL_H
 }
 
-/**
- * 体身填充：`--topo-cyl-fill` 指向的语义层。
- * ⚠ 不写 `var(--t2-fill-a)`：那是节点渐变的低端，与体身色在参考项目里是**两个**
- * 局部变量，今天恰好同指 `--surface-panel`。合成一个，往后调渐变就会连体身一起变。
- */
+// 圆柱体身填充色
 const CYL_BODY_FILL: Twin2dPaint = {
   kind: 'color',
   color: 'var(--surface-panel)',
 }
-/**
- * 端盖填充：`--topo-cap-fill` 指向的语义层。
- * ⚠ **端盖与体身不同色**，圆柱的立体感全在这一处：抄成同色就变成一个平的矩形加两个
- * 椭圆边，而每一项数值都「对」（§7.5 #33）。
- */
+// 圆柱端盖填充色
 const CYL_CAP_FILL: Twin2dPaint = {
   kind: 'color',
   color: 'var(--surface-overlay)',
 }
 
-/** 体身描边色：水色 62% */
-const CYL_BODY_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.water}, 0.62)`
-/** 端盖描边色：水色 70%，比体身更实一档 */
-const CYL_CAP_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.water}, 0.7)`
-/** 暖管描边色：蒸汽色 60% */
-const CYL_WARM_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.steam}, 0.6)`
-/** 冷管描边色：太阳能色 60% */
-const CYL_COOL_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.solar}, 0.6)`
-
-/** 不上色 */
-const NO_PAINT: Twin2dPaint = { kind: 'none' }
+const CYL_BODY_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.water}, 0.62)` // 圆柱体身描边色
+const CYL_CAP_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.water}, 0.7)` // 圆柱端盖描边色
+const CYL_WARM_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.steam}, 0.6)` // 暖管描边色
+const CYL_COOL_STROKE = `rgba(${TWIN_2D_PALETTE_RGB.solar}, 0.6)` // 冷管描边色
+const NO_PAINT: Twin2dPaint = { kind: 'none' } // 空填充配置
 
 /**
- * 一遍圆柱描边。
- * ⚠ `nonScaling` 必须为真：参考项目那四条都带 `vector-effect: non-scaling-stroke`，
- * 少了它节点一放大线就跟着变粗，而每一项数值仍然是「对」的。
- * @param spec 这一遍的 id、线宽、颜色与线端
+ * 构建圆柱非缩放描边配置。
+ * @param spec 描边标识、线宽、颜色及圆头标志
  */
 function cylStroke(spec: {
   id: string
@@ -563,15 +472,11 @@ function cylStroke(spec: {
 }
 
 /**
- * 一枚圆柱本体的 vec：铺满节点盒、几何按盒尺寸的 0..1 归一值走、两轴各自拉伸。
- * ⚠ `stretch` 即 `preserveAspectRatio="none"`，参考项目的圆柱就是拉伸的（§7.5 #31）。
- * ⚠ 照旧吃指针事件：参考项目的 `.tnv-cyl__svg` 没有 `pointer-events` 规则，整个圆柱
- * 本体是可点的，只有压在它上面的文字层显式让开。这五枚摘成 `none` 会让圆柱只有图标
- * 那一小块能点中。
- * @param id 样式内唯一的图元 id
- * @param shape 几何，坐标是本图元盒的 0..1 归一值（走 `unitX` / `unitY` 折算）
- * @param fill 填充
- * @param strokes 多遍描边
+ * 构建铺满节点盒的圆柱矢量图元。
+ * @param id 图元标识
+ * @param shape 归一化几何形状
+ * @param fill 填充配置
+ * @param strokes 描边配置列表
  */
 function cylVec(
   id: string,
@@ -591,13 +496,7 @@ function cylVec(
   }
 }
 
-/**
- * 体身矩形：圆柱这一形的边框与选中态都落在它身上，故它就是本样式的 `frame`。
- * ⚠ id 叫 `frame` 而不是按形状叫 `outline`：图元 id 是跨样式的公共词表，承载
- * 边框 / 圆角 / 选中态的那一枚一律叫 `frame`，与它是 `box` 还是 `vec` 无关。
- * ⚠ `rx` 是 **0**：参考项目这一枚是直角矩形，圆角全靠两端的椭圆端盖压出来。
- * 给了圆角会让端盖与体身之间露出一条月牙缝。
- */
+/** 构建分集水器体身矩形矢量图元。 */
 function cylFrame(): Twin2dVecPrim {
   return cylVec(
     'frame',
@@ -622,9 +521,9 @@ function cylFrame(): Twin2dVecPrim {
 }
 
 /**
- * 一枚端盖。
- * @param id 样式内唯一的图元 id
- * @param cx 圆心横坐标（设计像素）
+ * 构建分集水器椭圆端盖矢量图元。
+ * @param id 图元标识
+ * @param cx 圆心横坐标
  */
 function cylCap(id: string, cx: number): Twin2dVecPrim {
   return cylVec(
@@ -649,10 +548,10 @@ function cylCap(id: string, cx: number): Twin2dVecPrim {
 }
 
 /**
- * 一条集管线。
- * @param id 样式内唯一的图元 id
- * @param dy 相对竖向中线的偏移（设计像素）
- * @param color 描边色
+ * 构建分集水器内部集管线段矢量图元。
+ * @param id 图元标识
+ * @param dy 相对竖向中线的偏移量
+ * @param color 描边颜色
  */
 function cylLine(id: string, dy: number, color: string): Twin2dVecPrim {
   const y = unitY(CYL_CY + dy)
@@ -670,7 +569,7 @@ function cylLine(id: string, dy: number, color: string): Twin2dVecPrim {
   )
 }
 
-/** 圆柱图标：左侧 7% 处、竖向居中（§7.5 #38）。 */
+/** 构建分集水器图标图元。 */
 function cylIcon(): Twin2dIcoPrim {
   const at: Twin2dPlacement = {
     kind: 'abs',
@@ -688,16 +587,11 @@ function cylIcon(): Twin2dIcoPrim {
   }
 }
 
-/**
- * 标题 + 读数那一列，压在 SVG 之上（§7.5 #39、#40）。
- * ⚠ `pointerEvents: 'none'`：这一层盖着大半个圆柱，吃了指针事件底下的图元就选不中。
- * ⚠ 两行之间**没有** gap，罐形那一列是 2——参考项目逐值不同。
- */
+/** 构建覆盖在圆柱本体之上的标题与读数列容器图元。 */
 function cylBody(): Twin2dBoxPrim {
   const at: Twin2dPlacement = { kind: 'fill', inset: [0, '14%', 0, '24%'] }
+  // prettier-ignore
   const title = titleText([
-    // ⚠ 取的是**背景色** `--topo-node-fill-b`，不是 accent：抄成 accent 会让标题
-    //   在深色底上发绿光（§7.5 #40）
     glowShadow('title-halo', 4, FILL_B),
   ])
   return {
@@ -710,7 +604,6 @@ function cylBody(): Twin2dBoxPrim {
         justify: 'center',
         pad: [0, 0, 0, 0],
       }),
-      // ⚠ 圆柱读数**没有** letter-spacing，罐形那一处是 .5px
       [title, readingText(null)],
     ),
     z: 2,
@@ -718,11 +611,7 @@ function cylBody(): Twin2dBoxPrim {
   }
 }
 
-/**
- * 圆柱 hover：体身描边转强调色并加粗到 1.8（§7.5 #37 邻档）。
- * ⚠ 参考项目的圆柱 hover **不抬也不放大**：`.tnv:hover` 只落在 `.tnv-cyl__outline`
- * 上，罐形那一档才有 `translateY(-3px) scale(1.02)`。
- */
+/** 构建分集水器悬停状态变体。 */
 function cylHoverVariant(): Twin2dVariant {
   return {
     id: 'hover',
@@ -746,13 +635,7 @@ function cylHoverVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 圆柱选中：体身线宽 2.5 + 一层强调色发光（§7.5 #37）。
- * ⚠ **没有**罐形那一圈 2px 实边：参考项目的 `is-selected` 只落在 box / tank /
- * square-tile 三者上，圆柱走的是另一条规则。
- * ⚠ 参考项目那层光是 `filter: drop-shadow(0 0 8px …)`，贴着圆柱轮廓；本模型的 vec
- * 没有滤镜面，改挂节点根的外发光——圆柱的轮廓本就铺满整个节点盒，两者近似重合。
- */
+/** 构建分集水器选中状态变体。 */
 function cylSelectedVariant(): Twin2dVariant {
   return {
     id: 'selected',
@@ -773,11 +656,7 @@ function cylSelectedVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 圆柱报警：体身描边转危险色 + 同色发光，状态点脉冲（§7.5 #37、§7.7 #53）。
- * ⚠ 线宽仍是 1.2：参考项目只有选中那一档加粗到 2.5，报警只换色。
- * ⚠ 也**不呼吸**：`tnv-alarm` 那个 keyframes 只挂在 box / tank / square-tile 上。
- */
+/** 构建分集水器报警状态变体。 */
 function cylAlarmVariant(): Twin2dVariant {
   return {
     id: 'alarm',
@@ -799,9 +678,7 @@ function cylAlarmVariant(): Twin2dVariant {
   }
 }
 
-// 两个样式
-
-/** 水箱：横向胶囊，强调色跟随主题的一级强调色（参考项目的 `--accent-primary`）。 */
+/** 构建水箱预置节点样式。 */
 function waterTankStyle(): Twin2dNodeStyle {
   return twin2dWithChrome({
     id: 'water-tank',
@@ -817,11 +694,7 @@ function waterTankStyle(): Twin2dNodeStyle {
   })
 }
 
-/**
- * 分集水器：横向圆柱，强调色跟随主题的二级强调色（参考项目的 `--accent-secondary`）。
- * ⚠ 五枚 vec 的文档序就是叠序：体身在最下、两枚端盖压在它两头、双集管线在最上。
- * 重排就是改渲染结果——端盖跑到体身下面时只表现为「圆柱两头变平了」。
- */
+/** 构建分集水器预置节点样式。 */
 function manifoldStyle(): Twin2dNodeStyle {
   return twin2dWithChrome({
     id: 'manifold',
@@ -830,10 +703,6 @@ function manifoldStyle(): Twin2dNodeStyle {
     accent: 'var(--accent-secondary)',
     defaultStatus: 'online',
     size: { w: CYL_W, h: CYL_H },
-    // 外缘 = 矩形 + 两头 10px 的圆角：端盖是**横半径 10** 的椭圆而不是半个圆，取
-    // `capsule`（半径 = 短边之半 = 63）会把贴近四角的线头往里拽出一大截
-    // ⚠ 这个 10 与端盖一样是**设计盒**上的取值：节点改宽之后端盖跟着变宽而它不变，
-    //   是已知的近似，只影响线头落点、不影响画出来的形状（§7.5）
     outline: { kind: 'round', r: CYL_CAP_RX },
     prims: [
       cylFrame(),
@@ -851,12 +720,7 @@ function manifoldStyle(): Twin2dNodeStyle {
   })
 }
 
-/**
- * 两个储能容器预置样式，文档序即调色板里的摆放序。
- * ⚠ 两者的强调色走语义 token 而不是调色板字面色：参考项目 `builtinLibrary` 里
- * 这两件的 `colorVar` 就是 `--accent-primary` / `--accent-secondary`，本仓有这两个
- * token，于是它们是预置库里**唯二跟随换肤**的强调色（§6.1）。
- */
+// 水箱与分集水器预置样式列表
 export const TWIN_2D_VESSEL_STYLES: readonly Twin2dNodeStyle[] = [
   waterTankStyle(),
   manifoldStyle(),

@@ -1,12 +1,11 @@
 /**
- * @fileoverview DtPopover 的展示：非受控 / 受控两种用法、方向 × 对齐矩阵、
- * 触发器插槽拿到的那几个参数，以及面板里放可聚焦内容。
+ * @fileoverview DtPopover 的展示：非受控与受控用法、方向与对齐矩阵、触发器插槽及面板内表单。
  */
 import { ref } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DT_OVERLAY_SIDES, DtButton, DtInput, DtPopover } from '../src'
 
-const ALIGNS = ['start', 'center', 'end'] as const
+const ALIGNS = ['start', 'center', 'end'] as const // 浮层对齐方式选项
 
 const meta = {
   title: '浮层/DtPopover 浮层原语',
@@ -35,6 +34,7 @@ const meta = {
 } satisfies Meta<typeof DtPopover>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 /** 非受控：开合由组件自己管，点外面 / 按 Esc 都会收起。 */
@@ -102,6 +102,7 @@ export const 方向与对齐: Story = {
 export const 受控: Story = {
   render: (args) => ({
     components: { DtButton, DtPopover },
+    /** 初始化受控浮层开合状态。 */
     setup() {
       const open = ref(false)
       return { args, open }
@@ -137,6 +138,7 @@ export const 受控: Story = {
 export const 面板里的表单: Story = {
   render: (args) => ({
     components: { DtButton, DtInput, DtPopover },
+    /** 初始化筛选输入与已应用筛选值状态。 */
     setup() {
       const keyword = ref('')
       const applied = ref('')

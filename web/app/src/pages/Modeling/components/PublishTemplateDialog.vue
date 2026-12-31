@@ -34,9 +34,11 @@ watch(
   },
   { immediate: true },
 )
+/** 将当前工作流保存为新的不可变模板版本。 */
 async function publish(): Promise<void> {
   if (!props.pipeline || busy.value || !name.value.trim()) return
   const targetId = props.pipeline.id
+  /** 判断弹窗是否仍对应本次发布目标且未卸载。 */
   const isCurrent = () => !isDisposed && props.pipeline?.id === targetId
   busy.value = true
   error.value = ''
@@ -54,7 +56,7 @@ async function publish(): Promise<void> {
   } catch (caught) {
     if (isCurrent()) error.value = describeModelingError(caught)
   } finally {
-    if (isCurrent()) busy.value = false
+    busy.value = false
   }
 }
 </script>
@@ -63,9 +65,9 @@ async function publish(): Promise<void> {
     :model-value="pipeline !== null"
     title="保存工作流模板"
     width="46rem"
-    :close-on-backdrop="!busy"
     :dirty="isDirty"
-    @update:model-value="!busy && emit('close')"
+    :prevent-close="busy"
+    @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-4">
       <DtNotice intent="info">
@@ -88,11 +90,20 @@ async function publish(): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         取消
       </DtButton>
 
-      <DtButton :disabled="busy || !name.trim()" @click="void publish()">
+      <DtButton
+        :disabled="!name.trim()"
+        :loading="busy"
+        @click="void publish()"
+      >
         {{ busy ? '保存中…' : '保存模板' }}
       </DtButton>
     </template>

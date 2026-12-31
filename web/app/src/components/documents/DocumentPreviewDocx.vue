@@ -1,25 +1,119 @@
 <script setup lang="ts">
-/** @fileoverview 共享 Word 原件预览，完成后通知宿主装配内容扩展。 */
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+/** @fileoverview Word 文档原件预览组件，支持自适应与手动缩放、居中展示及水印叠层。 */
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { renderAsync } from 'docx-preview'
-import { DtSpinner } from '@dt/ui'
+import { DtButton, DtSpinner } from '@dt/ui'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-const props = defineProps<{ blob: Blob }>()
+const props = withDefaults(
+  defineProps<{
+    blob: Blob
+    fitWidth?: boolean
+    watermarkText?: string
+  }>(),
+  { fitWidth: false, watermarkText: '' },
+)
 const emit = defineEmits<{ rendered: [host: HTMLElement] }>()
 
+const viewport = ref<HTMLElement | null>(null)
 const host = ref<HTMLElement | null>(null)
 const isLoading = ref(true)
 const failure = ref('')
+const autoFit = ref(false)
+const manualScale = ref(1)
+const naturalWidth = ref(0)
+const naturalHeight = ref(0)
+const containerWidth = ref(0)
 let isAlive = true
+let observer: ResizeObserver | null = null
 const raced = useRacedFetch()
 
+watch(
+  () => props.fitWidth,
+  (next) => {
+    autoFit.value = next
+    if (next) measure()
+  },
+  { immediate: true },
+)
+
+const scale = computed(() => {
+  if (!autoFit.value) return manualScale.value
+  if (naturalWidth.value <= 0 || containerWidth.value <= 0) return 1
+  const usable = Math.max(240, containerWidth.value - 32)
+  return Math.max(0.35, Math.min(1.25, usable / naturalWidth.value))
+})
+
+const scalePercent = computed(() => Math.round(scale.value * 100))
+
+const stageStyle = computed(() => {
+  if (naturalWidth.value <= 0 || naturalHeight.value <= 0) return {}
+  return {
+    width: `${Math.round(naturalWidth.value * scale.value)}px`,
+    height: `${Math.round(naturalHeight.value * scale.value)}px`,
+  }
+})
+
+const paperStyle = computed(() => ({
+  width: naturalWidth.value > 0 ? `${naturalWidth.value}px` : undefined,
+  transform: scale.value === 1 ? 'none' : `scale(${scale.value})`,
+  transformOrigin: 'top left',
+}))
+
+/** 测量文档容器与内容尺寸以计算缩放比例。 */
+function measure(): void {
+  const box = host.value
+  const scroller = viewport.value
+  if (!box || !scroller) return
+  containerWidth.value = scroller.clientWidth
+  const wrapper = box.querySelector('.docx-wrapper')
+  const firstPage = box.querySelector('section.docx')
+  const pageWidth =
+    firstPage instanceof HTMLElement
+      ? firstPage.offsetWidth
+      : wrapper instanceof HTMLElement
+        ? wrapper.scrollWidth
+        : box.scrollWidth
+  const totalHeight =
+    wrapper instanceof HTMLElement ? wrapper.scrollHeight : box.scrollHeight
+  if (pageWidth > 0) naturalWidth.value = pageWidth
+  if (totalHeight > 0) naturalHeight.value = totalHeight
+}
+
+/**
+ * 按增量调整文档缩放比例并切换为手动缩放模式。
+ * @param delta 缩放比例增量
+ */
+function zoomStep(delta: number): void {
+  const current = autoFit.value ? scale.value : manualScale.value
+  autoFit.value = false
+  manualScale.value = Math.max(
+    0.4,
+    Math.min(2, Math.round((current + delta) * 10) / 10),
+  )
+}
+
+/** 将文档缩放比例重置为默认值。 */
+function resetZoom(): void {
+  autoFit.value = false
+  manualScale.value = 1
+}
+
+/** 启用适应容器宽度的自动缩放模式。 */
+function enableFit(): void {
+  autoFit.value = true
+  measure()
+}
+
+/**
+ * 将 Word 文档内容渲染到预览区域。
+ * @param blob 待预览的文档内容
+ */
 async function render(blob: Blob): Promise<void> {
   isLoading.value = true
   failure.value = ''
-  // ⚠ 先等一次 DOM。`immediate` 的第一次侦听是在 setup 期间**同步**跑的，
-  // `flush: 'post'` 对它不生效——那一刻容器还没挂上。当时直接 return 的那一版
-  // 让加载态再也不会被清掉，表现是「弹窗永远在转圈」，而控制台里一个字都没有
+  naturalWidth.value = 0
+  naturalHeight.value = 0
   await nextTick()
   const box = host.value
   if (box === null || !isAlive) {
@@ -37,10 +131,7 @@ async function render(blob: Blob): Promise<void> {
         renderHeaders: true,
         renderFooters: true,
         renderFootnotes: true,
-        // ⚠ 见文件头：这一条是安全边界，默认值是 true
         renderAltChunks: false,
-        // ⚠ 修订痕迹与批注不画：它们在版式里是彩色删除线与批注框，而预览要
-        // 回答的问题是「这份资料里写了什么」，不是「谁改过哪一句」
         renderChanges: false,
         renderComments: false,
         useBase64URL: true,
@@ -51,9 +142,12 @@ async function render(blob: Blob): Promise<void> {
       ok: (rendered) => {
         box.replaceChildren(...Array.from(rendered.childNodes))
         emit('rendered', box)
+        void nextTick(() => {
+          if (isAlive) measure()
+        })
       },
       fail: () => {
-        failure.value = '这份 Word 文档画不出来，可以下载原件后用 Word 打开。'
+        failure.value = 'Word 文档预览失败。请下载原件后使用 Word 查看。'
       },
       settled: () => {
         if (isAlive) isLoading.value = false
@@ -64,30 +158,93 @@ async function render(blob: Blob): Promise<void> {
 
 watch(() => props.blob, render, { immediate: true })
 
+onMounted(() => {
+  if (viewport.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(() => measure())
+    observer.observe(viewport.value)
+  }
+})
+
 onUnmounted(() => {
   isAlive = false
+  observer?.disconnect()
+  observer = null
   raced.cancel()
 })
 </script>
 
 <template>
-  <div class="doc-docx">
-    <DtSpinner v-if="isLoading" />
-    <p v-if="failure !== ''" class="doc-docx__failed">{{ failure }}</p>
-    <div ref="host" class="doc-docx__paper" />
+  <div class="doc-docx-shell">
+    <div
+      v-if="!isLoading && !failure && naturalWidth > 0"
+      class="doc-docx__bar"
+      role="toolbar"
+      aria-label="文档缩放控制"
+    >
+      <DtButton
+        size="xs"
+        :variant="autoFit ? 'solid' : 'ghost'"
+        @click="enableFit"
+      >
+        适应宽度
+      </DtButton>
+      <DtButton size="xs" variant="ghost" @click="zoomStep(-0.1)">−</DtButton>
+      <DtButton size="xs" variant="ghost" @click="resetZoom">
+        {{ scalePercent }}%
+      </DtButton>
+      <DtButton size="xs" variant="ghost" @click="zoomStep(0.1)">+</DtButton>
+    </div>
+    <div ref="viewport" class="doc-docx">
+      <DtSpinner v-if="isLoading" />
+      <p v-if="failure !== ''" class="doc-docx__failed">{{ failure }}</p>
+      <div class="doc-docx__stage" :style="stageStyle">
+        <div
+          ref="host"
+          class="doc-docx__paper"
+          :style="paperStyle"
+          :data-has-watermark="props.watermarkText ? 'true' : undefined"
+        />
+        <div
+          v-if="!isLoading && !failure && props.watermarkText"
+          class="doc-docx__watermark"
+          aria-hidden="true"
+        >
+          <span v-for="n in 6" :key="n" class="doc-docx__watermark-item">
+            {{ props.watermarkText }}
+          </span>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style lang="scss">
-/* ⚠ 这一段**不能 scoped**：版式是 docx-preview 在运行时插进容器的，那些节点
-   没有本组件的 data-v 属性，scoped 选择器一条都命中不了。所以每一条都锁死在
-   `.doc-docx` 之下，不许有一条裸的元素选择器溜出去。 */
+.doc-docx-shell {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.doc-docx__bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
 .doc-docx {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   padding: 16px;
   overflow: auto;
   background: var(--surface-sunken);
@@ -98,14 +255,61 @@ onUnmounted(() => {
     font-size: 0.8125rem;
   }
 
-  /* 纸张是白的、字是黑的——那是原件自己带的颜色，不跟本站主题走 */
+  &__stage {
+    position: relative;
+    margin-inline: auto;
+    flex-shrink: 0;
+  }
+
+  &__paper {
+    position: relative;
+  }
+
+  &__watermark {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    align-items: center;
+    justify-items: center;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  &__watermark-item {
+    transform: rotate(-30deg);
+    font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    color: var(--fx-const-ink);
+    opacity: 0.1;
+    white-space: nowrap;
+  }
+
   .docx-wrapper {
     padding: 0;
     background: transparent;
 
     > section.docx {
       margin-bottom: 12px;
+      margin-inline: 0;
+      background: var(--fx-const-paper) !important;
+      color: var(--fx-const-ink) !important;
+      font-family:
+        '宋体', 'SimSun', 'Songti SC', 'STSong', 'Microsoft YaHei', sans-serif;
       box-shadow: var(--fx-shadow-menu);
+
+      table {
+        table-layout: fixed;
+        max-width: 100%;
+      }
+
+      th,
+      td {
+        overflow-wrap: break-word;
+        word-break: normal;
+      }
     }
   }
 }

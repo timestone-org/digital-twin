@@ -1,4 +1,4 @@
-/** @fileoverview 分类与未绑定筛选不改变文档序号。 */
+/** @fileoverview 大纲范围筛选测试，验证按类别与未绑定状态筛选时保留原始行号。 */
 import { createBinding } from '@/features/dashboard/editorDoc'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { expect, it } from 'vitest'
@@ -8,6 +8,7 @@ import {
 } from '@/pages/TwinEditor/scripts/outlineNodes'
 import { filterTwinOutline } from '@/pages/TwinEditor/scripts/outlineFilter'
 import { scopeOutline } from '@/pages/TwinEditor/scripts/outlineScope'
+/** 验证筛选未绑定信息牌时保留原始文档行号并隐藏场景区。 */
 it('只显示缺少绑定的信息牌，仍保留原始行号', () => {
   const config = normalizeTwinConfig({
     panels: [

@@ -1,4 +1,4 @@
-/** @fileoverview 从当前Python注册表读取测试目录，并把真实表单配置送回算子边界。 */
+/** @fileoverview 建模算子目录与配置校验的测试探针工具。 */
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ModelingOperator, ModelingPort } from '@dt/contracts'
 
-const SERVICE = join(process.cwd(), '../server/services/platform-server')
+const SERVICE = join(process.cwd(), '../server/services/platform-server') // 平台服务测试工作目录
+// 导出算子目录与示例数据的校验脚本
 const CATALOG = `
 import json, sys
 sys.path.insert(0, 'tests')
@@ -22,6 +23,7 @@ for code, (inputs, seed) in cases().items():
                         columns=[dict(key=k, name=v) for k, v in columns.items()]))
 print(json.dumps(entries, ensure_ascii=False, allow_nan=False))
 `
+// 批量校验算子配置并返回运行结果的脚本
 const VALIDATE = `
 import json, sys, warnings
 from pathlib import Path
@@ -48,23 +50,43 @@ for item in json.loads(Path(sys.argv[1]).read_text()):
 print(json.dumps(dict(results=results, errors=errors), ensure_ascii=False, allow_nan=False))
 `
 
+/**
+ * 将未知值校验并转换为普通键值对象。
+ * @param value 待校验的输入值
+ */
 export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('缺少注册表对象')
   return Object.fromEntries<unknown>(Object.entries(value))
 }
+/**
+ * 将未知值校验并转换为数组。
+ * @param value 待校验的输入值
+ */
 export function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new Error('缺少注册表数组')
   return value
 }
+/**
+ * 将未知值校验并转换为字符串。
+ * @param value 待校验的输入值
+ */
 function text(value: unknown): string {
   if (typeof value !== 'string') throw new Error('缺少注册表文字')
   return value
 }
+/**
+ * 将未知值校验并转换为布尔值。
+ * @param value 待校验的输入值
+ */
 function flag(value: unknown): boolean {
   if (typeof value !== 'boolean') throw new Error('缺少注册表布尔值')
   return value
 }
+/**
+ * 将未知值解析为建模端口定义。
+ * @param value 待解析的端口数据
+ */
 function port(value: unknown): ModelingPort {
   const raw = object(value)
   return {
@@ -75,6 +97,10 @@ function port(value: unknown): ModelingPort {
     is_required: flag(raw['is_required']),
   }
 }
+/**
+ * 将未知值解析为建模算子定义。
+ * @param value 待解析的算子数据
+ */
 function operator(value: unknown): ModelingOperator {
   const raw = object(value)
   return {
@@ -93,11 +119,17 @@ function operator(value: unknown): ModelingOperator {
     serving_window_required: flag(raw['serving_window_required']),
   }
 }
+/** 算子目录条目及其示例输入定义。 */
 export interface CatalogEntry {
   operator: ModelingOperator
   seed: Record<string, unknown>
   columns: { key: string; name: string }[]
 }
+/**
+ * 在平台服务环境中执行指定脚本并解析 JSON 输出。
+ * @param source 待执行的脚本源码
+ * @param args 传递给脚本的命令行参数
+ */
 async function python(source: string, args: string[] = []): Promise<unknown> {
   const execute = promisify(execFile)
   const { stdout } = await execute(
@@ -112,6 +144,7 @@ async function python(source: string, args: string[] = []): Promise<unknown> {
   const parsed: unknown = JSON.parse(stdout)
   return parsed
 }
+/** 获取最新建模算子目录及示例数据。 */
 export async function freshCatalog(): Promise<CatalogEntry[]> {
   return list(await python(CATALOG)).map((value) => {
     const raw = object(value)
@@ -125,11 +158,16 @@ export async function freshCatalog(): Promise<CatalogEntry[]> {
     }
   })
 }
+/** 待提交校验的算子配置项。 */
 export interface ConfigSubmission {
   code: string
   config: Record<string, unknown>
   run?: boolean
 }
+/**
+ * 批量提交算子配置并返回校验错误与执行结果。
+ * @param configs 待校验的配置提交列表
+ */
 export async function backendResults(configs: ConfigSubmission[]) {
   const directory = await mkdtemp(join(tmpdir(), 'dt-config-contract-'))
   try {

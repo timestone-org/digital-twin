@@ -1,4 +1,4 @@
-/** @fileoverview 模型配置草稿、竞态保护和训练状态轮询。 */
+/** @fileoverview 模型实例配置编辑、保存与状态刷新逻辑。 */
 import type { ModelingConfigurationDetail } from '@dt/contracts'
 import { onBeforeUnmount, watch } from 'vue'
 import type { Ref } from 'vue'
@@ -13,19 +13,28 @@ import {
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { changeDraft } from './instanceDraft'
 
-/** 训练中读状态失败后，隔多久再问一次。 */
-const RETRY_MS = 5000
+const RETRY_MS = 5000 // 训练状态刷新失败后的重试间隔（毫秒）
 
+/** 管理模型实例配置加载、状态刷新及生命周期清理。 */
 class InstanceReads {
   private readonly reader = useRacedFetch()
   private readonly statusReader = useRacedFetch()
   private poll: ReturnType<typeof setTimeout> | undefined
   isDisposed = false
+  /**
+   * 初始化实例数据读取控制器。
+   * @param id 模型实例 ID 的响应式引用
+   * @param state 实例编辑器状态
+   */
   constructor(
     private readonly id: Ref<string>,
     private readonly state: EditorState,
   ) {}
 
+  /**
+   * 加载当前实例配置，可选同时载入指定历史训练的配置快照。
+   * @param runId 可选的历史训练记录 ID
+   */
   async load(runId?: string): Promise<void> {
     const state = this.state
     state.loading.value = true
@@ -53,6 +62,12 @@ class InstanceReads {
     )
   }
 
+  /**
+   * 将已加载的配置内容应用到编辑器状态并触发状态刷新。
+   * @param current 当前已保存的实例配置详情
+   * @param configuration 展示在草稿中的配置详情
+   * @param sourceRunId 历史配置来源训练 ID，非历史恢复时为空字符串
+   */
   private applyConfiguration(
     current: ModelingConfigurationDetail,
     configuration: ModelingConfigurationDetail,
@@ -81,6 +96,7 @@ class InstanceReads {
     void this.refresh()
   }
 
+  /** 刷新实例概要、训练历史及模型版本列表。 */
   async refresh(): Promise<void> {
     if (this.isDisposed) return
     clearTimeout(this.poll)
@@ -106,7 +122,6 @@ class InstanceReads {
         },
         fail: (caught) => {
           state.error.value = describeModelingError(caught)
-          // 读失败一次不能就此停表：还在训练就放慢一点接着问
           if (
             isTraining(state.instance.value?.latest_run?.status) &&
             !this.isDisposed
@@ -118,6 +133,7 @@ class InstanceReads {
     )
   }
 
+  /** 取消进行中的请求并重置编辑器上下文状态。 */
   resetContext(): void {
     this.reader.cancel()
     this.statusReader.cancel()
@@ -125,6 +141,11 @@ class InstanceReads {
     resetEditorContext(this.state)
   }
 
+  /**
+   * 判断异步操作是否仍属于当前未卸载的实例会话。
+   * @param id 目标实例 ID
+   * @param sessionRevision 发起请求时的会话修订号
+   */
   isCurrent(id: string, sessionRevision: number): boolean {
     return (
       !this.isDisposed &&
@@ -133,6 +154,7 @@ class InstanceReads {
     )
   }
 
+  /** 释放定时器并取消所有未完成的请求。 */
   dispose(): void {
     this.isDisposed = true
     clearTimeout(this.poll)
@@ -141,6 +163,11 @@ class InstanceReads {
   }
 }
 
+/**
+ * 判断指定实例当前是否满足保存配置的条件。
+ * @param state 编辑器状态
+ * @param id 目标实例 ID
+ */
 function canSave(state: EditorState, id: string): boolean {
   return (
     state.instance.value?.id === id &&
@@ -149,6 +176,12 @@ function canSave(state: EditorState, id: string): boolean {
   )
 }
 
+/**
+ * 提交当前草稿配置至服务端并在成功后重新加载。
+ * @param state 编辑器状态
+ * @param id 目标实例 ID
+ * @param reads 实例读取控制器
+ */
 async function save(
   state: EditorState,
   id: string,
@@ -175,6 +208,10 @@ async function save(
   }
 }
 
+/**
+ * 创建并绑定指定模型实例的编辑器状态与操作方法。
+ * @param id 模型实例 ID 的响应式引用
+ */
 export function useInstanceEditor(id: Ref<string>) {
   const state = createState()
   const reads = new InstanceReads(id, state)

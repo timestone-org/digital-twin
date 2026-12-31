@@ -13,7 +13,7 @@ import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
-import { runLabel } from '../scripts/instancePresentation'
+import { runIntent, runLabel } from '../scripts/instancePresentation'
 import { taskLabel } from '../scripts/taskPresentation'
 import ModelingBatchBar from '../components/ModelingBatchBar.vue'
 import { useInstanceBatch } from './scripts/useInstanceBatch'
@@ -21,14 +21,20 @@ import { reloadModelingPage } from '../scripts/reloadModelingPage'
 
 const columns: readonly DtDataColumn[] = [
   { key: 'name', label: '模型名称', card: 'title' },
-  { key: 'code', label: '编码', card: 'meta' },
+  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
   { key: 'template_name', label: '来源工作流' },
-  { key: 'task', label: '模型类型', width: '8rem' },
-  { key: 'revision', label: '配置版本', width: '7rem' },
-  { key: 'status', label: '最近训练', width: '8rem' },
-  { key: 'archive', label: '归档状态', width: '8rem' },
-  { key: 'updated_at', label: '最近配置', width: '12rem' },
-  { key: 'actions', label: '操作', width: '8rem', card: 'actions' },
+  { key: 'task', label: '模型类型', width: '5.5rem' },
+  { key: 'revision', label: '配置版本', width: '5.5rem' },
+  { key: 'status', label: '最近训练', width: '6.5rem' },
+  { key: 'archive', label: '归档状态', width: '5.5rem' },
+  { key: 'updated_at', label: '最近配置', width: '10.5rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '7rem',
+    align: 'right',
+    card: 'actions',
+  },
 ]
 const keyword = ref('')
 const appliedKeyword = ref('')
@@ -73,10 +79,15 @@ const emptyState = computed(() =>
     },
   }),
 )
+/** 按当前输入关键词重新查询模型实例列表。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 更新归档状态筛选条件。
+ * @param value 目标归档筛选取值
+ */
 function setArchiveFilter(value: string): void {
   if (value === 'active' || value === 'archived' || value === 'all')
     archived.value = value
@@ -152,7 +163,12 @@ onMounted(() => void list.reload())
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="emptyState"
-        :layout="{ minWidth: '68rem', cardColumns: 3, cardMinWidth: '22rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '75rem',
+          cardColumns: 3,
+          cardMinWidth: '22rem',
+        }"
         @update:page="void list.goToPage($event)"
         @update:size="void list.setSize($event)"
         @update:selected-ids="batch.selectedIds.value = $event"
@@ -173,7 +189,15 @@ onMounted(() => void list.reload())
               :maxlength="128"
             />
 
-            <DtButton type="submit" size="sm" variant="ghost"> 搜索 </DtButton>
+            <DtButton
+              type="submit"
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              icon="search"
+            >
+              查询
+            </DtButton>
             <DtSelect
               :model-value="archived"
               :options="archiveOptions"
@@ -184,18 +208,32 @@ onMounted(() => void list.reload())
           </form>
         </template>
 
+        <template #summary>
+          共 {{ list.total.value }} 个模型 · 本页
+          {{ list.items.value.length }} 个
+        </template>
+
         <template #cell-name="{ row }">
           <RouterLink
-            class="text-accent-primary"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
+            :title="row.name"
             :to="`/modeling/instances/${row.id}`"
           >
             {{ row.name }}
           </RouterLink>
         </template>
 
-        <template #cell-code="{ row }">{{ row.code }}</template>
+        <template #cell-code="{ row }">
+          <DtTag mono size="sm" class="max-w-full" :title="row.code">
+            <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+          </DtTag>
+        </template>
         <template #cell-template_name="{ row }">
-          {{ row.template_name }} · v{{ row.template_version }}
+          <span
+            class="block truncate"
+            :title="`${row.template_name} · v${row.template_version}`"
+            >{{ row.template_name }} · v{{ row.template_version }}</span
+          >
         </template>
 
         <template #cell-revision="{ row }"> r{{ row.revision }} </template>
@@ -205,11 +243,7 @@ onMounted(() => void list.reload())
         <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>
 
         <template #cell-status="{ row }">
-          <DtTag
-            :intent="
-              row.latest_run?.status === 'succeeded' ? 'success' : 'neutral'
-            "
-          >
+          <DtTag :intent="runIntent(row.latest_run?.status)">
             {{ runLabel(row.latest_run?.status) }}
           </DtTag>
         </template>

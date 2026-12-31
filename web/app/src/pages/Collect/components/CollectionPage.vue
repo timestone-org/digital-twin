@@ -7,28 +7,23 @@ import type {
   CollectSourceCreateInput,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import {
-  DtButton,
-  DtCard,
-  DtEmpty,
-  DtNotice,
-  DtResizableLayout,
-  useToast,
-  DtIconButton,
-} from '@dt/ui'
+import { DtButton, DtCard, DtEmpty, DtResizableLayout, useToast } from '@dt/ui'
 
 import * as collect from '@/api/collect'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
-import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
+import { AppShell, PageWarning } from '@/components/layout'
+import {
+  COLLECT_PROTOCOL_PAGES,
+  protocolLabel,
+} from '@/features/collect/protocols'
 import { SOURCE_LIST_SIZE, useSourceList } from '../scripts/useSourceList'
 import { useForceDelete } from '../scripts/useForceDelete'
 import { useSourceOps } from '../scripts/useSourceOps'
 import BrowsePanel from './BrowsePanel.vue'
+import ClientCertificateAction from './ClientCertificateAction.vue'
 import CollectAssistant from './CollectAssistant.vue'
 import ForceDeleteDialog from './ForceDeleteDialog.vue'
 import NodeTable from './NodeTable.vue'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import SourceDetailHeader from './SourceDetailHeader.vue'
 import SourceFormDialog from './SourceFormDialog.vue'
 import SourceListPanel from './SourceListPanel.vue'
@@ -60,7 +55,14 @@ const pointPanes = computed(() => [
   { id: 'nodes', label: '点位表', size: 3, minSize: 320 },
 ])
 
-/** 有几个源配了点位却没在采。它是「配了没人读」最外层的一道提示。 */
+const isBlankCatalog = computed(
+  () =>
+    !sourcesLoading.value &&
+    sourcesError.value === null &&
+    sourceQuery.value === '' &&
+    sources.value.length === 0,
+)
+const protocolName = computed(() => protocolLabel(props.protocol))
 const stalledCount = computed(
   () =>
     sources.value.filter(
@@ -69,14 +71,23 @@ const stalledCount = computed(
     ).length,
 )
 
-const ops = useSourceOps(() => loadSources())
+const clientCertificate = ref<{ show: () => void } | null>(null)
+const ops = useSourceOps(
+  () => loadSources(),
+  () => {
+    clientCertificate.value?.show()
+  },
+)
 
+/**
+ * 创建数据源并在成功后选中新建项。
+ * @param input 数据源创建参数
+ */
 async function create(input: CollectSourceCreateInput): Promise<void> {
   const createdId = await ops.create(input)
   if (createdId !== null) selectSource(createdId)
 }
 
-/* ---------------- 删除源（带引用守卫，可强删） ---------------- */
 const removal = useForceDelete<CollectSource>(
   (source, force) => collect.deleteSource(source.id, force),
   (source, message) =>
@@ -85,69 +96,73 @@ const removal = useForceDelete<CollectSource>(
   () => loadSources(),
 )
 
-/* ---------------- 浏览导入 → 刷新点位表 ---------------- */
 const nodeTableRef = ref<InstanceType<typeof NodeTable> | null>(null)
 
+/**
+ * 提示导入结果并刷新点位表与数据源列表。
+ * @param count 成功导入的点位数量
+ */
 function onImported(count: number): void {
   toast.success(`已导入 ${count} 个点位`)
-  // 分页下导入不本地 merge，导入完成后刷新点位表当前页与源的点位计数
   void nodeTableRef.value?.reload()
   void loadSources()
 }
-
-/* ---------------- 运行参数 ---------------- */
-const collectParamsOpen = ref(false)
-const archiveParamsOpen = ref(false)
 </script>
 
 <template>
   <AppShell :title="pageConfig.title" :subtitle="pageConfig.subtitle">
     <template #actions>
-      <!-- 运行参数：只读账号也进得来（看得见节拍不等于能改），保存按钮由弹窗自己判写码 -->
-      <PermGuard :codes="[PERMISSION_CODES.collectView]">
-        <DtButton
-          variant="ghost"
-          size="sm"
-          icon="settings"
-          data-test="open-collect-params"
-          @click="collectParamsOpen = true"
-        >
-          采集参数
-        </DtButton>
-        <DtButton
-          variant="ghost"
-          size="sm"
-          icon="database"
-          data-test="open-archive-params"
-          @click="archiveParamsOpen = true"
-        >
-          归档参数
-        </DtButton>
+      <PermGuard
+        v-if="protocol === 'opcua'"
+        :codes="[PERMISSION_CODES.collectManage]"
+      >
+        <ClientCertificateAction ref="clientCertificate" />
       </PermGuard>
-      <!-- explain：只读账号看不到写入口，这里如实说明原因，免得以为功能没做 -->
       <PermGuard :codes="[PERMISSION_CODES.collectManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新增数据源"
           @click="ops.openCreate"
-        />
+        >
+          新增数据源
+        </DtButton>
       </PermGuard>
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice
+      <PageWarning
         v-if="stalledCount !== 0"
-        intent="warning"
-        icon="alert-triangle"
+        title="部分数据源未采集"
+        :message="`当前列表中有 ${stalledCount} 个已启用的数据源不在采集，相关点位不会产生新数据。`"
+      />
+
+      <DtCard
+        v-if="isBlankCatalog"
+        class="flex min-h-0 flex-1 flex-col justify-center"
       >
-        当前列表中有 {{ stalledCount }}
-        个已启用的数据源当前不在采集，它们的点位不会产生任何数据。
-      </DtNotice>
+        <DtEmpty
+          icon="database"
+          :title="`暂无 ${protocolName} 数据源`"
+          :hint="pageConfig.subtitle"
+        >
+          <PermGuard :codes="[PERMISSION_CODES.collectManage]">
+            <DtButton
+              size="sm"
+              variant="solid"
+              intent="primary"
+              icon="plus"
+              @click="ops.openCreate"
+            >
+              新增 {{ protocolName }} 数据源
+            </DtButton>
+          </PermGuard>
+        </DtEmpty>
+      </DtCard>
 
       <DtResizableLayout
+        v-else
         class="min-h-0 flex-1"
         :panes="[
           { id: 'sources', label: '数据源', size: 1, minSize: 220 },
@@ -229,17 +244,23 @@ const archiveParamsOpen = ref(false)
                     ref="nodeTableRef"
                     class="h-full min-h-0 flex-1"
                     :source="activeSource"
+                    @points-changed="loadSources"
                   />
                 </template>
               </DtResizableLayout>
             </template>
 
-            <!-- 未选中源（新增入口在左栏与顶栏，这里只指路不再塞第三个按钮） -->
             <DtCard v-else class="flex min-h-0 flex-1 flex-col justify-center">
               <DtEmpty
                 icon="database"
-                title="选择一个数据源"
-                :hint="pageConfig.selectionHint"
+                :title="
+                  sourceQuery !== '' ? '未找到匹配的数据源' : '选择一个数据源'
+                "
+                :hint="
+                  sourceQuery !== ''
+                    ? '可调整左侧搜索关键词，或清空筛选查看全部数据源。'
+                    : pageConfig.selectionHint
+                "
               />
             </DtCard>
           </section>
@@ -253,7 +274,6 @@ const archiveParamsOpen = ref(false)
       <CollectAssistant :source="activeSource" />
     </PermGuard>
 
-    <!-- 弹窗 -->
     <SourceFormDialog
       v-model="ops.formOpen.value"
       :source="ops.formSource.value"
@@ -270,20 +290,6 @@ const archiveParamsOpen = ref(false)
       :conflict="removal.conflict.value"
       :loading="removal.busy.value"
       @confirm="removal.confirm"
-    />
-
-    <!-- 采集调优与归档两组运行参数各开一个弹窗：混在一屏里找不到东西 -->
-    <RuntimeParamsDialog
-      v-model="collectParamsOpen"
-      section="collect"
-      title="运行参数 · 工业数据采集"
-      intro="环境变量给的是默认值，这里改过的项会压过它。改动随采集计划下发，最迟半分钟生效；每项旁边的徽标说明它多久生效。"
-    />
-    <RuntimeParamsDialog
-      v-model="archiveParamsOpen"
-      section="archive"
-      title="运行参数 · 点位历史归档"
-      intro="总开关在这里拨一下、最迟半分钟生效，不必重启采集进程。关闭总开关与调小容量是危险方向，要再确认一次。"
     />
   </AppShell>
 </template>

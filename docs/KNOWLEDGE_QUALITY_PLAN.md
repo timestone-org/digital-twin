@@ -1,17 +1,6 @@
 # 知识库效果专项：从「能查」到「查得准、指得出、看得见」
 
-一次把六件事做完的实施计划：接 MinerU、图片落位、页码映射、引用展示、会话自动命名、
-预处理与切分。分七期（P0–P6），**一期一个 PR**，前后有依赖但每一期自己可验收。
-
-设计基线见 [KNOWLEDGE_BASE_DESIGN.md](KNOWLEDGE_BASE_DESIGN.md)、
-[KNOWLEDGE_CHAT_DESIGN.md](KNOWLEDGE_CHAT_DESIGN.md)，
-以及 ADR [0033](adr/0033-知识来源与解析按注册表分层.md)、
-[0035](adr/0035-检索编排是策略注册表.md)、
-[0042](adr/0042-重排是第三种模型种类且方言可插拔.md)、
-[0043](adr/0043-解析后端可插拔且外部解析服务留口.md)、
-[0045](adr/0045-向量与关键词索引改为硬依赖.md)。
-
----
+> 历史方案与实验记录。P0–P6 的测量、默认值和缺口对应当时的模型与环境。当前部署和故障处理见[知识库指南](KNOWLEDGE_BASE_GUIDE.md)，功能边界见[知识库设计](KNOWLEDGE_BASE_DESIGN.md)和[知识库对话](KNOWLEDGE_CHAT_DESIGN.md)。
 
 ## 0. 先摆事实：现在这套的效果差在哪
 
@@ -19,7 +8,7 @@
 
 ### 0.1 ⚠ 每一块正文有约四分之三从未进过向量
 
-嵌入档是 `bge-large-zh-v1.5`（`http://140.80.0.212:8090/v1`）。拿两段**只有结尾不同**
+嵌入模型使用 `bge-large-zh-v1.5`。拿两段**只有结尾不同**
 的中文喂进去，量它们的余弦：
 
 | 共同前缀 | 总长 | cos(A, B) |
@@ -35,7 +24,7 @@
 这个模型的窗口是 512 token，约合 510–520 个汉字，**超出部分静默截断，端点不报错**。
 
 而切块层的上限是 `MAX_CHUNK_CHARS = 2_000`（`chunking/structural.py`）。
-库里那份《卷烟工厂绿色生产指数分析报告》14 个块：
+一份样本文档被切成 14 个块：
 
 ```
 块数 14   最短 25 字   平均 828 字   最长 2031 字
@@ -153,7 +142,7 @@ ADR-0043 的备选表里明写了不选「一期就写一个 MinerU 客户端」
      -o /tmp/mineru-raw.json
    ```
 3. **回包裁成夹具**落进
-   `server/services/knowledge-server/tests/fixtures/mineru_file_parse.json`：留 2–3 页、
+   `server/services/ai-server/knowledge/tests/fixtures/mineru_file_parse.json`：留 2–3 页、
    把每张图的 base64 换成十几个字节的占位。它是 P2 那条契约测试的唯一输入。
 4. 记一页事实：镜像与 tag、显存/内存占用、20 页 PDF 的耗时、`return_images` 这个参数
    在这一版**到底存不存在**、`response_format_zip=true` 那条路回的 zip 里有没有 `images/`。
@@ -586,8 +575,8 @@ GET /api/v1/knowledge/documents/{document_id}/figures/{figure_id}
 
 ### ⚠ 现场发现（2026-09-03，在跑着的这套上实测）
 
-**重排端点接了但不应答。** `knowledge.rerank` 已经分配给
-`192.168.8.2:8091` 的 `bge-reranker-v2-m3`。实测：`/v1/models` 秒回（服务活着），
+**重排端点接了但不应答。** `knowledge.rerank` 已分配给 `bge-reranker-v2-m3`。
+实测：`/v1/models` 秒回（服务活着），
 `/rerank` 回 404，**`/v1/rerank` 挂住不回**。后果是每次检索先等满
 `KNOWLEDGE_RERANK_TIMEOUT_S=15` 秒。
 
@@ -628,33 +617,3 @@ GET /api/v1/knowledge/documents/{document_id}/figures/{figure_id}
 | 为写图新增一个摄取状态 | 状态是线上契约（CHECK + 前端文案），而写图本来就属于 `parsing` |
 
 ---
-
-## 8. 要你拍板的五件事
-
-1. **MinerU 装在哪、有没有 GPU。** 官方 docker 走 vllm，要 Volta 以上 + 8 GB 显存；
-   `pipeline` 后端能跑 CPU，但一页几秒到几十秒。这决定 P0 怎么起。
-2. **取图走流字节还是预签名 URL。** 我推荐流字节（每次都过权限），代价是字节过一趟服务。
-3. **存量文档要不要全量重解析。** P1 落地后老块仍是旧口径。本部署只有 1 份文档，
-   建议直接重跑；将来库大了要按库分批。
-4. **角标形态：`[[S3]]` / `[3]` / `③`。** `[[Sn]]` 与正文冲突概率最低，但最丑；
-   `③` 好看但模型打字容易漂。
-5. **现在就配 `knowledge.rerank` 吗。** 零代码，纯配置，且是 P1 效果对照的一部分。
-
----
-
-## 9. 一期一个 PR，以及它们的闸门
-
-| PR | 范围 | 只碰 | 逐行评审项 |
-|---|---|---|---|
-| P0 | 夹具 + compose profile | docker/、tests/fixtures/ | — |
-| P1 | 切块层 | `services/chunking/`、`services/embedding/ports.py` | 无 |
-| P2 | 解析层 + 注册表 builder | `services/parsing/`、装配三处 | 对外契约（accept 名单） |
-| P3 | 迁移 + 对象存储 + 取图端点 | 迁移、`crud/`、`api/documents.py` | **迁移、对外契约** |
-| P4 | 引用链路（后端 + 前端） | `apps/chat/`、`web/…/KnowledgeChat/`、`DtMarkdown` | 对外契约 |
-| P5 | 自动命名 | `apps/chat/services/` | 无 |
-
-⚠ P3 与 P4 都会超 400 行。按本仓既有先例（新模块落地、UI 统一），
-**PR 描述里写清豁免理由，并把铺路的改动先单独开 PR**。
-
-每一期提交前本地跑 `scripts/ci-local.sh --fast` 与该期定向测试；⚠ 分支与 PR 上不触发
-主流水线，合并并推送 main 后要监控对应运行到终态，失败后先定位再决定修复或回滚。

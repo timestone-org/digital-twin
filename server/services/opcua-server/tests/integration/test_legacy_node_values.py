@@ -18,13 +18,17 @@ pytestmark = [
     pytest.mark.requires_postgres,
     pytest.mark.usefixtures("clean_tables"),
 ]
-INSTANCES = f"{API_PREFIX}/instances"
+INSTANCES = f"{API_PREFIX}/instances"  # 实例资源路径
 Headers = Callable[..., dict[str, str]]
 
 
 async def _instance(
     client: httpx.AsyncClient, headers: Headers
 ) -> dict[str, Any]:
+    """创建测试用实例并返回其数据。
+
+    Args: client, headers。
+    """
     response = await client.post(
         INSTANCES,
         headers=headers(PERM_MANAGE),
@@ -45,6 +49,10 @@ async def _node(
     instance_id: str,
     identifier: str,
 ) -> dict[str, Any]:
+    """在指定实例下创建测试节点并返回其数据。
+
+    Args: client, headers, instance_id, identifier。
+    """
     response = await client.post(
         f"{INSTANCES}/{instance_id}/nodes",
         headers=headers(PERM_MANAGE),
@@ -63,6 +71,10 @@ async def _node(
 async def _make_legacy(
     database: Database, node_id: str, identifier: str
 ) -> None:
+    """将已有节点改写为历史数字标识记录。
+
+    Args: database, node_id, identifier。
+    """
     async with database.session() as session:
         row = await session.get(Node, UUID(node_id))
         assert row is not None
@@ -76,6 +88,10 @@ async def test_legacy_numeric_alias_remains_visible_and_starts_as_numeric(
     database: Database,
     identifier: str,
 ) -> None:
+    """验证带前导零的历史数字标识可查询、正常启动且拒绝规范化别名冲突。
+
+    Args: client, sign_headers, database, identifier。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance["id"], "legacy")
     await _make_legacy(database, node["id"], identifier)
@@ -114,6 +130,10 @@ async def test_invalid_legacy_numeric_node_can_be_listed_and_deleted(
     database: Database,
     identifier: str,
 ) -> None:
+    """验证越界历史数字节点可查询与删除且阻止实例启动。
+
+    Args: client, sign_headers, database, identifier。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance["id"], "legacy")
     await _make_legacy(database, node["id"], identifier)
@@ -141,6 +161,10 @@ async def test_invalid_legacy_numeric_node_can_be_listed_and_deleted(
 async def test_existing_numeric_alias_collision_fails_before_listening(
     client: httpx.AsyncClient, sign_headers: Headers, database: Database
 ) -> None:
+    """验证已有历史数字标识别名冲突时启动前返回 409。
+
+    Args: client, sign_headers, database。
+    """
     instance = await _instance(client, sign_headers)
     first = await _node(client, sign_headers, instance["id"], "first")
     second = await _node(client, sign_headers, instance["id"], "second")
@@ -163,6 +187,10 @@ async def test_existing_numeric_alias_collision_fails_before_listening(
 async def test_nonfinite_runtime_value_has_a_controlled_management_read_error(
     app: httpx.ASGITransport, sign_headers: Headers, value: float
 ) -> None:
+    """验证运行期非有限浮点值在管理面读取时返回受控错误与链路追踪号。
+
+    Args: app, sign_headers, value。
+    """
     transport = httpx.ASGITransport(app=app.app, raise_app_exceptions=False)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test"

@@ -1,11 +1,5 @@
 /**
- * @fileoverview 附加字段部件：「标签 + 读数 + 单位」一小条，读 `extra1..3` 或两个
- * 副读数槽。
- *
- * ⚠ 摆多个就是多个字段，各自选槽——这正是扁平部件表相对 info-list 那份 `extras: []`
- * 数组的好处：顺序、排布、字号逐个可调，而不是三个共用一套（§11.4）。
- * ⚠ 单位在这里是**逐件配**的，不吃格级单位：附加字段装的是另一种量（功率 / 温度 /
- * 流量），硬套主读数的单位就是在墙上写错单位。
+ * @fileoverview 数据卡片附加字段部件定义，配置独立槽位的标签、读数与单位。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -13,14 +7,15 @@ export default defineCardPart({
   kind: 'extra',
   label: '附加字段',
   icon: 'list-checks',
-  hint: '一小条「标签 + 读数 + 单位」。摆多个就是多个字段，各自选读哪个槽。取不到值时画占位符。',
+  hint: '显示附加字段的标签、读数与单位。每个字段可选择独立的绑定槽，缺少读数时显示占位符。',
   slots: ['aux', 'aux2', 'extra1', 'extra2', 'extra3'],
   fields: [
     {
       key: 'slot',
-      label: '读哪个槽',
+      label: '读数来源',
       type: 'enum',
       default: 'extra1',
+      help: '在「数据绑定」中为当前格的对应子槽绑定读数。多个附加字段可分别显示不同来源，未取得读数时显示缺值占位。',
       span: 'half',
       options: [
         { value: 'extra1', label: '附加字段一' },
@@ -37,7 +32,7 @@ export default defineCardPart({
       default: '',
       span: 'half',
       placeholder: '如 功率',
-      help: '留空则只画读数。',
+      help: '留空时仅显示读数。',
     },
     {
       key: 'unit',

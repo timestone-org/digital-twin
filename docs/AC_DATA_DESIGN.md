@@ -27,13 +27,11 @@
 
 ## 2. 外部数据源的既有事实
 
-2026-08-12 实测于 `EMS5.2`（Microsoft SQL Server 2019 15.0.2000.5）。这些是**外部
-既成事实**，不是我们的设计，改不动，只能适配。
+以下结构来自 SQL Server 2019 上的外部 EMS。平台按此结构读取数据。
 
 - 基表 `KTkgj`：401 列（`Ct` + `F1`…`F400`），主键是 `Ct` 的**聚簇索引**。
 - 每台空调一个视图 `KTStartData_<device_id>`，把连续 19 个 `F` 列改名成有语义的列。
   第 n 台的温度列是 `F(1 + 19×(n−1))`：K01→`F1`、K02→`F20`、K09→`F153`、K17→`F305`。
-- 在用的是 `K01`…`K17` 共 **17 个**；数据自 2023-01-01 起，每视图 1,898,978 行。
 - **采样周期恰好 60 秒**（近 3000 行的相邻间隔全部是 60 s）。
 - `CT` 是 `datetime`、`NOT NULL`、**全表无重复**（行数 == distinct 数）。
 - 19 个指标列全是 `float(53)`、**全部可空**。
@@ -45,8 +43,8 @@
 1. **`CT` 是 naive 的本地时（Asia/Shanghai），不是 UTC。** 库里没有时区信息。
    我们的对外口径一律 UTC（[api-contract §6](agents/api-contract.md)），因此
    适配层进出两个方向都要换算，且换算基准必须是配置项而不是硬编码。
-2. **`KTStartData%` 这个前缀里混着非时序视图。** `06A699` / `6D139C` / `D5A3FA`
-   只有 4 列且没有 `CT`。可绑定对象的发现**按列形状过滤**，不按名字。
+2. **`KTStartData%` 这个前缀里混着非时序视图。** 部分视图没有 `CT`。
+   可绑定对象的发现**按列形状过滤**，也会检查时间列。
 3. **`fan_frequency` 为 `NULL` 不等于 0。** 兄弟项目把 NULL 折成 `0.0`（当作停机），
    于是数据断档会被读成一次停机 + 一次开机。本期是原始数据查看，**NULL 一律保持
    NULL 原样透出**，不补零、不插值。
@@ -125,8 +123,8 @@ DATASET_RAW_MINUTE = "raw_minute"
 
 ## 5. 对外接口
 
-全部挂在 `/api/v1/platform` 下，读 `ac:view`、写 `ac:manage`——沿用既有的两个权限码，
-不新增。边缘的路由规则已按方法兜住 `/api/v1/platform/*`，无需改 auth-server。
+全部挂在 `/api/v1/platform` 下，常规读面要求 `ac:view`，写面与数据源对象发现要求
+`ac:manage`。边缘与端点使用同一组权限码。
 
 ### 5.1 目录
 
@@ -155,10 +153,7 @@ GET /ac-datasets/{dataset}/source-objects        权限：ac:manage
 ⚠ `row_count_hint` **恒为 `null`**：可绑定的都是视图，SQL Server 不为视图存行数统计，
 真去数一次就是一次 190 万行的全扫描。字段留在契约里，等有便宜的估算来源再填。
 
-⚠ 这条 GET 要 `ac:manage`，而边缘的闸 1 只按方法兜（`GET` → `ac:view`），故它是全仓
-唯一一处**闸 2 严于闸 1** 的端点。方向是安全的，但反过来会是静默的越权洞，因此它
-登记在 `tests/contract/test_route_matrix.py` 的 `STRICTER_THAN_GATE_ONE` 表里，另有
-两条断言守着「只许收紧到 `ac:manage`」与「必须指向真实存在的路由」。
+数据源对象发现会列出外部数据库的对象结构，因此边缘和端点均校验 `ac:manage`。
 
 ### 5.3 绑定
 
@@ -316,12 +311,7 @@ ORDER BY bucket_ts ASC
 - `@dt/ui` 补两件：`DtDateTimeInput`（值口径是 UTC RFC3339，显示按本地）与
   `DtLineChart`（echarts，**动态 import**，`onUnmounted` 里 `dispose()`）。
   ⚠ echarts 在 `check_bundle_budget.HEAVY` 里，进首屏 chunk 即红灯。
-- 新页 `app/src/pages/Hvac/AcData/`，路由 `/hvac/ac-units/:acUnitId/data`，
-  `meta.permissions = [acView]`。它是详情页、**不进 `NAV_ITEMS`**，靠 `AppShell`
-  的 `backTo` 回台账。
-- 台账页 `pages/Hvac/Units/`：行操作加「查看数据」，另加一个「数据与达标」弹窗
-  （绑定 + 上下限）。⚠ `index.vue` 已 208 行，SFC 上限 500 行，新逻辑一律放
-  page-private 组件与 composable。
+- [原始数据页](../web/app/src/pages/Hvac/AcData/)位于 `/hvac/ac-units/:acUnitId/data`，从[空调台账](../web/app/src/pages/Hvac/Units/)进入。数据绑定与季节范围按机组维护。
 - 取数竞态：时间段切换是
   [code-style-typescript §7.1](agents/code-style-typescript.md) 点名的快速切换场景，
   表格与图表两条取数路径都必须防竞态，且各要一条乱序返回的用例。
@@ -330,12 +320,12 @@ ORDER BY bucket_ts ASC
 ## 10. 本期有意没做
 
 - **不落地、不缓存、不同步**（ADR-0009）。
-- **不做跨空调聚合**（全场达标率之类）——那要逐台查外库 17 次，等有真实需求再说。
+- **不做跨空调聚合**（全场达标率之类）。跨机组统计需要逐台查询外库。
 - **不在图表上体现达标范围**，只存不画。
 - **不导入 `KTInfo` 的空调清单**：我们的台账是我们自己的，`KTInfo` 只在绑定下拉框里
   提供一个 `caption` 帮人认位置。
 
-## 季节达标配置（北京烟厂分支）
+## 季节达标配置
 
 每台空调独立配置年度冬季月日区间，起止日均包含，支持跨年和闰日。按显式业务时区判定；闰日边界按月日比较，平年不生成不存在的日期。未配置冬季时全年沿用非冬季范围。启用冬季必须完整提供两季的温度、湿度上下限；保留未启用季节时单边为空表示不限的兼容语义。
 

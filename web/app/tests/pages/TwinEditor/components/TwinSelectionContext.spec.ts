@@ -1,9 +1,10 @@
-/** @fileoverview 关联下拉按真实引用跳转，并拒绝过期选项。 */
+/** @fileoverview 验证选中上下文控件按稳定标识跳转关联对象并忽略过期选项。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinSelectionContext from '@/pages/TwinEditor/components/TwinSelectionContext.vue'
+/** 验证当前部件展示以及关联下拉仅响应有效目标标识。 */
 it('显示当前部件，关联选择返回稳定标识而不是名称', async () => {
   const config = normalizeTwinConfig({
     parts: [

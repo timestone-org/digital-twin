@@ -1,8 +1,4 @@
-/**
- * @fileoverview 告警阈值评估：把「一个实时值 + 一组规则」算成「严重度 + 颜色 + 闪烁 + 文案」。
- * ⚠ 颜色只给 CSS 变量引用，不给具体色值——换肤时由级联自动重着色，
- * 而算出来的十六进制会原地钉死在那一套配色上。
- */
+/** @fileoverview 告警阈值规则规整、匹配评估与主题语义色映射工具。 */
 import type { ConfigOption } from '@dt/contracts'
 
 import {
@@ -15,11 +11,11 @@ import {
 } from './config'
 import { isPresent } from './format'
 
-/** 严重度，升序排列。 */
-export const THRESHOLD_LEVELS = ['normal', 'info', 'warning', 'danger'] as const
+export const THRESHOLD_LEVELS = ['normal', 'info', 'warning', 'danger'] as const // 严重度升序列表
+/** 告警严重度等级类型。 */
 export type ThresholdLevel = (typeof THRESHOLD_LEVELS)[number]
 
-/** 比较运算符；`between` / `outside` 用闭区间 [value, value2]。 */
+// 阈值比较运算符列表
 export const THRESHOLD_OPS = [
   'lt',
   'lte',
@@ -30,29 +26,30 @@ export const THRESHOLD_OPS = [
   'eq',
   'neq',
 ] as const
+/** 阈值比较运算符类型。 */
 export type ThresholdOp = (typeof THRESHOLD_OPS)[number]
 
-/** 一条阈值规则。 */
+/** 单条告警阈值规则。 */
 export interface ThresholdRule {
   op: ThresholdOp
   value: number
-  /** 区间上界，仅 `between` / `outside` 有意义。 */
+  /** 区间上界，仅用于区间匹配运算符。 */
   value2?: number
   level: ThresholdLevel
   label?: string
   blink?: boolean
 }
 
-/** 命中一条规则的结果。 */
+/** 阈值规则命中结果。 */
 export interface ThresholdHit {
   level: ThresholdLevel
-  /** CSS 变量引用，跟着主题走。 */
+  /** 严重度对应的主题颜色 CSS 变量引用。 */
   color: string
   blink: boolean
   label?: string
 }
 
-/** 严重度权重，越大越严重。 */
+// 严重度排序权重表
 export const SEVERITY_RANK: Record<ThresholdLevel, number> = {
   normal: 0,
   info: 1,
@@ -60,7 +57,7 @@ export const SEVERITY_RANK: Record<ThresholdLevel, number> = {
   danger: 3,
 }
 
-/** 严重度对应的颜色变量。 */
+// 严重度对应的主题颜色 CSS 变量
 export const LEVEL_VAR: Record<ThresholdLevel, string> = {
   normal: 'var(--state-success)',
   info: 'var(--state-info)',
@@ -69,22 +66,22 @@ export const LEVEL_VAR: Record<ThresholdLevel, string> = {
 }
 
 /**
- * 严重度的颜色变量引用。
- * @param level 严重度
+ * 获取严重度等级对应的主题颜色 CSS 变量引用。
+ * @param level 严重度等级
  */
 export function levelColor(level: ThresholdLevel): string {
   return LEVEL_VAR[level]
 }
 
 /**
- * 这一档算不算告警。
- * @param level 严重度
+ * 判断严重度等级是否属于告警级别。
+ * @param level 严重度等级
  */
 export function isAlarmLevel(level: ThresholdLevel): boolean {
   return SEVERITY_RANK[level] > SEVERITY_RANK.normal
 }
 
-// 单值比较查表：写成表而不是 switch，加一档运算符不必再动分支
+// 单值比较运算符映射表
 const COMPARATORS: Partial<
   Record<ThresholdOp, (value: number, bound: number) => boolean>
 > = {
@@ -97,10 +94,9 @@ const COMPARATORS: Partial<
 }
 
 /**
- * 一条规则中不中。
- * ⚠ 区间档缺上界一律判不中：拿单值当区间比会让「10 到 20 报警」变成「≥10 就报警」。
- * @param value 实时值
- * @param rule 已规整过的规则
+ * 判断数值是否命中单条阈值规则，区间规则缺上界时不命中。
+ * @param value 待评估数值
+ * @param rule 已规整的阈值规则
  */
 function matchRule(value: number, rule: ThresholdRule): boolean {
   const compare = COMPARATORS[rule.op]
@@ -115,11 +111,9 @@ function matchRule(value: number, rule: ThresholdRule): boolean {
 }
 
 /**
- * 评估一组规则，取**声明序**里第一条命中的。
- * ⚠ 缺值与没配规则都返回 null，不给兜底色：凭空一个绿色等于宣布「一切正常」，
- * 而这时候我们根本没有值。
- * @param value 实时值
- * @param rules 已经过 `normalizeRules` 规整的规则
+ * 按声明顺序评估阈值规则，返回首个命中结果；缺值或未命中返回 null。
+ * @param value 待评估实时值
+ * @param rules 已规整的阈值规则列表
  */
 export function evaluateThresholds(
   value: unknown,
@@ -139,8 +133,8 @@ export function evaluateThresholds(
 }
 
 /**
- * 把配置里的一行规整成规则；认不出运算符或阈值就丢掉这一行。
- * @param raw 配置数组里的一行
+ * 将单条原始配置项规整为阈值规则，无效项返回 null。
+ * @param raw 原始规则配置项
  */
 function toRule(raw: unknown): ThresholdRule | null {
   const row = readRecord(raw)
@@ -161,10 +155,8 @@ function toRule(raw: unknown): ThresholdRule | null {
 }
 
 /**
- * 把 `type: 'array'` 字段的原值规整成强类型规则表，脏行直接丢。
- * ⚠ 这是本文件唯一的不可信输入口：过了这道门之后的规则一律当作已校验，
- * 每一层都再校验一遍只会让「到底谁负责挡」说不清楚。
- * @param raw 配置里读出来的原值
+ * 将原始规则数组规整为有效阈值规则列表，过滤无效项。
+ * @param raw 原始规则数组配置值
  */
 export function normalizeRules(raw: unknown): ThresholdRule[] {
   const rules: ThresholdRule[] = []
@@ -175,7 +167,7 @@ export function normalizeRules(raw: unknown): ThresholdRule[] {
   return rules
 }
 
-/** 运算符下拉项。 */
+// 阈值运算符下拉选项
 export const OP_OPTIONS: ConfigOption[] = [
   { value: 'lt', label: '< 小于' },
   { value: 'lte', label: '≤ 小于等于' },
@@ -187,7 +179,7 @@ export const OP_OPTIONS: ConfigOption[] = [
   { value: 'neq', label: '≠ 不等于' },
 ]
 
-/** 严重度下拉项。 */
+// 严重度等级下拉选项
 export const LEVEL_OPTIONS: ConfigOption[] = [
   { value: 'normal', label: '正常（绿）' },
   { value: 'info', label: '提示（蓝）' },

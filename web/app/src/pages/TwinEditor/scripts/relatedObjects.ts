@@ -2,12 +2,20 @@
 import type { TwinConfig } from '@dt/twin-config'
 import type { ModelAnimationEntry } from '@dt/three-core'
 import { TWIN_ENTITY_LABELS, type TwinSelection } from './types'
+/** 关联对象导航条目。 */
 export interface RelatedObject {
   value: string
   label: string
   selection: TwinSelection | null
   animation: string | null
 }
+/**
+ * 构造指定实体的导航链接条目。
+ * @param config 孪生配置
+ * @param kind 实体类型
+ * @param id 实体标识
+ * @param relation 关系说明文案
+ */
 function entityLink(
   config: TwinConfig,
   kind: keyof typeof TWIN_ENTITY_LABELS,
@@ -26,6 +34,13 @@ function entityLink(
         },
       ]
 }
+/**
+ * 收集当前选中对象或动画的全部关联导航链接。
+ * @param config 孪生配置
+ * @param selection 当前选中对象
+ * @param clips 模型动画列表
+ * @param animation 当前选中的动画名
+ */
 function linksOf(
   config: TwinConfig,
   selection: TwinSelection,
@@ -42,6 +57,11 @@ function linksOf(
   if (selection.kind === 'parts') return partLinks(config, selection.id, clips)
   return referenceLinks(config, selection)
 }
+/**
+ * 收集非部件实体基于配置引用的关联链接。
+ * @param config 孪生配置
+ * @param selection 当前选中的实体
+ */
 function referenceLinks(
   config: TwinConfig,
   selection: Extract<TwinSelection, { id: string }>,
@@ -77,6 +97,12 @@ function referenceLinks(
   return []
 }
 
+/**
+ * 收集指定部件的父子部件、关联视点及动画链接。
+ * @param config 孪生配置
+ * @param id 部件标识
+ * @param clips 模型动画列表
+ */
 function partLinks(
   config: TwinConfig,
   id: string,
@@ -104,6 +130,12 @@ function partLinks(
       })),
   ]
 }
+/**
+ * 返回当前选中对象或动画的展示标签。
+ * @param config 孪生配置
+ * @param selection 当前选中对象
+ * @param animation 当前选中的动画名
+ */
 export function selectedObjectLabel(
   config: TwinConfig,
   selection: TwinSelection,
@@ -118,6 +150,13 @@ export function selectedObjectLabel(
   ]
 }
 
+/**
+ * 返回去重后的关联对象导航列表。
+ * @param config 孪生配置
+ * @param selection 当前选中对象
+ * @param clips 模型动画列表
+ * @param animation 当前选中的动画名
+ */
 export function relatedObjects(
   config: TwinConfig,
   selection: TwinSelection,

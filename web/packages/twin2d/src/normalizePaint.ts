@@ -1,8 +1,4 @@
-/**
- * @fileoverview 上色那一族的归一化：填充层、描边遍、局部渐变、色标、阴影与 SVG 上色。
- * 几何在 normalizeShape.ts，图元本体在 normalizePrims.ts。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.2、§4.4。
- */
+/** @fileoverview 2D 孪生图填充、描边、渐变、色标、阴影与矢量上色配置的归一化处理。 */
 import {
   TWIN_2D_BACKGROUND_FITS,
   TWIN_2D_FILL_KINDS,
@@ -38,30 +34,25 @@ import type {
   Twin2dStrokePass,
 } from './typesPrim'
 
-/** 未配色时的取色口径 */
-const INHERITED_COLOR = 'currentColor'
-/** 归一坐标的中点 */
-const HALF = 0.5
-/** 条纹填充的缝隙缺省 */
-const REPEAT_GAP = 4
-/** 线宽缺省 */
-const STROKE_WIDTH = 1
+const INHERITED_COLOR = 'currentColor' // 默认继承色值
+const HALF = 0.5 // 归一坐标中点值
+const REPEAT_GAP = 4 // 条纹填充默认间距
+const STROKE_WIDTH = 1 // 描边默认线宽
 
-const NO_PAINT: Twin2dPaint = Object.freeze({ kind: 'none' })
+const NO_PAINT: Twin2dPaint = Object.freeze({ kind: 'none' }) // 空上色配置
 
 /**
- * 取一个 0..1 的比例；取不到数回缺省，取到了一律夹取。
- * @param value 原始值
- * @param fallback 取不到数时的缺省
+ * 归一化单位区间比例值并夹取到合法范围。
+ * @param value 原始数值
+ * @param fallback 缺省值
  */
 export function unitOr(value: unknown, fallback: number): number {
   return clamp(finiteOr(value, fallback), 0, 1)
 }
 
 /**
- * 颜色：空串一律回 `currentColor`。
- * ⚠ 回落成空串会让浏览器按 `initial` 取黑色，看着像「主题没生效」。
- * @param value 原始值
+ * 归一化颜色字符串，空值时回落到继承色。
+ * @param value 原始颜色值
  */
 export function colorOr(value: unknown): string {
   const text = trimmedString(value)
@@ -69,9 +60,8 @@ export function colorOr(value: unknown): string {
 }
 
 /**
- * 阴影多层；每层都要 id，缺 id 的整条丢弃。
- * ⚠ 拿下标当 `v-for` 的 key 会让改一层顺序时整列重建，所以 id 不许补。
- * @param raw 原始值
+ * 归一化阴影层列表并按标识去重。
+ * @param raw 原始阴影配置数组
  */
 export function normalizeShadows(raw: unknown): Twin2dShadow[] {
   const shadows: Twin2dShadow[] = []
@@ -91,8 +81,8 @@ export function normalizeShadows(raw: unknown): Twin2dShadow[] {
 }
 
 /**
- * 渐变色标；`at` 夹到 0..1。
- * @param raw 原始值
+ * 归一化渐变色标列表并按标识去重。
+ * @param raw 原始色标配置数组
  */
 export function normalizeStops(raw: unknown): Twin2dGradientStop[] {
   const stops: Twin2dGradientStop[] = []
@@ -107,7 +97,12 @@ export function normalizeStops(raw: unknown): Twin2dGradientStop[] {
   return uniqueBy(stops, (stop) => stop.id)
 }
 
-/** 底图填充；没有 ref 就没有图，整层丢弃。 */
+/**
+ * 归一化图片填充层配置，缺少引用时返回 null。
+ * @param raw 原始填充记录
+ * @param id 填充层标识
+ * @param opacity 不透明度
+ */
 function imageFill(
   raw: Record<string, unknown>,
   id: string,
@@ -124,7 +119,10 @@ function imageFill(
   }
 }
 
-/** 一层填充；kind 认不出或缺 id 一律丢弃该层。 */
+/**
+ * 归一化单层填充配置，无效时返回 null。
+ * @param raw 原始填充配置
+ */
 function fillOf(raw: unknown): Twin2dFill | null {
   if (!isRecord(raw)) return null
   const id = idOf(raw['id'])
@@ -169,8 +167,8 @@ function fillOf(raw: unknown): Twin2dFill | null {
 }
 
 /**
- * 多层填充，从下往上叠。
- * @param raw 原始值
+ * 归一化多层填充列表并按标识去重。
+ * @param raw 原始填充配置数组
  */
 export function normalizeFills(raw: unknown): Twin2dFill[] {
   const fills: Twin2dFill[] = []
@@ -181,7 +179,10 @@ export function normalizeFills(raw: unknown): Twin2dFill[] {
   return uniqueBy(fills, (fill) => fill.id)
 }
 
-/** 虚线段长：非有限与负数都丢弃该段。 */
+/**
+ * 归一化虚线间隔数组，忽略负数与非有限值。
+ * @param raw 原始虚线配置
+ */
 function dashOf(raw: unknown): number[] {
   const dash: number[] = []
   for (const item of toArray(raw)) {
@@ -193,10 +194,8 @@ function dashOf(raw: unknown): number[] {
 }
 
 /**
- * 多遍描边，从下往上叠。
- * ⚠ 线宽必须落到一个正数：给 0 时 SVG 什么都不画，而整张图看着只是「引脚没了」，
- * 既不报错也不像 bug（§4.4）。
- * @param raw 原始值
+ * 归一化多遍描边列表并按标识去重。
+ * @param raw 原始描边配置数组
  */
 export function normalizeStrokes(raw: unknown): Twin2dStrokePass[] {
   const strokes: Twin2dStrokePass[] = []
@@ -216,7 +215,10 @@ export function normalizeStrokes(raw: unknown): Twin2dStrokePass[] {
   return uniqueBy(strokes, (stroke) => stroke.id)
 }
 
-/** 一个局部渐变；kind 认不出或缺 id 一律丢弃。 */
+/**
+ * 归一化单个局部渐变定义，无效时返回 null。
+ * @param raw 原始渐变配置
+ */
 function gradientOf(raw: unknown): Twin2dGradient | null {
   if (!isRecord(raw)) return null
   const id = idOf(raw['id'])
@@ -252,8 +254,8 @@ function gradientOf(raw: unknown): Twin2dGradient | null {
 }
 
 /**
- * 图元内的局部渐变表；id 在本图元内唯一。
- * @param raw 原始值
+ * 归一化图元局部渐变列表并按标识去重。
+ * @param raw 原始渐变配置数组
  */
 export function normalizeGradients(raw: unknown): Twin2dGradient[] {
   const gradients: Twin2dGradient[] = []
@@ -265,8 +267,8 @@ export function normalizeGradients(raw: unknown): Twin2dGradient[] {
 }
 
 /**
- * SVG 上色三档；引不到的渐变退回「不上色」。
- * @param raw 原始值
+ * 归一化矢量上色配置，无效时返回不上色。
+ * @param raw 原始上色配置
  */
 export function normalizePaint(raw: unknown): Twin2dPaint {
   if (!isRecord(raw)) return NO_PAINT

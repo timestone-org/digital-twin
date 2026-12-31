@@ -1,4 +1,4 @@
-"""部署删除、修改和切换与训练自动发布共用工作流行锁。"""
+"""验证部署删除、修改、切换与训练自动发布之间的并发串行化契约。"""
 
 import asyncio
 import uuid
@@ -38,6 +38,10 @@ async def _mutate(
     identity: uuid.UUID,
     version_id: uuid.UUID,
 ) -> None:
+    """按操作类型执行部署变更。
+
+    Args: session, operation, identity, version_id。
+    """
     if operation == "delete":
         await deployment_service.delete_deployment(session, identity)
     elif operation == "patch":
@@ -64,6 +68,10 @@ async def _contend(
     deployment_id: uuid.UUID,
     version_id: uuid.UUID,
 ) -> None:
+    """在限时事务中发起部署变更以检验串行等待。
+
+    Args: database, operation, deployment_id, version_id。
+    """
     async with database.session() as session:
         await session.execute(text("SET LOCAL lock_timeout = '100ms'"))
         await _mutate(session, operation, deployment_id, version_id)
@@ -75,6 +83,10 @@ async def test_deployment_mutations_wait_for_the_workflow_publication_lock(
     app_context: AppContext,
     operation: str,
 ) -> None:
+    """验证部署变更与自动发布保持串行化。
+
+    Args: settings, app_context, operation。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline_id = uuid7()
@@ -97,6 +109,10 @@ async def test_deployment_mutations_wait_for_the_workflow_publication_lock(
 async def test_concurrent_editors_record_one_switch_per_revision(
     settings: Settings, app_context: AppContext
 ) -> None:
+    """验证并发换版仅允许一方在当前修订上生效并记录一次切换。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline_id = uuid7()
@@ -105,6 +121,7 @@ async def test_concurrent_editors_record_one_switch_per_revision(
         ready = asyncio.Barrier(2)
 
         async def edit() -> bool:
+            """并发尝试基于当前修订更新部署版本。"""
             async with database.session() as session:
                 await ready.wait()
                 try:

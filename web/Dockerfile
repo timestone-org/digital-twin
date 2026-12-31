@@ -11,7 +11,9 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 
 ARG VITE_AI_ENABLED=true
-ENV VITE_AI_ENABLED=${VITE_AI_ENABLED}
+ARG NODE_MAX_OLD_SPACE_MB=4096
+ENV VITE_AI_ENABLED=${VITE_AI_ENABLED} \
+    NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_MB}
 RUN pnpm build
 
 FROM nginx:1.27-alpine AS runtime

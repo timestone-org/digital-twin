@@ -1,6 +1,12 @@
 /** @fileoverview 已加载模型的缺失动画识别与保存前清理。 */
 import type { TwinConfig, TwinModelAnimations } from '@dt/twin-config'
 
+/**
+ * 计算配置中引用但已加载模型不存在的动画名称集合。
+ * @param config 模型动画配置
+ * @param clips 已加载的动画剪辑列表
+ * @param status 模型加载状态
+ */
 export function missingAnimationNames(
   config: TwinModelAnimations,
   clips: readonly { name: string }[],
@@ -15,6 +21,11 @@ export function missingAnimationNames(
   )
 }
 
+/**
+ * 移除配置中属于缺失集合的动画控制项。
+ * @param config 当前孪生配置
+ * @param missing 缺失的动画名称集合
+ */
 export function removeMissingAnimations(
   config: TwinConfig,
   missing: ReadonlySet<string>,

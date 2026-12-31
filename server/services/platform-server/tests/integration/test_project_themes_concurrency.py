@@ -1,11 +1,4 @@
-"""两个人同时给一个项目加主题时，谁的那套都不该被悄悄盖掉。
-
-主题整组存在一个 JSONB 数组里，增删改因此都是「整组读 → 改 → 整组写回」。
-⚠ 这条丢更新只在两个事务**真的交错**时才出现：两边各读到同一份旧数组、各写回
-自己那一份，后写的把先写的整个盖掉，而两个请求都收到 201。故这条用例必须打
-真库、真开两条连接——`app_context` 那条会话整场包在一个回滚事务里且只有一条
-连接，在它上面串行跑一遍永远是绿的。
-"""
+"""验证并发新增项目自定义主题时不丢失写入且繁忙时返回冲突。"""
 
 import asyncio
 import uuid
@@ -24,13 +17,12 @@ from platform_server.settings import DB_SCHEMA, Settings
 
 pytestmark = pytest.mark.requires_postgres
 
-# 两条事务互相等锁的上限。超了就是锁没放开，让用例红而不是把套件挂住
-LOCK_WAIT_TIMEOUT_S = 30.0
+LOCK_WAIT_TIMEOUT_S = 30.0  # 并发测试等待超时秒数
 
 
 @dataclass(frozen=True)
 class LiveProject:
-    """一个真提交进库的项目，配一条独立连接池。"""
+    """封装并发测试使用的项目标识与数据库连接。"""
 
     database: Database
     project_id: uuid.UUID
@@ -38,10 +30,7 @@ class LiveProject:
 
 @pytest.fixture
 async def live_project(settings: Settings) -> AsyncIterator[LiveProject]:
-    """建一个真提交的项目，用完连项目带主题一起删掉。
-
-    Args: settings。
-    """
+    """创建并在测试结束后清理独立项目夹具。Args: settings。"""
     database = Database(dsn=settings.dsn(), search_path=DB_SCHEMA)
     project = DashboardProject(name="并发主题")
     async with database.session() as session:
@@ -59,10 +48,7 @@ async def live_project(settings: Settings) -> AsyncIterator[LiveProject]:
 async def add_theme(
     live: LiveProject, name: str, *, timeout_setting: str | None = None
 ) -> None:
-    """在自己的事务里加一套主题。
-
-    Args: live, name, timeout_setting。
-    """
+    """向项目新增一套主题。Args: live, name, timeout_setting。"""
     async with live.database.session() as session:
         if timeout_setting is not None:
             await session.execute(
@@ -77,10 +63,7 @@ async def add_theme(
 
 
 async def names_in(live: LiveProject) -> set[str]:
-    """库里此刻有哪几套主题。
-
-    Args: live。
-    """
+    """读取项目当前保存的全部主题名称集合。Args: live。"""
     async with live.database.session() as session:
         themes = await theme_service.list_themes(
             session, project_id=live.project_id
@@ -92,7 +75,7 @@ async def names_in(live: LiveProject) -> set[str]:
 async def test_two_themes_added_at_the_same_time_both_survive(
     live_project: LiveProject,
 ) -> None:
-    # `app_context` 只用来沿用它「连不到 Postgres 就跳过」的判断
+    """验证同时新增两套主题时两者均被保留。Args: live_project。"""
     await asyncio.wait_for(
         asyncio.gather(
             add_theme(live_project, "甲"), add_theme(live_project, "乙")
@@ -106,6 +89,7 @@ async def test_two_themes_added_at_the_same_time_both_survive(
 async def test_a_crowd_adding_themes_at_once_loses_none_of_them(
     live_project: LiveProject,
 ) -> None:
+    """验证多个并发请求新增主题时均不丢失。Args: live_project。"""
     wanted = {f"配色{index}" for index in range(6)}
     await asyncio.wait_for(
         asyncio.gather(*(add_theme(live_project, name) for name in wanted)),
@@ -121,6 +105,10 @@ async def test_a_crowd_adding_themes_at_once_loses_none_of_them(
 async def test_a_busy_project_returns_a_conflict_and_preserves_existing_themes(
     live_project: LiveProject, timeout_setting: str
 ) -> None:
+    """验证项目繁忙超时时返回冲突且保留原有主题。
+
+    Args: live_project, timeout_setting。
+    """
     await add_theme(live_project, "原有主题")
     async with live_project.database.session() as holder:
         await holder.execute(

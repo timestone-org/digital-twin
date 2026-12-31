@@ -1,10 +1,11 @@
-/** @fileoverview 动画规则的边界、无效数据和比较语义。 */
+/** @fileoverview 动画控制规则的归一化与比较条件求值测试。 */
 import { expect, it } from 'vitest'
 import {
   animationCondition,
   normalizeAnimationControls,
   animationValuesOf,
 } from '../src/animationControl'
+/** 验证六种比较运算符的求值与空值处理。 */
 it.each([
   ['eq', 1, true],
   ['neq', 1, false],
@@ -19,6 +20,7 @@ it.each([
   expect(animationCondition(control, null)).toBeNull()
   expect(animationCondition(control, '')).toBeNull()
 })
+/** 验证控制项去重、非法输入过滤、速度夹取与值提取。 */
 it('去重空名、过滤非法形状、限制速度并保留控制选项', () => {
   expect(normalizeAnimationControls(null)).toEqual([])
   const controls = normalizeAnimationControls([

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：部件详情字段的绑定行、行名、增删后的重映射、缝合读值，
- * 以及点击动作与详情配错时的四条诊断。
- *
- * ⚠ 派生绑定行与缝合读值必须逐行同序：两边各算各的时每一行都会有值、
- * 但全都接错了字段，界面上看不出来。
- */
+/** @fileoverview 部件详情字段的绑定行、重映射、读值缝合与点击详情诊断测试。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -23,10 +17,16 @@ import { flattenPartFields } from '../src/partFields'
 import { stitchPartFieldValues } from '../src/twinMath'
 import type { TwinConfig } from '../src/types'
 
+/**
+ * 将原始配置对象归一化为孪生配置。
+ *
+ * @param raw 原始配置对象。
+ */
 function configOf(raw: Record<string, unknown>): TwinConfig {
   return normalizeTwinConfig(raw)
 }
 
+// 含双部件详情字段的基础测试配置
 const TWO_PARTS = {
   parts: [
     {
@@ -42,7 +42,9 @@ const TWO_PARTS = {
   ],
 }
 
+/** 部件详情绑定行生成与命名测试。 */
 describe('部件详情绑定行', () => {
+  /** 验证字段绑定行键按文档顺序生成。 */
   it('每个字段一行，fieldKey 按扁平化后的文档序', () => {
     const rows = twinBindingRows(configOf(TWO_PARTS)).filter(
       (row) => row.slotKey === TWIN_PART_FIELD_BINDING_KEY,
@@ -55,6 +57,7 @@ describe('部件详情绑定行', () => {
     ])
   })
 
+  /** 验证行名拼接规则及字段标签缺省回退。 */
   it('行名是「部件名 · 字段标签」，标签空着退回字段 key', () => {
     const labels = twinRowLabels(configOf(TWO_PARTS))
 
@@ -62,6 +65,7 @@ describe('部件详情绑定行', () => {
     expect(labels[partFieldRowFieldKey(2)]?.title).toBe('泵组 · q')
   })
 
+  /** 验证部件名为空时行名回退到部件标识。 */
   it('部件名空着时行名退回部件 id', () => {
     const labels = twinRowLabels(
       configOf({
@@ -75,6 +79,7 @@ describe('部件详情绑定行', () => {
     })
   })
 
+  /** 验证详情字段与状态染色槽位行号相互独立。 */
   it('详情字段与状态染色是两个槽，行号各数各的', () => {
     const config = configOf({
       parts: [
@@ -94,6 +99,7 @@ describe('部件详情绑定行', () => {
     })
   })
 
+  /** 验证不弹窗的部件仍保留详情字段绑定行。 */
   it('配了字段却不弹窗的部件照样占行——按动作过滤会把绑定整片丢掉', () => {
     const rows = twinBindingRows(
       configOf({
@@ -111,7 +117,9 @@ describe('部件详情绑定行', () => {
   })
 })
 
+/** 部件详情绑定重映射测试。 */
 describe('部件详情绑定重映射', () => {
+  /** 验证删除前序部件后绑定索引前移。 */
   it('删掉前一个部件后，后面那些行整体前移，绑定跟着搬', () => {
     const before = configOf(TWO_PARTS)
     const after = configOf({ parts: [TWO_PARTS.parts[1]] })
@@ -126,6 +134,7 @@ describe('部件详情绑定重映射', () => {
     ])
   })
 
+  /** 验证删除字段时丢弃对应绑定并保留后续映射。 */
   it('字段没了的那一行整条丢弃，不留着把后面又推错一格', () => {
     const before = configOf(TWO_PARTS)
     const after = configOf({
@@ -145,7 +154,9 @@ describe('部件详情绑定重映射', () => {
   })
 })
 
+/** 部件详情实时值缝合测试。 */
 describe('部件详情实时值缝合', () => {
+  /** 验证输入行按扁平化字段顺序对齐。 */
   it('第 i 行喂扁平化后的第 i 个字段', () => {
     const config = configOf(TWO_PARTS)
     const values = stitchPartFieldValues(flattenPartFields(config.parts), [
@@ -161,6 +172,7 @@ describe('部件详情实时值缝合', () => {
     })
   })
 
+  /** 验证空输入返回共享空对象引用。 */
   it('没有值的行不产出条目，全空时给同一个冻结空引用', () => {
     const config = configOf(TWO_PARTS)
     const first = stitchPartFieldValues(flattenPartFields(config.parts), [])
@@ -169,12 +181,15 @@ describe('部件详情实时值缝合', () => {
     expect(first).toBe(second)
   })
 
+  /** 验证部件列表缺席时返回空对象。 */
   it('部件缺席时不炸，直接给空', () => {
     expect(stitchPartFieldValues(undefined, [{ value: 1 }])).toEqual({})
   })
 })
 
+/** 部件点击动作与详情配置诊断测试。 */
 describe('部件点击与详情诊断', () => {
+  /** 验证所选取景来源缺失目标时产出诊断。 */
   it.each([
     { viewSource: 'snapshot', view: null, cameraId: 'valid' },
     {
@@ -195,6 +210,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证快照模式不受无效备用视点影响。 */
   it('采用快照时备用视点已删除不会误报当前取景不可用', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -214,6 +230,7 @@ describe('部件点击与详情诊断', () => {
     expect(issues).toEqual([])
   })
 
+  /** 验证近距取景缺少目标时定位到对应路径。 */
   it('普通点击缺少切换目标时定位到近距动作', () => {
     const issues = collectTwinConfigIssues(
       configOf({ parts: [{ id: 'p1', click: { near: 'view' } }] }),
@@ -228,6 +245,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证存在取景目标时不强制要求远近分界。 */
   it.each(['approach', 'view'])(
     '普通点击配置了目标时无需远近分界，远距动作 %s 不影响诊断',
     (far) => {
@@ -246,6 +264,7 @@ describe('部件点击与详情诊断', () => {
     },
   )
 
+  /** 验证远距取景引用失效视点时产出诊断。 */
   it('远距取景指到已删的视点时报出来，否则只表现为飞错了地方', () => {
     const issues = collectTwinConfigIssues(
       configOf({ parts: [{ id: 'p1', click: { cameraId: 'gone' } }] }),
@@ -260,6 +279,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证远距取景缺少目标配置时产出诊断。 */
   it('选了「飞到取景」却没存机位也没挑视点时报出来', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -282,6 +302,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证配置机位快照后不报缺失目标。 */
   it('存了机位就不报「没配全」', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -298,7 +319,7 @@ describe('部件点击与详情诊断', () => {
     expect(issues).toEqual([])
   })
 
-  // ⚠ 没有分界就没有远档：配好的机位永远飞不到，而两处分别看都挑不出毛病
+  /** 验证配置远距取景但缺少远近分界时产出诊断。 */
   it('配了远距取景却没配远近分界时报出来', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -317,6 +338,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证配置详情字段但不可弹窗时产出诊断。 */
   it('配了详情字段却不弹窗时报出来——那些字段占着绑定行却永远看不到', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -339,6 +361,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证启用弹窗但无字段时产出诊断。 */
   it('要弹窗却一个字段都没配时报出来', () => {
     const issues = collectTwinConfigIssues(
       configOf({ parts: [{ id: 'p1', click: { near: 'detail' } }] }),
@@ -353,6 +376,7 @@ describe('部件点击与详情诊断', () => {
     ])
   })
 
+  /** 验证弹窗与字段同时配置时不产出诊断。 */
   it('配好字段又开了弹窗就一条都不报', () => {
     const issues = collectTwinConfigIssues(
       configOf({
@@ -369,6 +393,7 @@ describe('部件点击与详情诊断', () => {
     expect(issues).toEqual([])
   })
 
+  /** 验证默认远距动作不要求配置分界。 */
   it('远档留在缺省的「框进画面」时不因为没分界报警', () => {
     const issues = collectTwinConfigIssues(configOf({ parts: [{ id: 'p1' }] }))
 

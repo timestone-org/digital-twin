@@ -1,8 +1,4 @@
-"""建模用例的公共件：造帧、造图、假跑法。
-
-⚠ 数据造成**严格线性**关系 `能耗 = 2×温度 + 3×负荷 + 5`：能拿它逐个系数手算
-核对，「跑完没报错」不等于「算对了」（docs/MODELING_DESIGN.md §10.3）。
-"""
+"""建模测试公共辅助工具，提供线性样本帧、管线图构造与假执行器。"""
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -37,15 +33,13 @@ from platform_server.apps.modeling.services.run_executor import (
     Sources,
 )
 
-# 真实关系的三个参数
-SLOPE_TEMP = 2.0
-SLOPE_LOAD = 3.0
-INTERCEPT = 5.0
-# 一小时一行，起点随便取一个 UTC 毫秒时刻
-STEP_MS = 3_600_000
-START_MS = 1_754_380_800_000
+SLOPE_TEMP = 2.0  # 温度项线性系数
+SLOPE_LOAD = 3.0  # 负荷项线性系数
+INTERCEPT = 5.0  # 线性关系截距
+STEP_MS = 3_600_000  # 样本时间步长毫秒数
+START_MS = 1_754_380_800_000  # 样本起始 UTC 毫秒时间戳
 
-COLUMNS = (
+COLUMNS = (  # 线性测试帧列定义
     FrameColumn(key="温度", name="环境温度", dtype="number", unit="℃"),
     FrameColumn(key="负荷", name="瞬时负荷", dtype="number"),
     FrameColumn(key="能耗", name="能耗", dtype="number"),
@@ -74,8 +68,6 @@ def linear_frame(rows: int = 200) -> Frame:
         index=tuple(START_MS + index * STEP_MS for index in range(rows)),
         provenance=Provenance(
             table_codes=("energy_h",),
-            # ⚠ 真实取数一定带窗口：假件少一样，靠它的代码在用例里走的是
-            # 另一条分支
             since=datetime.fromtimestamp(START_MS / 1000, UTC),
         ),
     )
@@ -117,6 +109,7 @@ def alerts_of(block: ReportBlock) -> list[str]:
 
 
 def _texts_of(block: ReportBlock, level: NoteLevel) -> list[str]:
+    """提取报告块中指定级别的提示文本。Args: block, level。"""
     notes: Sequence[Mapping[str, str]] = block.payload.get("notes") or ()
     return [note["text"] for note in notes if note["level"] == level]
 
@@ -130,10 +123,7 @@ def node(node_id: str, operator: str, **config: object) -> GraphNode:
 
 
 def linear_graph() -> PipelineGraph:
-    """五类算子各一个的最小闭环。
-
-    取数 → 填缺失 → 标准化 → 切分 → 线性回归 → 回归评估。
-    """
+    """构造包含线性回归闭环节点的示例管线图。"""
     return PipelineGraph(
         nodes=[
             node(
@@ -162,6 +152,7 @@ def linear_graph() -> PipelineGraph:
 def edge(
     edge_id: str, source: str, out_port: str, target: str, in_port: str
 ) -> GraphEdge:
+    """构造管线图连线。Args: edge_id, source, out_port, target, in_port。"""
     return GraphEdge(
         id=edge_id,
         from_node=source,
@@ -172,9 +163,10 @@ def edge(
 
 
 class DirectRunner:
-    """进程内直跑算子的假跑法。用例不必起进程池就能验完状态机。"""
+    """直接执行算子并记录调用历史的测试执行器。"""
 
     def __init__(self) -> None:
+        """初始化算子调用记录列表。"""
         self.calls: list[str] = []
 
     async def run(self, payload: NodePayload) -> NodeResult:
@@ -190,6 +182,7 @@ class BoomRunner:
     """指定算子上抛指定异常的假跑法，用来验失败即停与超时。"""
 
     def __init__(self, *, on: str, error: Exception) -> None:
+        """初始化失败触发算子与异常。Args: on, error。"""
         self._on = on
         self._error = error
         self._direct = DirectRunner()
@@ -218,10 +211,12 @@ def execution_of(
     seen = {"count": 0}
 
     async def should_cancel() -> bool:
+        """按已检查次数判断是否触发取消信号。"""
         seen["count"] += 1
         return cancel_after is not None and seen["count"] > cancel_after
 
     async def on_node_finished(node: NodeOutcome) -> None:
+        """记录已完成的节点结果。Args: node。"""
         persisted.append(node)
 
     persisted: list[NodeOutcome] = []
@@ -236,5 +231,4 @@ def execution_of(
     return execution
 
 
-#: 每份执行上下文落库过哪些节点。用例据此断言「逐节点落库」而不是攒到最后
-PERSISTED: dict[int, list[NodeOutcome]] = {}
+PERSISTED: dict[int, list[NodeOutcome]] = {}  # 各执行上下文已落库的节点记录

@@ -16,7 +16,7 @@ class Recommendation:
     power_kw: float
 
 
-TOLERANCE = 1e-8
+TOLERANCE = 1e-8  # 流量范围与插值浮点容差
 
 
 def recommend(

@@ -1,12 +1,4 @@
-/**
- * @fileoverview 契约：画布裁到内容。外接盒把节点、标注与连线**完整折线**三样都算进去，
- * 裁完四周各留一圈白、全图挪到原点，三样坐标一起挪，已经裁好了就一个字都不改。
- *
- * ⚠ 只挪节点的话，连线拐点与标注留在原地，图就散了——而每一件单看都还在自己该在的
- * 地方，看图基本发现不了。
- * ⚠ 用预置库样式的节点必须量得出盒：只喂文档里那几份的话，它们会被裁在画布外面。
- * ⚠ 裁出一份没改动的配置会往撤销栈里塞一格空步，撤销键从此要多按一次。
- */
+/** @fileoverview 2D 画布裁切至内容范围及等量留白计算契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig } from '@dt/twin2d'
 import { describe, expect, it } from 'vitest'
@@ -18,14 +10,9 @@ import {
   twin2dFitToContent,
 } from '@/pages/Twin2dEditor/scripts/fitContent'
 
-/** 40×20 的方块。 */
-const STYLE = { id: 's1', name: '方块', size: { w: 40, h: 20 } }
+const STYLE = { id: 's1', name: '方块', size: { w: 40, h: 20 } } // 测试用节点样式
 
-/**
- * 一张画在大画布右下角的小图：内容只占 (300,200)–(540,420)，四周全是空白，
- * 正是「上了大屏白缩一大截」的那种图。
- * ⚠ 两轴都得大过画布下限（200），不然裁出来的尺寸是被夹出来的，那条断言就验不到留白。
- */
+// 内容偏居右下角且两轴大于最小画布下限的基准配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 1600, height: 900, grid: 20 },
   styles: [STYLE],
@@ -35,13 +22,15 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   ],
 })
 
-/** 带一条标注的那份：标注比节点还靠左上，外接盒该跟着它走。 */
+// 含靠左上角标注的测试配置
 const WITH_MARK: Twin2dConfig = normalizeTwin2dConfig({
   ...CONFIG,
   marks: [{ id: 'm1', kind: 'rect', x: 100, y: 120, w: 60, h: 40 }],
 })
 
+/** 验证画布内容外接盒计算规则。 */
 describe('外接盒', () => {
+  /** 验证多个节点的外接盒取并集。 */
   it('两个节点各按自己的盒算，取并集', () => {
     expect(twin2dContentBox(CONFIG)).toEqual({
       x: 300,
@@ -51,6 +40,7 @@ describe('外接盒', () => {
     })
   })
 
+  /** 验证标注边界也纳入外接盒计算。 */
   it('标注也算进去', () => {
     expect(twin2dContentBox(WITH_MARK)).toEqual({
       x: 100,
@@ -60,6 +50,7 @@ describe('外接盒', () => {
     })
   })
 
+  /** 验证空画布的外接盒与裁切方案均为 null。 */
   it('一件都没画时给 null', () => {
     const empty = normalizeTwin2dConfig({ canvas: { width: 800, height: 600 } })
 
@@ -68,7 +59,9 @@ describe('外接盒', () => {
   })
 })
 
+/** 验证画布裁切与平移行为。 */
 describe('裁一次', () => {
+  /** 验证裁切后画布尺寸等于内容尺寸加双倍留白。 */
   it('画布收成内容加两圈留白', () => {
     const fit = twin2dContentFitOf(CONFIG)
 
@@ -78,6 +71,7 @@ describe('裁一次', () => {
     })
   })
 
+  /** 验证节点坐标整体平移至留白起点。 */
   it('全图挪到留白那一角，节点坐标跟着变', () => {
     const fit = twin2dContentFitOf(CONFIG)
     const next = twin2dFitToContent(CONFIG, fit ?? never())
@@ -88,7 +82,7 @@ describe('裁一次', () => {
     ])
   })
 
-  // ⚠ 只挪节点的话，标注留在原地，图就散了
+  /** 验证标注坐标随节点同步平移。 */
   it('标注跟着一起挪', () => {
     const fit = twin2dContentFitOf(WITH_MARK)
     const next = twin2dFitToContent(WITH_MARK, fit ?? never())
@@ -97,6 +91,7 @@ describe('裁一次', () => {
     expect(next.marks[0]?.y).toBe(TWIN_2D_FIT_MARGIN)
   })
 
+  /** 验证重复裁切已贴合内容的配置返回原引用。 */
   it('裁完再量一次就已经贴着内容了，第二下什么都不改', () => {
     const first = twin2dContentFitOf(CONFIG)
     const next = twin2dFitToContent(CONFIG, first ?? never())
@@ -107,6 +102,7 @@ describe('裁一次', () => {
     expect(twin2dFitToContent(next, again ?? never())).toBe(next)
   })
 
+  /** 验证内容过小时画布尺寸受最小下限保护。 */
   it('内容比画布下限还小时按下限给，不产一个画不出来的画布', () => {
     const tiny = normalizeTwin2dConfig({
       canvas: { width: 1600, height: 900, grid: 20 },

@@ -1,31 +1,26 @@
 /**
- * @fileoverview 四个检查器与各自的字段控件共用的几件小事：闭合取值表摆成选项（含走线
- * 那一张）、补丁与现值的比对，以及两个反复出现的数字取值域。
- *
- * ⚠ 收成一份不是为了少写几行：四个检查器是分头写的，同一件事各写一份的话，
- * 有一份改了口径（比如「与现值相同就不记一帧」漏了某一类值）就只有那一个面板出错，
- * 而两个面板看起来一模一样。
+ * @fileoverview 检查器通用工具，提供枚举选项转换、补丁变更判断、字体属性更新比较与常用数值范围。
  */
 import type { DtNumberRange, DtSegmentedOption, FontValue } from '@dt/contracts'
 import { TWIN_2D_EDGE_ROUTES } from '@dt/twin2d'
 import type { Twin2dEdgeRoute } from '@dt/twin2d'
 
-/** 0..1 的量纲：周长参数、不透明度与沿线位置共用，一格 0.05。 */
+// 0 到 1 的数值输入范围
 export const TWIN_2D_UNIT_RANGE: Readonly<DtNumberRange> = Object.freeze({
   min: 0,
   max: 1,
   step: 0.05,
 })
 
-/** 设计像素坐标：可正可负，一格一像素。 */
+// 设计像素的数值输入范围
 export const TWIN_2D_PX_RANGE: Readonly<DtNumberRange> = Object.freeze({
   step: 1,
 })
 
 /**
- * 闭合取值表 → 选项表，档位顺序就是表里的顺序。
- * @param list 闭合取值表
- * @param labels 每一档的中文名
+ * 将闭合枚举取值表转换为分段选项列表。
+ * @param list 枚举取值列表
+ * @param labels 各枚举值的显示文本
  */
 export function enumOptions<T extends string>(
   list: readonly T[],
@@ -34,15 +29,12 @@ export function enumOptions<T extends string>(
   return list.map((value) => ({ value, label: labels[value] }))
 }
 
-/** 与正交同一条路由的那一档；只为存量文档留着。 */
-const ROUTE_ALIAS_OF_ORTHOGONAL: Twin2dEdgeRoute = 'step'
+const ROUTE_ALIAS_OF_ORTHOGONAL: Twin2dEdgeRoute = 'step' // 与正交路由等价的存量别名
 
 /**
- * 走线下拉的选项。
- * ⚠ `step` 与 `orthogonal` 画出来是同一条线：两档并排摆着，选哪个都一样，像是坏了；
- * 只在当前取值就是它时才补上，不补的话存量那一档在下拉里显示成空白。
- * @param current 当前取值
- * @param labels 每一档的中文名
+ * 生成连线路由下拉选项，仅在当前值为存量别名时保留该项。
+ * @param current 当前路由值
+ * @param labels 各路由值的显示文本
  */
 export function twin2dRouteOptions(
   current: Twin2dEdgeRoute,
@@ -55,10 +47,9 @@ export function twin2dRouteOptions(
 }
 
 /**
- * 这份补丁里至少有一个字段与现值不同。
- * ⚠ 数字框每次失焦都回抛一次当前值，不比一遍的话「点进去又点出来」就白记一帧撤销。
- * @param current 现值摊平成的记录
- * @param patch 待写入的字段
+ * 判断补丁中是否存在与当前值不同的字段。
+ * @param current 当前字段值对象
+ * @param patch 待写入的补丁对象
  */
 export function fieldsChanged(
   current: Readonly<Record<string, unknown>>,
@@ -68,11 +59,10 @@ export function fieldsChanged(
 }
 
 /**
- * 换掉字体里的一个键；空值一律**删键**而不是写 undefined——缺席才是「跟随排版」，
- * 而 `exactOptionalPropertyTypes` 下显式的 undefined 与缺席是两回事。
- * @param font 现在的字体
- * @param key 哪一个键
- * @param value 新值，`undefined` 与空串都当作清掉
+ * 返回更新指定字体字段后的副本，空值时移除该字段。
+ * @param font 当前字体配置
+ * @param key 待更新字段名
+ * @param value 新字段值
  */
 export function twin2dFontWith<K extends keyof FontValue>(
   font: FontValue,
@@ -86,10 +76,9 @@ export function twin2dFontWith<K extends keyof FontValue>(
 }
 
 /**
- * 五个键逐一比过。
- * ⚠ 字体每次都是新对象，只比引用等于每次都算改过，于是「点进去又点出来」就白记一帧。
- * @param a 一份字体
- * @param b 另一份字体
+ * 比较两份字体配置的所有字段是否相等。
+ * @param a 第一份字体配置
+ * @param b 第二份字体配置
  */
 export function twin2dSameFont(a: FontValue, b: FontValue): boolean {
   return (

@@ -1,7 +1,13 @@
-/** @fileoverview 只保留当前页和已选项的目录名称，标识始终以节点配置为准。 */
+/** @fileoverview 维护已选目录项的展示信息，并以节点配置中的标识为准。 */
 import type { ModelingBdmCatalogItem } from '@dt/contracts'
 import { computed, ref, watch } from 'vue'
 
+/**
+ * 维护当前目录页与已选项的名称信息映射。
+ * @param kind 获取目录类别的函数
+ * @param items 获取当前页目录项的函数
+ * @param identifiers 获取已选标识列表的函数
+ */
 export function useBdmSelection(
   kind: () => string,
   items: () => readonly ModelingBdmCatalogItem[],
@@ -30,6 +36,10 @@ export function useBdmSelection(
     },
     { immediate: true },
   )
+  /**
+   * 登记单个目录项以便在已选列表中展示其元信息。
+   * @param item 待记录的目录项
+   */
   function remember(item: ModelingBdmCatalogItem): void {
     known.value = new Map(known.value).set(item.identifier, item)
   }

@@ -2,11 +2,11 @@
 
 技能格式遵循 [Agent Skills 规范](https://agentskills.io/specification)。
 页面决定推荐哪些技能，用户权限和已实现工具决定实际能力；映射不是授权。
-运行边界见 [助手 ADR-0002](../server/services/ai-assistant/docs/adr/0002-标准技能包与页面映射分离.md)。
+运行边界见 [助手 ADR-0002](../server/services/ai-server/assistant/docs/adr/0002-标准技能包与页面映射分离.md)。
 
 ## 安装与映射
 
-内建资源在 `server/services/ai-assistant/src/ai_assistant/apps/chat/skills/`：
+内建资源路径为 `server/services/ai-server/src/ai_assistant/apps/chat/skills/`。
 
 ```text
 skills/
@@ -44,7 +44,7 @@ Docker 中变量指向容器内路径，部署方通过 Compose override 只读�
 
 ```yaml
 services:
-  ai-assistant:
+  ai-server:
     volumes:
       - ./assistant-skills:/opt/digitaltwin/assistant-skills:ro
       - ./assistant-skill-routes.json:/opt/digitaltwin/assistant-skill-routes.json:ro

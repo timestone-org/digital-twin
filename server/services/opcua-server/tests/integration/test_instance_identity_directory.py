@@ -46,6 +46,10 @@ pytestmark = [
 async def test_registered_account_is_scoped_and_revocation_is_immediate(
     client: httpx.AsyncClient, sign_headers: Headers, database: Database
 ) -> None:
+    """验证已登记账号限定实例作用域且撤销后立即失效。
+
+    Args: client, sign_headers, database。
+    """
     instance_id = UUID(await create_security_instance(client, sign_headers))
     headers = sign_headers(PERM_MANAGE)
     route = f"{INSTANCES}/{instance_id}/credentials"
@@ -76,6 +80,10 @@ async def test_registered_account_is_scoped_and_revocation_is_immediate(
 async def test_registered_certificate_checks_validity_instance_and_revocation(
     client: httpx.AsyncClient, sign_headers: Headers, database: Database
 ) -> None:
+    """验证已登记证书校验证书有效期、实例作用域与撤销状态。
+
+    Args: client, sign_headers, database。
+    """
     instance_id = UUID(await create_security_instance(client, sign_headers))
     pem, _ = certificate_pair()
     cert = x509.load_pem_x509_certificate(pem.encode())
@@ -106,15 +114,20 @@ async def test_registered_certificate_checks_validity_instance_and_revocation(
 
 
 class PausedVerification(PasswordHasher):
-    """让用例能在 Argon2 计算期间撤销凭据。"""
+    """支持在口令校验期间暂停的测试散列器。"""
 
     def __init__(self) -> None:
+        """初始化暂停同步状态。"""
         super().__init__()
         self.started = asyncio.Event()
         self.release = threading.Event()
         self.loop = asyncio.get_running_loop()
 
     def verify(self, raw: str, hashed: str) -> bool:
+        """等待测试放行后校验明文口令与散列值。
+
+        Args: raw, hashed。
+        """
         self.loop.call_soon_threadsafe(self.started.set)
         if not self.release.wait(5):
             raise RuntimeError("verification fixture did not resume")
@@ -124,6 +137,10 @@ class PausedVerification(PasswordHasher):
 async def test_revocation_during_verification_wins(
     client: httpx.AsyncClient, sign_headers: Headers, database: Database
 ) -> None:
+    """验证口令校验期间撤销凭据时最终拒绝认证。
+
+    Args: client, sign_headers, database。
+    """
     instance_id = UUID(await create_security_instance(client, sign_headers))
     route = f"{INSTANCES}/{instance_id}/credentials"
     headers = sign_headers(PERM_MANAGE)
@@ -152,7 +169,16 @@ async def test_revocation_during_verification_wins(
 async def test_unsupported_fields_are_rejected_before_lookup(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证非法身份字段在查询数据库前即被拒绝。
+
+    Args: database, monkeypatch。
+    """
+
     def unexpected_lookup(*_args: object, **_kwargs: object) -> None:
+        """断言非法输入不会触发数据库查询。
+
+        Args: _args, _kwargs。
+        """
         pytest.fail("非法身份字段触发了数据库查询")
 
     monkeypatch.setattr(credential_crud, "get_by_username", unexpected_lookup)
@@ -175,6 +201,10 @@ async def test_certificate_expiry_during_database_read_fails_closed(
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证读取期间证书过期时按拒绝处理。
+
+    Args: client, sign_headers, database, monkeypatch。
+    """
     instance_id = UUID(await create_security_instance(client, sign_headers))
     pem, _ = certificate_pair()
     cert = x509.load_pem_x509_certificate(pem.encode())
@@ -190,6 +220,10 @@ async def test_certificate_expiry_during_database_read_fails_closed(
     async def delayed(
         session: AsyncSession, *, instance_id: UUID, fingerprint: str
     ) -> TrustedCertificate | None:
+        """查询证书后推进时钟以模拟读取期间过期。
+
+        Args: session, instance_id, fingerprint。
+        """
         row = await original(
             session, instance_id=instance_id, fingerprint=fingerprint
         )
@@ -209,24 +243,37 @@ async def test_certificate_expiry_during_database_read_fails_closed(
 
 
 class HeldHashing(PasswordHasher):
-    """在工作线程登记实际开始的 Argon2 操作，由用例释放。"""
+    """支持挂起散列与校验操作以验证并发配额的测试散列器。"""
 
     def __init__(self) -> None:
+        """初始化操作通知队列与释放事件。"""
         super().__init__()
         self.started: asyncio.Queue[str] = asyncio.Queue()
         self.release = threading.Event()
         self.loop = asyncio.get_running_loop()
 
     def _hold(self, operation: str) -> None:
+        """记录操作名称并等待测试释放。
+
+        Args: operation。
+        """
         self.loop.call_soon_threadsafe(self.started.put_nowait, operation)
         if not self.release.wait(5):
             raise RuntimeError("hash fixture did not resume")
 
     def hash(self, raw: str) -> str:
+        """挂起后生成口令散列。
+
+        Args: raw。
+        """
         self._hold("create")
         return super().hash(raw)
 
     def verify(self, raw: str, hashed: str) -> bool:
+        """挂起后校验口令散列。
+
+        Args: raw, hashed。
+        """
         self._hold("verify")
         return super().verify(raw, hashed)
 
@@ -234,6 +281,10 @@ class HeldHashing(PasswordHasher):
 async def test_cancelled_hashes_keep_capacity_until_native_work_finishes(
     client: httpx.AsyncClient, sign_headers: Headers, database: Database
 ) -> None:
+    """验证取消的散列任务在底层工作结束前继续占用并发配额。
+
+    Args: client, sign_headers, database。
+    """
     instance_id = UUID(await create_security_instance(client, sign_headers))
     created = await client.post(
         f"{INSTANCES}/{instance_id}/credentials",

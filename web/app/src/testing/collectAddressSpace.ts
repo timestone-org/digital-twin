@@ -1,35 +1,19 @@
-/**
- * @fileoverview 现场那台 KEPServerEX（保定SCADA）地址空间的一片真实切面。
- *
- * ⚠ 手编的夹具编不出这几种形状，而它们正是出问题的地方：
- * - `has_children` 恒等于「不是变量」，所以**空对象节点也声称有子节点**
- *   （`i=2295` VendorServerInfo、`i=3706` 浏览回来都是空的）。
- * - 数字 NodeId（`i=2253`）与字符串 NodeId（`ns=2;s=测试`）混在一棵树上。
- * - 同名不同址的兄弟（两个 `NamingRule`）。
- */
+/** @fileoverview OPC UA 地址空间浏览测试夹具，提供常见节点边界形态与展开辅助。 */
 import type { CollectBrowseItem, CollectSubtreeItem } from '@dt/contracts'
 
-/** 根那一层的键。 */
-export const ROOT = '__root__'
+export const ROOT = '__root__' // 根层级键名
 
-/**
- * 夹具里记的是这棵树的**形状**，不含值类型。
- * ⚠ 类型另外补（`typed`）：这份切面是照着现场的浏览回包抄的，而那时的浏览
- * 还不回类型；用它测形状，不用它测类型预选。
- */
+/** 不含数据类型字段的夹具节点定义。 */
 type FixtureItem = Omit<CollectBrowseItem, 'data_type'>
 
-/** `父寻址串 → 这一层的条目` 的夹具形状。 */
+/** 父节点地址到该层子节点的映射结构。 */
 export type FixtureTree = Record<string, CollectBrowseItem[]>
 
 /**
- * 照采集侧的口径把一棵夹具树走一遍，回平铺结果。
- *
- * ⚠ 用例里必须真走一遍而不是回固定值：回固定值的话「一次请求换掉逐层那几百
- * 次」这条断言永远成立，等于没测。
+ * 展开夹具树并返回平铺节点列表与截断标识。
  * @param tree 夹具树
- * @param root 从哪个节点往下走；null 表示从根开始
- * @param maxNodes 最多展开多少个节点，模拟采集侧的刹车
+ * @param root 起始节点地址，为 null 时从根开始
+ * @param maxNodes 最大展开节点数
  */
 export function walkFixture(
   tree: FixtureTree,
@@ -47,6 +31,14 @@ export function walkFixture(
   return { items, is_truncated: false }
 }
 
+/**
+ * 将当前层子节点收集到平铺结果并将待展开节点加入队列。
+ * @param children 当前层子节点列表
+ * @param parent 父节点地址
+ * @param seen 已访问节点地址集合
+ * @param items 收集结果的平铺列表
+ * @param pending 待继续展开的节点队列
+ */
 function absorb(
   children: readonly CollectBrowseItem[],
   parent: string | null,
@@ -62,12 +54,15 @@ function absorb(
   }
 }
 
-/** 变量一律按数值补类型；对象节点没有类型。 */
+/**
+ * 为夹具节点补齐默认数据类型。
+ * @param item 原始夹具节点
+ */
 function typed(item: FixtureItem): CollectBrowseItem {
   return { ...item, data_type: item.is_variable ? 'float' : null }
 }
 
-/** `父寻址串 → 这一层的条目`。缺键表示这一层浏览回来是空的。 */
+// 父节点地址到该层条目的映射，缺键表示空层
 const SHAPE: Record<string, FixtureItem[]> = {
   __root__: [
     {
@@ -327,6 +322,7 @@ const SHAPE: Record<string, FixtureItem[]> = {
   ],
 }
 
+// 补齐数据类型后的完整地址空间夹具树
 export const REAL_TREE: FixtureTree = Object.fromEntries(
   Object.entries(SHAPE).map(([parent, items]) => [parent, items.map(typed)]),
 )

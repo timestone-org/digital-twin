@@ -1,30 +1,39 @@
-/** @fileoverview 点位选择的列表、语义候选和逐批扩展搜索，统一防竞态。 */
+/** @fileoverview 点位选择器的关键词列表搜索、语义候选检索与分页扩展状态管理。 */
 import { computed, ref, type Ref } from 'vue'
 import type { CollectPoint, Page, PointMatchesOut } from '@dt/contracts'
+import { AI_ENABLED } from '@/config/app'
 import { BizError } from '@/api/client'
 import { listPoints } from '@/api/collect'
 import { searchCollectPoints } from '@/api/collectSearch'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
-export const POINT_PICKER_PAGE_SIZE = 50
-const POINT_MATCH_BATCH_SIZE = 20
-const MAX_POINT_MATCHES = 100
+export const POINT_PICKER_PAGE_SIZE = 50 // 列表模式单页条数
+const POINT_MATCH_BATCH_SIZE = 20 // 语义候选单批数量
+const MAX_POINT_MATCHES = 100 // 语义候选最大加载数量
 
+/** 点位检索查询参数。 */
 interface PointQuery {
   q: string | undefined
   sourceId: string | undefined
-  semantic: boolean
+  ranked: boolean
 }
 
+/** 语义候选已加载的结果范围。 */
 interface SearchResults {
   limit: Ref<number>
   query: PointQuery | null
 }
 
-function searchState(initialSemantic: boolean) {
+/**
+ * 初始化点位检索状态。
+ * @param initiallyRanked 初始是否启用相关性排序
+ */
+function searchState(initiallyRanked: boolean) {
+  const semantic = ref(AI_ENABLED && initiallyRanked)
   return {
-    semantic: ref(initialSemantic),
+    semantic,
+    ranked: computed(() => (AI_ENABLED ? semantic.value : initiallyRanked)),
     keyword: ref(''),
     sourceId: ref(''),
     matches: ref<PointMatchesOut | null>(null),
@@ -34,24 +43,34 @@ function searchState(initialSemantic: boolean) {
     error: ref<string | null>(null),
   }
 }
+/** 点位检索状态类型。 */
 type SearchState = ReturnType<typeof searchState>
 
+/**
+ * 从检索状态提取当前有效查询条件。
+ * @param state 检索状态
+ */
 function readQuery(state: SearchState): PointQuery {
   return {
     q: state.keyword.value.trim() || undefined,
     sourceId: state.sourceId.value || undefined,
-    semantic: state.semantic.value,
+    ranked: state.ranked.value,
   }
 }
 
-/** 非空描述走语义检索，空查询仍浏览点位列表。 */
+/**
+ * 按查询条件获取点位列表或相关性候选。
+ * @param query 查询条件
+ * @param limit 候选数量上限
+ * @param signal 请求中止信号
+ */
 function fetchPoints(
   query: PointQuery,
   limit: number,
   signal: AbortSignal,
 ): Promise<Page<CollectPoint> | PointMatchesOut> {
-  const { q, sourceId, semantic } = query
-  if (semantic && q) {
+  const { q, sourceId, ranked } = query
+  if (ranked && q) {
     if (q.length > 300)
       throw new BizError(40001, '点位描述请控制在300字以内', 400, '')
     return searchCollectPoints(q, sourceId, signal, limit)
@@ -62,6 +81,14 @@ function fetchPoints(
   )
 }
 
+/**
+ * 执行点位检索并更新列表或候选状态。
+ * @param state 检索状态
+ * @param results 已加载的候选范围
+ * @param raced 竞态控制器
+ * @param query 查询条件
+ * @param limit 候选数量上限
+ */
 async function search(
   state: SearchState,
   results: SearchResults,
@@ -98,8 +125,12 @@ async function search(
   })
 }
 
-export function usePointPickerSearch(initialSemantic: boolean) {
-  const state = searchState(initialSemantic)
+/**
+ * 创建点位检索与逐批加载状态。
+ * @param initiallyRanked 初始是否启用相关性排序
+ */
+export function usePointPickerSearch(initiallyRanked: boolean) {
+  const state = searchState(initiallyRanked)
   const raced = useRacedFetch()
   const results: SearchResults = {
     limit: ref(POINT_MATCH_BATCH_SIZE),

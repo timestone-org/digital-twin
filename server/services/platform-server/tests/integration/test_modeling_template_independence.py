@@ -28,6 +28,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_deleted_design_preserves_versions_and_existing_instances(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除源设计后已发布模板版本与既有实例保持完整。
+
+    Args: app_client。
+    """
     instance = await make_instance(app_client)
     template = data_of(
         await app_client.get(f"{TEMPLATES}/{instance['template_id']}")
@@ -59,6 +63,10 @@ async def test_deleted_design_preserves_versions_and_existing_instances(
 async def test_detached_template_creates_independent_editable_workflow(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证脱离源设计的模板仍可创建独立且可编辑的工作流。
+
+    Args: app_client。
+    """
     template = await make_template(app_client)
     configuration_url = f"{TEMPLATES}/{template['id']}/configuration"
     expected = data_of(await app_client.get(configuration_url))
@@ -84,6 +92,10 @@ async def test_detached_template_creates_independent_editable_workflow(
 async def test_historical_instance_can_publish_its_current_configuration(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证历史实例可将其当前配置发布为独立模板并在删除后保留。
+
+    Args: app_client。
+    """
     instance = await make_instance(app_client)
     original_url = f"{TEMPLATES}/{instance['template_id']}/configuration"
     original = data_of(await app_client.get(original_url))
@@ -128,6 +140,10 @@ async def test_instance_deletion_preserves_unfinished_training_and_templates(
     status: str,
     publication_status: str | None,
 ) -> None:
+    """验证存在未完成训练或发布时拒绝删除实例并保留模板。
+
+    Args: app_client, db_session, status, publication_status。
+    """
     instance = await make_instance(app_client)
     run = ModelingRun(
         pipeline_id=uuid.UUID(str(instance["id"])),
@@ -149,6 +165,10 @@ async def test_instance_deletion_preserves_unfinished_training_and_templates(
 async def test_model_versions_protect_instance_and_its_published_template(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证存在模型版本时拒绝删除实例并保留其已发布模板。
+
+    Args: app_client, db_session。
+    """
     identity, _versions = await seed_versions(app_client, db_session)
     published = await app_client.post(
         TEMPLATES, json={"pipeline_id": identity, "name": "仍有模型的实例"}
@@ -166,6 +186,10 @@ async def test_model_versions_protect_instance_and_its_published_template(
 async def test_deletion_audits_detachment_in_the_same_transaction(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证删除源设计时在同一事务内记录模板解绑审计日志。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     source_id = str(template["pipeline_id"])
     deleted = await app_client.delete(f"{PIPELINES}/{source_id}")
@@ -194,6 +218,10 @@ async def test_failed_deletion_rolls_back_template_and_instance_changes(
     monkeypatch: pytest.MonkeyPatch,
     is_instance: bool,
 ) -> None:
+    """验证删除失败时回滚关联模板与实例的解绑变更。
+
+    Args: app_client, monkeypatch, is_instance。
+    """
     instance = await make_instance(app_client)
     template = data_of(
         await app_client.get(f"{TEMPLATES}/{instance['template_id']}")
@@ -207,6 +235,7 @@ async def test_failed_deletion_rolls_back_template_and_instance_changes(
         template = data_of(snapshot)
 
     async def refuse_delete(*_args: object) -> None:
+        """模拟删除流水线时抛出存在模型版本的异常。Args: _args。"""
         raise PipelineHasVersions("模拟删除失败")
 
     monkeypatch.setattr(pipeline_crud, "delete", refuse_delete)

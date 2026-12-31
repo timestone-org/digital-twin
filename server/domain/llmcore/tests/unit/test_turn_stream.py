@@ -1,9 +1,4 @@
-"""边跑边吐：模型说的每一小块、走完的每一步，最后一个结果。
-
-⚠ 增量与步骤走**同一条队列**。各走各的话，两侧的先后就由调度器决定，而界面上
-会出现「先看见结论、再看见推导」这种读起来像是乱序的东西——这一条由这里的
-顺序断言守。
-"""
+"""验证流式回合事件的顺序、取消清理、错误透传与部分回执持久化契约。"""
 
 import asyncio
 from dataclasses import replace
@@ -17,7 +12,7 @@ from llmcore.tools.shapes import ToolSpec, object_schema
 from llmcore.turn import TurnDeps, TurnStepLimitReached, stream_turn
 from llmcore.turn.types import TurnDelta, TurnOutcome, TurnStep
 
-SERVER_TOOL = ToolSpec(
+SERVER_TOOL = ToolSpec(  # 测试用服务端检索工具声明
     name="kb.search",
     description="检索",
     parameters=object_schema({}, []),
@@ -26,19 +21,32 @@ SERVER_TOOL = ToolSpec(
 
 
 async def _ok(name: str, arguments: dict[str, Any]) -> object:
+    """返回模拟命中数的工具执行器。
+
+    Args: name, arguments。
+    """
     del name, arguments
     return {"hits": 1}
 
 
 def _deps(responder: ScriptedResponder) -> TurnDeps:
+    """构造流式回合测试依赖。
+
+    Args: responder。
+    """
     return TurnDeps(model=responder, specs=(SERVER_TOOL,), run_tool=_ok)
 
 
 async def _drain(deps: TurnDeps) -> list[object]:
+    """消费流式回合产生的全部事件。
+
+    Args: deps。
+    """
     return [event async for event in stream_turn(deps, [])]
 
 
 async def test_a_plain_answer_streams_its_text_then_the_outcome() -> None:
+    """验证纯文本回复先流式输出增量再返回最终结果。"""
     responder = ScriptedResponder([AIMessage(content="就这些")])
 
     got = await _drain(_deps(responder))
@@ -48,7 +56,7 @@ async def test_a_plain_answer_streams_its_text_then_the_outcome() -> None:
 
 
 async def test_the_outcome_is_always_the_last_thing_out() -> None:
-    """⚠ 结果先于步骤到达的话，界面会先画结论再画推导。"""
+    """验证最终结果事件始终位于流末尾且仅出现一次。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -65,6 +73,7 @@ async def test_the_outcome_is_always_the_last_thing_out() -> None:
 
 
 async def test_steps_reach_the_stream_while_the_turn_is_still_running() -> None:
+    """验证工具执行步骤会在回合进行期间即时输出到流中。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -81,7 +90,7 @@ async def test_steps_reach_the_stream_while_the_turn_is_still_running() -> None:
 
 
 async def test_a_blow_up_inside_the_turn_reaches_the_consumer() -> None:
-    """⚠ 吞掉的话，界面会停在一个永远转下去的圈上。"""
+    """验证回合内部异常会透传给流消费方。"""
     responder = ScriptedResponder([])
 
     with pytest.raises(AssertionError):
@@ -89,7 +98,7 @@ async def test_a_blow_up_inside_the_turn_reaches_the_consumer() -> None:
 
 
 async def test_letting_go_half_way_cancels_the_work() -> None:
-    """⚠ 不掐掉的话图会一直跑到自己结束，而它每一步都在花模型的钱。"""
+    """验证消费方提前终止迭代时会取消后续回合执行。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -108,7 +117,7 @@ async def test_letting_go_half_way_cancels_the_work() -> None:
 
 
 async def test_hitting_the_step_ceiling_arrives_as_an_app_error() -> None:
-    """⚠ 消费方只把 AppError 落成 error 帧，别的异常让流无声断掉。"""
+    """验证流式回合达到步数上限时抛出步数超限错误。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -126,11 +135,16 @@ async def test_hitting_the_step_ceiling_arrives_as_an_app_error() -> None:
 
 
 async def test_model_failure_persists_only_completed_tools_once() -> None:
+    """验证模型调用失败时仅持久化一次已完成的工具步骤。"""
     call = tool_call("kb.search", {}, "once")
     responder = ScriptedResponder([AIMessage(content="", tool_calls=[call])])
     saved: list[TurnOutcome] = []
 
     async def persist(outcome: TurnOutcome) -> None:
+        """收集被持久化的部分回合结果。
+
+        Args: outcome。
+        """
         saved.append(outcome)
 
     deps = replace(_deps(responder), persist_partial=persist)
@@ -144,6 +158,7 @@ async def test_model_failure_persists_only_completed_tools_once() -> None:
 
 
 async def test_cancelling_inside_a_batch_keeps_the_completed_receipt() -> None:
+    """验证批次执行中途取消时会保留已完成工具的回执。"""
     calls = [tool_call("kb.search", {"at": at}, str(at)) for at in (1, 2)]
     responder = ScriptedResponder([AIMessage(content="", tool_calls=calls)])
     waiting = asyncio.Event()
@@ -151,12 +166,20 @@ async def test_cancelling_inside_a_batch_keeps_the_completed_receipt() -> None:
     saved: list[TurnOutcome] = []
 
     async def execute(_name: str, arguments: dict[str, Any]) -> object:
+        """首个调用立即完成并在第二个调用处阻塞等待取消。
+
+        Args: _name, arguments。
+        """
         if arguments["at"] == 2:
             waiting.set()
             await released.wait()
         return "已完成"
 
     async def record(outcome: TurnOutcome) -> None:
+        """收集被持久化的部分回合结果。
+
+        Args: outcome。
+        """
         saved.append(outcome)
 
     deps = replace(_deps(responder), run_tool=execute, persist_partial=record)

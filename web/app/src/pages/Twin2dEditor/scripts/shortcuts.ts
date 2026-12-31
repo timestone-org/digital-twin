@@ -1,15 +1,6 @@
 /**
- * @fileoverview 2D 孪生编辑器的键盘手势：删除、复制剪切粘贴再制、撤销重做、方向键
- * 微调（步长跟着这张图的栅格走）、Esc 收手势。判定是纯函数，装载那一支
- * 把 window 监听挂上并在卸载时摘干净。
- *
- * ⚠ 表单获焦时编辑类手势全部让位，而 `isTwin2dFormFocused` 按**最近可交互祖先**判，
- *   不是只看 `activeElement.tagName`：设计系统的下拉触发器是 `<button role="combobox">`，
- *   它的方向键只 `preventDefault` 不 `stopPropagation`，只看 tagName 的话用户键盘翻选项
- *   时画布上选中的节点会**同时**被 nudge 一格并压进撤销栈——不报错，图悄悄动了，而用户
- *   以为自己只是在选下拉。弹窗（`role="dialog"`）里的一切输入同理要独占键盘。
- * ⚠ ⌘S 连表单里也接管：保存不该因为焦点在输入框里就变成浏览器的「另存网页」。
- * ⚠ 表单里的 Esc 只退出输入焦点，不清画布选中、不收手势。
+ * @fileoverview 2D 孪生编辑器的键盘快捷键判定与监听挂载，支持保存、撤销重做、
+ * 剪贴板操作、删除、全选、取消与方向键微调。
  */
 import { TWIN_2D_DEFAULT_GRID } from '@dt/twin2d'
 import type { Pt } from '@dt/twin2d'
@@ -17,7 +8,7 @@ import { onMounted, onUnmounted } from 'vue'
 import { useWorkspacePage } from '@/features/workspace/context'
 import { ownsKeyboard } from '@/utils/keyboardOwner'
 
-/** 四个方向键各自的单位位移；`y` 向下为正，与设计坐标同向。 */
+// 方向键对应的单位位移映射
 export const TWIN_2D_ARROWS: Readonly<Record<string, Pt>> = Object.freeze({
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -25,18 +16,14 @@ export const TWIN_2D_ARROWS: Readonly<Record<string, Pt>> = Object.freeze({
   ArrowDown: { x: 0, y: 1 },
 })
 
-/** 按住 Shift 的粗调是多少格。 */
-const COARSE_FACTOR = 10
+const COARSE_FACTOR = 10 // Shift 粗调倍率
 
-/**
- * 焦点算不算落在「该独占键盘」的东西里。
- * ⚠ 逐字口径见文件头那条：按最近可交互祖先判，只看 tagName 会静默挪节点。
- */
+/** 判断当前焦点是否位于应独占键盘的控件内。 */
 export function isTwin2dFormFocused(): boolean {
   return ownsKeyboard(document.activeElement)
 }
 
-/** 一次按键落到哪个动作上。 */
+/** 编辑器快捷键动作类型。 */
 export type Twin2dShortcutAction =
   | 'save'
   | 'undo'
@@ -50,7 +37,7 @@ export type Twin2dShortcutAction =
   | 'escape'
   | 'nudge'
 
-/** ⌘/Ctrl + 键 的编辑类手势；`z` 另按 Shift 分叉成重做。 */
+// 带修饰键的编辑快捷键映射表
 const EDIT_COMMAND: Readonly<Record<string, Twin2dShortcutAction>> =
   Object.freeze({
     z: 'undo',
@@ -63,11 +50,9 @@ const EDIT_COMMAND: Readonly<Record<string, Twin2dShortcutAction>> =
   })
 
 /**
- * 方向键一步走多远（设计像素）：Alt 精调 1 px、Shift 粗调十格、其余一格。
- * ⚠ 栅格取不到正数时回缺省栅格：0 会让方向键按了没反应，NaN 会把节点坐标整片写成
- * NaN——那之后整块画布空白，而每一处取值看着都「有值」。
+ * 计算方向键单次微调的步长。
  * @param event 键盘事件
- * @param grid 这张图的栅格步长
+ * @param grid 当前画布栅格步长
  */
 export function twin2dNudgeStep(event: KeyboardEvent, grid: number): number {
   if (event.altKey) return 1
@@ -77,9 +62,9 @@ export function twin2dNudgeStep(event: KeyboardEvent, grid: number): number {
 }
 
 /**
- * 这一下方向键要挪多少；不是方向键给 null。
+ * 计算方向键对应的位移向量，非方向键返回 null。
  * @param event 键盘事件
- * @param grid 这张图的栅格步长
+ * @param grid 当前画布栅格步长
  */
 export function twin2dNudgeOf(event: KeyboardEvent, grid: number): Pt | null {
   const at = TWIN_2D_ARROWS[event.key]
@@ -88,13 +73,19 @@ export function twin2dNudgeOf(event: KeyboardEvent, grid: number): Pt | null {
   return { x: at.x * step, y: at.y * step }
 }
 
-/** 按住修饰键的那几个；⌘⇧Z 与 ⌘Y 同为重做。 */
+/**
+ * 解析带命令修饰键的快捷键动作。
+ * @param event 键盘事件
+ */
 function commandActionOf(event: KeyboardEvent): Twin2dShortcutAction | null {
   const action = EDIT_COMMAND[event.key.toLowerCase()] ?? null
   return action === 'undo' && event.shiftKey ? 'redo' : action
 }
 
-/** 不带修饰键的那几个。 */
+/**
+ * 解析不带命令修饰键的快捷键动作。
+ * @param event 键盘事件
+ */
 function plainActionOf(event: KeyboardEvent): Twin2dShortcutAction | null {
   const key = event.key
   if (key === 'Delete' || key === 'Backspace') return 'remove'
@@ -102,9 +93,9 @@ function plainActionOf(event: KeyboardEvent): Twin2dShortcutAction | null {
 }
 
 /**
- * 判定一次按键触发哪个动作；不触发给 null。
+ * 判定键盘事件触发的快捷键动作，未命中时返回 null。
  * @param event 键盘事件
- * @param formFocused 焦点是否落在该独占键盘的东西里
+ * @param formFocused 当前焦点是否位于应独占键盘的控件内
  */
 export function twin2dShortcutOf(
   event: KeyboardEvent,
@@ -112,13 +103,12 @@ export function twin2dShortcutOf(
 ): Twin2dShortcutAction | null {
   const withCommand = event.metaKey || event.ctrlKey
   if (withCommand && event.key.toLowerCase() === 's') return 'save'
-  // 表单里的 Esc 不吃：由装载层把焦点收走（= 退出输入），选中与手势都不动
   if (event.key === 'Escape') return formFocused ? null : 'escape'
   if (formFocused) return null
   return withCommand ? commandActionOf(event) : plainActionOf(event)
 }
 
-/** 每个动作各自的落点；一个都不许缺，缺了那个键就是按了没反应。 */
+/** 快捷键动作回调集合。 */
 export interface Twin2dShortcutHandlers {
   save: () => void
   undo: () => void
@@ -129,30 +119,34 @@ export interface Twin2dShortcutHandlers {
   duplicate: () => void
   remove: () => void
   selectAll: () => void
-  /** Esc：正在进行的手势按取消收场，没手势就清选中。 */
+  /** 取消当前手势或清除选中。 */
   escape: () => void
-  /** 方向键微调；位移已按栅格换算成设计像素，`repeat` = 按住不放的自动重复。 */
+  /** 按指定位移微调选中对象。 */
   nudge: (at: Pt, repeat: boolean) => void
 }
 
+/** 快捷键监听注册选项。 */
 export interface Twin2dShortcutOptions {
   handlers: Twin2dShortcutHandlers
-  /** 取这张图的栅格步长；方向键按它步进。 */
+  /** 获取当前画布栅格步长。 */
   grid: () => number
-  /** 覆盖层（帮助、确认框）打开时为真：全部手势让位，只留 Esc 关它。 */
+  /** 判断是否暂停编辑快捷键。 */
   suspended?: () => boolean
 }
 
 /**
- * 装上键盘手势。须在 setup 内调用。
- * ⚠ window 监听用 `AbortController` 持有并在卸载时 abort：编辑器是会被切走的路由，
- * 留下的监听会在别的页面上继续吞掉撤销键。
- * @param options 落点、栅格与「暂时让位」的判定
+ * 注册 2D 孪生编辑器的全局键盘快捷键监听。
+ * @param options 回调、栅格步长与暂停判断选项
  */
 export function useTwin2dShortcuts(options: Twin2dShortcutOptions): void {
   const page = useWorkspacePage()
   let listeners: AbortController | null = null
 
+  /**
+   * 执行指定快捷键动作对应的回调。
+   * @param action 快捷键动作
+   * @param event 原始键盘事件
+   */
   function run(action: Twin2dShortcutAction, event: KeyboardEvent): void {
     const { handlers } = options
     if (action === 'nudge') {
@@ -163,6 +157,10 @@ export function useTwin2dShortcuts(options: Twin2dShortcutOptions): void {
     handlers[action]()
   }
 
+  /**
+   * 处理窗口按键事件并分发快捷键动作。
+   * @param event 键盘事件
+   */
   function onKeyDown(event: KeyboardEvent): void {
     if (page?.active.value === false) return
     if (options.suspended?.() === true) {
@@ -170,7 +168,6 @@ export function useTwin2dShortcuts(options: Twin2dShortcutOptions): void {
       return
     }
     const formFocused = isTwin2dFormFocused()
-    // 表单里的 Esc = 退出输入焦点：这里只把焦点收走，判定层已经让位
     if (event.key === 'Escape' && formFocused) {
       const active = document.activeElement
       if (active instanceof HTMLElement) active.blur()

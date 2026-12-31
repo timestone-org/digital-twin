@@ -1,23 +1,25 @@
-"""先查后插之外的那道兜底：并发创建撞唯一约束时报业务冲突，而不是 500。"""
+"""提供并发写入时唯一约束冲突的业务异常转换。"""
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import classify_db_error, dialect_name_of
 from lib.errors import AppError
 
 
 async def flush_unique(
     session: AsyncSession, *, constraint: str, taken: AppError
 ) -> None:
-    """flush；撞上指定唯一约束就抛 `taken`，别的完整性错误原样抛。
+    """刷新会话并将指定唯一约束冲突转换为业务异常。
 
-    ⚠ 先查后插挡不住两个同时到的请求：后到的那个只会在这里撞约束。
-    Args: session, constraint（约束名）, taken（要报的冲突）。
+    Args: session, constraint（约束名）, taken（冲突异常）。
     """
     try:
         await session.flush()
     except IntegrityError as error:
-        cause = getattr(error.orig, "__cause__", None)
-        if getattr(cause, "constraint_name", None) != constraint:
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        if classified.constraint_name != constraint:
             raise
         raise taken from error

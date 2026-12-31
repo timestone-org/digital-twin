@@ -1,15 +1,14 @@
 /**
- * @fileoverview DtProgress 的取值归一与环形几何。
- * 抽出来是为了能单测：NaN / 0 上限这类输入在挂载测试里只看得到「画歪了」。
+ * @fileoverview 进度指示组件的数值归一化与环形几何计算工具。
  */
 import type { DtSize } from '@dt/contracts'
 
-const FALLBACK_MAX = 100
+const FALLBACK_MAX = 100 // 非法上限时的回退最大值
 
-/** 环的直径与描边宽度，按档位。两者一起决定半径，改一个必须看另一个。 */
-const RING_DIAMETER_PX: Record<DtSize, number> = { sm: 36, md: 52, lg: 72 }
-const RING_STROKE_PX: Record<DtSize, number> = { sm: 4, md: 5, lg: 6 }
+const RING_DIAMETER_PX: Record<DtSize, number> = { sm: 36, md: 52, lg: 72 } // 各尺寸环形进度直径
+const RING_STROKE_PX: Record<DtSize, number> = { sm: 4, md: 5, lg: 6 } // 各尺寸环形描边宽度
 
+/** 环形进度条几何尺寸参数。 */
 export interface DtRingGeometry {
   diameter: number
   stroke: number
@@ -18,18 +17,17 @@ export interface DtRingGeometry {
 }
 
 /**
- * ⚠ 非有限或非正的上限一律回退 100：留着它会产出 `aria-valuemax="NaN"`
- * 与 `width: NaN%`，两者都不报错，只是进度条整条不画。
- * @param max 调用方给的上限
+ * 将上限值归一化为正有限数，否则回退为默认值。
+ * @param max 输入的上限值
  */
 export function safeMax(max: number): number {
   return Number.isFinite(max) && max > 0 ? max : FALLBACK_MAX
 }
 
 /**
- * 当前值夹进 [0, max]；非有限值当 0。
- * @param value 当前进度
- * @param max 已归一的上限
+ * 将当前进度值夹取到合法区间内，非有限值视为 0。
+ * @param value 当前进度值
+ * @param max 已归一的上限值
  */
 export function clampProgress(value: number, max: number): number {
   if (!Number.isFinite(value)) return 0
@@ -37,9 +35,9 @@ export function clampProgress(value: number, max: number): number {
 }
 
 /**
- * 完成比例，落在 [0, 1]。
- * @param value 当前进度
- * @param max 调用方给的上限，内部会先归一
+ * 计算归一化后的完成比例（0 到 1）。
+ * @param value 当前进度值
+ * @param max 输入的上限值
  */
 export function progressFraction(value: number, max: number): number {
   const upper = safeMax(max)
@@ -47,8 +45,8 @@ export function progressFraction(value: number, max: number): number {
 }
 
 /**
- * 环形进度的几何：描边画在半径上，所以半径要扣掉半个线宽才不被视框裁掉。
- * @param size 档位
+ * 计算指定尺寸档位下环形进度条的几何参数。
+ * @param size 尺寸档位
  */
 export function ringGeometry(size: DtSize): DtRingGeometry {
   const diameter = RING_DIAMETER_PX[size]

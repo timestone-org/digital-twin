@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 模型部署的配置、调用说明与调用量。 */
 import type { ModelCallStat, ModelDeployment } from '@dt/contracts'
-import { DtButton, useToast } from '@dt/ui'
+import { DtButton, useConfirm, useToast } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import * as modeling from '@/api/modeling'
@@ -43,6 +43,7 @@ const scope = computed(
 const editing = ref<ModelDeployment | null>(null)
 const formRequest = useRacedFetch()
 const toast = useToast()
+const confirm = useConfirm()
 const inspecting = ref<ModelDeployment | null>(null)
 const stats = ref<ModelCallStat[]>([])
 const isStatsLoading = ref(false)
@@ -64,6 +65,7 @@ const isWritingBlocked = computed(
     ops.isBusy.value || bulk.batch.isBusy.value || bulk.batch.isBlocked.value,
 )
 
+/** 重新加载当前页部署列表并同步详情抽屉。 */
 async function reload(): Promise<void> {
   await reloadModelingPage(list)
   const current = inspecting.value
@@ -72,6 +74,10 @@ async function reload(): Promise<void> {
   if (selected) await openAccess(selected)
   else await refreshInspection(current.id)
 }
+/**
+ * 刷新指定部署的详情抽屉数据。
+ * @param id 部署标识
+ */
 async function refreshInspection(id: string): Promise<void> {
   await inspectionRequest.run(
     (signal) => modeling.getModelDeployment(id, signal),
@@ -88,6 +94,10 @@ async function refreshInspection(id: string): Promise<void> {
   )
 }
 
+/**
+ * 打开指定部署的调用说明抽屉并加载调用统计。
+ * @param row 目标部署记录
+ */
 async function openAccess(row: ModelDeployment): Promise<void> {
   inspectionRequest.cancel()
   inspecting.value = row
@@ -95,7 +105,10 @@ async function openAccess(row: ModelDeployment): Promise<void> {
   await loadStats(row)
 }
 
-/** 拉这个部署近一个月的调用量；试算之后也重拉一次。 */
+/**
+ * 加载指定部署近一个月的调用量统计。
+ * @param row 目标部署记录
+ */
 async function loadStats(row: ModelDeployment): Promise<void> {
   statsError.value = null
   isStatsLoading.value = true
@@ -109,12 +122,17 @@ async function loadStats(row: ModelDeployment): Promise<void> {
   )
 }
 
+/** 关闭调用说明抽屉并取消进行中的详情请求。 */
 function closeAccess(): void {
   inspectionRequest.cancel()
   statsRequest.cancel()
   inspecting.value = null
 }
 
+/**
+ * 打开指定部署的编辑对话框。
+ * @param row 目标部署记录
+ */
 async function openForm(row: ModelDeployment): Promise<void> {
   if (isWritingBlocked.value) return
   formRequest.cancel()
@@ -134,19 +152,41 @@ async function openForm(row: ModelDeployment): Promise<void> {
   )
 }
 
+/**
+ * 切换指定部署的启用状态。
+ * @param row 目标部署记录
+ * @param isOn 目标启用状态
+ */
 async function toggleDeployment(
   row: ModelDeployment,
   isOn: boolean,
 ): Promise<void> {
   if (isWritingBlocked.value) return
+  if (!isOn) {
+    const accepted = await confirm.ask({
+      title: '停用模型服务',
+      message: `停用模型服务「${row.name}」后，第三方对稳定地址（${row.code}）的模型调用将立即被拒绝，模型版本和调用记录保留。`,
+      confirmText: '停用',
+      danger: true,
+    })
+    if (!accepted) return
+  }
   await ops.update(row.id, { is_enabled: isOn })
 }
 
+/**
+ * 删除指定部署。
+ * @param row 目标部署记录
+ */
 async function removeDeployment(row: ModelDeployment): Promise<void> {
   if (isWritingBlocked.value) return
   await ops.remove(row)
 }
 
+/**
+ * 提交当前编辑部署的表单修改。
+ * @param payload 表单提交的部署配置
+ */
 async function submitForm(payload: {
   model_version_id: string
   name: string
@@ -170,10 +210,18 @@ async function submitForm(payload: {
   if (done !== null) editing.value = null
 }
 
+/**
+ * 按关键词检索部署列表并回到第一页。
+ * @param query 搜索关键词
+ */
 async function search(query: string): Promise<void> {
   appliedQuery.value = query.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 按启停状态筛选部署列表并回到第一页。
+ * @param value 状态筛选值
+ */
 async function filterStatus(value: string): Promise<void> {
   if (!['all', 'enabled', 'disabled'].includes(value)) return
   status.value = value
@@ -198,9 +246,7 @@ onBeforeUnmount(() => {
   <AppShell
     title="已发布模型"
     subtitle="每个工作流使用一个固定发布入口，查看当前模型与调用说明"
-    back-to="/modeling/pipelines"
   >
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
       <ModelingBatchBar
         v-if="bulk.selection.value"

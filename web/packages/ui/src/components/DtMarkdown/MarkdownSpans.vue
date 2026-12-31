@@ -1,25 +1,17 @@
 <script setup lang="ts">
-/**
- * @fileoverview 行内片段的渲染：粗体、斜体、删除线、行内代码、链接。
- *
- * ⚠ 一律渲染成**文本节点**，一处 `v-html` 都没有。正文里随时可能出现一个裸
- * `<`，或者一整段复读回来的 HTML——走 `v-html` 的话那就是一个直通的
- * XSS 落点。
- *
- * ⚠ 外链一律 `rel="noopener noreferrer"`：不带的话新开的那一页能通过
- * `window.opener` 把本页导航走。
- */
-import type { MdSpan } from './inline'
+/** @fileoverview Markdown 行内片段渲染组件，支持粗体、斜体、删除线、行内代码与链接。 */
+import { computed } from 'vue'
 
-defineProps<{ spans: readonly MdSpan[] }>()
+import type { MdSpan } from './inline'
+import { markdownRows } from './renderKeys'
+
+const props = defineProps<{ spans: readonly MdSpan[] }>()
+const rendered = computed(() => markdownRows(props.spans))
 </script>
 
 <template>
   <span class="md-spans">
-    <!-- ⚠ key 是「位置 + 种类」：行内片段没有身份，位置**就是**它的身份，
-         而每一片都是无状态的纯渲染。用别的做 key 反而会让流式逐字长的那一条
-         每来一个字就整段重建 -->
-    <template v-for="(span, at) in spans" :key="`${at}-${span.kind}`">
+    <template v-for="{ item: span, key } in rendered" :key="key">
       <code v-if="span.kind === 'code'" class="md-code">{{ span.text }}</code>
       <a
         v-else-if="span.kind === 'link'"
@@ -45,7 +37,6 @@ defineProps<{ spans: readonly MdSpan[] }>()
 
 <style scoped lang="scss">
 .md-spans {
-  /* ⚠ 必须是 inline：块级会让「粗体」独占一行 */
   display: inline;
 }
 
@@ -61,7 +52,7 @@ defineProps<{ spans: readonly MdSpan[] }>()
 }
 
 a {
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

@@ -1,12 +1,20 @@
 /** @fileoverview 完整参数文档解析与 Schema 字段展示。 */
 import type { ModelingConfiguration } from '@dt/contracts'
 
+/**
+ * 若输入值为普通对象则返回浅拷贝记录，否则返回 null。
+ * @param value 待检查的值
+ */
 export function objectOf(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : null
 }
 
+/**
+ * 解析并校验完整模型配置 JSON 文本。
+ * @param text 待解析的配置 JSON 文本
+ */
 export function parseConfiguration(text: string): {
   value: ModelingConfiguration | null
   error: string
@@ -29,6 +37,7 @@ export function parseConfiguration(text: string): {
   }
 }
 
+/** 表单展示用的参数字段描述。 */
 export interface ParameterField {
   key: string
   label: string
@@ -38,6 +47,10 @@ export interface ParameterField {
   required: boolean
 }
 
+/**
+ * 将算子配置 JSON Schema 转换为表单字段描述列表。
+ * @param schema 算子配置 JSON Schema 对象
+ */
 export function parameterFields(
   schema: Record<string, unknown>,
 ): ParameterField[] {
@@ -69,6 +82,11 @@ export function parameterFields(
   })
 }
 
+/**
+ * 解析字段中的本地 Schema 引用并合并属性定义。
+ * @param schema 完整的 JSON Schema 文档
+ * @param field 待解析的字段 Schema 对象
+ */
 function resolveField(
   schema: Record<string, unknown>,
   field: Record<string, unknown>,
@@ -82,6 +100,11 @@ function resolveField(
   return { ...objectOf(target), ...field }
 }
 
+/**
+ * 根据 Schema 类型与是否存在枚举选项确定字段控件类型。
+ * @param type Schema 类型值
+ * @param hasChoices 是否存在可选枚举值
+ */
 function fieldKind(type: unknown, hasChoices: boolean): ParameterField['kind'] {
   if (hasChoices) return 'select'
   if (type === 'number' || type === 'integer') return 'number'

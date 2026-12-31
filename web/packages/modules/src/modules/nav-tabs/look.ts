@@ -1,9 +1,4 @@
-/**
- * @fileoverview 页签栏的配置 → 形态：一次读完 config，收成一份 `TabsSpec`
- * （每一格的文案与联动值、类名、CSS 变量、外层排布）。纯函数，渲染组件只摆模板。
- * ⚠ 数值一律夹到清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的
- * `-8` 会让整条 CSS 声明被浏览器丢掉，而 `0` 字号会让整条轨道彻底看不见。
- */
+/** @fileoverview 页签栏配置到渲染规格（页签项、选中位置、样式类与 CSS 变量）的转换。 */
 import type { CSSProperties } from 'vue'
 
 import {
@@ -33,30 +28,29 @@ import {
   type TabsToneColors,
 } from './options'
 
-/** 一格都没配时的占位文案：脱开运行时单独挂载也该看到一条像样的轨道。 */
-export const TABS_ITEM_LABEL_DEFAULT = '页签'
+export const TABS_ITEM_LABEL_DEFAULT = '页签' // 未配置文案时的默认页签标题
 
-/** 胶囊档的圆角：比任何可能的高度都大，浏览器自己夹到半高。 */
-const PILL_RADIUS_PX = 999
+const PILL_RADIUS_PX = 999 // 胶囊轮廓圆角像素值
 
-/** 图标字号的哨兵 0 = 跟着文字走，取字号的这个倍数。 */
-const ICON_TO_FONT_RATIO = 1.1
+const ICON_TO_FONT_RATIO = 1.1 // 图标字号跟随文字时的缩放比例
 
-/** 「默认选中第几项」是 1 基的人类计数，落到数组下标要减一。 */
-const FIRST_INDEX = 1
+const FIRST_INDEX = 1 // 配置层默认选中项的 1 基起始值
 
+// 水平对齐方式到 flex 主轴值映射
 const JUSTIFY = {
   left: 'flex-start',
   center: 'center',
   right: 'flex-end',
 } as const
 
+// 垂直对齐方式到 flex 交叉轴值映射
 const ALIGN_ITEMS = {
   top: 'flex-start',
   center: 'center',
   bottom: 'flex-end',
 } as const
 
+/** 页签栏 CSS 变量名。 */
 type TabsVarName =
   | '--tab-accent'
   | '--tab-on'
@@ -78,10 +72,10 @@ type TabsVarName =
   | '--tab-glow'
   | '--tab-ind'
 
-/** 页签栏自己的一组 CSS 变量；样式表只认变量，不认配置键。 */
+/** 页签栏 CSS 变量样式集合。 */
 export type TabsVars = CSSProperties & Partial<Record<TabsVarName, string>>
 
-/** 变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
+// 页签栏 CSS 变量名清单
 export const TABS_VAR_NAMES: readonly TabsVarName[] = [
   '--tab-accent',
   '--tab-on',
@@ -104,37 +98,38 @@ export const TABS_VAR_NAMES: readonly TabsVarName[] = [
   '--tab-ind',
 ]
 
-/** 一格页签从配置里读出来的全部东西。 */
+/** 单个页签的渲染视图数据。 */
 export interface TabView {
-  /** `v-for` 的稳定 key；不参与任何比对。 */
   key: string
   label: string
-  /** DtIcon 的注册名；空串 = 不画图标。 */
   icon: string
-  /** 点它上抛的联动值，空串 = 这一格点了不上抛。 */
   emitValue: string
   isDisabled: boolean
 }
 
-/** 一条页签栏从配置里读出来的全部形态。 */
+/** 整条页签栏的渲染规格。 */
 export interface TabsSpec {
   items: TabView[]
-  /** 出厂选中第几格（0 基），已按真实格数夹取。 */
   activeAt: number
   iconSize: number
   classes: string[]
   vars: TabsVars
-  /** 外层容器的排布：按内容尺寸时决定轨道落在模块矩形的哪一处。 */
   hostStyle: CSSProperties
 }
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 主色与压在主色上的文字色。
- * ⚠ 自定义档推不出对比色：给深色底稿，看不清时由「选中文字色」显式覆盖。
+ * 解析当前配置的主色与前景文字色。
+ * @param config 模块配置对象
  */
 function toneColors(config: Record<string, unknown>): TabsToneColors {
   const tone = readEnum(config.tone, TABS_TONE_VALUES, 'primary')
@@ -146,7 +141,10 @@ function toneColors(config: Record<string, unknown>): TabsToneColors {
   }
 }
 
-/** 圆角与切角是同一个旋钮的两种用法：轮廓档决定它落在哪一个上。 */
+/**
+ * 解析页签轮廓类型及对应的圆角与切角尺寸。
+ * @param config 模块配置对象
+ */
 function cornerOf(config: Record<string, unknown>): {
   shape: TabsShape
   radius: number
@@ -160,18 +158,29 @@ function cornerOf(config: Record<string, unknown>): {
   return { shape, radius: size, cut: 0 }
 }
 
+/**
+ * 读取并限制页签文字字号。
+ * @param config 模块配置对象
+ */
 function fontSizeOf(config: Record<string, unknown>): number {
   return clamp(readNumber(config.fontSize, 14), 8, 64)
 }
 
-/** 配 0 = 跟着字号走：配一次字号，图标与文字一起缩放。 */
+/**
+ * 计算页签图标像素尺寸。
+ * @param config 模块配置对象
+ */
 function iconSizeOf(config: Record<string, unknown>): number {
   const configured = clamp(readNumber(config.iconSize, 0), 0, 64)
   if (configured > 0) return Math.round(configured)
   return Math.round(fontSizeOf(config) * ICON_TO_FONT_RATIO)
 }
 
-/** 一行配置 → 一格页签。 */
+/**
+ * 将单条原始页签配置归一化为页签视图。
+ * @param raw 原始页签配置
+ * @param index 页签下标
+ */
 function readItem(raw: unknown, index: number): TabView {
   const row = readRecord(raw)
   const fallback = `${TABS_ITEM_LABEL_DEFAULT} ${index + 1}`
@@ -186,22 +195,29 @@ function readItem(raw: unknown, index: number): TabView {
   }
 }
 
+/**
+ * 读取并归一化全部页签配置项。
+ * @param config 模块配置对象
+ */
 function readItems(config: Record<string, unknown>): TabView[] {
   return readArray(config.items).map(readItem)
 }
 
 /**
- * 出厂选中第几格，收成 0 基下标。
- * ⚠ 夹到真实格数之内：配了「第 5 项」又把格删到只剩三格时，不夹的话
- * 一整条轨道上没有任何一格是选中的，看着像模块坏了。
- * @param count 真实格数
+ * 计算默认选中页签的 0 基下标。
+ * @param config 模块配置对象
+ * @param count 实际页签数量
  */
 function activeAtOf(config: Record<string, unknown>, count: number): number {
   const configured = readNumber(config.activeIndex, FIRST_INDEX)
   return clamp(Math.round(configured) - FIRST_INDEX, 0, Math.max(0, count - 1))
 }
 
-/** 由当前大屏句柄推导出的页签位置。 */
+/**
+ * 根据当前联动值查找匹配页签的下标。
+ * @param items 归一化页签列表
+ * @param activeValue 当前激活的联动值
+ */
 export function boundTabIndex(
   items: readonly TabView[],
   activeValue: string,
@@ -211,7 +227,11 @@ export function boundTabIndex(
     : items.findIndex((tab) => tab.emitValue === activeValue)
 }
 
-/** 返回实际高亮页签的初始联动值，位置优先级与页签渲染一致。 */
+/**
+ * 解析页签栏初始高亮项对应的联动值。
+ * @param config 模块配置对象
+ * @param activeValue 当前激活的联动值
+ */
 export function initialTabSelection(
   config: Record<string, unknown>,
   activeValue: string,
@@ -223,6 +243,10 @@ export function initialTabSelection(
   return value === '' ? undefined : value
 }
 
+/**
+ * 生成页签栏所需的 CSS 自定义属性集合。
+ * @param config 模块配置对象
+ */
 function cssVars(config: Record<string, unknown>): TabsVars {
   const colors = toneColors(config)
   const corner = cornerOf(config)
@@ -242,7 +266,6 @@ function cssVars(config: Record<string, unknown>): TabsVars {
     '--tab-pad': `${clamp(readNumber(config.trackPadding, 3), 0, 32)}px`,
     '--tab-ind': `${clamp(readNumber(config.indicatorSize, 2), 1, 12)}px`,
   }
-  // 以下四项「没配 = 不注入」：注入了就再也回落不到各风格自己的缺省
   const textColor = readTrimmedText(config.textColor)
   if (textColor !== '') vars['--tab-text'] = textColor
   const activeTextColor = readTrimmedText(config.activeTextColor)
@@ -257,6 +280,10 @@ function cssVars(config: Record<string, unknown>): TabsVars {
   return vars
 }
 
+/**
+ * 生成页签栏根节点的样式修饰类名列表。
+ * @param config 模块配置对象
+ */
 function classesOf(config: Record<string, unknown>): string[] {
   const classes = [
     `dt-tabs--${readEnum(config.variant, TABS_VARIANT_VALUES, 'track')}`,
@@ -277,9 +304,8 @@ function classesOf(config: Record<string, unknown>): string[] {
 }
 
 /**
- * 充满模块时不需要对齐——轨道就是那个矩形本身（宽高由 `--fill` 类给）。
- * ⚠ 横轴写 `flex-start` 而不是 `stretch`：flex 容器的 `justify-content` 没有
- * stretch 这一档，写了整条声明会被浏览器丢掉，读源码的人却以为它生效了。
+ * 生成外层容器的对齐样式。
+ * @param config 模块配置对象
  */
 function hostStyle(config: Record<string, unknown>): CSSProperties {
   if (readEnum(config.sizing, TABS_SIZING_VALUES, 'fill') === 'fill') {
@@ -294,8 +320,8 @@ function hostStyle(config: Record<string, unknown>): CSSProperties {
 }
 
 /**
- * 读一份页签栏形态。
- * @param config 该节点落库的配置（已铺清单缺省）
+ * 解析并生成完整的页签栏渲染规格。
+ * @param config 模块配置对象
  */
 export function readTabsSpec(config: Record<string, unknown>): TabsSpec {
   const items = readItems(config)

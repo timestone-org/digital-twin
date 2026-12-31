@@ -1,8 +1,4 @@
-"""发布面用例的共用造件：绑点、以及把用例那条事务当成「库」的适配件。
-
-⚠ 必须与 HTTP 那侧共用同一条连接：分开连就是两个事务，用例经接口种下的绑定
-在发布计划那边根本看不见，而现象是「计划里一个点位都没有」，看着像查询写错。
-"""
+"""提供大屏发布计划测试所需的节点造件、绑点与计划查询辅助函数。"""
 
 import contextlib
 import uuid
@@ -28,24 +24,24 @@ from platform_server.apps.dashboard.services.publish_plan import (
     PlanLookup,
 )
 
-KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"
-ANOTHER_KEY = f"{SEEDED_SOURCE_ID}:inlet_temp"
+KNOWN_KEY = f"{SEEDED_SOURCE_ID}:outlet_temp"  # 已知测点键
+ANOTHER_KEY = f"{SEEDED_SOURCE_ID}:inlet_temp"  # 备用测点键
 
 
 @dataclass(frozen=True)
 class SessionDatabase:
-    """把用例那条回滚事务包成 `Database` 的最小面。"""
+    """封装测试会话为数据库访问接口的轻量适配器。"""
 
     session_in_use: AsyncSession
 
     @contextlib.asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
-        """交出用例正在用的那条会话，出块不提交也不关。"""
+        """提供当前测试会话上下文。"""
         yield self.session_in_use
 
 
 async def make_twin_node(client: httpx.AsyncClient) -> tuple[str, str]:
-    """建一张大屏并在上面放一个能绑点的节点，回 (大屏 id, 节点 id)。
+    """创建测试大屏及可绑点的视图节点。
 
     Args: client。
     """
@@ -67,7 +63,7 @@ async def bind(
     source_kind: str,
     node_key: str,
 ) -> None:
-    """给节点的一个槽接上一个点位。
+    """为节点槽位绑定指定来源的点位。
 
     Args: client, node_id, field_key, source_kind, node_key。
     """
@@ -90,7 +86,7 @@ async def load_one(
     dashboard_id: uuid.UUID,
     cached: DashboardPlan | None = None,
 ) -> PlanLookup:
-    """按一张大屏问一次计划面。批量那条口径下，单张只是一批里的一条。
+    """查询单张大屏对应的发布计划。
 
     Args: plans, dashboard_id, cached。
     """

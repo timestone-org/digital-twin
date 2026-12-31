@@ -1,4 +1,4 @@
-"""历史窗口外的技能恢复：只认实际成功回执，按当前页面权限重新筛选。"""
+"""按当前可见技能范围恢复历史窗口外的已加载技能上下文。"""
 
 import json
 from collections.abc import Sequence
@@ -14,7 +14,7 @@ from langchain_core.messages import (
 from llmcore.memory import HistoryRow, history
 from llmcore.skills import SkillManifest
 
-MAX_RESTORED_CHARS = 18_000
+MAX_RESTORED_CHARS = 18_000  # 恢复技能正文总字符上限
 
 
 def restored_messages(
@@ -23,7 +23,10 @@ def restored_messages(
     skills: tuple[SkillManifest, ...],
     max_chars: int = MAX_RESTORED_CHARS,
 ) -> list[BaseMessage]:
-    """窗口外恢复最近技能，超预算提示重载。Args: rows, recent, skills。"""
+    """从历史记录中恢复窗口外已加载的技能消息。
+
+    Args: rows, recent, skills, max_chars。
+    """
     return restored_from_messages(
         history.replay(rows), history.replay(recent), skills, max_chars
     )
@@ -35,6 +38,10 @@ def restored_from_messages(
     skills: tuple[SkillManifest, ...],
     max_chars: int = MAX_RESTORED_CHARS,
 ) -> list[BaseMessage]:
+    """从消息序列恢复窗口外已加载的技能消息。
+
+    Args: messages, visible_messages, skills, max_chars。
+    """
     loaded = _loaded_names(messages)
     visible = set(_loaded_names(visible_messages))
     catalog = {skill.name: skill for skill in skills}
@@ -62,6 +69,7 @@ def restored_from_messages(
 
 
 def _loaded_names(messages: Sequence[BaseMessage]) -> list[str]:
+    """按加载顺序提取成功加载过的技能名称列表。Args: messages。"""
     calls: dict[str, str] = {}
     names: list[str] = []
     for message in messages:
@@ -81,6 +89,7 @@ def _loaded_names(messages: Sequence[BaseMessage]) -> list[str]:
 
 
 def _succeeded(text: str) -> bool:
+    """判断技能加载工具回执是否表示成功。Args: text。"""
     if text.startswith("ok: true\n") and "instructions:" in text:
         return True
     try:

@@ -8,6 +8,7 @@ import {
   validate,
 } from '../../../../src/pages/Tools/Hierarchy/scripts/graph'
 import { generate } from '../../../../src/pages/Tools/Hierarchy/scripts/drawing'
+/** 复制示例层级图文档用于测试。 */
 const sample = () => structuredClone(SAMPLE)
 import { arrange } from '../../../../src/pages/Tools/Hierarchy/scripts/arrange'
 import {
@@ -16,6 +17,10 @@ import {
   snapGuides,
 } from '../../../../src/pages/Tools/Hierarchy/scripts/geometry'
 import type { GraphDocument } from '../../../../src/pages/Tools/Hierarchy/scripts/types'
+/**
+ * 构造一个根节点连接指定数量子节点的扇出测试图。
+ * @param count 子节点数量。
+ */
 function fan(count: number): GraphDocument {
   const doc = sample()
   doc.nodes = []
@@ -34,6 +39,7 @@ function fan(count: number): GraphDocument {
   }
   return doc
 }
+/** 验证旧版配置缺省纸宽回退默认值且非法纸宽被拒绝。 */
 it('old JSON defaults to case width; invalid widths do not silently resize', () => {
   const doc = sample(),
     old = { ...doc } as Partial<GraphDocument>
@@ -42,9 +48,10 @@ it('old JSON defaults to case width; invalid widths do not silently resize', () 
   for (const width of [0, 359, 12001, Infinity, '1516'])
     assert.throws(() => validate({ ...doc, paper: { width } }), /宽度/)
 })
+/** 验证同层换行依据可用宽度及临界容纳边界决定。 */
 it('same-level wrapping is based on available width, including the exact fit boundary', () => {
   const doc = fan(12)
-  doc.paper.width = 1560 // 2 * 48 margin + 12 * 100 + 11 * 24 spacing.
+  doc.paper.width = 1560
   assert.deepEqual(
     generate(doc).rows.map((r) => r.count),
     [1, 12],
@@ -62,6 +69,10 @@ it('same-level wrapping is based on available width, including the exact fit bou
     [1, 12],
   )
 })
+/**
+ * 统计 SVG 中不同网络连线之间的正交交叉次数。
+ * @param svg 待检查的 SVG 字符串。
+ */
 function crossings(svg: string) {
   const paths = [
     ...svg.matchAll(
@@ -90,6 +101,7 @@ function crossings(svg: string) {
   }
   return count
 }
+/** 验证所有计量圆直径一致且同层名称框尺寸统一。 */
 it('all circle diameters and same-level name frame sizes are equal, including continuation rows', () => {
   for (const width of [700, 1516, 3200]) {
     const doc = sample()
@@ -114,6 +126,7 @@ it('all circle diameters and same-level name frame sizes are equal, including co
     }
   }
 })
+/** 验证默认参考图在分支居中与母线排序下无无关交叉。 */
 it('branch centering and bus ordering eliminate unrelated line crossings in the default reference diagram', () => {
   const doc = sample()
   assert.equal(crossings(generate(doc).svg), 0)
@@ -122,6 +135,7 @@ it('branch centering and bus ordering eliminate unrelated line crossings in the 
   doc.paper.width = 700
   assert.ok(crossings(generate(doc).svg) <= 7)
 })
+/** 验证子节点顺序即使交错仍跟随各自父分支排布。 */
 it('children follow parent branches even when their numeric order interleaves the branches', () => {
   const doc = fan(4)
   doc.edges = [
@@ -134,10 +148,9 @@ it('children follow parent branches even when their numeric order interleaves th
   assert.ok(required(drawing.positions.n4).x < required(drawing.positions.n3).x)
   assert.equal(crossings(drawing.svg), 0)
 })
+/** 验证折行层级仍可正确连接到全部下游及跨层目标节点。 */
 it('wrapped root and intermediate levels still connect to all downstream levels and skip-level targets', () => {
   const doc = sample()
-  // Four sources, a shared junction, five middle nodes, five children and a wrapped
-  // terminal level. Add another level after those terminals, including multiple parents.
   for (let i = 1; i <= 19; i++) {
     doc.nodes.push({
       id: `end${i}`,
@@ -181,6 +194,7 @@ it('wrapped root and intermediate levels still connect to all downstream levels 
     )
   }
 })
+/** 验证自动整理具有确定性、保留内容并分离节点卡片。 */
 it('automatic layout is deterministic, preserves content, aligns logical peers and separates cards', async () => {
   const doc = sample()
   doc.nodes.push({
@@ -222,6 +236,7 @@ it('automatic layout is deterministic, preserves content, aligns logical peers a
         required(first.nodes.find((n) => n.id === e.target)).position.y,
     )
 })
+/** 验证对齐、等距分布与吸附参考线基于统一的混合节点边界计算。 */
 it('alignment respects mixed node bounds, distribution and guide snapping use the same geometry', () => {
   const nodes = fan(2).nodes
   required(nodes[1]).kind = 'junction'

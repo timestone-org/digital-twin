@@ -16,6 +16,7 @@ from platform_server.apps.modeling.services.deployment_version_change import (
 
 
 def _fixed(interval_ms: int) -> dict[str, JsonValue]:
+    """构造固定间隔数据周期描述。Args: interval_ms。"""
     return {
         "kind": "fixed",
         "interval_ms": interval_ms,
@@ -25,6 +26,7 @@ def _fixed(interval_ms: int) -> dict[str, JsonValue]:
 
 
 def _calendar(timezone: str) -> dict[str, JsonValue]:
+    """构造日历月数据周期描述。Args: timezone。"""
     return {
         "kind": "calendar",
         "interval_ms": None,
@@ -36,6 +38,7 @@ def _calendar(timezone: str) -> dict[str, JsonValue]:
 def _version(
     identity: int, period: JsonValue, *, is_legacy: bool
 ) -> ModelingModelVersion:
+    """构造测试用模型版本。Args: identity, period, is_legacy。"""
     signature: dict[str, JsonValue] = {"data_period": period}
     if not is_legacy:
         signature.update(
@@ -83,6 +86,7 @@ def _version(
 def test_changed_data_period_requires_explicit_confirmation(
     before: JsonValue, after: JsonValue, is_legacy: bool
 ) -> None:
+    """验证数据周期变更时需显式确认兼容变化。Args: before, after, is_legacy。"""
     source = _version(1, before, is_legacy=is_legacy)
     target = _version(2, after, is_legacy=is_legacy)
     payload = DeploymentSwitchIn(
@@ -94,6 +98,7 @@ def test_changed_data_period_requires_explicit_confirmation(
 
 @pytest.mark.parametrize("is_legacy", [False, True], ids=["full", "legacy"])
 def test_missing_and_null_data_period_are_compatible(is_legacy: bool) -> None:
+    """验证缺失周期与空周期视为兼容。Args: is_legacy。"""
     source = _version(1, None, is_legacy=is_legacy)
     source.signature_json.pop("data_period")
     target = _version(2, None, is_legacy=is_legacy)
@@ -104,6 +109,7 @@ def test_missing_and_null_data_period_are_compatible(is_legacy: bool) -> None:
 
 
 def test_a_confirmed_data_period_change_is_allowed() -> None:
+    """验证显式确认签名变更后允许切换数据周期。"""
     source = _version(1, _fixed(900000), is_legacy=False)
     target = _version(2, _fixed(3600000), is_legacy=False)
     payload = DeploymentSwitchIn(

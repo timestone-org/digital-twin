@@ -1,10 +1,5 @@
 /**
- * @fileoverview 锁住 8 枚 GB/T 4728 电路符号这批**数据**：每枚的身份、图元树、端口落点
- * 与引脚线宽逐项钉死；二极管另按 4 档 rotate × 4 种 flip 的 16 组端口世界坐标锁住位姿
- * 复合顺序，与 tests/transform.test.ts 同一份口径。
- * ⚠ 最后一条「8 枚只用 vec/txt 两种图元 kind」是防退化的那道闸：预置库是数据不是渲染
- * 分支，少了它「预置数据」会慢慢长回渲染件里的 `if (styleId === '…')`，而这个退化过程
- * 没有任何一步会报错。
+ * @fileoverview 电路符号预置样式测试，验证符号身份、几何形状、端口坐标、位姿变换、引脚与标号配置。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -24,12 +19,13 @@ import type { Twin2dNodeRotation } from '../../src/kinds'
 import type { Twin2dNode, Twin2dNodeStyle, Twin2dPort } from '../../src/types'
 import type { Twin2dPrim, Twin2dShape } from '../../src/typesPrim'
 
-/** 一个二维点 */
+/** 二维坐标点。 */
 interface Xy {
   x: number
   y: number
 }
 
+// 基础节点实例夹具
 const BASE_NODE: Twin2dNode = {
   id: 'n1',
   styleId: '',
@@ -54,45 +50,70 @@ const BASE_NODE: Twin2dNode = {
   ports: [],
 }
 
-/** 落在原点、尺寸跟样式走的一个实例：端口世界坐标就等于符号的设计坐标 */
+/**
+ * 基于指定样式构造默认位姿的节点实例。
+ * @param style 目标节点样式
+ */
 function nodeOf(style: Twin2dNodeStyle): Twin2dNode {
   return { ...BASE_NODE, styleId: style.id }
 }
 
-/** 按 id 取图元；寻不到直接失败，免得断言在 undefined 上空转 */
+/**
+ * 按标识查找样式中的图元，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function primOf(style: Twin2dNodeStyle, id: string): Twin2dPrim {
   const found = style.prims.find((prim) => prim.id === id)
   if (found === undefined) throw new Error(`${style.id} 里没有图元 ${id}`)
   return found
 }
 
-/** 按 id 取一枚 vec 图元的几何 */
+/**
+ * 按标识获取矢量图元的几何定义。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function shapeOf(style: Twin2dNodeStyle, id: string): Twin2dShape {
   const prim = primOf(style, id)
   if (prim.kind !== 'vec') throw new Error(`${style.id} 的 ${id} 不是 vec`)
   return prim.shape
 }
 
-/** 按 id 取端口 */
+/**
+ * 按标识查找样式中的端口，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 端口标识
+ */
 function portOf(style: Twin2dNodeStyle, id: string): Twin2dPort {
   const found = style.ports.find((port) => port.id === id)
   if (found === undefined) throw new Error(`${style.id} 里没有端口 ${id}`)
   return found
 }
 
-/** 一枚符号上某个端口的设计坐标 */
+/**
+ * 计算指定样式端口在默认节点位姿下的坐标。
+ * @param style 目标节点样式
+ * @param portId 端口标识
+ */
 function at(style: Twin2dNodeStyle, portId: string): Xy | null {
   return portWorldPos(nodeOf(style), style, portId)
 }
 
-/** 一段直线几何的四个端点值 */
+/**
+ * 按标识获取直线几何的四个端点坐标。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function lineOf(style: Twin2dNodeStyle, id: string): readonly number[] {
   const shape = shapeOf(style, id)
   if (shape.kind !== 'line') throw new Error(`${style.id} 的 ${id} 不是 line`)
   return [shape.x1, shape.y1, shape.x2, shape.y2]
 }
 
+/** 验证八枚电路符号的身份与公共元数据。 */
 describe('8 枚符号的身份', () => {
+  /** 验证电路符号集合的数量与顺序。 */
   it('文档序就是调色板的排序，8 枚一枚不多一枚不少', () => {
     expect(TWIN_2D_CIRCUIT_STYLES).toEqual([
       TWIN_2D_CIRCUIT_RESISTOR,
@@ -106,6 +127,7 @@ describe('8 枚符号的身份', () => {
     ])
   })
 
+  /** 验证全部电路符号标识唯一且前缀统一。 */
   it('id 各不相同且一律带 circuit- 引子', () => {
     const ids = TWIN_2D_CIRCUIT_STYLES.map((style) => style.id)
     expect(ids).toEqual([
@@ -121,6 +143,7 @@ describe('8 枚符号的身份', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
+  /** 验证电路符号显示名称与预期列表一致。 */
   it('中文名逐枚对上 §6.2 那张表', () => {
     expect(TWIN_2D_CIRCUIT_STYLES.map((style) => style.name)).toEqual([
       '电阻',
@@ -134,6 +157,7 @@ describe('8 枚符号的身份', () => {
     ])
   })
 
+  /** 验证电路符号统一归属 circuit 分类且隐藏状态点。 */
   it('分栏一律 circuit，且都不画状态点', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       expect(style.category).toBe('circuit')
@@ -141,6 +165,7 @@ describe('8 枚符号的身份', () => {
     }
   })
 
+  /** 验证电路符号不包含数据槽位与变体定义。 */
   it('槽位与变体都是空的：这一族是几何符号，读数由标号与连线标签承担', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       expect(style.slots).toEqual([])
@@ -148,6 +173,7 @@ describe('8 枚符号的身份', () => {
     }
   })
 
+  /** 验证每枚样式内部图元标识无重复。 */
   it('图元 id 在每枚样式内唯一——重了节点级覆盖与变体补丁就寻错址', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       const ids = style.prims.map((prim) => prim.id)
@@ -156,9 +182,11 @@ describe('8 枚符号的身份', () => {
   })
 })
 
+/** 验证电阻符号几何与端口定义。 */
 describe('电阻', () => {
   const style = TWIN_2D_CIRCUIT_RESISTOR
 
+  /** 验证电阻本体矩形比例。 */
   it('本体是空心矩形，长宽比恰好 4:1（GB/T 4728，不是折线锯齿形）', () => {
     const body = shapeOf(style, 'body')
     expect(body).toEqual({ kind: 'rect', x: 8, y: 7, w: 24, h: 6, rx: 0 })
@@ -166,17 +194,20 @@ describe('电阻', () => {
     expect(body.w / body.h).toBe(4)
   })
 
+  /** 验证电阻本体无填充。 */
   it('本体不填充：空心是这一枚的全部要点', () => {
     const body = primOf(style, 'body')
     if (body.kind !== 'vec') throw new Error('本体不是 vec')
     expect(body.fill).toEqual({ kind: 'none' })
   })
 
+  /** 验证电阻两侧引线连接边框与本体。 */
   it('两段引线各自从盒边接到本体边', () => {
     expect(lineOf(style, 'lead-1')).toEqual([0, 10, 8, 10])
     expect(lineOf(style, 'lead-2')).toEqual([32, 10, 40, 10])
   })
 
+  /** 验证电阻双端口位于左右边中点。 */
   it('两个端口落在左右两边中点', () => {
     expect(style.size).toEqual({ w: 40, h: 20 })
     expect(at(style, '1')).toEqual({ x: 0, y: 10 })
@@ -184,28 +215,34 @@ describe('电阻', () => {
   })
 })
 
+/** 验证电容符号几何与端口定义。 */
 describe('电容', () => {
   const style = TWIN_2D_CIRCUIT_CAPACITOR
 
+  /** 验证电容极板等长平行且间距正确。 */
   it('两条极板等长、平行、间距 6', () => {
     expect(lineOf(style, 'plate-1')).toEqual([17, 3, 17, 17])
     expect(lineOf(style, 'plate-2')).toEqual([23, 3, 23, 17])
   })
 
+  /** 验证电容两侧引线连接极板。 */
   it('两段引线接到各自那块极板上', () => {
     expect(lineOf(style, 'lead-1')).toEqual([0, 10, 17, 10])
     expect(lineOf(style, 'lead-2')).toEqual([23, 10, 40, 10])
   })
 
+  /** 验证电容双端口位于左右边中点。 */
   it('两个端口落在左右两边中点', () => {
     expect(at(style, '1')).toEqual({ x: 0, y: 10 })
     expect(at(style, '2')).toEqual({ x: 40, y: 10 })
   })
 })
 
+/** 验证电感符号几何与端口定义。 */
 describe('电感', () => {
   const style = TWIN_2D_CIRCUIT_INDUCTOR
 
+  /** 验证电感本体由四个连续半圆弧组成。 */
   it('本体是四个朝上的半圆弧，每个跨 6、半径 3', () => {
     const body = shapeOf(style, 'body')
     if (body.kind !== 'path') throw new Error('本体不是 path')
@@ -213,24 +250,27 @@ describe('电感', () => {
       'M 8 10 A 3 3 0 0 1 14 10 A 3 3 0 0 1 20 10' +
         ' A 3 3 0 0 1 26 10 A 3 3 0 0 1 32 10',
     )
-    // ⚠ y 轴朝下的 SVG 里，从左往右且 sweep=1 才是往上鼓；4 个 sweep 都得是 1
     expect(body.d.match(/0 1 /g)).toHaveLength(4)
   })
 
+  /** 验证电感两端引线与弧段衔接。 */
   it('四段弧首尾相接、总跨 24，两端各留 8 给引线', () => {
     expect(lineOf(style, 'lead-1')).toEqual([0, 10, 8, 10])
     expect(lineOf(style, 'lead-2')).toEqual([32, 10, 40, 10])
   })
 
+  /** 验证电感双端口位于左右边中点。 */
   it('两个端口落在左右两边中点', () => {
     expect(at(style, '1')).toEqual({ x: 0, y: 10 })
     expect(at(style, '2')).toEqual({ x: 40, y: 10 })
   })
 })
 
+/** 验证二极管符号几何与端口定义。 */
 describe('二极管', () => {
   const style = TWIN_2D_CIRCUIT_DIODE
 
+  /** 验证二极管三角与阴极横杠几何对齐。 */
   it('实心三角指向阴极，尖端与阴极横杠同在 x=26', () => {
     expect(shapeOf(style, 'tri')).toEqual({
       kind: 'poly',
@@ -244,12 +284,14 @@ describe('二极管', () => {
     expect(lineOf(style, 'bar')).toEqual([26, 4, 26, 16])
   })
 
+  /** 验证二极管三角使用实心强调色填充。 */
   it('三角是实心的：空心三角是另一族符号', () => {
     const tri = primOf(style, 'tri')
     if (tri.kind !== 'vec') throw new Error('三角不是 vec')
     expect(tri.fill).toEqual({ kind: 'color', color: 'var(--t2-accent)' })
   })
 
+  /** 验证二极管阳极与阴极端口名称与方向。 */
   it('两个端口方向有意义：阳极进、阴极出', () => {
     expect(portOf(style, 'a').name).toBe('A')
     expect(portOf(style, 'a').dir).toBe('in')
@@ -257,6 +299,7 @@ describe('二极管', () => {
     expect(portOf(style, 'k').dir).toBe('out')
   })
 
+  /** 验证二极管默认尺寸与端口坐标。 */
   it('阳极在左、阴极在右，与 transform.test.ts 那份样例同尺同位', () => {
     expect(style.size).toEqual({ w: 40, h: 20 })
     expect(at(style, 'a')).toEqual({ x: 0, y: 10 })
@@ -264,10 +307,10 @@ describe('二极管', () => {
   })
 })
 
-/** 两轴镜像的四种组合 */
+/** 两轴镜像组合字面量。 */
 type FlipCombo = '' | 'X' | 'Y' | 'XY'
 
-/** 一组位姿与它该产出的两个落点：`a` 阳极、`k` 阴极 */
+/** 二极管位姿用例与期望端口世界坐标。 */
 interface PoseCase {
   rot: Twin2dNodeRotation
   flip: FlipCombo
@@ -275,6 +318,7 @@ interface PoseCase {
   k: readonly [number, number]
 }
 
+// 镜像组合展示文案表
 const FLIP_LABELS: Readonly<Record<FlipCombo, string>> = {
   '': '不镜像',
   X: '镜 X',
@@ -282,11 +326,7 @@ const FLIP_LABELS: Readonly<Record<FlipCombo, string>> = {
   XY: '镜 X+Y',
 }
 
-/**
- * 16 组期望值，与 tests/transform.test.ts 的那张表逐值同源：节点在 (100,50)、盒 40×20。
- * ⚠ 真正能分辨「先镜像后旋转」与「先旋转后镜像」的只有 rot ∈ {90, 270} 且**只镜一轴**
- * 那四组，其余十二组两种顺序数值一模一样。
- */
+// 十六组旋转与镜像组合下的期望端口世界坐标
 const POSE_CASES: readonly PoseCase[] = [
   { rot: 0, flip: '', a: [100, 60], k: [140, 60] },
   { rot: 90, flip: '', a: [120, 40], k: [120, 80] },
@@ -306,10 +346,12 @@ const POSE_CASES: readonly PoseCase[] = [
   { rot: 270, flip: 'XY', a: [120, 40], k: [120, 80] },
 ]
 
+/** 验证二极管在全部旋转与镜像组合下的端口世界坐标。 */
 describe('二极管 4 档 rotate × 4 种 flip 的 16 组端口世界坐标', () => {
   const style = TWIN_2D_CIRCUIT_DIODE
 
   for (const one of POSE_CASES) {
+    /** 验证指定旋转与镜像组合下阳极与阴极世界坐标。 */
     it(`rotate ${one.rot} + ${FLIP_LABELS[one.flip]}：阳极与阴极各落在自己那一头`, () => {
       const node: Twin2dNode = {
         ...BASE_NODE,
@@ -334,9 +376,11 @@ describe('二极管 4 档 rotate × 4 种 flip 的 16 组端口世界坐标', ()
   }
 })
 
+/** 验证开关符号几何与端口定义。 */
 describe('开关', () => {
   const style = TWIN_2D_CIRCUIT_SWITCH
 
+  /** 验证开关触点椭圆位于引线内端。 */
   it('两个实心触点在两段引线的里端', () => {
     expect(shapeOf(style, 'pivot')).toEqual({
       kind: 'ellipse',
@@ -354,6 +398,7 @@ describe('开关', () => {
     })
   })
 
+  /** 验证开关刀闸常态处于断开位置。 */
   it('刀闸从转轴抬起、常态不搭到定触点上（画的是断开）', () => {
     const blade = lineOf(style, 'blade')
     expect(blade).toEqual([12, 10, 27, 3])
@@ -361,15 +406,18 @@ describe('开关', () => {
     expect(blade[2]).toBeLessThan(28)
   })
 
+  /** 验证开关双端口位于左右边中点。 */
   it('两个端口落在左右两边中点', () => {
     expect(at(style, '1')).toEqual({ x: 0, y: 10 })
     expect(at(style, '2')).toEqual({ x: 40, y: 10 })
   })
 })
 
+/** 验证接地符号几何与端口定义。 */
 describe('接地', () => {
   const style = TWIN_2D_CIRCUIT_GROUND
 
+  /** 验证接地三横线宽依次递减。 */
   it('三横递减（GB/T 4728），不是实心三角', () => {
     const bars = ['bar-1', 'bar-2', 'bar-3'].map((id) => lineOf(style, id))
     const widths = bars.map((bar) => (bar[2] ?? 0) - (bar[0] ?? 0))
@@ -377,6 +425,7 @@ describe('接地', () => {
     expect(bars.map((bar) => bar[1])).toEqual([10, 14, 18])
   })
 
+  /** 验证接地三横线居中对齐于竖引线。 */
   it('三横都居中对齐在竖引脚上', () => {
     for (const id of ['bar-1', 'bar-2', 'bar-3']) {
       const bar = lineOf(style, id)
@@ -384,10 +433,12 @@ describe('接地', () => {
     }
   })
 
+  /** 验证接地竖引线连接顶边与首横线。 */
   it('一段竖引脚从顶边接到头一条横线', () => {
     expect(lineOf(style, 'lead')).toEqual([12, 0, 12, 10])
   })
 
+  /** 验证接地单端口位于顶边中点且朝上。 */
   it('只有一个端口，落在顶边中点且朝上', () => {
     expect(style.ports).toHaveLength(1)
     expect(portOf(style, '1').name).toBe('GND')
@@ -396,9 +447,11 @@ describe('接地', () => {
   })
 })
 
+/** 验证电源符号几何与端口定义。 */
 describe('电源', () => {
   const style = TWIN_2D_CIRCUIT_SOURCE
 
+  /** 验证电源圆体与上下引脚几何定义。 */
   it('本体是空心圆，两段引脚从上下两边接进来', () => {
     expect(shapeOf(style, 'body')).toEqual({
       kind: 'ellipse',
@@ -411,6 +464,7 @@ describe('电源', () => {
     expect(lineOf(style, 'lead-n')).toEqual([16, 32, 16, 40])
   })
 
+  /** 验证电源正极加号由两条等长交叉直线组成。 */
   it('极性号是两条等长交叉的 line，正好画成一个正号', () => {
     const horizontal = lineOf(style, 'plus-h')
     const vertical = lineOf(style, 'plus-v')
@@ -420,6 +474,7 @@ describe('电源', () => {
     expect((vertical[3] ?? 0) - (vertical[1] ?? 0)).toBe(8)
   })
 
+  /** 验证电源正负端口位置与方向。 */
   it('正端在上、负端在下，两端方向相反', () => {
     expect(portOf(style, 'p').name).toBe('+')
     expect(portOf(style, 'p').dir).toBe('out')
@@ -430,9 +485,11 @@ describe('电源', () => {
   })
 })
 
+/** 验证接线点符号几何与端口定义。 */
 describe('接线点', () => {
   const style = TWIN_2D_CIRCUIT_JUNCTION
 
+  /** 验证接线点为与样式等尺的实心圆点。 */
   it('一个实心圆点，半径 3 且与盒同尺——导线才贴着圆周收口', () => {
     expect(style.size).toEqual({ w: 6, h: 6 })
     expect(shapeOf(style, 'dot')).toEqual({
@@ -447,6 +504,7 @@ describe('接线点', () => {
     expect(dot.fill).toEqual({ kind: 'color', color: 'var(--t2-accent)' })
   })
 
+  /** 验证接线点四端口位于四边中点。 */
   it('四个 perim 端口落在四条边中点上', () => {
     expect(style.ports.map((port) => port.at)).toEqual([
       { kind: 'perim', t: 0.125 },
@@ -460,6 +518,7 @@ describe('接线点', () => {
     expect(at(style, 'l')).toEqual({ x: 0, y: 3 })
   })
 
+  /** 验证接线点四端口出线方向与双向属性。 */
   it('四个端口的出线方向各朝一边，且都是双向的', () => {
     const node = nodeOf(style)
     expect(portWorldSide(node, style, 't')).toBe('top')
@@ -469,17 +528,19 @@ describe('接线点', () => {
     for (const port of style.ports) expect(port.dir).toBe('both')
   })
 
+  /** 验证接线点端口不附加引脚标记。 */
   it('四个端口都不带引脚：汇合点没有引脚可画', () => {
     for (const port of style.ports) expect(port.marker).toBeNull()
   })
 })
 
+/** 验证电路符号引脚标记配置。 */
 describe('引脚 marker', () => {
-  /** 除接线点以外的 7 枚都带引脚 */
   const withPins = TWIN_2D_CIRCUIT_STYLES.filter(
     (style) => style.id !== 'circuit-junction',
   )
 
+  /** 验证除接线点外的七枚符号均配置引脚标记。 */
   it('7 枚符号的每个端口都挂着引脚', () => {
     expect(withPins).toHaveLength(7)
     for (const style of withPins) {
@@ -487,6 +548,7 @@ describe('引脚 marker', () => {
     }
   })
 
+  /** 验证引脚标记几何为沿出线方向的短线段。 */
   it('引脚是从端口点沿出线方向伸出的一段短横线，y 恒 0', () => {
     for (const style of withPins) {
       for (const port of style.ports) {
@@ -502,6 +564,7 @@ describe('引脚 marker', () => {
     }
   })
 
+  /** 验证引脚标记配置显式描边宽度与颜色。 */
   it('引脚带线宽——只给 shape 会让引脚落到 SVG 缺省的 1px', () => {
     for (const style of withPins) {
       for (const port of style.ports) {
@@ -521,6 +584,7 @@ describe('引脚 marker', () => {
     }
   })
 
+  /** 验证引脚标记不进行填充。 */
   it('引脚不填充：它是一根线，不是一个面', () => {
     for (const style of withPins) {
       for (const port of style.ports) {
@@ -529,6 +593,7 @@ describe('引脚 marker', () => {
     }
   })
 
+  /** 验证引脚颜色不引用节点作用域变量。 */
   it('引脚取色不能用 --t2-accent：连线层读不到节点根上那六个变量', () => {
     for (const style of withPins) {
       for (const port of style.ports) {
@@ -540,7 +605,9 @@ describe('引脚 marker', () => {
   })
 })
 
+/** 验证电路符号标号图元配置。 */
 describe('元件标号', () => {
+  /** 验证全部电路符号包含正立的标签文本图元。 */
   it('8 枚各带一枚正立标号，读的是节点实例的 label', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       const ref = primOf(style, 'ref')
@@ -551,6 +618,7 @@ describe('元件标号', () => {
     }
   })
 
+  /** 验证标号是每枚样式中唯一的文本图元。 */
   it('标号是每枚样式里唯一的 txt', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       const texts = style.prims.filter((prim) => prim.kind === 'txt')
@@ -558,6 +626,7 @@ describe('元件标号', () => {
     }
   })
 
+  /** 验证纵向元件的标号锚定在右侧。 */
   it('引脚朝上下的两枚把标号贴到右侧，免得压在引脚上', () => {
     for (const style of [TWIN_2D_CIRCUIT_GROUND, TWIN_2D_CIRCUIT_SOURCE]) {
       expect(primOf(style, 'ref').at).toEqual({
@@ -569,6 +638,7 @@ describe('元件标号', () => {
     }
   })
 
+  /** 验证横向元件的标号锚定在上方。 */
   it('横排元件把标号贴到上方', () => {
     for (const style of [
       TWIN_2D_CIRCUIT_RESISTOR,
@@ -586,6 +656,7 @@ describe('元件标号', () => {
     }
   })
 
+  /** 验证电路符号内部图元均不响应指针事件。 */
   it('符号本体一律不吃指针，命中判定归节点根', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       for (const prim of style.prims) {
@@ -595,7 +666,9 @@ describe('元件标号', () => {
   })
 })
 
+/** 验证电路符号仅使用矢量与文本两类图元。 */
 describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
+  /** 验证全部电路符号仅包含 vec 与 txt 类型图元。 */
   it('任意符号几何都不需要新增图元档——这一条守着「预置库是数据不是渲染分支」', () => {
     const kinds = new Set(
       TWIN_2D_CIRCUIT_STYLES.flatMap((style) =>
@@ -605,6 +678,7 @@ describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
     expect([...kinds].sort()).toEqual(['txt', 'vec'])
   })
 
+  /** 验证电路符号不包含容器与图标图元。 */
   it('一个 box 都没有，所以图元树只有一层、没有子树要递归', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       for (const prim of style.prims) {
@@ -614,6 +688,7 @@ describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
     }
   })
 
+  /** 验证实心几何图元不设置描边。 */
   it('实心图元一律不描边——同色描边会把形状往外撑半个线宽', () => {
     const solids: readonly (readonly [Twin2dNodeStyle, string])[] = [
       [TWIN_2D_CIRCUIT_DIODE, 'tri'],
@@ -629,6 +704,7 @@ describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
     }
   })
 
+  /** 验证描边几何图元采用统一线宽与强调色。 */
   it('描边的那几件线宽一律 1.5，符号本体与引脚同宽', () => {
     const passes = TWIN_2D_CIRCUIT_STYLES.flatMap((style) =>
       style.prims.flatMap((prim) => (prim.kind === 'vec' ? prim.strokes : [])),
@@ -640,6 +716,7 @@ describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
     }
   })
 
+  /** 验证矢量几何图元均使用像素坐标并铺满盒子。 */
   it('全部几何按设计像素给，与样式 size 是同一把尺子', () => {
     for (const style of TWIN_2D_CIRCUIT_STYLES) {
       for (const prim of style.prims) {
@@ -650,6 +727,7 @@ describe('8 枚只用 vec 与 txt 两种图元 kind', () => {
     }
   })
 
+  /** 验证电路符号覆盖五种基础几何类型且矩形仅用一次。 */
   it('五种几何里本族用到了四种，只有 rect 各一处', () => {
     const shapes = TWIN_2D_CIRCUIT_STYLES.flatMap((style) =>
       style.prims.flatMap((prim) => (prim.kind === 'vec' ? [prim.shape] : [])),

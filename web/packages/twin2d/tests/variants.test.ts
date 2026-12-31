@@ -1,7 +1,5 @@
 /**
- * @fileoverview 锁住变体求值的三件事：七档条件的真假判定（`slot` 与阈值卡片同义、
- * `not` 可嵌套）、命中变体保持文档序且后者覆盖前者、以及「产出的是补丁不是新树」——
- * 没被补丁碰到的图元必须返回**原引用**，否则 hover 一个节点就重绘整张图。
+ * @fileoverview 验证变体条件求值、命中顺序、补丁浅合并、未变更图元引用复用以及节点字段读取契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -22,13 +20,20 @@ import {
 } from '../src/variants'
 import type { Twin2dVariantCtx } from '../src/variants'
 
-/** 夹具走真归一化，缺席字段拿的就是生产缺省 */
+/**
+ * 通过归一化函数构造测试图元对象。
+ * @param raw 原始图元配置
+ */
 function prim(raw: Record<string, unknown>): Twin2dPrim {
   const one = normalizePrim(raw, 0)
   if (one === null) throw new Error('夹具建不出图元')
   return one
 }
 
+/**
+ * 构造变体求值测试上下文。
+ * @param over 需要覆盖的上下文属性
+ */
 function ctxOf(over: Partial<Twin2dVariantCtx> = {}): Twin2dVariantCtx {
   return {
     states: new Set(),
@@ -40,6 +45,13 @@ function ctxOf(over: Partial<Twin2dVariantCtx> = {}): Twin2dVariantCtx {
   }
 }
 
+/**
+ * 构造测试变体定义。
+ * @param id 变体标识
+ * @param when 触发条件
+ * @param patch 图元级补丁映射
+ * @param rootPatch 根节点级补丁
+ */
 function variantOf(
   id: string,
   when: Twin2dVariant['when'],
@@ -49,7 +61,7 @@ function variantOf(
   return { id, when, patch, rootPatch }
 }
 
-/** 一个装着图标与标题的两层盒 */
+/** 构造包含图标、标题与轮廓的两层测试图元树。 */
 function sampleTree(): readonly Twin2dPrim[] {
   return [
     prim({
@@ -70,48 +82,75 @@ function sampleTree(): readonly Twin2dPrim[] {
   ]
 }
 
+/**
+ * 按索引读取图元数组元素并确保非空。
+ * @param prims 图元列表
+ * @param index 目标索引
+ */
 function boxAt(prims: readonly Twin2dPrim[], index: number): Twin2dPrim {
   const one = prims[index]
   if (one === undefined) throw new Error('夹具下标越界')
   return one
 }
 
+/**
+ * 获取容器盒图元的子图元列表。
+ * @param one 目标图元
+ */
 function childrenOf(one: Twin2dPrim): readonly Twin2dPrim[] {
   if (one.kind !== 'box') throw new Error('这不是一个盒')
   return one.children
 }
 
+/**
+ * 按索引读取容器盒图元的子图元。
+ * @param one 目标容器盒图元
+ * @param index 子图元索引
+ */
 function childAt(one: Twin2dPrim, index: number): Twin2dPrim {
   const kid = childrenOf(one)[index]
   if (kid === undefined) throw new Error('夹具下标越界')
   return kid
 }
 
+/**
+ * 从测试图元树中提取图标图元。
+ * @param prims 测试图元树
+ */
 function iconOf(prims: readonly Twin2dPrim[]): Twin2dIcoPrim {
   const one = childAt(childAt(boxAt(prims, 0), 0), 0)
   if (one.kind !== 'ico') throw new Error('这不是一个 ico')
   return one
 }
 
+/**
+ * 从测试图元树中提取文本图元。
+ * @param prims 测试图元树
+ */
 function titleOf(prims: readonly Twin2dPrim[]): Twin2dTxtPrim {
   const one = childAt(boxAt(prims, 0), 1)
   if (one.kind !== 'txt') throw new Error('这不是一个 txt')
   return one
 }
 
+/** 验证 evalCondition 对交互状态条件的判定。 */
 describe('evalCondition · state 档', () => {
+  /** 验证上下文包含目标交互态时命中。 */
   it('本地 ref 报了 hover 就命中——hover 是喂进来的，不是 CSS 伪类', () => {
     const ctx = ctxOf({ states: new Set(['hover']) })
     expect(evalCondition({ kind: 'state', state: 'hover' }, ctx)).toBe(true)
   })
 
+  /** 验证上下文未包含目标交互态时不命中。 */
   it('没报 hover 就不命中，别的态开着也不算', () => {
     const ctx = ctxOf({ states: new Set(['selected']) })
     expect(evalCondition({ kind: 'state', state: 'hover' }, ctx)).toBe(false)
   })
 })
 
+/** 验证 evalCondition 对运行状态条件的判定。 */
 describe('evalCondition · status 档', () => {
+  /** 验证当前状态位于目标集合时命中。 */
   it('状态落在集合里就命中', () => {
     const ctx = ctxOf({ status: 'alarm' })
     expect(
@@ -119,11 +158,13 @@ describe('evalCondition · status 档', () => {
     ).toBe(true)
   })
 
+  /** 验证当前状态不在目标集合时不命中。 */
   it('状态不在集合里不命中', () => {
     const ctx = ctxOf({ status: 'online' })
     expect(evalCondition({ kind: 'status', in: ['alarm'] }, ctx)).toBe(false)
   })
 
+  /** 验证运行状态为 null 时不命中任何状态集合。 */
   it('不画状态的节点（status 为 null）一律不命中，不许当成 online', () => {
     expect(evalCondition({ kind: 'status', in: ['online'] }, ctxOf())).toBe(
       false,
@@ -131,7 +172,9 @@ describe('evalCondition · status 档', () => {
   })
 })
 
+/** 验证 evalCondition 对节点标签条件的判定。 */
 describe('evalCondition · tag 档', () => {
+  /** 验证标签取值位于目标集合时命中。 */
   it('tags 上的值落在集合里就命中——子类靠这一档', () => {
     const ctx = ctxOf({ tags: new Map([['subtype', 'solar']]) })
     expect(
@@ -139,6 +182,7 @@ describe('evalCondition · tag 档', () => {
     ).toBe(true)
   })
 
+  /** 验证标签键缺失时不命中。 */
   it('键上没有值时不命中', () => {
     const ctx = ctxOf({ tags: new Map([['medium', 'steam']]) })
     expect(
@@ -146,6 +190,7 @@ describe('evalCondition · tag 档', () => {
     ).toBe(false)
   })
 
+  /** 验证标签取值不在目标集合时不命中。 */
   it('值不在集合里不命中', () => {
     const ctx = ctxOf({ tags: new Map([['subtype', 'steam']]) })
     expect(
@@ -154,9 +199,16 @@ describe('evalCondition · tag 档', () => {
   })
 })
 
+/** 验证 evalCondition 对槽位数值比较条件的全部八个算子。 */
 describe('evalCondition · slot 档的八个算子', () => {
   const ctx = ctxOf({ slots: new Map([['t', 50]]) })
 
+  /**
+   * 对固定测试槽位值执行指定比较算子求值。
+   * @param op 数值比较运算符
+   * @param value 第一阈值参数
+   * @param value2 第二阈值参数
+   */
   function slotHit(
     op: 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'neq' | 'between' | 'outside',
     value: number | null,
@@ -165,26 +217,32 @@ describe('evalCondition · slot 档的八个算子', () => {
     return evalCondition({ kind: 'slot', slot: 't', op, value, value2 }, ctx)
   }
 
+  /** 验证 lt 算子在严格小于阈值时为真。 */
   it('lt 只在严格小于时成立', () => {
     expect([slotHit('lt', 60), slotHit('lt', 50)]).toEqual([true, false])
   })
 
+  /** 验证 lte 算子包含等于阈值边界。 */
   it('lte 含端点', () => {
     expect([slotHit('lte', 50), slotHit('lte', 49)]).toEqual([true, false])
   })
 
+  /** 验证 gt 算子在严格大于阈值时为真。 */
   it('gt 只在严格大于时成立', () => {
     expect([slotHit('gt', 40), slotHit('gt', 50)]).toEqual([true, false])
   })
 
+  /** 验证 gte 算子包含等于阈值边界。 */
   it('gte 含端点', () => {
     expect([slotHit('gte', 50), slotHit('gte', 51)]).toEqual([true, false])
   })
 
+  /** 验证 eq 与 neq 算子结果互补。 */
   it('eq 与 neq 互为反面', () => {
     expect([slotHit('eq', 50), slotHit('neq', 50)]).toEqual([true, false])
   })
 
+  /** 验证 between 算子按闭区间判定。 */
   it('between 是闭区间，与阈值卡片同义', () => {
     expect([slotHit('between', 50, 60), slotHit('between', 51, 60)]).toEqual([
       true,
@@ -192,6 +250,7 @@ describe('evalCondition · slot 档的八个算子', () => {
     ])
   })
 
+  /** 验证 outside 算子按闭区间外判定。 */
   it('outside 是闭区间之外', () => {
     expect([slotHit('outside', 51, 60), slotHit('outside', 40, 60)]).toEqual([
       true,
@@ -199,10 +258,12 @@ describe('evalCondition · slot 档的八个算子', () => {
     ])
   })
 
+  /** 验证区间上下界反序时自动按较小值作为下界。 */
   it('上下界写反了照样按小的当下界，不是判不中', () => {
     expect(slotHit('between', 60, 40)).toBe(true)
   })
 
+  /** 验证区间算子缺少第二阈值时判定为假。 */
   it('区间档缺上界一律判不中——拿单值当区间比会变成「≥下界就报警」', () => {
     expect([slotHit('between', 40), slotHit('outside', 40)]).toEqual([
       false,
@@ -210,10 +271,12 @@ describe('evalCondition · slot 档的八个算子', () => {
     ])
   })
 
+  /** 验证阈值为 null 时判定为假。 */
   it('阈值本身缺省时判不中', () => {
     expect(slotHit('gt', null)).toBe(false)
   })
 
+  /** 验证槽位值非有限数时判定为假。 */
   it('槽位没值或不是有限数时判不中', () => {
     const empty = ctxOf({ slots: new Map([['t', 'n/a']]) })
     expect(
@@ -224,6 +287,7 @@ describe('evalCondition · slot 档的八个算子', () => {
     ).toBe(false)
   })
 
+  /** 验证数字字符串不参与数值比较运算。 */
   it('⚠ 数字字符串一律不参与比较：实时读数上的引号是脏数据不是笔误', () => {
     const text = ctxOf({ slots: new Map([['t', '60']]) })
     expect(
@@ -235,6 +299,7 @@ describe('evalCondition · slot 档的八个算子', () => {
   })
 })
 
+/** 验证 evalCondition 对槽位有值存在性条件的判定。 */
 describe('evalCondition · has 档', () => {
   const ctx = ctxOf({
     slots: new Map<string, unknown>([
@@ -244,6 +309,7 @@ describe('evalCondition · has 档', () => {
     ]),
   })
 
+  /** 验证 any 模式下任一槽位有值包括零值即命中。 */
   it('any：任一槽有值就命中，显式 0 算有值', () => {
     expect(
       evalCondition(
@@ -253,6 +319,7 @@ describe('evalCondition · has 档', () => {
     ).toBe(true)
   })
 
+  /** 验证 any 模式下全部槽位为空时不命中。 */
   it('any：全都没值才不命中', () => {
     expect(
       evalCondition(
@@ -262,6 +329,7 @@ describe('evalCondition · has 档', () => {
     ).toBe(false)
   })
 
+  /** 验证 all 模式下全部指定槽位有值时命中。 */
   it('all：每个槽都要有值，文本槽也算', () => {
     expect(
       evalCondition(
@@ -271,6 +339,7 @@ describe('evalCondition · has 档', () => {
     ).toBe(true)
   })
 
+  /** 验证数字字符串在存在性判断中视作有值。 */
   it('数字字符串在这一档照旧算「有值」——判的是有没有，不是能不能比大小', () => {
     const text = ctxOf({ slots: new Map([['v', '60']]) })
     expect(
@@ -278,6 +347,7 @@ describe('evalCondition · has 档', () => {
     ).toBe(true)
   })
 
+  /** 验证 all 模式下存在任一空槽位时不命中。 */
   it('all：缺一个就不命中', () => {
     expect(
       evalCondition(
@@ -288,7 +358,9 @@ describe('evalCondition · has 档', () => {
   })
 })
 
+/** 验证 evalCondition 对取反条件及其嵌套求值。 */
 describe('evalCondition · not 档', () => {
+  /** 验证单层 not 对子条件结果取反。 */
   it('取反一层', () => {
     const ctx = ctxOf({ status: 'online' })
     expect(
@@ -299,6 +371,7 @@ describe('evalCondition · not 档', () => {
     ).toBe(true)
   })
 
+  /** 验证双层嵌套 not 还原原条件结果。 */
   it('嵌套一层的 not 抵消回原判定', () => {
     const ctx = ctxOf({ states: new Set(['selected']) })
     expect(
@@ -313,7 +386,9 @@ describe('evalCondition · not 档', () => {
   })
 })
 
+/** 验证 activeVariants 筛选命中变体并维持文档顺序。 */
 describe('activeVariants', () => {
+  /** 验证命中变体按原始声明顺序返回。 */
   it('只留命中的，且保持文档序——重排就是改渲染结果', () => {
     const list = [
       variantOf('a', { kind: 'state', state: 'hover' }),
@@ -324,15 +399,18 @@ describe('activeVariants', () => {
     expect(activeVariants(list, ctx).map((one) => one.id)).toEqual(['a', 'c'])
   })
 
+  /** 验证无命中变体时返回空数组。 */
   it('一条都不命中时给空表', () => {
     const list = [variantOf('a', { kind: 'state', state: 'hover' })]
     expect(activeVariants(list, ctxOf())).toEqual([])
   })
 })
 
+/** 验证 applyVariants 对图元补丁与根补丁的浅合并顺序。 */
 describe('applyVariants · 浅合并', () => {
   const hover = ctxOf({ states: new Set(['hover']) })
 
+  /** 验证补丁仅覆盖指定属性并保留其余属性。 */
   it('只覆盖列出的键，没列出的原样保留', () => {
     const tree = sampleTree()
     const before = boxAt(tree, 1)
@@ -355,6 +433,7 @@ describe('applyVariants · 浅合并', () => {
     expect(after.at).toBe(before.at)
   })
 
+  /** 验证多个命中变体同时修改同一图元时后者覆盖前者。 */
   it('两条同时命中时文档序在后的赢——顺序反了会让其中一条永远不生效', () => {
     const result = applyVariants(
       sampleTree(),
@@ -381,6 +460,7 @@ describe('applyVariants · 浅合并', () => {
     expect(after.rotate).toBe(15)
   })
 
+  /** 验证根节点补丁同样按文档序后者覆盖前者。 */
   it('rootPatch 同样是后者覆盖前者，未提的键留着', () => {
     const result = applyVariants(
       sampleTree(),
@@ -401,6 +481,7 @@ describe('applyVariants · 浅合并', () => {
     expect(result.root).toEqual({ z: 9, lift: 3 })
   })
 
+  /** 验证悬停变体的抬升与缩放同时合并到根补丁结果。 */
   it('hover 那一档的抬升与等比缩放在同一份根覆盖里一起出来', () => {
     const result = applyVariants(
       sampleTree(),
@@ -417,6 +498,7 @@ describe('applyVariants · 浅合并', () => {
     expect(result.root).toEqual({ lift: 3, scale: 1.025 })
   })
 
+  /** 验证图元基类的缩放属性可由变体补丁覆盖。 */
   it('图元级的 scale 与 rotate 一样是可补丁的基类键', () => {
     const result = applyVariants(
       sampleTree(),
@@ -434,6 +516,7 @@ describe('applyVariants · 浅合并', () => {
     expect(boxAt(result.prims, 1).scale).toBe(1.08)
   })
 
+  /** 验证无命中变体时返回空的根补丁对象。 */
   it('一条都不命中时根覆盖是空对象', () => {
     const result = applyVariants(
       sampleTree(),
@@ -444,9 +527,11 @@ describe('applyVariants · 浅合并', () => {
   })
 })
 
+/** 验证 applyVariants 对未受影响图元与数组引用的结构共享契约。 */
 describe('applyVariants · 补丁不是新树', () => {
   const hover = ctxOf({ states: new Set(['hover']) })
 
+  /** 验证仅受补丁影响的分支生成新对象引用。 */
   it('没被碰到的图元返回原引用，只有被改的那一枝换引用', () => {
     const tree = sampleTree()
     const frame = boxAt(tree, 0)
@@ -472,6 +557,7 @@ describe('applyVariants · 补丁不是新树', () => {
     expect(nextPad).not.toBe(pad)
   })
 
+  /** 验证无变体命中时整棵树返回原始引用。 */
   it('一条变体都不命中时整棵树连数组都是原引用', () => {
     const tree = sampleTree()
     const result = applyVariants(
@@ -490,6 +576,7 @@ describe('applyVariants · 补丁不是新树', () => {
     expect(result.prims).toBe(tree)
   })
 
+  /** 验证补丁指向不存在的图元标识时忽略且保持原树引用。 */
   it('补丁指向不存在的图元 id 时静默跳过，树不动', () => {
     const tree = sampleTree()
     const result = applyVariants(
@@ -508,6 +595,7 @@ describe('applyVariants · 补丁不是新树', () => {
     expect(result.prims).toBe(tree)
   })
 
+  /** 验证仅更新容器自身属性时保留其子数组引用。 */
   it('补到盒自己身上时盒换引用，子树数组不换', () => {
     const tree = sampleTree()
     const frame = boxAt(tree, 0)
@@ -533,9 +621,14 @@ describe('applyVariants · 补丁不是新树', () => {
   })
 })
 
+/** 验证 applyVariants 按图元类型过滤受支持的补丁键。 */
 describe('applyVariants · 各种图元只吃自己认识的键', () => {
   const hover = ctxOf({ states: new Set(['hover']) })
 
+  /**
+   * 对测试树应用单个悬停变体补丁并返回结果图元列表。
+   * @param patch 图元标识到补丁的映射表
+   */
   function patched(
     patch: Record<string, Twin2dPrimPatch>,
   ): readonly Twin2dPrim[] {
@@ -546,12 +639,14 @@ describe('applyVariants · 各种图元只吃自己认识的键', () => {
     ).prims
   }
 
+  /** 验证矢量图元接受拉伸与坐标模式补丁键。 */
   it('vec 吃 stretch 与 coord', () => {
     const after = boxAt(patched({ outline: { stretch: true, coord: 'px' } }), 1)
     if (after.kind !== 'vec') throw new Error('这不是一个 vec')
     expect([after.stretch, after.coord]).toEqual([true, 'px'])
   })
 
+  /** 验证图标图元接受内置图标来源与颜色补丁键。 */
   it('ico 吃 sprite 来源与颜色', () => {
     const icon = iconOf(
       patched({
@@ -562,6 +657,7 @@ describe('applyVariants · 各种图元只吃自己认识的键', () => {
     expect(icon.color).toBe('#fff')
   })
 
+  /** 验证图标图元忽略不匹配的文本来源补丁。 */
   it('喂给 ico 一个文本来源时静默跳过——换 kind 等于换渲染分支', () => {
     const icon = iconOf(
       patched({ icon: { src: { kind: 'label' }, color: '#000' } }),
@@ -570,6 +666,7 @@ describe('applyVariants · 各种图元只吃自己认识的键', () => {
     expect(icon.color).toBe('#000')
   })
 
+  /** 验证文本图元接受文本来源与排版补丁键。 */
   it('txt 吃文本来源与排版键', () => {
     const title = titleOf(
       patched({ title: { src: { kind: 'lit', text: '热源' }, nowrap: true } }),
@@ -578,6 +675,7 @@ describe('applyVariants · 各种图元只吃自己认识的键', () => {
     expect(title.nowrap).toBe(true)
   })
 
+  /** 验证文本图元忽略不匹配的图标来源补丁。 */
   it('喂给 txt 一个图标来源时静默跳过', () => {
     const title = titleOf(
       patched({
@@ -589,8 +687,8 @@ describe('applyVariants · 各种图元只吃自己认识的键', () => {
   })
 })
 
+/** 验证标签条件在源类子类变体场景中的端到端匹配行为。 */
 describe('tag 档端到端：一个源类样式的四条子类变体', () => {
-  /** 参考项目的四个源子类：换 sprite 与换强调色（§6.3） */
   const SUBTYPES = [
     ['waste-heat', 'ico-src-waste-heat', '#FF9B54'],
     ['solar', 'ico-src-solar', '#FFE65C'],
@@ -609,6 +707,7 @@ describe('tag 档端到端：一个源类样式的四条子类变体', () => {
   )
 
   for (const [subtype, sprite, accent] of SUBTYPES) {
+    /** 验证指定子类标签仅命中对应变体并应用其图标与强调色。 */
     it(`子类 ${subtype} 换到自己的图标与配色，四条里只命中它一条`, () => {
       const ctx = ctxOf({ tags: new Map([['subtype', subtype]]) })
       const result = applyVariants(sampleTree(), VARIANTS, ctx)
@@ -617,6 +716,7 @@ describe('tag 档端到端：一个源类样式的四条子类变体', () => {
     })
   }
 
+  /** 验证未设置子类标签时不命中任何子类变体。 */
   it('没标子类时四条都不命中，图标留在样式自带的那一枚', () => {
     const tree = sampleTree()
     const result = applyVariants(tree, VARIANTS, ctxOf())
@@ -626,7 +726,9 @@ describe('tag 档端到端：一个源类样式的四条子类变体', () => {
   })
 })
 
+/** 验证 field 条件只读取节点归一化字段并与 tags 隔离。 */
 describe('field 一档读节点上的三个闭合字段', () => {
+  /** 验证 in 判据匹配字段当前取值。 */
   it('in 判据比的是字段当下的取值', () => {
     const cond = prim({
       id: 'p',
@@ -643,7 +745,7 @@ describe('field 一档读节点上的三个闭合字段', () => {
     ).toBe(false)
   })
 
-  // ⚠ 取不到的字段按空串算：没有这一条，present 一档在「字段还没进上下文」时会当成有值
+  /** 验证 present 判据在字段缺失时按空串判定为假。 */
   it('present 判据只问有没有值，字段缺席按空串算', () => {
     const cond = prim({
       id: 'p',
@@ -661,6 +763,7 @@ describe('field 一档读节点上的三个闭合字段', () => {
     expect(evalCondition(cond, ctxOf({}))).toBe(false)
   })
 
+  /** 验证 nodeFields 仅输出三个归一化后的内置字段。 */
   it('nodeFields 只摊三个字段，且摊的是已归一化的取值', () => {
     const node = normalizeNode({
       id: 'n1',
@@ -678,7 +781,7 @@ describe('field 一档读节点上的三个闭合字段', () => {
     ])
   })
 
-  // ⚠ 两张表分开：合成一张的话用户自己写的同名 tag 就能改掉显示名位置
+  /** 验证同名标签不会影响 field 条件求值。 */
   it('同名 tag 进不了 field 一档', () => {
     const cond = prim({
       id: 'p',

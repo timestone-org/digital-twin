@@ -1,4 +1,4 @@
-"""运行编排的收尾：编排异常当场落终态，取消与收尾在行锁上排队。"""
+"""运行编排收尾、异常落终态与取消竞争行为测试。"""
 
 import asyncio
 import uuid
@@ -43,9 +43,11 @@ class RowSession:
     added: list[object] = field(default_factory=list[object])
 
     async def get(self, _model: object, _identity: object, **_kw: Any) -> Any:
+        """返回预设运行记录。Args: _model, _identity, _kw。"""
         return self.run
 
     def add(self, row: object) -> None:
+        """记录待写入对象。Args: row。"""
         self.added.append(row)
 
 
@@ -57,24 +59,27 @@ class RowSessions:
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[object]:
+        """产出预设会话假件。"""
         yield self.current
 
 
 @dataclass
 class RacingSession:
-    """不加锁读到另一方提交前的快照，加锁才读到提交后的行。"""
+    """模拟并发读取前后快照的会话假件。"""
 
     before: ModelingRun
     after: ModelingRun
 
     async def get(self, _model: object, _identity: object, **kw: Any) -> Any:
+        """按查询选项返回提交前后快照。Args: _model, _identity, kw。"""
         return self.after if kw.get("with_for_update") else self.before
 
 
 class ArtifactRunner:
-    """让线性回归这一步带出一份封存件，触发落对象存储那条路。"""
+    """为线性回归步骤附带封存产物的执行器假件。"""
 
     def __init__(self) -> None:
+        """初始化执行器假件。"""
         self._direct = DirectRunner()
 
     async def run(self, payload: NodePayload) -> NodeResult:
@@ -94,6 +99,7 @@ class BrokenStore:
     """写字节一律失败的对象存储。"""
 
     async def put_bytes(self, *_args: object, **_kwargs: object) -> None:
+        """模拟写入对象存储失败。Args: _args, _kwargs。"""
         raise ObjectStoreError("对象存储操作失败")
 
 
@@ -101,10 +107,12 @@ class InMemoryStore:
     """写字节一律成功的对象存储。"""
 
     async def put_bytes(self, *_args: object, **_kwargs: object) -> None:
-        return None
+        """模拟写入对象存储成功。Args: _args, _kwargs。"""
+        return None  # noqa: RET501
 
 
 def pending_run() -> ModelingRun:
+    """构造待执行的运行记录。"""
     return ModelingRun(
         id=uuid.uuid4(),
         pipeline_id=uuid.uuid4(),
@@ -117,17 +125,22 @@ def pending_run() -> ModelingRun:
 
 
 def sessions_of(run: ModelingRun) -> Sessions:
+    """将运行记录包装为会话工厂。Args: run。"""
     return cast("Sessions", RowSessions(RowSession(run)))
 
 
 def with_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    """为运行编排注入预设数据帧。Args: monkeypatch。"""
+
     async def load(*_args: object, **_kwargs: object) -> Sources:
+        """返回预设数据帧集合。Args: _args, _kwargs。"""
         return Sources(frames={"s": linear_frame(50)})
 
     monkeypatch.setattr(run_dispatch, "_load_sources", load)
 
 
 def options_of(store: object | None = None) -> DispatchOptions:
+    """构造运行编排选项。Args: store。"""
     return DispatchOptions(
         runner=ArtifactRunner(),
         tz_offset_minutes=480,
@@ -145,7 +158,10 @@ def options_of(store: object | None = None) -> DispatchOptions:
 async def test_an_artifact_that_cannot_be_written_fails_the_run_at_once(
     monkeypatch: pytest.MonkeyPatch, store: object | None, reason: str
 ) -> None:
-    """产物落不进存储：当场 failed 并带原因，流水线随即解锁。"""
+    """验证产物写入失败时立即落失败终态并记录原因。
+
+    Args: monkeypatch, store, reason。
+    """
     with_frames(monkeypatch)
     run = pending_run()
     report = await execute_run(
@@ -162,9 +178,13 @@ async def test_an_artifact_that_cannot_be_written_fails_the_run_at_once(
 async def test_an_unexpected_source_error_fails_without_leaking_details(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """取数阶段的意外异常也要收尾，内部细节只进日志。"""
+    """验证取数阶段意外异常落失败终态且不泄露内部细节。
+
+    Args: monkeypatch。
+    """
 
     async def explode(*_args: object, **_kwargs: object) -> Sources:
+        """模拟取数阶段抛出意外异常。Args: _args, _kwargs。"""
         raise RuntimeError("connection to 10.0.0.1 refused")
 
     monkeypatch.setattr(run_dispatch, "_load_sources", explode)
@@ -180,9 +200,13 @@ async def test_an_unexpected_source_error_fails_without_leaking_details(
 async def test_a_cancelled_task_is_not_turned_into_a_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """宽限期到点取消的运行不落终态：消息没确认，要留给重新认领。"""
+    """验证任务取消时保持运行中而不落失败终态。
+
+    Args: monkeypatch。
+    """
 
     async def cancelled(*_args: object, **_kwargs: object) -> Sources:
+        """模拟取数阶段被取消。Args: _args, _kwargs。"""
         raise asyncio.CancelledError
 
     monkeypatch.setattr(run_dispatch, "_load_sources", cancelled)
@@ -193,7 +217,7 @@ async def test_a_cancelled_task_is_not_turned_into_a_failure(
 
 
 async def test_cancel_is_rejected_once_the_locked_row_is_terminal() -> None:
-    """取消读到 running 的同时 worker 已提交终态：不许把终态改回 cancelling。"""
+    """验证运行已进入终态时拒绝取消请求。"""
     before = pending_run()
     before.status = "running"
     after = pending_run()
@@ -206,7 +230,7 @@ async def test_cancel_is_rejected_once_the_locked_row_is_terminal() -> None:
 
 
 async def test_finish_writes_through_the_row_lock() -> None:
-    """终态落在加锁读到的行上，与 cancel 的写入串行。"""
+    """验证终态写入作用于最新运行记录。"""
     before = pending_run()
     after = pending_run()
     await run_dispatch._finish(  # pyright: ignore[reportPrivateUsage]
@@ -220,11 +244,15 @@ async def test_finish_writes_through_the_row_lock() -> None:
 async def test_a_cancel_after_the_last_boundary_still_lands_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """最后一次边界检查之后才到的取消：行锁内认下，不落 succeeded、不发布。"""
+    """验证收尾阶段感知到取消请求时落已取消终态。
+
+    Args: monkeypatch。
+    """
     with_frames(monkeypatch)
     run = pending_run()
 
     async def cancelled_too_late(*_args: object) -> bool:
+        """模拟收尾前标记取消请求。Args: _args。"""
         run.cancel_requested = True
         run.status = "cancelling"
         return False
@@ -240,7 +268,7 @@ async def test_a_cancel_after_the_last_boundary_still_lands_cancelled(
 
 
 async def test_a_failure_keeps_its_verdict_when_cancel_was_requested() -> None:
-    """取消只改写「跑成了」：失败的结论和原因要留着。"""
+    """验证同时存在取消请求时保留失败终态与原因。"""
     run = pending_run()
     run.status = "cancelling"
     run.cancel_requested = True
@@ -256,11 +284,15 @@ async def test_a_failure_keeps_its_verdict_when_cancel_was_requested() -> None:
 async def test_a_failed_finish_escapes_so_the_message_stays_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """终态写不进库不许吞掉：吞了消息就被确认，运行卡在 running。"""
+    """验证终态写入失败时异常向外传播。
+
+    Args: monkeypatch。
+    """
     with_frames(monkeypatch)
     run = pending_run()
 
     async def unreachable(*_args: object) -> str:
+        """模拟终态写入连接失败。Args: _args。"""
         raise ConnectionError("数据库连不上")
 
     monkeypatch.setattr(run_dispatch, "_finish", unreachable)

@@ -6,6 +6,10 @@ import type {
 } from '@/features/modeling-config/scripts/schemaForm'
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 
+/**
+ * 生成实例节点在参数表单中使用的字段定义列表。
+ * @param node 模型参数节点定义
+ */
 export function instanceFields(
   node: ModelingParameterNode,
 ): readonly FormField[] {
@@ -30,6 +34,10 @@ export function instanceFields(
     return field
   })
 }
+/**
+ * 生成实例节点参数表单所需的选项上下文。
+ * @param node 模型参数节点定义
+ */
 export function instanceOptions(node: ModelingParameterNode): FormOptions {
   return {
     tables: [],

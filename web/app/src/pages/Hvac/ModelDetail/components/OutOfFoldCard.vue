@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折外总览：散点 + 误差分布 + 按折稳定性 + 误差最大的 5 次。
- *
- * ⚠ 这里画的是**全量**折外预测，与 ⑥ 逐条表分开取：两者共用一页 20 条的话，
- * 一张 20 个点的散点根本不是这个模型的画像，用户会以为折外预测只有 20 条。
- * ⚠ 这个下拉是全页唯一的组合筛选控件：⑤ 表的行点击写回同一个取值，⑥ 表也读它。
- */
+/** @fileoverview 折外预测总览卡片，展示散点对比、误差分布、按折稳定性与最大误差记录。 */
 import { computed, ref } from 'vue'
 import type { DtSegmentedOption, DtSelectOption } from '@dt/contracts'
 import {
@@ -26,10 +20,12 @@ import PredictionScatter from './PredictionScatter.vue'
 import TopErrorList from './TopErrorList.vue'
 import { SCATTER_MAX_ROWS, type OutOfFold } from '../scripts/useOutOfFold'
 
+// 显示上限说明文案
 const CAP_HELP =
-  `图上最多画 ${SCATTER_MAX_ROWS} 条：再多画下去点会糊成一片，浏览器也开始卡。` +
-  '逐条表不受影响，它走服务端分页，是完整的。'
+  `为保证散点清晰和页面响应速度，图表最多显示 ${SCATTER_MAX_ROWS} 条记录。` +
+  '完整记录可在明细表中分页查看。'
 
+// 坐标刻度切换选项
 const SCALE_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'linear', label: '线性' },
   { value: 'sqrt', label: '压缩' },
@@ -37,9 +33,9 @@ const SCALE_OPTIONS: readonly DtSegmentedOption[] = [
 
 const props = defineProps<{
   outOfFold: OutOfFold
-  /** 模型的服务组合，过滤下拉的选项。 */
+  /** 可选的服务组合列表。 */
   sets: readonly (readonly string[])[]
-  /** 当前过滤的组合键；空串 = 全部。 */
+  /** 当前筛选的组合键，空串表示全部。 */
   filter: string
 }>()
 
@@ -65,6 +61,10 @@ const isBlank = computed(
     loaded.value === 0,
 )
 
+/**
+ * 切换散点图的坐标刻度模式。
+ * @param value 选中的刻度值
+ */
 function onScale(value: string): void {
   if (value === 'linear' || value === 'sqrt') scale.value = value
 }
@@ -74,10 +74,11 @@ function onScale(value: string): void {
   <DtCard class="min-w-0">
     <div class="mb-2 flex flex-wrap items-center gap-2">
       <h2 class="text-sm font-semibold text-text-primary">
-        折外总览
-        <span class="ml-1 text-xs font-normal text-text-secondary">
-          全部来自折外预测：模型没见过答案的那次
-        </span>
+        折外预测概览
+        <DtHelpTip
+          label="折外预测说明"
+          text="交叉验证时，每条样本都由未使用该样本训练的模型进行预测。将这些预测值与实际达标时长对比，可评估模型对新样本的预测能力。"
+        />
       </h2>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <DtSelect
@@ -98,7 +99,6 @@ function onScale(value: string): void {
       </div>
     </div>
 
-    <!-- ⚠ 图例必须有：四种着色的含义不能只靠悬停 title 猜 -->
     <ul
       class="m-0 mb-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-2xs text-text-secondary"
     >
@@ -109,7 +109,9 @@ function onScale(value: string): void {
         <span class="size-2 rounded-full bg-state-warning" />漏盖
       </li>
       <li class="flex items-center gap-1">
-        <span class="size-2 rounded-full bg-text-disabled/40" />零行（判零）
+        <span
+          class="size-2 rounded-full bg-text-disabled/40"
+        />零时长（预测为零）
       </li>
       <li class="flex items-center gap-1">
         <span class="h-2 w-4 rounded-sm bg-accent-primary/20" />±MAE 带
@@ -130,8 +132,8 @@ function onScale(value: string): void {
 
     <DtEmpty
       v-else-if="isBlank"
-      title="还没有折外预测"
-      hint="训练完成后，这里画出每次开机的预测与实际。"
+      title="暂无折外预测"
+      hint="训练完成后，可比较各次开机的预测时长与实际达标时长。"
     />
 
     <template v-else>
@@ -161,11 +163,11 @@ function onScale(value: string): void {
         已载入 {{ loaded }} / {{ total }} 条…
       </template>
       <template v-else-if="isCapped">
-        共 {{ total }} 条折外预测，图上画了 {{ loaded }} 条（超出部分未画）
-        <DtHelpTip label="为什么有上限" :text="CAP_HELP" />
+        共 {{ total }} 条折外预测，图表仅显示 {{ loaded }} 条
+        <DtHelpTip label="图表显示上限说明" :text="CAP_HELP" />
       </template>
       <template v-else>
-        共 {{ total }} 条折外预测，图上画了 {{ loaded }} 条
+        共 {{ total }} 条折外预测，图表显示 {{ loaded }} 条
       </template>
     </p>
   </DtCard>

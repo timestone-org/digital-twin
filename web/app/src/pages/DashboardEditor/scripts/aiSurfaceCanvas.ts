@@ -4,6 +4,11 @@ import { bindingReportQuery } from '@/features/ai/bindingReportQuery'
 import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 import type { EditorToolDeps } from './aiSurfaceTypes'
 
+/**
+ * 按关键词与选中范围分页读取画布节点摘要，未识别工具名时返回 null。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
+ */
 export function runCanvasRead(
   deps: EditorToolDeps,
   call: AssistantToolCall,

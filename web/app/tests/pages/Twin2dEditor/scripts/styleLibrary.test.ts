@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：样式库那一列的行推导——两类样式并成一列、来路四档决定给哪几枚
- * 键、关键字过滤按名字与 id 一起找。
- *
- * ⚠ 只有 `override` 那一档给「恢复内置」，`custom` 那一档给「删除」：两档摆同一枚键
- * 会让用户以为自建样式也恢复得回来，而它删掉就没了。
- * ⚠ 预置库里那一份既不给删也不给恢复：它本来就不在文档里，删它是一步什么都不做的
- * 空动作，而按钮看着能按。
+ * @fileoverview 验证样式库列表合并、来源操作权限推导与关键字过滤契约。
  */
 import {
   TWIN_2D_BUILTIN_NODE_STYLES,
@@ -21,16 +15,21 @@ import {
 } from '@/pages/Twin2dEditor/scripts/styleLibrary'
 import type { Twin2dStyleLibRow } from '@/pages/Twin2dEditor/scripts/styleLibrary'
 
-/** 夹具坏了要当场炸。 */
+/**
+ * 读取列表首项 ID，列表为空时抛出错误。
+ * @param list 含 ID 字段的列表
+ * @param what 错误提示中的集合名称
+ */
 function firstId(list: readonly { id: string }[], what: string): string {
   const id = list[0]?.id
   if (id === undefined) throw new Error(`${what} 是空的`)
   return id
 }
 
-const BUILTIN_ID = firstId(TWIN_2D_BUILTIN_NODE_STYLES, '预置节点样式库')
-const PRESET_EDGE_ID = firstId(TWIN_2D_EDGE_PRESETS, '预置连线样式库')
+const BUILTIN_ID = firstId(TWIN_2D_BUILTIN_NODE_STYLES, '预置节点样式库') // 测试用预置节点样式 ID
+const PRESET_EDGE_ID = firstId(TWIN_2D_EDGE_PRESETS, '预置连线样式库') // 测试用预置连线样式 ID
 
+// 包含内置覆盖、自建样式与引用节点的测试配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   styles: [
     { id: BUILTIN_ID, name: '压着的' },
@@ -44,9 +43,9 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
 })
 
 /**
- * 按 key 取一行。
- * @param rows 整座库
- * @param key 那一行的 key
+ * 按行键查找样式库列表项，缺失时抛出错误。
+ * @param rows 样式库行列表
+ * @param key 目标行键
  */
 function rowOf(
   rows: readonly Twin2dStyleLibRow[],
@@ -57,15 +56,18 @@ function rowOf(
   return found
 }
 
-const ROWS = twin2dStyleLibRows(CONFIG)
+const ROWS = twin2dStyleLibRows(CONFIG) // 测试配置推导出的样式库列表
 
+/** 验证节点与连线样式合并为一列后的排序和文案。 */
 describe('并成一列', () => {
+  /** 验证节点样式排在连线样式之前。 */
   it('节点样式在前、连线样式在后', () => {
     const kinds = [...new Set(ROWS.map((row) => row.kind))]
 
     expect(kinds).toEqual(['styles', 'edgeStyles'])
   })
 
+  /** 验证结果包含全部预置样式及文档自建样式。 */
   it('预置库整份都在，文档里自建的接在后面', () => {
     expect(ROWS.filter((row) => row.kind === 'styles')).toHaveLength(
       TWIN_2D_BUILTIN_NODE_STYLES.length + 1,
@@ -75,17 +77,21 @@ describe('并成一列', () => {
     )
   })
 
+  /** 验证未命名样式回退显示其 ID。 */
   it('没起名的那一份退到 id，不留一行空白', () => {
     expect(rowOf(ROWS, `edgeStyles:${PRESET_EDGE_ID}`).name).not.toBe('')
   })
 
+  /** 验证副文案包含类别与样式 ID。 */
   it('副名写着类别与 id', () => {
     expect(rowOf(ROWS, 'styles:mine').note).toContain('mine')
     expect(rowOf(ROWS, 'styles:mine').note).toContain('节点样式')
   })
 })
 
+/** 验证样式来源决定可用操作与引用计数。 */
 describe('来路决定给哪几枚键', () => {
+  /** 验证覆盖内置样式允许恢复内置且不允许删除。 */
   it('压着覆盖的那一档给恢复内置，不给删除', () => {
     const row = rowOf(ROWS, `styles:${BUILTIN_ID}`)
 
@@ -95,6 +101,7 @@ describe('来路决定给哪几枚键', () => {
     expect(row.canRemove).toBe(false)
   })
 
+  /** 验证自建样式允许删除且不允许恢复内置。 */
   it('自建的那一档给删除，不给恢复内置', () => {
     const row = rowOf(ROWS, 'styles:mine')
 
@@ -103,6 +110,7 @@ describe('来路决定给哪几枚键', () => {
     expect(row.canRemove).toBe(true)
   })
 
+  /** 验证纯内置样式既不允许恢复也不允许删除。 */
   it('只在预置库里的那一档两枚都不给', () => {
     const clean = twin2dStyleLibRows(normalizeTwin2dConfig({}))
     const row = rowOf(clean, `styles:${BUILTIN_ID}`)
@@ -112,36 +120,42 @@ describe('来路决定给哪几枚键', () => {
     expect(row.canRemove).toBe(false)
   })
 
+  /** 验证准确统计引用该样式的实体数量。 */
   it('数得出还有几个实体在用', () => {
     expect(rowOf(ROWS, 'styles:mine').usedBy).toBe(2)
     expect(rowOf(ROWS, `styles:${BUILTIN_ID}`).usedBy).toBe(0)
   })
 })
 
+/** 验证样式库列表关键字过滤规则。 */
 describe('关键字过滤', () => {
+  /** 验证空白关键字返回原列表引用。 */
   it('空白串不过滤，交回原样那一列', () => {
     expect(twin2dStyleLibFilter(ROWS, '   ')).toBe(ROWS)
   })
 
+  /** 验证可按样式名称匹配过滤。 */
   it('按名字找', () => {
     const hit = twin2dStyleLibFilter(ROWS, '自建')
 
     expect(hit.map((row) => row.id)).toEqual(['mine', 'own-wire'])
   })
 
-  // ⚠ 只按名字过滤会让用户确信这份样式已经不在了：几十条时他记得住的常常只有 id
+  /** 验证可按样式 ID 匹配过滤。 */
   it('按 id 也找得到', () => {
     const hit = twin2dStyleLibFilter(ROWS, 'own-wire')
 
     expect(hit.map((row) => row.id)).toEqual(['own-wire'])
   })
 
+  /** 验证关键字匹配忽略大小写。 */
   it('大小写不敏感', () => {
     const hit = twin2dStyleLibFilter(ROWS, 'OWN-WIRE')
 
     expect(hit).toHaveLength(1)
   })
 
+  /** 验证无匹配项时返回空列表。 */
   it('一条都不匹配就交回空表', () => {
     expect(twin2dStyleLibFilter(ROWS, '不存在的东西')).toEqual([])
   })

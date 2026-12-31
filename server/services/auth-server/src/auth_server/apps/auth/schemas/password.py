@@ -1,14 +1,15 @@
-"""口令强度约束。单独成文件，让「改一处即全部入口生效」成立。"""
+"""定义口令强度校验约束与字段类型。"""
 
 from typing import Annotated
 
 from pydantic import AfterValidator, Field
 
-MIN_LENGTH = 10
-MAX_LENGTH = 128
+MIN_LENGTH = 10  # 口令最小长度
+MAX_LENGTH = 128  # 口令最大长度
 
 
 def _has_letter_and_digit(value: str) -> str:
+    """校验口令同时包含字母与数字。Args: value。"""
     if not any(char.isalpha() for char in value):
         raise ValueError("口令必须包含字母")
     if not any(char.isdigit() for char in value):

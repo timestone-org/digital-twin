@@ -1,8 +1,9 @@
 /** @fileoverview 真实 Umo 运行时与报告页面设置的挂载契约。 */
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DtButton, DtInput } from '@dt/ui'
 import type { ReportDocument } from '@dt/contracts'
+import * as dataset from '@/api/dataset'
 
 const blank: ReportDocument = {
   type: 'doc',
@@ -13,6 +14,7 @@ const blank: ReportDocument = {
     },
   ],
 }
+// 测试环境中允许忽略的预期控制台告警片段。
 const EXPECTED_WARNINGS = [
   "KaTeX doesn't work in quirks mode",
   'The `textContent` prop on <button>',
@@ -20,12 +22,22 @@ const EXPECTED_WARNINGS = [
   'The element <.umo-page-content> does not exist',
 ]
 
-afterEach(async () => {
-  document.body.replaceChildren()
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-  vi.restoreAllMocks()
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 
+afterEach(async () => {
+  try {
+    document.body.replaceChildren()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    await vi.runAllTimersAsync()
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
+})
+
+/** 验证配置含旋转角水印时编辑器可正常挂载、编辑且不遗留离开页拦截。 */
 it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
   if (document.doctype === null) {
     document.insertBefore(
@@ -33,6 +45,12 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
       document.documentElement,
     )
   }
+  vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
   const errors: string[] = []
   const warnings: string[] = []
   vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
@@ -73,6 +91,15 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     await vi.waitFor(() => {
       expect(wrapper.find('.report-data-node').exists()).toBe(true)
     })
+    await wrapper.setProps({ disabled: true })
+    await wrapper.setProps({ disabled: false })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    const beforeUnloadAfterToggle = new Event('beforeunload', {
+      cancelable: true,
+    })
+    window.dispatchEvent(beforeUnloadAfterToggle)
+    expect(beforeUnloadAfterToggle.defaultPrevented).toBe(false)
+
     await wrapper.get('.report-data-node').trigger('click')
     const expression = wrapper
       .findAllComponents(DtInput)
@@ -88,6 +115,11 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     expect(JSON.stringify(wrapper.emitted('update:modelValue'))).toContain(
       '{压力}',
     )
+    const beforeUnloadAfterEdit = new Event('beforeunload', {
+      cancelable: true,
+    })
+    window.dispatchEvent(beforeUnloadAfterEdit)
+    expect(beforeUnloadAfterEdit.defaultPrevented).toBe(false)
     expect(errors).toEqual([])
     expect(
       warnings.filter(

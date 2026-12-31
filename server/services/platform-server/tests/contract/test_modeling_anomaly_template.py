@@ -13,6 +13,7 @@ from platform_server.apps.modeling.services.publish_service import inspect_run
 from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.serving import compile_model
 
+# 前端异常检测流程夹具路径
 FIXTURE = (
     Path(__file__).resolve().parents[5]
     / "web/app/tests/pages/Modeling/fixtures/deviceAnomalyGraph.json"
@@ -20,6 +21,7 @@ FIXTURE = (
 
 
 def template() -> PipelineGraph:
+    """加载正常工况异常检测模板并补齐输入标识列。"""
     graph = PipelineGraph.model_validate(json.loads(FIXTURE.read_text()))
     graph.node_by_id()["s"].config["identifiers"] = [
         column.key for column in normal_frame().columns
@@ -28,6 +30,7 @@ def template() -> PipelineGraph:
 
 
 async def test_normal_only_template_publishes_without_a_fake_target() -> None:
+    """验证纯正常工况模板执行后可发布无监督模型并区分异常读数。"""
     graph = template()
     assert check_graph(graph) == []
     outcome = await execute_graph(
@@ -61,6 +64,7 @@ async def test_normal_only_template_publishes_without_a_fake_target() -> None:
 
 
 async def test_standardization_supports_unlabeled_split() -> None:
+    """验证标准化节点支持无标签数据切分并顺利执行。"""
     graph = template()
     graph.node_by_id()["d"].operator = "standardize"
     graph.node_by_id()["d"].config = {}

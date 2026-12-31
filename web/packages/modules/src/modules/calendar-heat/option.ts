@@ -1,23 +1,5 @@
 /**
- * @fileoverview calendar-heat 的 option：把 `MetricView[]` 铺成上下堆叠的几块，
- * 每块一条标题、一套坐标（日历格或月 × 日矩阵）、一组热力格，底下共用一条色标。
- * 颜色只从主题派生，取不到就省掉那个键、交回 echarts 默认。
- *
- * ⚠ 逐张状态只有**标题**这一个承载面：日历族没有图例可挂（热力格的图例是色标，
- * 它说的是数值区间不是数据源状态），`graphic` 组件没有注册（写了静默不渲染），
- * 而模块标题条走 `ModulePanel`。所以取不到 / 等首帧的那几张是「日历框照画、
- * 一格不出、标题带后缀并置灰」。
- * ⚠ 没画出格子的那几张**仍然进 option**（`series.data` 给空数组、坐标照建）：
- * 撤掉它们的话「这块指标坏了」与「这块指标没配」在屏上是同一片空白。
- * ⚠ 一块里的几张日历**共用一条色阶**：色阶的两个端点是整块级配置。所以同一块里
- * 只该摆同量纲的指标——0–100 的达标率与 0–5000 的能耗挤在一条色标上，达标率那张
- * 会整片一个色。要混量纲请再放一块。
- * ⚠ 色阶一个色都派生不出时不写 `inRange`（`visualMapContinuous` 已经这么做），
- * 别自己补一套默认色：补出来的那套不跟着换肤走。
- * ⚠ 提示框的函数 formatter 返回值被 echarts 原样 `innerHTML`，拼进去的指标名与单位
- * 全是编辑器里的自由输入，一律过 `escapeHtml()`。
- * ⚠ 月名与星期名逐个写死成数组喂给 echarts，不走它的 locale：CI 的 runner 与开发机
- * 不是同一个 locale，交给它挑会让同一份配置在两台机器上画出两种月名。
+ * @fileoverview 日历热力图渲染配置构建器，将指标视图转换为图表选项。
  */
 import {
   animationOpts,
@@ -60,31 +42,25 @@ import {
   type CalendarStyle,
 } from './options'
 
-/** 图区左右两侧的留白：左边要摆得下星期名或年月名。 */
-const CHART_LEFT = 44
-const CHART_RIGHT = 12
+const CHART_LEFT = 44 // 绘图区左侧留白（px）
+const CHART_RIGHT = 12 // 绘图区右侧留白（px）
 
-/** 每一块顶上留给标题的高度（百分点）。 */
-const TITLE_ROOM = 9
+const TITLE_ROOM = 9 // 单块标题预留高度（%）
 
-/** 两块之间的空隙（百分点）。 */
-const BLOCK_GAP = 3
+const BLOCK_GAP = 3 // 相邻块间距（%）
 
-/** 底部色标占的高度；没有色标时只留一点边（百分点）。 */
-const SCALE_ROOM = 16
-const BARE_ROOM = 4
+const SCALE_ROOM = 16 // 有色标时底部预留高度（%）
+const BARE_ROOM = 4 // 无色标时底部预留高度（%）
 
-/** 一块日历再挤也留这么高，免得算出负高度让整块不画（百分点）。 */
-const MIN_BLOCK = 8
+const MIN_BLOCK = 8 // 单块最小高度（%）
 
-/** 标题、坐标文字与提示框的字号，与 chartKit 各处缺省同值。 */
-const TITLE_FONT_SIZE = 12
-const LABEL_FONT_SIZE = 11
+const TITLE_FONT_SIZE = 12 // 标题字号
+const LABEL_FONT_SIZE = 11 // 坐标标签字号
 
-/** 星期名，`dayLabel.nameMap` 从周日起数。 */
+// 星期标签列表（周日起）
 const DAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'] as const
 
-/** 月名，`monthLabel.nameMap` 从一月起数。 */
+// 月份标签列表（一月起）
 const MONTH_NAMES = [
   '1月',
   '2月',
@@ -100,47 +76,54 @@ const MONTH_NAMES = [
   '12月',
 ] as const
 
-/** 矩阵铺法横轴上的「几号」。 */
-const DAYS_IN_MONTH = 31
+const DAYS_IN_MONTH = 31 // 单月最大天数
+// 矩阵横轴日期编号列表
 const DAY_NUMBERS = Array.from({ length: DAYS_IN_MONTH }, (_, index) =>
   String(index + 1),
 )
 
-/** 百分比的小数位：两位足够把四块分匀，多了只是把 option 撑长。 */
-const PCT_DIGITS = 2
+const PCT_DIGITS = 2 // 百分比保留小数位
 
-/** 年月串的长度，`YYYY-MM`。 */
-const MONTH_KEY_LENGTH = 7
+const MONTH_KEY_LENGTH = 7 // 年月键字符串长度
 
+/**
+ * 格式化数值为百分比字符串。
+ * @param value 百分比数值
+ */
 function pct(value: number): string {
   return `${fmtTrim(value, PCT_DIGITS)}%`
 }
 
+/**
+ * 将数字补足为两位字符串。
+ * @param value 待格式化数值
+ */
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
 
 /**
- * 只在颜色非空时给出 `{ borderColor }`，否则空对象。
- * ⚠ 与 `withColor` 同一条纪律：写 `borderColor: ''` 会让 echarts 把空串当成一种颜色
- * 画出透明的边，而不是回退默认。
- * @param color 已解析的色值
+ * 仅在颜色非空时返回边框色配置对象。
+ * @param color 已解析颜色值
  */
 function withBorderColor(color: string): { borderColor?: string } {
   return color ? { borderColor: color } : {}
 }
 
-/** 一块日历在画布上的三个纵向位置。 */
+/** 单个日历块的纵向布局位置。 */
 interface BlockBox {
+  /** 标题顶部位置。 */
   titleTop: string
+  /** 坐标区顶部位置。 */
   top: string
+  /** 坐标区高度。 */
   height: string
 }
 
 /**
- * 上下均分成 count 块，底下按要不要色标留位置。
- * @param count 要摆几块
- * @param hasScale 底下有没有色标
+ * 计算多个日历块的纵向均分位置。
+ * @param count 指标块数量
+ * @param hasScale 是否显示底部色标
  */
 export function blocksOf(count: number, hasScale: boolean): BlockBox[] {
   const room = hasScale ? SCALE_ROOM : BARE_ROOM
@@ -156,12 +139,9 @@ export function blocksOf(count: number, hasScale: boolean): BlockBox[] {
 }
 
 /**
- * 色阶的两个端点：两个都填了就照填的来，只填一个的那一头按数据自动定。
- * ⚠ `minValue` / `maxValue` 刻意没有 `default`，「留空 = 自动」与「真的填了 0」
- * 因此分得开——给了缺省就再也回不到自动。
- * ⚠ 填反了按小的那个当下限：报错的话屏上只剩一句错误，而两个数本身都合法。
- * @param config 该节点落库的配置
- * @param views 这一块的全部日历
+ * 解析色阶上下限区间，留空端按数据自动计算。
+ * @param config 模块配置
+ * @param views 全部指标视图
  */
 export function scaleOf(
   config: Record<string, unknown>,
@@ -180,8 +160,8 @@ export function scaleOf(
 }
 
 /**
- * 标题上那一行：名字 + 单位 +（没画出格子或只画了一段的）原因。
- * @param view 这一张日历
+ * 生成单个指标块的标题文本。
+ * @param view 指标视图
  */
 export function titleTextOf(view: MetricView): string {
   const base = view.unit === '' ? view.name : `${view.name} · ${view.unit}`
@@ -189,11 +169,10 @@ export function titleTextOf(view: MetricView): string {
 }
 
 /**
- * 逐张一条标题。
- * ⚠ 这是逐张状态唯一的承载面，`error` / `pending` 那两档的文字取 `textMuted` 置灰。
- * @param views 这一块的全部日历
- * @param boxes 各块的纵向位置
- * @param theme 当前主题色
+ * 构建各指标块的标题配置列表。
+ * @param views 全部指标视图
+ * @param boxes 各块纵向布局位置
+ * @param theme 当前主题
  */
 function titlesOf(
   views: readonly MetricView[],
@@ -212,12 +191,10 @@ function titlesOf(
 }
 
 /**
- * 一块日历坐标。
- * ⚠ `cellSize: 'auto'` 配 `left`/`right`/`top`/`height` 才有意义：不给这四项时
- * echarts 反过来按 `cellSize` 推整块的尺寸，几块会重叠着摞在一起。
- * @param box 这一块的纵向位置
- * @param span 整块共用的日期跨度
- * @param theme 当前主题色
+ * 构建单个日历坐标系配置。
+ * @param box 纵向布局位置
+ * @param span 日期跨度
+ * @param theme 当前主题
  */
 function calendarOf(
   box: BlockBox | undefined,
@@ -232,7 +209,6 @@ function calendarOf(
     cellSize: 'auto',
     range: [span.from, span.to],
     splitLine: { lineStyle: { ...withColor(theme.axisLine) } },
-    // 没数据那一天露出来的就是这层底色，热力格盖在它上面
     itemStyle: { borderWidth: 0, ...withColor(theme.splitLine) },
     dayLabel: {
       fontSize: LABEL_FONT_SIZE,
@@ -244,19 +220,13 @@ function calendarOf(
       nameMap: [...MONTH_NAMES],
       ...withColor(theme.textMuted),
     },
-    // 年份写在图里会跟月名挤成一团，跨度由标题与提示框交代
     yearLabel: { show: false },
   }
 }
 
 /**
- * 一块矩阵坐标：第 i 块从 `top` 起、占 `height` 那么高。
- * ⚠ `labelsInside` 关掉：左右两侧的留白本身就是给年月名与几号留的位置，再按字宽收
- * 一次等于把它算两遍——实测绘图区左边界会再往右挪 44px。关掉之后轴文字仍被 echarts
- * 缺省的画布外框兜着，越不出画布。
- * ⚠ 「占这么高」由 `height` 说了算，`cartesianGrid` 顺带给的 `bottom` 是空转的：
- * echarts 只在没给 `height` 时才读 `bottom`。
- * @param box 这一块的纵向位置
+ * 构建单个矩阵网格布局配置。
+ * @param box 纵向布局位置
  */
 function gridOf(box: BlockBox | undefined): OptionFragment {
   return {
@@ -271,11 +241,9 @@ function gridOf(box: BlockBox | undefined): OptionFragment {
 }
 
 /**
- * 热力格自己的描边：格与格之间那道缝画成分隔线色。
- * ⚠ 缝不是画成背景色的：图表背景是透明的（卡片框那层背景由 host 铺），
- * 拿背景色描边等于描一个看不见的东西。
- * @param config 该节点落库的配置
- * @param theme 当前主题色
+ * 构建热力单元格间距与边框样式。
+ * @param config 模块配置
+ * @param theme 当前主题
  */
 function cellStyle(
   config: Record<string, unknown>,
@@ -288,12 +256,19 @@ function cellStyle(
   return { borderWidth: gap, ...withBorderColor(theme.splitLine) }
 }
 
-/** 日历坐标上的一格：`[日期, 读数]`。 */
+/**
+ * 转换指标日格为日历坐标系数据项。
+ * @param view 指标视图
+ */
 function calendarData(view: MetricView): unknown[][] {
   return view.cells.map((cell) => [cell.day, cell.value])
 }
 
-/** 矩阵坐标上的一格：`[几号, 第几个年月, 读数]`。 */
+/**
+ * 转换指标日格为月日矩阵坐标系数据项。
+ * @param view 指标视图
+ * @param months 纵轴年月列表
+ */
 function matrixData(view: MetricView, months: readonly string[]): unknown[][] {
   const found: unknown[][] = []
   for (const cell of view.cells) {
@@ -305,10 +280,10 @@ function matrixData(view: MetricView, months: readonly string[]): unknown[][] {
 }
 
 /**
- * 提示框那一行。⚠ 返回值被原样 innerHTML，逐段转义。
- * @param views 这一块的全部日历
- * @param months 矩阵铺法纵轴上的年月
- * @param style 铺法
+ * 创建提示框 HTML 格式化函数。
+ * @param views 全部指标视图
+ * @param months 矩阵纵轴年月列表
+ * @param style 图表布局样式
  */
 function tooltipFormatter(
   views: readonly MetricView[],
@@ -330,11 +305,9 @@ function tooltipFormatter(
 }
 
 /**
- * 点某一格时上抛的联动值：那张日历配置里写的名称，没起名就不上抛。
- * ⚠ 不上抛日期：一年三百多个日期没法在联动规则里逐个配，而 `setActive` 这类动作
- * 是按值匹配的——上抛日期等于配了一条永远匹配不上的规则。日期在提示框里。
- * @param views 这一块的全部日历
- * @param params echarts 的图元点击回调参数
+ * 提取点击日历格对应的联动值。
+ * @param views 全部指标视图
+ * @param params 图元点击回调参数
  */
 export function pickedMetricValue(
   views: readonly MetricView[],
@@ -343,17 +316,26 @@ export function pickedMetricValue(
   return views[readNumber(readRecord(params).seriesIndex, -1)]?.emitValue ?? ''
 }
 
-/** 这一帧的坐标与取色，日历与矩阵两条铺法共用一份入参。 */
+/** 日历与矩阵布局共用的渲染构建输入。 */
 interface PaintInput {
+  /** 模块配置。 */
   config: Record<string, unknown>
+  /** 全部指标视图。 */
   views: readonly MetricView[]
+  /** 当前主题。 */
   theme: ChartTheme
+  /** 各块纵向布局位置。 */
   boxes: readonly BlockBox[]
+  /** 共用日期跨度。 */
   span: DaySpan
+  /** 矩阵纵轴年月列表。 */
   months: readonly string[]
 }
 
-/** 日历铺法：一块一套日历坐标，热力格挂在它上面。 */
+/**
+ * 构建日历布局所需的坐标系与系列配置。
+ * @param input 渲染构建输入
+ */
 function calendarLayers(input: PaintInput): OptionFragment {
   const style = cellStyle(input.config, input.theme)
   return {
@@ -371,7 +353,10 @@ function calendarLayers(input: PaintInput): OptionFragment {
   }
 }
 
-/** 矩阵铺法：横轴是几号、纵轴是年月，一块一套直角坐标。 */
+/**
+ * 构建月日矩阵布局所需的坐标系与系列配置。
+ * @param input 渲染构建输入
+ */
 function matrixLayers(input: PaintInput): OptionFragment {
   const style = cellStyle(input.config, input.theme)
   const axisText = {
@@ -384,7 +369,6 @@ function matrixLayers(input: PaintInput): OptionFragment {
       ...categoryAxis(input.theme, [...DAY_NUMBERS], axisText),
       gridIndex: index,
     })),
-    // 年月按升序进 data：类目轴从底往上排，于是最近的那个月落在最上面
     yAxis: input.views.map((_, index) => ({
       ...categoryAxis(input.theme, [...input.months], axisText),
       gridIndex: index,
@@ -401,13 +385,12 @@ function matrixLayers(input: PaintInput): OptionFragment {
 }
 
 /**
- * 提示框那一块，关掉时只留一个 `show: false`。
- * ⚠ 收成一个返回 `OptionFragment` 的函数而不是就地写字面量：写在一个没有上下文类型的
- * `const` 里时 `trigger: 'item'` 会被推宽成 `string`，而 echarts 的 option 要的是闭合联合。
- * @param config 该节点落库的配置
- * @param theme 当前主题色
- * @param views 这一块的全部日历
- * @param months 矩阵铺法纵轴上的年月
+ * 构建提示框配置。
+ * @param config 模块配置
+ * @param theme 当前主题
+ * @param views 全部指标视图
+ * @param months 矩阵纵轴年月列表
+ * @param style 图表布局样式
  */
 function tooltipOf(
   config: Record<string, unknown>,
@@ -425,10 +408,10 @@ function tooltipOf(
 }
 
 /**
- * 一整块的 option。
- * @param config 该节点落库的配置
- * @param views 这一块的全部日历
- * @param theme 当前主题色
+ * 构建日历热力图完整图表选项。
+ * @param config 模块配置
+ * @param views 全部指标视图
+ * @param theme 当前主题
  */
 export function buildCalendarOption(
   config: Record<string, unknown>,
@@ -448,9 +431,6 @@ export function buildCalendarOption(
     ...animationOpts(config),
     tooltip: tooltipOf(config, theme, views, months, style),
   }
-  // 一天都没取到时连坐标都不建：日历的横轴是真实日期，没有日期就没有轴。
-  // ⚠ 有跨度就一定有量程（跨度是从画得出格子的那几张来的），两个条件写在一起
-  //   是为了让下面拿得到收窄后的量程，不是两种情形
   if (span === null || scale === null) return base
   const boxes = blocksOf(views.length, true)
   const input: PaintInput = { config, views, theme, boxes, span, months }

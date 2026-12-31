@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""lcov 路径口径自检闸：testing-standard-typescript.md §4.1 增量覆盖的前提。
-
-⚠ diff-cover 拿 `SF:` 当仓库根相对路径与 git diff 比对；口径对不上时它
-不报错，只打一句「No lines with coverage information in this diff」照样
-绿灯放行——增量覆盖闸从此空转（#59）。所以先在这里验死：SF 必须能在
-仓库根解析到真实文件。
-
-用法：`check_lcov_paths.py <lcov.info>`
-"""
+"""校验 LCOV 覆盖率报告非空且文件路径均可相对仓库根解析。"""
 
 from __future__ import annotations
 
@@ -16,13 +8,12 @@ from pathlib import Path
 
 from _report import ROOT, Violation, main, read
 
-# lcov 报告，一个必填参数
-REQUIRED_ARGS = 2
-# 违规样例只展示前几条，总数另报
-SHOWN = 5
+REQUIRED_ARGS = 2  # 最少命令行参数个数
+SHOWN = 5  # 违规详情中展示的样例数量
 
 
 def _sf_paths() -> list[str]:
+    """提取 LCOV 报告中记录的全部源文件路径。"""
     report = Path(sys.argv[1])
     return [
         line.removeprefix("SF:").strip()
@@ -32,7 +23,7 @@ def _sf_paths() -> list[str]:
 
 
 def check_report_not_empty() -> list[Violation]:
-    """空报告说明覆盖率根本没生成，不是「没有增量」。"""
+    """校验 LCOV 报告至少包含一条源文件记录。"""
     if _sf_paths():
         return []
     return [
@@ -45,7 +36,7 @@ def check_report_not_empty() -> list[Violation]:
 
 
 def check_sf_paths_resolve_from_repo_root() -> list[Violation]:
-    """每条 SF 路径都必须能在仓库根解析到真实文件。"""
+    """校验报告中的每条源文件路径均可从仓库根定位到文件。"""
     missing = [path for path in _sf_paths() if not (ROOT / path).is_file()]
     if not missing:
         return []
@@ -59,7 +50,7 @@ def check_sf_paths_resolve_from_repo_root() -> list[Violation]:
     ]
 
 
-CHECKS = (
+CHECKS = (  # 本门禁启用的全部检查项
     check_report_not_empty,
     check_sf_paths_resolve_from_repo_root,
 )

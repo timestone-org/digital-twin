@@ -1,4 +1,5 @@
 /** @fileoverview 单动画控制的持久化形状与状态值。 */
+// 动画条件比较运算符集合
 export const ANIMATION_OPERATORS = [
   'eq',
   'neq',
@@ -7,13 +8,11 @@ export const ANIMATION_OPERATORS = [
   'lt',
   'lte',
 ] as const
-/** 播放方式：不播 / 一直播 / 按点位条件播。 */
-export const ANIMATION_MODES = ['off', 'always', 'point'] as const
-/** 条件不成立（或取不到值）时停在原地还是回到首帧。 */
-export const ANIMATION_STOPS = ['pause', 'reset'] as const
-/** 循环播还是只播一遍。 */
-export const ANIMATION_LOOPS = ['repeat', 'once'] as const
+export const ANIMATION_MODES = ['off', 'always', 'point'] as const // 动画播放方式
+export const ANIMATION_STOPS = ['pause', 'reset'] as const // 动画停止策略
+export const ANIMATION_LOOPS = ['repeat', 'once'] as const // 动画循环模式
 
+/** 单条模型动画控制配置。 */
 export interface TwinAnimationControl {
   clip: string
   name: string
@@ -26,4 +25,5 @@ export interface TwinAnimationControl {
   loop: (typeof ANIMATION_LOOPS)[number]
   missing: (typeof ANIMATION_STOPS)[number]
 }
+/** 按剪辑名索引的动画实时触发值映射。 */
 export type TwinAnimationValues = Readonly<Record<string, unknown>>

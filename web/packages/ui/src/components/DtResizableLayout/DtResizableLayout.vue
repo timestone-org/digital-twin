@@ -17,6 +17,10 @@ const props = withDefaults(
 const layout = useResizableLayout(props)
 const host = layout.host
 
+/**
+ * 生成指定索引分隔手柄的可访问标签文本。
+ * @param index 分隔手柄索引
+ */
 function separatorLabel(index: number): string {
   const first = props.panes[index]
   const second = props.panes[index + 1]

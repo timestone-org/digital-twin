@@ -1,45 +1,37 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式库抽屉：预置库与文档里那两张表并成一列，新建 / 复制 / 删除 /
- * 恢复内置各一枚键，外加整包样式的导出与导入。
- *
- * ⚠ 「恢复内置」= 删掉文档里那条同 id 的覆盖，让它落回预置库（`styleOps` 的
- *   `restoreBuiltin*`），**不是**把预置数据写进文档：写死之后预置库将来升级就再也
- *   修不到这张图，而用户以为自己已经恢复了（§13.4）。
- * ⚠ 导入 id 撞了的三档摆在面上，缺省**改名并存**：静默覆盖会把用户正在用的那份样式
- *   换掉，而这一步没有确认框，撤销栈上也只表现为「导入」一格。
- * ⚠ 导出只带走**文档里**那两张表，预置库那些不带：预置样式在每张图上都有，抄一份进
- *   目标图等于把这一版预置就地写死（同「恢复内置是删覆盖」那条口径）。
- * ⚠ 导出的字节由 `twin2dStylePackageText` 排版、原样落盘：在这一层再 `JSON.stringify`
- *   一遍就是第二套排版口径，而「导出再导入不一致」这件事从界面上看不出来。
- * ⚠ 本层自己不碰文档：一切改动走 `styleOps` / `stylePackage` 算出整份新配置再上抛。
- * ⚠ 抽屉是 `role="dialog"`（DtModal），于是开着的时候整套键盘手势按
- *   `isTwin2dFormFocused` 的口径自动让位——不让位的话，在库里用方向键翻行会同时把
- *   画布上选中的节点 nudge 进撤销栈。
- * ⚠ 新建 / 复制 / 「预览并编辑」三条入口都顺手把右栏的样式焦点切过去：图元剪贴板与
- *   「选中的是哪一枚图元」都归页面持有，而页面按 `styleFocus` 判要不要走图元那一支。
- *   不切的话，编辑面上的复制粘贴会去动画布上选中的实体，且这一步零报错。
- * ⚠ 只有节点样式进编辑面：预览画的是一个节点，连线样式在那张框里没有东西可画。
- * ⚠ 编辑面开在哪一份上归**页面**持有（`wizardId` 是受控 prop，不是本层的 ref）：画布的
- *   键盘手势按「有没有覆盖层开着」整体让位，而那道闸在页面上。留在本层的话，开编辑面
- *   这一步会顺手把抽屉关掉（`focus` → 页面 `focusStyle`），于是唯一那道硬闸自己失效，
- *   Delete 与方向键一路穿到画布上选中的节点身上，且一处都不报错。
+ * @fileoverview 样式库管理抽屉，支持节点与连线样式的浏览、筛选、增删复制、恢复内置及导入导出。
  */
-import type { Twin2dConfig } from '@dt/twin2d'
+import { Twin2dNodeBox, normalizeNodes } from '@dt/twin2d'
+import type {
+  Twin2dConfig,
+  Twin2dEdgeView,
+  Twin2dNode,
+  Twin2dNodeSize,
+  Twin2dNodeStyle,
+} from '@dt/twin2d'
 import {
   DtButton,
   DtEmpty,
   DtFilePicker,
+  DtHelpTip,
+  DtIcon,
   DtInput,
   DtModal,
+  DtSegmented,
   DtSelect,
+  useConfirm,
   useToast,
 } from '@dt/ui'
 import { computed, ref } from 'vue'
+import type { CSSProperties } from 'vue'
 
 import { downloadText } from '@/utils/downloadJson'
 
+import { buildEdgeStyleThumb } from '../scripts/edgeStylePreview'
+
 import type { Twin2dStyleKind } from '../scripts/editorSelection'
+import type { Twin2dAdded } from '../scripts/nodeOps'
 import {
   twin2dStyleLibFilter,
   twin2dStyleLibRows,
@@ -58,7 +50,6 @@ import {
   twin2dNodeStyleOf,
 } from '../scripts/styleOps'
 import type { Twin2dStyleRemoval } from '../scripts/styleOps'
-import type { Twin2dAdded } from '../scripts/nodeOps'
 import {
   TWIN_2D_IMPORT_MODES,
   exportTwin2dStylePackage,
@@ -71,154 +62,208 @@ import type {
   Twin2dImportMode,
   Twin2dImportReport,
 } from '../scripts/stylePackage'
-import Twin2dStyleWizard from './Twin2dStyleWizard.vue'
+import { twin2dPreviewFit } from '../scripts/stylePreview'
+
+/** 样式库列表筛选类型。 */
+type LibFilter = 'all' | 'styles' | 'edgeStyles' | 'custom'
+
+/** 节点样式缩略图渲染数据。 */
+interface StyleThumb {
+  node: Twin2dNode
+  style: Twin2dNodeStyle
+  fit: CSSProperties
+}
 
 const props = withDefaults(
   defineProps<{
-    /** 抽屉开着没有。 */
+    /** 抽屉是否处于打开状态。 */
     open: boolean
-    /** 整份配置；本层只读，改动一律整份上抛。 */
+    /** 当前完整的 2D 孪生配置。 */
     config: Twin2dConfig
-    /** 图元树上选中的那一枚；空串 = 一枚都没选。归页面持有，与 ⌘C / ⌘V 同一份。 */
-    selectedPrim?: string
-    /** 编辑面开在哪一份节点样式上；空串 = 没开着。归页面持有，画布手势按它让位。 */
-    wizardId?: string
-    /** 导出文件名（不含扩展名）。 */
+    /** 导出样式包文件名（不含扩展名）。 */
     fileName?: string
   }>(),
-  { selectedPrim: '', wizardId: '', fileName: 'twin2d-styles' },
+  { fileName: 'twin2d-styles' },
 )
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  /** 一次动作改出来的整份新配置，落一步撤销。 */
+  /** 提交样式变更后的完整配置。 */
   change: [config: Twin2dConfig]
-  /** 请求把右栏切到这份样式上。 */
+  /** 请求选中并聚焦指定样式。 */
   focus: [kind: Twin2dStyleKind, id: string]
-  /** 请求把编辑面开到这份样式上；空串 = 关掉它。 */
-  'update:wizardId': [id: string]
-  /** 编辑面里的连续输入：同 `key` 的连着并成一帧。 */
-  merge: [config: Twin2dConfig, key: string]
-  /** 焦点离开输入框，这一段连续输入到此为止。 */
-  endMerge: []
-  /** 编辑面的图元树上选中了一枚；空串 = 取消选中。 */
-  pickPrim: [primId: string]
-  /** 编辑面的图元树上按了复制；剪贴板归页面持有，本层只转发。 */
-  copyPrim: []
-  /** 编辑面的图元树上按了粘贴；同上。 */
-  pastePrim: []
+  /** 请求打开节点样式可视化工作台。 */
+  openStudio: [id: string]
+  /** 请求打开连线样式可视化工作台。 */
+  openEdgeStudio: [id: string]
 }>()
 
-/** 三档撞名处理各自的说法；缺省那一档摆在第一位。 */
+const THUMB_BOX: Twin2dNodeSize = { w: 52, h: 34 } // 缩略图容器尺寸
+const THUMB_MAX_ZOOM = 1.6 // 缩略图最大放大倍率
+
+// 样式库筛选标签选项
+const FILTER_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'styles', label: '节点样式' },
+  { value: 'edgeStyles', label: '连线样式' },
+  { value: 'custom', label: '已自定义' },
+] as const
+
+// 导入冲突处理模式文案映射
 const MODE_LABELS: Readonly<Record<Twin2dImportMode, string>> = {
-  rename: '改名并存（推荐）',
-  overwrite: '覆盖同 id 的那一份',
-  skip: '跳过同 id 的那一条',
+  rename: '重命名后导入（推荐）',
+  overwrite: '覆盖已有样式',
+  skip: '跳过冲突样式',
 }
 
+// 导入冲突处理下拉选项
 const MODE_OPTIONS = TWIN_2D_IMPORT_MODES.map((value) => ({
   value,
   label: MODE_LABELS[value],
 }))
 
 const toast = useToast()
-
-// ⚠ 缺省值走 computed 不走 withDefaults 的读取端：exactOptionalPropertyTypes 下
-// withDefaults 出来的仍是 `string | undefined`，往下传会在调用点报错
-const selectedPrim = computed(() => props.selectedPrim ?? '')
-
+const confirm = useConfirm()
 const keyword = ref('')
+const filter = ref<LibFilter>('all')
 const mode = ref<Twin2dImportMode>('rename')
 
-// ⚠ 同上：受控 prop 的读取端在 exactOptionalPropertyTypes 下仍是 `| undefined`
-const wizardId = computed(() => props.wizardId ?? '')
+const allRows = computed<readonly Twin2dStyleLibRow[]>(() =>
+  twin2dStyleLibRows(props.config),
+)
 
-const rows = computed<readonly Twin2dStyleLibRow[]>(() =>
-  twin2dStyleLibFilter(twin2dStyleLibRows(props.config), keyword.value),
+const rows = computed<readonly Twin2dStyleLibRow[]>(() => {
+  const byCategory = allRows.value.filter((row) => {
+    if (filter.value === 'all') return true
+    if (filter.value === 'custom') return row.origin !== 'builtin'
+    return row.kind === filter.value
+  })
+  return twin2dStyleLibFilter(byCategory, keyword.value)
+})
+
+/** 附带缩略图数据的样式库列表行。 */
+interface LibRowItem {
+  row: Twin2dStyleLibRow
+  thumb: StyleThumb | null
+  edgeThumb: Twin2dEdgeView | null
+}
+
+/** 为当前可见行附带节点或连线样式缩略图。 */
+const rowItems = computed<readonly LibRowItem[]>(() =>
+  rows.value.map((row) => {
+    if (row.kind !== 'styles') {
+      const edgeStyle = twin2dEdgeStyleOf(props.config, row.id)
+      return {
+        row,
+        thumb: null,
+        edgeThumb: edgeStyle === null ? null : buildEdgeStyleThumb(edgeStyle),
+      }
+    }
+    const style = twin2dNodeStyleOf(props.config, row.id)
+    if (style === null) return { row, thumb: null, edgeThumb: null }
+    const previewNode = normalizeNodes([{ id: style.id, styleId: style.id }])[0]
+    if (previewNode === undefined) return { row, thumb: null, edgeThumb: null }
+    return {
+      row,
+      thumb: {
+        node: previewNode,
+        style,
+        fit: twin2dPreviewFit(THUMB_BOX, style.size, THUMB_MAX_ZOOM),
+      },
+      edgeThumb: null,
+    }
+  }),
 )
 
 /**
- * 换一份新配置，什么都没改就一步不动。
- * ⚠ 按引用比：换了新引用却什么都没改，撤销键上就多出一格按了没反应的空步。
- * @param next 整份新配置
+ * 切换样式库分类筛选条件。
+ * @param value 选中的筛选值
+ */
+function onFilter(value: string): void {
+  const found = FILTER_OPTIONS.find((item) => item.value === value)
+  if (found !== undefined) filter.value = found.value
+}
+
+/**
+ * 若配置发生变化则向上抛出新配置。
+ * @param next 更新后的配置
  */
 function push(next: Twin2dConfig): void {
   if (next !== props.config) emit('change', next)
 }
 
 /**
- * 新建落定：焦点转到新的那一份上，好接着改它的名字。
- * @param kind 哪条样式轴
- * @param added 新建或复制的结果
+ * 聚焦指定节点样式并关闭抽屉进入工作台。
+ * @param id 节点样式 ID
+ */
+function openStudioFor(id: string): void {
+  emit('focus', 'styles', id)
+  emit('openStudio', id)
+  emit('update:open', false)
+}
+
+/**
+ * 聚焦指定连线样式并关闭抽屉进入工作台。
+ * @param id 连线样式 ID
+ */
+function openEdgeStudioFor(id: string): void {
+  emit('focus', 'edgeStyles', id)
+  emit('openEdgeStudio', id)
+  emit('update:open', false)
+}
+
+/**
+ * 处理样式新增或复制完成后的配置提交与导航。
+ * @param kind 样式类型
+ * @param added 新增操作结果
  */
 function landed(kind: Twin2dStyleKind, added: Twin2dAdded): void {
   push(added.config)
-  // ⚠ 加不进去时不动焦点：交一个落不到实处的 id 出去，右栏会画一份不存在的样式
   if (added.id === null) return
-  // 新出炉的样式在库里只有一行字，直接进带预览的编辑面才看得见它长什么样
-  if (kind === 'styles') return openWizard(added.id)
+  if (kind === 'styles') return openStudioFor(added.id)
   emit('focus', kind, added.id)
 }
 
-/**
- * 打开带预览的编辑面，并把右栏的样式焦点一起切过去。
- * @param id 节点样式 id
- */
-function openWizard(id: string): void {
-  emit('update:wizardId', id)
-  emit('focus', 'styles', id)
-}
-
-/**
- * 编辑面开关；关掉就把那份 id 一起清了，免得下次开在上一份上。
- * @param open 开着没有
- */
-function setWizardOpen(open: boolean): void {
-  if (!open) emit('update:wizardId', '')
-}
-
-/**
- * 抽屉开关；关掉时把编辑面一起带走。
- * ⚠ 不带走的话，库关了之后那张编辑面还浮在画布上，而它是从库里开出来的，用户找不到
- * 是哪儿把它开着的，也没有第二个地方能再把它关掉。
- * @param open 开着没有
- */
-function setOpen(open: boolean): void {
-  setWizardOpen(open)
-  emit('update:open', open)
-}
-
+/** 新建节点样式并打开节点样式工作台。 */
 function onAddNodeStyle(): void {
   landed('styles', addNodeStyle(props.config, { name: '新样式' }))
 }
 
+/** 新建连线样式并聚焦该样式。 */
 function onAddEdgeStyle(): void {
   landed('edgeStyles', addEdgeStyle(props.config, { name: '新连线样式' }))
 }
 
 /**
- * 复制一行。
- * ⚠ 收的是**当下生效**的那一份（文档 ∪ 预置库）：只按 id 复制的话，「把内置样式
- * 另存为自定义」这一支永远复制不出东西来。
- * @param row 这一行
+ * 复制指定样式行对应的样式定义。
+ * @param row 目标样式行
  */
 function onDuplicate(row: Twin2dStyleLibRow): void {
   if (row.kind === 'styles') {
     const source = twin2dNodeStyleOf(props.config, row.id)
-    if (source !== null)
+    if (source !== null) {
       landed(row.kind, duplicateNodeStyle(props.config, source))
+    }
     return
   }
   const source = twin2dEdgeStyleOf(props.config, row.id)
-  if (source !== null)
+  if (source !== null) {
     landed(row.kind, duplicateEdgeStyle(props.config, source))
+  }
 }
 
 /**
- * 恢复内置：删掉文档里那条同 id 的覆盖。
- * @param row 这一行
+ * 经用户确认后恢复指定自定义覆盖样式对应的内置默认定义。
+ * @param row 目标样式行
  */
-function onRestore(row: Twin2dStyleLibRow): void {
+async function onRestore(row: Twin2dStyleLibRow): Promise<void> {
+  const ok = await confirm.ask({
+    title: '恢复内置样式',
+    message: `恢复后将清除当前图对样式「${row.name}」的自定义修改，还原为内置默认定义。`,
+    confirmText: '恢复默认',
+    danger: true,
+  })
+  if (!ok) return
   push(
     row.kind === 'styles'
       ? restoreBuiltinNodeStyle(props.config, row.id)
@@ -227,12 +272,19 @@ function onRestore(row: Twin2dStyleLibRow): void {
 }
 
 /**
- * 删掉一份自建样式。
- * ⚠ 引用它的实体不跟着删，只是再也解析不出样式——画面上那几个整个不见了。
- * 所以悬空的那几个要如实说出来，不能默默让它们退化成兜底。
- * @param row 这一行
+ * 删除指定自定义样式，正在被引用时先经用户确认并在删除后提示悬空引用。
+ * @param row 目标样式行
  */
-function onRemove(row: Twin2dStyleLibRow): void {
+async function onRemove(row: Twin2dStyleLibRow): Promise<void> {
+  if (row.usedBy > 0) {
+    const ok = await confirm.ask({
+      title: '删除样式',
+      message: `样式「${row.name}」当前正被 ${row.usedBy} 个对象引用，删除后这些对象将因缺少样式无法正常显示。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+  }
   const removal: Twin2dStyleRemoval =
     row.kind === 'styles'
       ? removeNodeStyle(props.config, row.id)
@@ -240,28 +292,28 @@ function onRemove(row: Twin2dStyleLibRow): void {
   push(removal.config)
   if (removal.dangling.length > 0) {
     toast.error(
-      `已删除，${removal.dangling.length} 个还在引用它的对象画不出来了`,
+      `样式已删除，${removal.dangling.length} 个引用对象因缺少样式无法显示`,
     )
   }
 }
 
-/** 导出文档里那两张表。 */
+/** 导出当前文档中的自定义样式包文件。 */
 function onExport(): void {
   const pkg = exportTwin2dStylePackage(
     props.config.styles,
     props.config.edgeStyles,
   )
   if (pkg.styles.length + pkg.edgeStyles.length === 0) {
-    toast.error('这张图里还没有自建或改过的样式，导出的会是一份空包')
+    toast.error('当前图暂无可导出的自定义样式。')
     return
   }
   downloadText(twin2dStylePackageText(pkg), props.fileName)
 }
 
 /**
- * 一类样式导进来之后那句账。
- * @param what 这是哪一类
- * @param report 这一类的账
+ * 格式化单类样式的导入结果摘要文本。
+ * @param what 样式类别名称
+ * @param report 导入结果统计
  */
 function reportText(what: string, report: Twin2dImportReport): string {
   const parts = [`新增 ${report.added.length}`]
@@ -274,13 +326,13 @@ function reportText(what: string, report: Twin2dImportReport): string {
 }
 
 /**
- * 读一份样式包并并进当前配置。
- * @param file 用户选中的那一份 JSON
+ * 读取并按当前冲突策略导入样式包文件。
+ * @param file 待导入的样式包文件
  */
 async function importFrom(file: File): Promise<void> {
   const text = await twin2dFileText(file)
   if (text === null) {
-    toast.error('读不出这个文件')
+    toast.error('文件读取失败，请检查文件格式。')
     return
   }
   const read = readTwin2dStylePackage(text)
@@ -288,9 +340,20 @@ async function importFrom(file: File): Promise<void> {
     toast.error(read.reason)
     return
   }
+  if (mode.value === 'overwrite') {
+    const ok = await confirm.ask({
+      title: '覆盖已有样式',
+      message:
+        '覆盖模式将替换当前图中同 ID 的样式定义，并同时影响引用这些样式的节点与连线。',
+      confirmText: '覆盖导入',
+      danger: true,
+    })
+    if (!ok) return
+  }
   const result = importTwin2dStyles(props.config, read.pkg, mode.value)
   push(result.config)
-  const dropped = read.dropped > 0 ? `，丢弃 ${read.dropped} 条读不出的` : ''
+  const dropped =
+    read.dropped > 0 ? `，已跳过 ${read.dropped} 条无法解析的样式` : ''
   toast.success(
     `${reportText('节点样式', result.styles)}；${reportText(
       '连线样式',
@@ -300,17 +363,17 @@ async function importFrom(file: File): Promise<void> {
 }
 
 /**
- * 选中了要导入的文件。
- * ⚠ 只取第一份：多份一起导会让三档撞名处理在包与包之间也生效，而那是没定义的。
- * @param files 选中的文件
+ * 处理文件选择结果并导入首个样式包文件。
+ * @param files 用户选择的文件列表
  */
 function onPickFile(files: readonly File[]): void {
   const first = files[0]
   if (first !== undefined) void importFrom(first)
 }
 
+/** 关闭样式库抽屉。 */
 function close(): void {
-  setOpen(false)
+  emit('update:open', false)
 }
 </script>
 
@@ -318,10 +381,10 @@ function close(): void {
   <DtModal
     :model-value="open"
     title="样式库"
-    description="预置库与这张图里的样式并成一列；改过的内置样式随时能恢复回去。"
-    width="44rem"
+    description="统一管理内置样式和当前图的自定义样式。节点样式与连线样式均支持进入可视化工作台编辑，已修改的内置样式可随时恢复。"
+    width="48rem"
     data-test="style-library"
-    @update:model-value="setOpen"
+    @update:model-value="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-end gap-2">
@@ -329,7 +392,7 @@ function close(): void {
           v-model="keyword"
           size="sm"
           label="搜索"
-          placeholder="按名字或 id 找"
+          placeholder="按样式名称或 ID 搜索"
           class="min-w-40 flex-1"
           data-test="style-lib-search"
         />
@@ -365,23 +428,40 @@ function close(): void {
         </DtButton>
       </div>
 
+      <DtSegmented
+        :model-value="filter"
+        :options="FILTER_OPTIONS"
+        size="sm"
+        aria-label="样式库筛选"
+        data-test="style-lib-filter"
+        @update:model-value="onFilter"
+      />
+
       <DtSelect
         v-model="mode"
         :options="MODE_OPTIONS"
         size="sm"
-        label="导入时 id 撞了怎么办"
-        hint="缺省改名并存：静默覆盖会把正在用的那份样式换掉"
+        label="样式 ID 冲突处理"
+        hint="覆盖已有样式会同时影响引用该样式的节点或连线。"
         class="min-w-0"
         data-test="style-lib-mode"
       >
-        <template #actions
-          ><DtFilePicker
+        <template #label-extra>
+          <DtHelpTip
+            label="样式 ID 冲突处理说明"
+            text="导入样式与现有样式的 ID 相同时，重命名可保留两份样式，跳过则仅保留原样式。"
+          />
+        </template>
+
+        <template #actions>
+          <DtFilePicker
             accept="application/json,.json"
             label="导入样式包"
             size="sm"
             data-test="style-lib-import"
             @select="onPickFile"
-        /></template>
+          />
+        </template>
       </DtSelect>
 
       <DtEmpty
@@ -389,79 +469,131 @@ function close(): void {
         size="inline"
         icon="palette"
         title="没有匹配的样式"
-        hint="换个关键字试试。"
+        hint="请调整搜索关键词或切换筛选标签。"
         data-test="style-lib-empty"
       />
-      <ul v-else class="flex flex-col gap-1" data-test="style-lib-rows">
+      <ul v-else class="flex flex-col gap-1.5" data-test="style-lib-rows">
         <li
-          v-for="row in rows"
-          :key="row.key"
+          v-for="item in rowItems"
+          :key="item.row.key"
           class="flex items-center gap-2 rounded border border-border-subtle px-2 py-1.5"
-          :data-test="`style-lib-row-${row.key}`"
+          :data-test="`style-lib-row-${item.row.key}`"
         >
+          <span
+            v-if="item.thumb !== null"
+            class="t2lib-thumb"
+            :data-test="`style-lib-thumb-${item.row.id}`"
+          >
+            <span class="t2lib-fit" :style="item.thumb.fit">
+              <Twin2dNodeBox
+                :node="item.thumb.node"
+                :node-style="item.thumb.style"
+                :id-prefix="`lib-${item.row.id}`"
+              />
+            </span>
+          </span>
+          <span
+            v-else-if="item.edgeThumb !== null"
+            class="t2lib-edge-chip"
+            :style="{ color: item.edgeThumb.accent }"
+            :data-test="`style-lib-edge-thumb-${item.row.id}`"
+          >
+            <svg viewBox="0 0 52 34" width="52" height="34" aria-hidden="true">
+              <path
+                v-for="stroke in item.edgeThumb.strokes"
+                :key="stroke.id"
+                v-bind="stroke.attrs"
+                :d="item.edgeThumb.path"
+              />
+              <polygon
+                v-for="marker in item.edgeThumb.markers"
+                :key="marker.id"
+                v-bind="marker.attrs"
+              />
+            </svg>
+          </span>
+          <span v-else class="t2lib-edge-chip">
+            <DtIcon name="link" :size="14" />
+          </span>
+
           <button
             type="button"
             class="flex min-w-0 flex-1 flex-col text-left leading-tight"
-            :title="`${row.name} · ${row.note}`"
-            :data-test="`style-lib-open-${row.key}`"
-            @click="emit('focus', row.kind, row.id)"
+            :title="`${item.row.name} · ${item.row.note}`"
+            :data-test="`style-lib-open-${item.row.key}`"
+            @click="emit('focus', item.row.kind, item.row.id)"
           >
             <span class="truncate text-xs text-text-primary">{{
-              row.name
+              item.row.name
             }}</span>
             <span class="truncate text-3xs text-text-disabled">{{
-              row.note
+              item.row.note
             }}</span>
           </button>
           <span class="shrink-0 text-3xs text-text-disabled">
-            {{ row.originLabel }} · {{ row.usedBy }} 个在用
+            {{ item.row.originLabel }} · {{ item.row.usedBy }} 个在用
           </span>
           <DtButton
-            v-if="row.kind === 'styles'"
+            v-if="item.row.kind === 'styles'"
             size="xs"
-            variant="ghost"
+            variant="soft"
             intent="primary"
             icon="pencil"
-            aria-label="预览并编辑"
-            title="打开带预览的编辑面，边改边看这个节点长什么样"
-            :data-test="`style-lib-edit-${row.key}`"
-            @click="openWizard(row.id)"
-          />
+            aria-label="可视化编辑"
+            title="进入可视化样式工作台编辑"
+            :data-test="`style-lib-edit-${item.row.key}`"
+            @click="openStudioFor(item.row.id)"
+          >
+            编辑
+          </DtButton>
+          <DtButton
+            v-else
+            size="xs"
+            variant="soft"
+            intent="primary"
+            icon="pencil"
+            aria-label="可视化编辑连线样式"
+            title="进入连线样式可视化工作台编辑"
+            :data-test="`style-lib-edit-edge-${item.row.id}`"
+            @click="openEdgeStudioFor(item.row.id)"
+          >
+            编辑
+          </DtButton>
           <DtButton
             size="xs"
             variant="ghost"
             intent="primary"
             icon="copy"
-            aria-label="复制一份"
-            title="复制一份"
-            :data-test="`style-lib-copy-${row.key}`"
-            @click="onDuplicate(row)"
+            aria-label="复制样式"
+            title="复制样式"
+            :data-test="`style-lib-copy-${item.row.key}`"
+            @click="onDuplicate(item.row)"
           />
           <DtButton
-            v-if="row.canRestore"
+            v-if="item.row.canRestore"
             size="xs"
             variant="ghost"
             intent="neutral"
             icon="refresh-cw"
             aria-label="恢复内置"
-            title="删掉本图里的这份覆盖，让它落回预置库那一份"
-            :data-test="`style-lib-restore-${row.key}`"
-            @click="onRestore(row)"
+            title="移除当前图的自定义设置，恢复内置样式"
+            :data-test="`style-lib-restore-${item.row.key}`"
+            @click="onRestore(item.row)"
           />
           <DtButton
-            v-if="row.canRemove"
+            v-if="item.row.canRemove"
             size="xs"
             variant="ghost"
             intent="danger"
             icon="trash"
-            aria-label="删除这份样式"
+            aria-label="删除样式"
             :title="
-              row.usedBy === 0
-                ? '删除这份样式'
-                : `删除这份样式（还有 ${row.usedBy} 个在用）`
+              item.row.usedBy === 0
+                ? '删除样式'
+                : `删除样式（当前有 ${item.row.usedBy} 个对象引用）`
             "
-            :data-test="`style-lib-remove-${row.key}`"
-            @click="onRemove(row)"
+            :data-test="`style-lib-remove-${item.row.key}`"
+            @click="onRemove(item.row)"
           />
         </li>
       </ul>
@@ -473,18 +605,37 @@ function close(): void {
       </DtButton>
     </template>
   </DtModal>
-
-  <Twin2dStyleWizard
-    :open="wizardId !== ''"
-    :config="config"
-    :style-id="wizardId"
-    :selected-prim="selectedPrim"
-    @update:open="setWizardOpen"
-    @change="emit('change', $event)"
-    @merge="(next, key) => emit('merge', next, key)"
-    @end-merge="emit('endMerge')"
-    @pick-prim="emit('pickPrim', $event)"
-    @copy-prim="emit('copyPrim')"
-    @paste-prim="emit('pastePrim')"
-  />
 </template>
+
+<style scoped lang="scss">
+.t2lib-thumb {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 34px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  pointer-events: none;
+}
+
+.t2lib-fit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+.t2lib-edge-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 34px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+</style>

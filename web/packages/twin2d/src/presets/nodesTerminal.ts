@@ -1,8 +1,5 @@
 /**
- * @fileoverview 三个末端预置节点样式（洗浴 / 采暖 / 空调）：`box` 形，左图标底板 + 标题 +
- * 一行主读数，四个末端字段落成槽位。三者只差强调色与图标，其余逐字段相同。
- * 取值出自参考项目 topology-view 的 `.tnv-box` 一族样式块与 `builtinLibrary` 的
- * `TERMINAL_FIELDS`；口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.1、§7.2、§7.7。
+ * @fileoverview 洗浴、采暖与空调三个末端预置节点样式。
  */
 import { TWIN_2D_DEFAULT_PLACEHOLDER } from '../constants'
 import { TWIN_2D_LABEL_NATURAL_WHEN, twin2dWithChrome } from './chrome'
@@ -38,34 +35,20 @@ import type {
   Twin2dTxtPrim,
 } from '../typesPrim'
 
-/** `--radius-md`（8px）与 `--radius-sm`（4px）的取值 */
-const RADIUS_MD = 8
-const RADIUS_SM = 4
-/** 主读数字号 */
-const VALUE_SIZE = 32
-/**
- * hover 那一层落影的底色。
- * ⚠ 参考项目里 box 这一档是 `.24`，罐形与方块是 `.22`——逐值不同，不许统一。
- */
-const HOVER_SCRIM = 'rgba(0, 0, 0, 0.24)'
-/**
- * 图标底板的底色，逐字照抄参考项目。
- * ⚠ 它**不跟节点色**：换成 `--t2-accent` 派生只在换主题或换节点色时才看得出来不一致。
- */
-const ICON_PLATE_FILL = 'rgba(var(--accent-primary-rgb), 0.06)'
+const RADIUS_MD = 8 // 外壳圆角半径
+const RADIUS_SM = 4 // 图标底板圆角半径
+const VALUE_SIZE = 32 // 主读数字号
+const HOVER_SCRIM = 'rgba(0, 0, 0, 0.24)' // 悬停落影底色
+const ICON_PLATE_FILL = 'rgba(var(--accent-primary-rgb), 0.06)' // 图标底板底色
 
-/** 参考项目 `.tnv-box` 等四处过渡的属性表 */
+// 外壳与图标底板的过渡配置
 const BOX_TRANSITION: Twin2dTransition = {
   props: ['border-color', 'background', 'box-shadow', 'transform'],
   durationMs: TRANSITION_MS,
   easing: 'ease',
 }
 
-/**
- * hover 追加的那一层径向高光。
- * ⚠ 参考项目写的是 `circle at 25% 0 … transparent 54%`（隐式 farthest-corner），
- * 本模型的径向必须给显式半径，故取 `r: 1`：色标位置逐值相同，半径口径是近似的。
- */
+/** 构建悬停时叠加的径向高光填充。 */
 function hoverGradient(): Twin2dFill {
   return {
     kind: 'radial',
@@ -81,7 +64,7 @@ function hoverGradient(): Twin2dFill {
   }
 }
 
-/** hover 那一条向下的落影。 */
+/** 构建悬停时的向下落影。 */
 function scrimShadow(): Twin2dShadow {
   return {
     id: 'scrim',
@@ -94,7 +77,10 @@ function scrimShadow(): Twin2dShadow {
   }
 }
 
-/** 34×34 的图标底板套一枚 26×26 图标（§7.1 #2）。 */
+/**
+ * 构建带底板的图标图元。
+ * @param sprite 图标资源标识
+ */
 function iconPlate(sprite: Twin2dSpriteId): Twin2dBoxPrim {
   const glyph = spriteOf(primBase('glyph', IN_FLOW, { w: 26, h: 26 }), sprite)
   return {
@@ -108,7 +94,10 @@ function iconPlate(sprite: Twin2dSpriteId): Twin2dBoxPrim {
   }
 }
 
-/** 标题 + 一行主读数（§7.1 #3–#6）。 */
+/**
+ * 构建包含标题与主读数的主体容器图元。
+ * @param primarySlot 主读数绑定的槽位键名
+ */
 function bodyBox(primarySlot: string): Twin2dBoxPrim {
   const title: Twin2dTxtPrim = {
     ...txtOf(primBase('label-natural', IN_FLOW, AUTO_SIZE), { kind: 'label' }),
@@ -157,7 +146,11 @@ function bodyBox(primarySlot: string): Twin2dBoxPrim {
   )
 }
 
-/** 外壳：1.5px 强调色描边、150° 渐变底、内发光加外发光（§7.1 #1）。 */
+/**
+ * 构建末端节点外壳图元。
+ * @param sprite 图标资源标识
+ * @param primarySlot 主读数绑定的槽位键名
+ */
 function frameBox(sprite: Twin2dSpriteId, primarySlot: string): Twin2dBoxPrim {
   return {
     ...boxOf(
@@ -182,10 +175,7 @@ function frameBox(sprite: Twin2dSpriteId, primarySlot: string): Twin2dBoxPrim {
   }
 }
 
-/**
- * hover：根上抬 3px 并放大到 **1.025**（`box` 一形的值，与罐形 1.02、方块 1.04 不同），
- * 外壳换描边色、追加一层径向高光、换三重阴影，图标底板同时放大到 1.08（§7.2 #9、#10、#14）。
- */
+/** 构建末端节点悬停状态变体。 */
 function hoverVariant(): Twin2dVariant {
   return {
     id: 'hover',
@@ -218,15 +208,7 @@ function hoverVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 选中：一圈 2px 实色 + 一层外发光（§7.7 #48）。
- * ⚠ 补丁落在 `frame` 而不是 `rootPatch.shadows`：参考项目那条 `box-shadow` 挂在有圆角的
- * 那一层（`.tnv-box` / `.tnv-tank` / `.tnv-square__tile`）上，而本模型的节点根
- * `.t2-node` **没有 border-radius**——`spread: 2` 的实边落在根上会在圆角盒**外**画出
- * 一个直角框，取值全对、只是形状不对，没有一处会报错。
- * ⚠ 整组替换而不是追加：参考项目那条 `box-shadow` 是一个属性，选中时它把常态的内外
- * 发光整条顶掉。
- */
+/** 构建末端节点选中状态变体。 */
 function selectedVariant(): Twin2dVariant {
   return {
     id: 'selected',
@@ -251,11 +233,7 @@ function selectedVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 报警：描边转危险色，外壳呼吸、状态点脉冲（§7.7 #49、#53）。
- * ⚠ 参考项目动的是 box-shadow 的浓度，本模型的 keyframes 是固定四档，`breathe` 动的是
- * 整枝不透明度——观感同族但不逐帧相同。
- */
+/** 构建末端节点报警状态变体。 */
 function alarmVariant(): Twin2dVariant {
   return {
     id: 'alarm',
@@ -271,7 +249,10 @@ function alarmVariant(): Twin2dVariant {
   }
 }
 
-/** 一个末端槽位。 */
+/**
+ * 构建单个末端数值槽位。
+ * @param spec 槽位配置（键名、显示标签、单位与是否主显）
+ */
 function slotOf(spec: {
   key: string
   label: string
@@ -293,11 +274,7 @@ function slotOf(spec: {
   }
 }
 
-/**
- * 四个末端字段，文档序即 `nodeValues` 的行序。
- * ⚠ `status` 一档**不给 `enumMap`**：状态归一走 `toDeviceStatus`，在这里再写一张
- * 数值→文案的表就是给同一件事开第二份真源（§10.2）。
- */
+/** 构建末端节点的全部槽位定义。 */
 function terminalSlots(): readonly Twin2dSlot[] {
   return [
     slotOf({ key: 'today_kwh', label: '今日用能', unit: 'kWh', primary: true }),
@@ -324,10 +301,12 @@ function terminalSlots(): readonly Twin2dSlot[] {
   ]
 }
 
-/** 主读数取的槽键，与 `TERMINAL_FIELDS` 的 primary 同一个 */
-const PRIMARY_SLOT = 'today_kwh'
+const PRIMARY_SLOT = 'today_kwh' // 主读数槽位键名
 
-/** 一个末端样式：三者只差 id、名字、强调色与图标。 */
+/**
+ * 构建单个末端预置节点样式。
+ * @param spec 样式配置（标识、名称、强调色与图标标识）
+ */
 function terminalStyle(spec: {
   id: string
   name: string
@@ -348,11 +327,7 @@ function terminalStyle(spec: {
   })
 }
 
-/**
- * 三个末端预置样式，文档序即调色板里的摆放序。
- * ⚠ 强调色逐个不同且不跟随换肤：洗浴取冷色、采暖取热色、空调取水色，与参考项目
- * `builtinLibrary` 的 `--chart-cold` / `--chart-hot` / `--chart-series-5` 逐值同色（§6.1）。
- */
+// 洗浴、采暖与空调预置样式列表
 export const TWIN_2D_TERMINAL_STYLES: readonly Twin2dNodeStyle[] = [
   terminalStyle({
     id: 'bath-terminal',

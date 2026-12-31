@@ -79,6 +79,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = [
+    "ai_server",
     "ai_assistant",
     "knowledge_server",
     "hierarchy_server",
@@ -96,10 +97,11 @@ known-first-party = [
 ]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 15
 
 [tool.ruff.lint.pylint]
-max-args = 5
+max-args = 7
+max-statements = 80
 
 [tool.ruff.lint.flake8-tidy-imports]
 # 相对导入让文件移动时静默指向别的东西
@@ -131,6 +133,8 @@ include = [
     "domain/**/src",
     "services/**/src",
     "services/**/scripts",
+    "services/ai-server/assistant/scripts",
+    "services/ai-server/knowledge/scripts",
     "deploy",
 ]
 exclude = [

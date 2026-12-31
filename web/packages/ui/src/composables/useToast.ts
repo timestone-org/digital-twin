@@ -1,32 +1,37 @@
 /**
- * @fileoverview 全局消息队列（单例）。`DtToastHost` 负责渲染，业务侧只管入队。
+ * @fileoverview 全局消息通知队列管理，供宿主组件渲染消息并由业务侧推送或关闭。
  */
 
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import type { DtIntent } from '@dt/contracts'
 
+/** 单条消息通知的数据结构。 */
 export interface DtToast {
   id: number
   intent: DtIntent
   title: string | undefined
   message: string
-  /** 自动消失的毫秒数；0 表示不自动消失。 */
+  /** 自动关闭时长（毫秒）；为 0 时不自动关闭。 */
   duration: number
 }
 
+/** 推送消息通知的可选参数。 */
 export interface DtToastOptions {
   title?: string
-  /** 覆盖默认时长；0 表示要用户手动关。 */
+  /** 覆盖默认自动关闭时长（毫秒）；为 0 时需手动关闭。 */
   duration?: number
 }
 
-/** 失败要读完，给足时间；成功一眼扫过就行。 */
-const DURATION_MS = { error: 6000, default: 3500 }
+const DURATION_MS = { error: 6000, default: 3500 } // 不同意图消息的默认停留时长（ms）
 
 const items = ref<DtToast[]>([])
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 let sequence = 0
 
+/**
+ * 关闭指定标识的消息并清理其自动关闭定时器。
+ * @param id 消息标识
+ */
 function dismiss(id: number): void {
   const timer = timers.get(id)
   if (timer !== undefined) {
@@ -36,16 +41,18 @@ function dismiss(id: number): void {
   items.value = items.value.filter((item) => item.id !== id)
 }
 
-/** 同时挂着的上限：再多就会顶出视口，读屏也会被一串 alert 连着打断。 */
-const MAX_VISIBLE = 5
+const MAX_VISIBLE = 5 // 同时展示的最大消息数量
 
+/**
+ * 为指定消息设置或重置自动关闭定时器。
+ * @param id 消息标识
+ * @param duration 自动关闭时长（毫秒）
+ */
 function arm(id: number, duration: number): void {
   const previous = timers.get(id)
   if (previous !== undefined) clearTimeout(previous)
   timers.delete(id)
   if (duration > 0) {
-    // ⚠ 句柄要存下来：手动关掉之后定时器还在跑，会去删一个已经不存在的 id，
-    // 更要紧的是它让组件卸载后仍有待触发的回调。
     timers.set(
       id,
       setTimeout(() => dismiss(id), duration),
@@ -53,7 +60,13 @@ function arm(id: number, duration: number): void {
   }
 }
 
-/** 与最新一条完全同文的，返回它；连着报同一个错时只续时不叠条。 */
+/**
+ * 判断消息是否与最新一条内容完全一致并返回该条消息。
+ * @param intent 消息意图
+ * @param message 消息正文
+ * @param title 可选标题
+ * @param duration 自动关闭时长（毫秒）
+ */
 function repeatOfLatest(
   intent: DtIntent,
   message: string,
@@ -70,6 +83,12 @@ function repeatOfLatest(
   return same ? latest : undefined
 }
 
+/**
+ * 向队列推送一条消息并返回消息标识。
+ * @param intent 消息意图
+ * @param message 消息正文
+ * @param options 可选标题与停留时长配置
+ */
 function push(
   intent: DtIntent,
   message: string,
@@ -97,12 +116,14 @@ function push(
   return id
 }
 
+/** 清空全部消息并取消所有自动关闭定时器。 */
 function clear(): void {
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
   items.value = []
 }
 
+/** 全局消息通知组合式函数对外暴露的接口。 */
 interface ToastApi {
   toasts: DeepReadonly<Ref<DtToast[]>>
   info: (message: string, options?: DtToastOptions) => number
@@ -113,6 +134,7 @@ interface ToastApi {
   clear: () => void
 }
 
+/** 获取全局消息队列只读视图及操作方法。 */
 export function useToast(): ToastApi {
   return {
     toasts: readonly(items),

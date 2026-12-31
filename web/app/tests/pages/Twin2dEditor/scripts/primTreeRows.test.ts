@@ -1,13 +1,5 @@
 /**
- * @fileoverview 契约：图元树摊平成一列时，每一枚前面一道插入缝、每一层末尾再补一道
- * （空盒里那一道也在），落点的下标按**动之前**那张表数；四种新图元的种子落地之后
- * 都得画得出东西来。
- *
- * ⚠ 少了尾缝就没法把一枚图元拖到某一层的最后一位，空盒更是一个落点都没有——
- * 表现是「这个盒子放不进东西」，而这一步零报错。
- * ⚠ 落点下标在这里先减一次的话整体差一格：`movePrim` 自己会替同级往后挪的那一手减。
- * ⚠ 种子只给 `kind` 的话，归一化补出来的是一枚什么都不画的图元：加完之后画面上毫无
- * 变化，用户只会以为按钮坏了。
+ * @fileoverview 验证图元树展平列表、插入落点推导与四类图元初始种子的契约。
  */
 import { TWIN_2D_PRIM_KINDS, normalizePrims } from '@dt/twin2d'
 import type { Twin2dPrim, Twin2dPrimKind } from '@dt/twin2d'
@@ -22,7 +14,7 @@ import {
 } from '@/pages/Twin2dEditor/scripts/primTreeRows'
 import type { Twin2dPrimRow } from '@/pages/Twin2dEditor/scripts/primTreeRows'
 
-/** 一棵三层的树：盒 a 里一枚隐藏文本与一个空盒，根层另有一枚带条件的矢量。 */
+// 覆盖嵌套盒、空盒与条件图元的测试树
 const PRIMS: readonly Twin2dPrim[] = normalizePrims(
   [
     {
@@ -38,11 +30,11 @@ const PRIMS: readonly Twin2dPrim[] = normalizePrims(
   0,
 )
 
-const ROWS = twin2dPrimRows(PRIMS)
+const ROWS = twin2dPrimRows(PRIMS) // 测试图元树展平后的行列表
 
 /**
- * 按 key 取一档。
- * @param key 那一档的 key
+ * 按行键查找展平后的树行，缺失时抛出错误。
+ * @param key 行键
  */
 function rowOf(key: string): Twin2dPrimRow {
   const found = ROWS.find((row) => row.key === key)
@@ -51,8 +43,8 @@ function rowOf(key: string): Twin2dPrimRow {
 }
 
 /**
- * 一枚归一化之后的种子图元。
- * @param kind 四种之一
+ * 归一化指定类型的图元初始种子。
+ * @param kind 图元类型
  */
 function seedPrim(kind: Twin2dPrimKind): Twin2dPrim {
   const prim = normalizePrims([{ ...TWIN_2D_PRIM_SEEDS[kind], id: 'x' }], 0)[0]
@@ -61,8 +53,8 @@ function seedPrim(kind: Twin2dPrimKind): Twin2dPrim {
 }
 
 /**
- * 这一枚落地之后画得出东西来。
- * @param prim 归一化之后的图元
+ * 判断归一化后的图元是否具备可见绘制内容。
+ * @param prim 归一化后的图元
  */
 function paints(prim: Twin2dPrim): boolean {
   if (prim.kind === 'box') return prim.border.width > 0 || prim.fills.length > 0
@@ -71,7 +63,9 @@ function paints(prim: Twin2dPrim): boolean {
   return prim.src.kind !== 'lit' || prim.src.text !== ''
 }
 
+/** 验证图元树展平与插入缝隙生成规则。 */
 describe('摊平', () => {
+  /** 验证深度优先展平并包含各层尾缝。 */
   it('深度优先按文档序摊开，每一枚前面一道缝、每一层末尾再补一道', () => {
     expect(ROWS.map((row) => row.key)).toEqual([
       'row:a',
@@ -84,7 +78,7 @@ describe('摊平', () => {
     ])
   })
 
-  // ⚠ 没有这一道，空盒连一个落点都没有——表现是「这个盒子放不进东西」
+  /** 验证空容器盒生成指向第 0 位的尾缝。 */
   it('空盒里也有一道自己的尾缝，落点就是它的第 0 位', () => {
     const tail = rowOf('end:a2')
 
@@ -93,16 +87,19 @@ describe('摊平', () => {
     expect(tail.depth).toBe(2)
   })
 
+  /** 验证落点索引按移动前序列编号。 */
   it('落点的下标按动之前那张表数，不在这里先减一格', () => {
     expect(rowOf('row:a').spot).toEqual({ parentId: null, index: 0 })
     expect(rowOf('row:b').spot).toEqual({ parentId: null, index: 1 })
     expect(rowOf('end:').spot).toEqual({ parentId: null, index: 2 })
   })
 
+  /** 验证缩进层深从根层 0 开始计算。 */
   it('缩进层深从根层 0 数起', () => {
     expect([rowOf('row:a').depth, rowOf('row:a1').depth]).toEqual([0, 1])
   })
 
+  /** 验证仅容器盒标记为可容纳子节点并报告子项数量。 */
   it('只有盒接得住「拖进来当最后一个子」，并报得出现有几个子', () => {
     expect(rowOf('row:a').isBox).toBe(true)
     expect(rowOf('row:a').childCount).toBe(2)
@@ -110,7 +107,7 @@ describe('摊平', () => {
     expect(rowOf('row:b').childCount).toBe(0)
   })
 
-  // ⚠ 行的 key 不带前缀的话，一个名叫 `end:` 的图元 id 会让 Vue 复用错行
+  /** 验证图元行与尾缝行键使用不同前缀且互不冲突。 */
   it('图元行与尾缝的 key 各带各的前缀，撞不到一起', () => {
     const keys = ROWS.map((row) => row.key)
 
@@ -119,20 +116,23 @@ describe('摊平', () => {
   })
 })
 
+/** 验证展平行的展示字段内容。 */
 describe('行上摆什么', () => {
+  /** 验证图元行暴露 ID、类型标签与图标。 */
   it('kind 与 id 都摆出来：id 是补丁与变体的寻址键', () => {
     expect(rowOf('row:b').id).toBe('b')
     expect(rowOf('row:b').kindLabel).toBe(TWIN_2D_PRIM_KIND_LABELS.vec)
     expect(rowOf('row:b').icon).toBe(TWIN_2D_PRIM_KIND_ICONS.vec)
   })
 
-  // ⚠ 隐藏的图元在画面上什么都没有，不标出来的话用户只会一遍遍去改它的样式
+  /** 验证副文案正确呈现隐藏、条件与子项数量状态。 */
   it('隐藏、有条件与子数都写进副名', () => {
     expect(rowOf('row:a1').note).toBe('隐藏')
     expect(rowOf('row:b').note).toBe('有条件')
     expect(rowOf('row:a').note).toBe('2 子')
   })
 
+  /** 验证尾缝行不包含图元属性。 */
   it('尾缝那一档不带图元的任何字段', () => {
     const tail = rowOf('end:')
 
@@ -142,7 +142,9 @@ describe('行上摆什么', () => {
   })
 })
 
+/** 验证新增图元默认插入落点推导。 */
 describe('新图元落在哪', () => {
+  /** 验证未选中任何图元时落于根层末尾。 */
   it('一枚都没选就落到根层末尾', () => {
     expect(twin2dPrimAddAt(PRIMS, '')).toEqual({
       spot: { parentId: null, index: 2 },
@@ -150,7 +152,7 @@ describe('新图元落在哪', () => {
     })
   })
 
-  // ⚠ 选中一个盒再点新增，用户要的是往这个盒里装东西，不是排在盒后面
+  /** 验证选中容器盒时落入其子节点末尾。 */
   it('选中的是盒就落进它末尾', () => {
     expect(twin2dPrimAddAt(PRIMS, 'a').spot).toEqual({
       parentId: 'a',
@@ -158,6 +160,7 @@ describe('新图元落在哪', () => {
     })
   })
 
+  /** 验证选中非容器图元时插在其后同层位置。 */
   it('选中的不是盒就排在它后面，落在它自己那一层', () => {
     expect(twin2dPrimAddAt(PRIMS, 'a1').spot).toEqual({
       parentId: 'a',
@@ -165,6 +168,7 @@ describe('新图元落在哪', () => {
     })
   })
 
+  /** 验证选中 ID 不存在时回退到根层末尾。 */
   it('选中的那一枚已经不在了也落回根层末尾，不指着空处', () => {
     expect(twin2dPrimAddAt(PRIMS, 'gone').spot).toEqual({
       parentId: null,
@@ -172,26 +176,30 @@ describe('新图元落在哪', () => {
     })
   })
 
+  /** 验证提示文案包含目标图元 ID。 */
   it('落点那句话把落在哪说出来', () => {
     expect(twin2dPrimAddAt(PRIMS, 'a').hint).toContain('a')
     expect(twin2dPrimAddAt(PRIMS, 'b').hint).toContain('b')
   })
 })
 
+/** 验证四类图元初始种子的完整性。 */
 describe('四种种子', () => {
+  /** 验证各类种子归一化后保留对应图元类型。 */
   it('每一种都落得了地，kind 就是点的那一种', () => {
     expect(TWIN_2D_PRIM_KINDS.map((kind) => seedPrim(kind).kind)).toEqual([
       ...TWIN_2D_PRIM_KINDS,
     ])
   })
 
-  // ⚠ 只给 kind 的话补出来的是一枚什么都不画的图元，加完画面毫无变化
+  /** 验证各类种子归一化后均包含可见绘制内容。 */
   it('落地之后都画得出东西来，不是一枚什么都不画的图元', () => {
     const drawn = TWIN_2D_PRIM_KINDS.map((kind) => paints(seedPrim(kind)))
 
     expect(drawn).toEqual([true, true, true, true])
   })
 
+  /** 验证图标种子使用已登记的命名图标源。 */
   it('图标那一枚给的是登记过的图标名，不是空档', () => {
     const prim = seedPrim('ico')
 

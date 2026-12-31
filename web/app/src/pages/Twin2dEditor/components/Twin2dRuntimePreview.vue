@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布角上的画中画：按这块 2D 孪生在大屏上的宽高比，用运行态那一条
- * 渲染链画当前草稿。编辑画布是编辑态（把手、网格、命中带都在），这里画的才是它上了
- * 大屏之后的样子——所见即所得的最后一道验证。
- *
- * ⚠ 走 `ModuleRenderer` 而不是在这里照着运行态再拼一遍：标题条、卡片外观、缩放四档、
- * 逐槽取数四档与联动上抛全长在模块里，拼第二遍必然漂，漂了以后预览里看到的就不是
- * 大屏上的那一份，而两边单看都对。
- * ⚠ 内容按**设计像素**铺开再整体缩放：直接渲染进一个小框的话，同一份配置里的字号与
- * 留白在小框里占的比例远大于大屏上，配得准不准全看不出来。
- * ⚠ 这一页对「自己在编哪个模块」一无所知：模块类型来自节点行，草稿注回的键来自清单，
- * 一个都不写死（`dashboard-module-literals` 与 `moduleTypeLiterals` 两道闸都扫这里）。
+ * @fileoverview 画布角落的运行态画中画预览面板，按大屏模块比例渲染当前草稿与实时读数状态。
  */
 import type { BindingView, DashboardNodePayload } from '@dt/contracts'
 import { getModule } from '@dt/modules'
@@ -24,49 +14,45 @@ import type { CSSProperties } from 'vue'
 import { TWIN_2D_LIVE_STATE_TEXT } from '../scripts/useTwin2dLiveValues'
 import type { Twin2dLiveValues } from '../scripts/useTwin2dLiveValues'
 
+import {
+  useSubEditorAppearance,
+  type SubEditorAppearance,
+} from '@/features/dashboard/useSubEditorAppearance'
+
 const props = defineProps<{
+  dashboard?: SubEditorAppearance | null | undefined
   /** 被编辑的大屏节点；null = 还没读出来。 */
   node: DashboardNodePayload | null
-  /**
-   * 编辑器内存里的这份配置。
-   * ⚠ 必须是**没被编辑态动过**的那一份：编辑器上的临时显隐、选中高亮只属于本次编辑，
-   * 套进预览会让「上了大屏到底长什么样」问错人。
-   */
+  /** 编辑器当前草稿配置。 */
   config: Twin2dConfig | null
-  /** 当前这一份绑定，含还没保存的草稿。 */
+  /** 当前绑定列表，含未保存草稿。 */
   bindings: readonly BindingView[]
-  /**
-   * 这一页那份实时读数。
-   * ⚠ 由页面传进来而不是在这里自己订一份：助手的 `dashboard.read_values` 读的
-   * 就是它，各订各的会出现「助手说有值、画面上是占位符」，而两处单看都对。
-   */
+  /** 当前页面的实时读数状态。 */
   live: Twin2dLiveValues
 }>()
 
-// 预览与运行态共用同一条取数：同一份绑定、同一个读取器、同一个订阅
+const { stage, cardChrome } = useSubEditorAppearance(() => props.dashboard)
+
+// 注入运行态读数读取器
 provideRuntimeData({ readBinding: () => props.live.readBinding() })
 
 const open = ref(false)
 const wide = ref(false)
 
-/** 画中画与放大档各自的上限框（像素）。 */
+// 预览框尺寸上限（像素）
 const LIMITS = {
   pip: { width: 320, height: 220 },
   wide: { width: 760, height: 520 },
 } as const
 
-/** 这块孪生在大屏上占多大（设计像素）；取不到尺寸时给 null。 */
+/** 大屏目标尺寸（像素）；不可用时为 null。 */
 const target = computed(() => {
   const node = props.node
   if (node === null || node.w <= 0 || node.h <= 0) return null
   return { width: node.w, height: node.h }
 })
 
-/**
- * ⚠ 等比缩进上限框，两轴取同一个倍率：各缩各的话预览会变形，而变形之后
- * 「图在这块格子里是不是塞得下」这件唯一要验的事就白验了。
- * ⚠ 格子比上限框还小时倍率大于 1，照样放大：守的是**比例**不是 1:1。
- */
+/** 等比缩放后的预览框尺寸与倍率。 */
 const box = computed(() => {
   const size = target.value
   if (size === null) return null
@@ -79,16 +65,7 @@ const box = computed(() => {
   }
 })
 
-/**
- * 喂给模块的那一袋：节点上存量的配置，加上把内存里的草稿注回它自己那个键。
- *
- * ⚠ 注回的键先问清单（`subEditor.configKey`）：子编辑器与它编的模块之间只有清单
- * 这一条约定，而 2D 孪生那份清单声明的正是本页读写的那个键。没声明子编辑器的模块退回
- * 本页那个键——预览注回的键必须与 `nodesWithTwin2d` 写回的键是同一个，否则预览画的是
- * 存量配置、保存写的是另一处，而两边都不报错。
- * ⚠ 模块没注册就整块不画：`ModuleRenderer` 那时只会摆一句「未知模块类型」，
- * 让人以为是这张图坏了。
- */
+/** 预览模块配置对象；节点、草稿或模块不可用时为 null。 */
 const preview = computed(() => {
   const node = props.node
   const draft = props.config
@@ -167,8 +144,8 @@ const liveLabel = computed(() => {
           variant="ghost"
           intent="neutral"
           icon="close"
-          aria-label="关掉预览"
-          title="关掉预览"
+          aria-label="关闭预览"
+          title="关闭预览"
           data-test="close-preview"
           @click="open = false"
         />
@@ -180,10 +157,18 @@ const liveLabel = computed(() => {
         :style="boxStyle"
         data-test="preview-box"
       >
-        <div class="twin2d-preview__stage" :style="stageStyle">
+        <div
+          ref="stage"
+          class="twin2d-preview__stage"
+          :class="{
+            'dt-dashboard-stage bg-surface-base text-text-primary': dashboard,
+          }"
+          :style="stageStyle"
+        >
           <ModuleRenderer
             :module-type="preview.moduleType"
             :config="preview.config"
+            :card-chrome="cardChrome"
             :bindings="bindings"
             :node-id="preview.nodeId"
             :get-manifest="getModule"
@@ -191,7 +176,7 @@ const liveLabel = computed(() => {
         </div>
       </div>
       <DtNotice v-else intent="neutral" data-test="preview-blocked">
-        这块在大屏上的尺寸或模块取不到，预览不了。
+        无法获取模块或其在大屏中的尺寸，暂不支持预览。
       </DtNotice>
 
       <p
@@ -236,7 +221,6 @@ const liveLabel = computed(() => {
     color: var(--text-primary);
   }
 
-  // 尺寸把两个按钮推到右头，读数与标题不会挤在一起
   &__size {
     flex: 1;
     font-size: var(--font-size-caption);
@@ -244,9 +228,6 @@ const liveLabel = computed(() => {
     font-variant-numeric: tabular-nums;
   }
 
-  // ⚠ 必须裁掉，且 `flex: none` 一个都不能少：里面那层按设计像素铺开，缩放前比这个框
-  // 大得多；而它是列向 flex 的一项，不锁 shrink 的话外面一挤就把定高压掉，
-  // 预览于是按一个谁也没配过的比例取景
   &__box {
     position: relative;
     flex: none;
@@ -260,12 +241,11 @@ const liveLabel = computed(() => {
     left: 0;
   }
 
-  // 取数四档里只有「在推」是常态，其余三档都要显眼一点
   &__live {
     max-width: 320px;
     padding: 4px 10px 6px;
     font-size: var(--font-size-caption);
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     border-top: 1px solid var(--border-subtle);
 
     &[data-state='live'] {

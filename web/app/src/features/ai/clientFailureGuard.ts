@@ -2,6 +2,11 @@
 import type { AssistantToolCall } from '@dt/contracts'
 import { ActualToolReceiptError } from './toolReceipts'
 
+/**
+ * 创建同回合重复失败调用守卫，拦截已失败的同参数重试并生成实际回执。
+ * @param dispatch 底层工具调用执行器
+ * @param canSaveReceipts 当前是否允许保存实际工具回执
+ */
 export function clientFailureGuard(
   dispatch: (call: AssistantToolCall) => Promise<unknown>,
   canSaveReceipts: boolean,
@@ -13,7 +18,6 @@ export function clientFailureGuard(
     stopsBefore: (call: AssistantToolCall, signal?: AbortSignal) =>
       signal?.aborted === true || (repeated && call.name.startsWith('mcp.')),
     dispatch: async (call: AssistantToolCall): Promise<unknown> => {
-      // ⚠ 旧协议要靠下一次推进回填；MCP 回执只能由服务端确认桥生成。
       if (!canSaveReceipts || call.name.startsWith('mcp.'))
         return dispatch(call)
       const signature = `${call.name}:${stableJson(call.arguments)}`
@@ -47,6 +51,10 @@ export function clientFailureGuard(
   }
 }
 
+/**
+ * 将任意值序列化为键顺序稳定的 JSON 字符串。
+ * @param value 待序列化的值
+ */
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     const items: unknown[] = value

@@ -1,10 +1,6 @@
-"""API 密钥面：第三方系统的常驻凭据。
+"""提供 API 密钥的查询、签发与吊销接口。
 
-⚠ 明文只在 `POST /api-keys` 的响应里出现一次，之后任何读面都拿不回来——
-库里只有 argon2id 散列。丢了只能吊销重发，这是刻意的。
-
-⚠ 没有 DELETE，只有 `:revoke`。删掉一行等于把这枚密钥的存在本身从审计里
-抹掉，而密钥的价值有一半在于事后能查清是谁在用。
+明文密钥仅在签发响应中返回一次，不提供物理删除接口，统一通过吊销保留审计记录。
 """
 
 import uuid
@@ -16,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.catalog import USER_MANAGE, USER_VIEW
 from auth_server.apps.auth.deps import (
     get_container,
-    get_operation,
+    get_detached_operation,
     get_session,
-    require,
+    require_codes,
+    require_detached,
+    require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
     ApiKeyCreateIn,
@@ -26,7 +24,11 @@ from auth_server.apps.auth.schemas import (
     ApiKeyOut,
     ApiKeySecretOut,
 )
-from auth_server.apps.auth.services import Identity, Operation, api_key_service
+from auth_server.apps.auth.services import (
+    DetachedOperation,
+    Operation,
+    api_key_service,
+)
 from auth_server.container import Container
 from auth_server.settings import API_PREFIX
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
@@ -36,15 +38,20 @@ router = APIRouter(prefix=f"{API_PREFIX}/api-keys", tags=["api-key"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-OperationDep = Annotated[Operation, Depends(get_operation)]
-ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-ManageDep = Annotated[Identity, Depends(require(USER_MANAGE))]
+DetachedOperationDep = Annotated[
+    DetachedOperation, Depends(get_detached_operation)
+]
+ViewDep = Annotated[None, Depends(require_codes(USER_VIEW))]
+DetachedManageDep = Annotated[None, Depends(require_detached(USER_MANAGE))]
+RevokeOperationDep = Annotated[
+    Operation, Depends(require_serialized_operation(USER_MANAGE))
+]
 
 
 def api_key_filters(
     user_id: uuid.UUID | None = None, should_include_revoked: bool = False
 ) -> ApiKeyFilters:
-    """列表过滤条件依赖。
+    """构建 API 密钥列表过滤条件。
 
     Args: user_id, should_include_revoked。
     """
@@ -66,7 +73,7 @@ async def list_api_keys(
     filters: FiltersDep,
     _viewer: ViewDep,
 ) -> ApiResponse[Page[ApiKeyOut]]:
-    """分页列出密钥。只出前缀，明文不在这里。
+    """分页查询 API 密钥列表（仅返回前缀）。
 
     Args: session, container, page, filters, _viewer。
     """
@@ -87,17 +94,16 @@ async def list_api_keys(
 )
 async def issue_api_key(
     payload: ApiKeyCreateIn,
-    session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: DetachedOperationDep,
+    _manager: DetachedManageDep,
 ) -> ApiResponse[ApiKeySecretOut]:
-    """签发。目标账号权限高于自己时拒绝。
+    """签发 API 密钥，目标账号权限高于操作者时拒绝。
 
-    Args: payload, session, container, operation, _manager。
+    Args: payload, container, operation, _manager。
     """
-    created = await container.api_keys.issue(
-        session, operation, payload=payload
+    created = await container.api_keys.issue_with_sessions(
+        container.database.session, operation, payload=payload
     )
     return ok(created, message="密钥已签发，明文只显示这一次")
 
@@ -111,12 +117,11 @@ async def revoke_api_key(
     key_id: uuid.UUID,
     session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RevokeOperationDep,
 ) -> ApiResponse[ApiKeyOut]:
-    """吊销后立即失效，重复吊销无副作用。
+    """吊销指定 API 密钥，重复吊销保持幂等。
 
-    Args: key_id, session, container, operation, _manager。
+    Args: key_id, session, container, operation。
     """
     revoked = await container.api_keys.revoke(session, operation, key_id=key_id)
     return ok(revoked, message="密钥已吊销")

@@ -21,6 +21,16 @@ from platform_server.apps.modeling.operators.frame import (
     numbers_of,
 )
 from platform_server.apps.modeling.operators.registry import register_operator
+from platform_server.apps.modeling.operators.reporting import (
+    NOTE_HINT,
+    BlockAt,
+    ColumnChange,
+    ReportBlock,
+    RowCounts,
+    annotated,
+    columns_block,
+    rows_block,
+)
 from platform_server.apps.modeling.operators.tabular import (
     FrameOperator,
     check_capacity,
@@ -60,15 +70,20 @@ class GroupAggregateConfig(OperatorConfig):
 
 @register_operator
 class GroupAggregate(FrameOperator):
-    CODE = "group_aggregate"
-    NAME = "分组汇总"
+    """按业务列分组汇总数值列并保留空值语义。"""
+
+    CODE = "group_aggregate"  # 算子编码
+    NAME = "分组汇总"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "按业务分类汇总数值列；全空度量保持为空，计数返回真实数量"
-    CATEGORY = "preprocess"
-    ICON = "table"
-    CONFIG_MODEL = GroupAggregateConfig
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "table"  # 算子图标
+    CONFIG_MODEL = GroupAggregateConfig  # 参数模型
+    CHANGES_ROW_COUNT = True  # 是否改变输出行数
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """执行分组聚合转换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = GroupAggregateConfig.model_validate(self.config.model_dump())
         groups = _group_positions(frame, config)
@@ -105,6 +120,7 @@ class GroupAggregate(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推断分组汇总后的输出列名。Args: config, inputs。"""
         del inputs
         parsed = GroupAggregateConfig.model_validate(config.model_dump())
         if not parsed.columns:
@@ -116,10 +132,47 @@ class GroupAggregate(FrameOperator):
             )
         }
 
+    def report(self) -> tuple[ReportBlock, ...]:
+        """生成分组汇总结果报告块。"""
+        frames = self.io_frames()
+        if frames is None:
+            return ()
+        before, after = frames
+        rows = annotated(
+            rows_block(
+                BlockAt(zone="step", title="分组汇总规模", port="frame"),
+                RowCounts(
+                    before=before.row_count,
+                    after=after.row_count,
+                    dropped=0,
+                ),
+            ),
+            NOTE_HINT,
+            [
+                f"输入 {before.row_count} 行已按分组聚合为 "
+                f"{after.row_count} 个分组"
+            ],
+        )
+        cols = columns_block(
+            BlockAt(zone="step", title="输出列", port="frame"),
+            ColumnChange(
+                added=tuple(
+                    key for key in after.keys if key not in before.keys
+                ),
+                removed=tuple(
+                    key for key in before.keys if key not in after.keys
+                ),
+                kept=len(after.columns),
+                reason=self.DESCRIPTION,
+            ),
+        )
+        return (rows, cols)
+
 
 def _measure_keys(
     frame: Frame, config: GroupAggregateConfig
 ) -> tuple[str, ...]:
+    """确定并校验待汇总的数值列名。Args: frame, config。"""
     keys = tuple(config.columns) or tuple(
         column.key
         for column in frame.columns
@@ -135,6 +188,7 @@ def _measure_keys(
 def _group_positions(
     frame: Frame, config: GroupAggregateConfig
 ) -> dict[tuple[CellValue, ...], list[int]]:
+    """按分组键收集各分组对应的行下标。Args: frame, config。"""
     if config.group_columns:
         selected_keys(frame, config.group_columns)
     positions = [frame.position_of(key) for key in config.group_columns]
@@ -152,6 +206,7 @@ def _group_positions(
 
 
 def _aggregate(values: list[float | None], method: GroupAgg) -> float | None:
+    """按指定汇总方式计算单组度量值。Args: values, method。"""
     present = [value for value in values if value is not None]
     if method == "count":
         return float(len(present))

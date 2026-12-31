@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 场景特效三段（星空 / 底座 / 光柱），模型检查器用。
- *
- * ⚠ 三段各自独立开关、可叠加；关掉的那一段把字段整段收起来，而不是留一排
- * 灰控件——灰着的控件看上去像「配得上但没生效」，收起来才说得清是没开。
- * ⚠ 三档取值（反射 / 光柱模式 / 上升方式）一律从常量联合生成选项：手抄一份
- * 字符串，改契约时抄的那份不会跟着变，界面上会多出一个存不进去的档。
+ * @fileoverview 场景特效配置组件，覆盖星空、底座与光柱三类独立可叠加特效的参数编辑。
  */
 import {
   TWIN_LIGHT_COLUMN_MODES,
@@ -27,20 +22,22 @@ const props = defineProps<{ modelValue: TwinSceneEffects }>()
 
 const emit = defineEmits<{ 'update:modelValue': [TwinSceneEffects] }>()
 
-/** 强度类倍率的区间，与归一化的钳制一致（超过 2 只会糊成一片白）。 */
-const SCALE_RANGE = { min: 0, max: 2, step: 0.05 } as const
-const RADIUS_RANGE = { min: 0.5, max: 8, step: 0.05 } as const
-const HEIGHT_RANGE = { min: 0.2, max: 4, step: 0.05 } as const
+const SCALE_RANGE = { min: 0, max: 2, step: 0.05 } as const // 强度与密度倍率范围
+const RADIUS_RANGE = { min: 0.5, max: 8, step: 0.05 } as const // 底座占地半径倍率范围
+const HEIGHT_RANGE = { min: 0.2, max: 4, step: 0.05 } as const // 光柱高度倍率范围
 
+// 底座反射模式文案映射
 const REFLECTION_LABELS: Readonly<Record<TwinPedestalReflection, string>> = {
   none: '不反射',
   soft: '柔和',
   mirror: '镜面',
 }
+// 光柱模式文案映射
 const MODE_LABELS: Readonly<Record<TwinLightColumnMode, string>> = {
   beam: '细光柱',
   dome: '能量罩',
 }
+// 光柱上升方式文案映射
 const RISE_LABELS: Readonly<Record<TwinLightColumnRise, string>> = {
   loop: '循环扫描',
   once: '入场一次',
@@ -59,31 +56,55 @@ const riseOptions = TWIN_LIGHT_COLUMN_RISES.map((value) => ({
   label: RISE_LABELS[value],
 }))
 
+/**
+ * 更新星空特效配置的局部字段。
+ * @param patch 需要合并的星空配置字段
+ */
 function writeStarfield(patch: Partial<TwinStarfield>): void {
   const starfield = { ...props.modelValue.starfield, ...patch }
   emit('update:modelValue', { ...props.modelValue, starfield })
 }
 
+/**
+ * 更新底座特效配置的局部字段。
+ * @param patch 需要合并的底座配置字段
+ */
 function writePedestal(patch: Partial<TwinPedestal>): void {
   const pedestal = { ...props.modelValue.pedestal, ...patch }
   emit('update:modelValue', { ...props.modelValue, pedestal })
 }
 
+/**
+ * 更新光柱特效配置的局部字段。
+ * @param patch 需要合并的光柱配置字段
+ */
 function writeLightColumn(patch: Partial<TwinLightColumn>): void {
   const lightColumn = { ...props.modelValue.lightColumn, ...patch }
   emit('update:modelValue', { ...props.modelValue, lightColumn })
 }
 
+/**
+ * 更新底座反射模式。
+ * @param next 选中的反射模式标识
+ */
 function writeReflection(next: string): void {
   const reflection = TWIN_PEDESTAL_REFLECTIONS.find((item) => item === next)
   if (reflection !== undefined) writePedestal({ reflection })
 }
 
+/**
+ * 更新光柱形态模式。
+ * @param next 选中的光柱模式标识
+ */
 function writeMode(next: string): void {
   const mode = TWIN_LIGHT_COLUMN_MODES.find((item) => item === next)
   if (mode !== undefined) writeLightColumn({ mode })
 }
 
+/**
+ * 更新光柱上升扫描方式。
+ * @param next 选中的上升方式标识
+ */
 function writeRise(next: string): void {
   const rise = TWIN_LIGHT_COLUMN_RISES.find((item) => item === next)
   if (rise !== undefined) writeLightColumn({ rise })

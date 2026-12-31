@@ -1,11 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏里的一个房间。
- *
- * ⚠ 选中态不能只靠颜色：`aria-current` 管读屏，左侧竖条管色觉障碍。
- * ⚠ 与 CoverageSidebar 不同，点选中的那个**不取消**——主从布局必须始终有一个
- * 选中项，取消了右区就没东西可显示。
- */
+/** @fileoverview 房间侧边栏中的单个房间选项，展示名称、模型计数、训练状态与选中态。 */
+
 import { DtBadge, DtTag } from '@dt/ui'
 
 import type { RoomEntry } from '../scripts/roomGroups'
@@ -49,7 +44,6 @@ const emit = defineEmits<{ select: [] }>()
       >
         {{ props.room.name }}
       </span>
-      <!-- 训练中的圆点挂在计数标签的角上：Badge 必须贴着别的元素 -->
       <DtBadge
         :dot="props.room.isTraining"
         intent="info"

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 只读地按目录分组列出一个主体持有的权限码。
- *
- * ⚠ 目录里查不到的码归入尾部「其他」原样展示：静默丢弃会让这里的码数少于
- * 列表行上铺出来的码数，一个会自己少显示权限的授权界面比不显示更危险。
+ * @fileoverview 只读按目录分组展示主体持有的权限码；未录入目录的权限码归入「其他」原样展示。
  */
 import { computed } from 'vue'
 import type { PermissionGroup, PermissionItem } from '@dt/contracts'
@@ -16,13 +13,14 @@ const props = defineProps<{
   groups: readonly PermissionGroup[]
 }>()
 
+/** 命中的权限分组及其条目列表。 */
 interface HeldGroup {
   code: string
   label: string
   items: readonly PermissionItem[]
 }
 
-/** 只保留命中的条目；命中数为 0 的分组整组不出现。 */
+/** 仅保留含命中条目的权限分组。 */
 const held = computed<HeldGroup[]>(() => {
   const owned = new Set(props.codes)
   const found: HeldGroup[] = []
@@ -49,7 +47,7 @@ const orphans = computed(() => {
       v-if="codes.length === 0"
       class="dt-form-grid__wide m-0 text-xs text-text-secondary"
     >
-      这个角色没有任何权限码，持有它的账号只能访问免码路由。
+      该角色未配置权限码。未获其他授权的账号仅可访问无需权限码的路由。
     </p>
 
     <section v-for="group in held" :key="group.code">

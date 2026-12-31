@@ -6,6 +6,7 @@ import { emptyLog, withDelta, withReply } from '@/features/ai/conversationLog'
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+/** 验证同一气泡在限频窗口内仅发布一次并保留全部增量。 */
 it('同一气泡在 50 ms 内仅发布一次并保留全部增量', () => {
   const state = createBufferedLog()
   state.edit((log) => withDelta(log, 'text', '你'))
@@ -17,6 +18,7 @@ it('同一气泡在 50 ms 内仅发布一次并保留全部增量', () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证终稿立即刷新并取消待发布的旧快照。 */
 it('终稿立即刷新且取消待发布的旧快照', () => {
   const state = createBufferedLog()
   state.edit((log) => withDelta(log, 'text', '你'))
@@ -27,6 +29,7 @@ it('终稿立即刷新且取消待发布的旧快照', () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证清屏后不会被延迟快照覆盖。 */
 it('清屏后不被延迟快照覆盖', () => {
   const state = createBufferedLog()
   state.edit((log) => withDelta(log, 'text', '你'))
@@ -36,6 +39,7 @@ it('清屏后不被延迟快照覆盖', () => {
   expect(state.log.value.entries).toEqual([])
 })
 
+/** 验证卸载后释放计时器且迟到回合不再发布状态。 */
 it('卸载后释放计时器，迟到的回合不再发布状态', () => {
   const state = createBufferedLog()
   state.edit((log) => withDelta(log, 'text', '你'))

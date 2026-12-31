@@ -1,4 +1,4 @@
-"""Merge asset staging expiration into an exported MinIO lifecycle document."""
+"""将素材暂存过期规则合并到导出的 MinIO 生命周期配置中。"""
 
 import argparse
 import json
@@ -6,17 +6,17 @@ import sys
 from pathlib import Path
 from typing import cast
 
-PREFIXES = (
+PREFIXES = (  # 需要配置自动过期的暂存前缀
     "staging/model/",
     "staging/image/",
     "staging/icon/",
     "staging/replacements/",
 )
-RETENTION_DAYS = 7
+RETENTION_DAYS = 7  # 暂存对象保留天数
 
 
 def _prefix(rule: dict[str, object]) -> str:
-    """Read the prefix from a MinIO filter or a legacy rule."""
+    """读取生命周期规则中的对象前缀。Args: rule。"""
     filter_spec = rule.get("Filter")
     if isinstance(filter_spec, dict):
         fields = cast(dict[str, object], filter_spec)
@@ -30,7 +30,7 @@ def _prefix(rule: dict[str, object]) -> str:
 
 
 def merge(document: dict[str, object]) -> dict[str, object]:
-    """Add only missing rules and report conflicting existing rules."""
+    """补齐缺失的暂存过期规则并检测已有规则冲突。Args: document。"""
     rules = document.get("Rules")
     if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
         raise ValueError("The exported configuration must have a Rules array.")
@@ -66,7 +66,7 @@ def merge(document: dict[str, object]) -> dict[str, object]:
 
 
 def main() -> int:
-    """Print merged JSON or check that all four rules already exist."""
+    """输出合并后的生命周期配置，或在校验模式下检查规则是否齐全。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exported", type=Path, help="MinIO lifecycle export")
     parser.add_argument("--check", action="store_true", help="Require all rules")

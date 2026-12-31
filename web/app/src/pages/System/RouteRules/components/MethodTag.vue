@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 路由规则的 HTTP 方法徽标，表格与卡片共用。
- * ⚠ 正文保留字面 `*`（运维就是照 `*` 搜的），读法挂在 title 上。
+ * @fileoverview 路由规则 HTTP 方法标签组件。
  */
 import { computed } from 'vue'
 import type { HttpMethod } from '@dt/contracts'

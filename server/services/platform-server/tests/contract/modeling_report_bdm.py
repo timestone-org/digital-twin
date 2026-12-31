@@ -1,4 +1,4 @@
-"""能管取数的满列数、长时间轴与截断状态报告夹具。"""
+"""能管取数算子报告契约测试夹具。"""
 
 from collections.abc import Mapping
 from dataclasses import replace
@@ -7,12 +7,12 @@ from typing import Any
 from platform_server.apps.modeling.operators import Frame, Provenance
 from platform_server.apps.modeling.operators.base import PREFETCHED_KEY
 
-BDM_COLUMNS = 10
+BDM_COLUMNS = 10  # 能管取数报告夹具的列数上限
 type Case = tuple[dict[str, Any], dict[str, Any]]
 
 
 def bdm_frames(numeric: Frame, categorical: Frame) -> dict[str, Frame]:
-    """把长轴帧收窄到取数标识上限并保留截断提示。
+    """生成满足列数限制且带截断标记的能管输入帧。
 
     Args: numeric, categorical。
     """
@@ -30,10 +30,7 @@ def bdm_frames(numeric: Frame, categorical: Frame) -> dict[str, Frame]:
 
 
 def bdm_loads(pool: Mapping[str, Frame]) -> tuple[Case, ...]:
-    """为数值与文本两种输出绑定满列数取数配置。
-
-    Args: pool。
-    """
+    """构造数值与文本两类能管取数算子的报告输入配置。Args: pool。"""
     return tuple(
         (
             {PREFETCHED_KEY: pool[f"bdm_{value_type}"]},

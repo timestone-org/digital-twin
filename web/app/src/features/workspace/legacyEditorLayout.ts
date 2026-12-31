@@ -1,21 +1,32 @@
-/** @fileoverview 将旧编辑器像素宽度偏好迁移为统一布局份额，保留旧键供旧版本读取。 */
+/** @fileoverview 将旧版编辑器宽度偏好迁移为新布局配置，并保留旧键以兼容旧版本。 */
+/** 旧版编辑器布局迁移参数。 */
 interface LegacyEditorLayout {
   previousKey: string
   nextKey: string
   paneIds: readonly [string, string, string]
 }
 
+/**
+ * 判断值是否为普通键值对象。
+ * @param value 待检查的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 读取有效的正数宽度，否则返回默认值。
+ * @param value 原始宽度值
+ * @param fallback 无效时的默认宽度
+ */
 function widthOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
     : fallback
 }
 
-/** 一次性转换旧宽度偏好，保留旧键且不覆盖新存档。
+/**
+ * 一次性迁移旧版宽度偏好，保留旧键且不覆盖新存档。
  * @param options 旧键、新键与目标区块标识
  */
 export function migrateLegacyEditorLayout(options: LegacyEditorLayout): void {
@@ -28,7 +39,6 @@ export function migrateLegacyEditorLayout(options: LegacyEditorLayout): void {
     if (!isRecord(raw)) return
     const left = widthOr(raw['left'], 240)
     const right = widthOr(raw['right'], 320)
-    // ⚠ 新布局按比例缩放，迁移时用当前窗口扣除原导航、正文边距与分隔条作为画布参考。
     const center = Math.max(320, window.innerWidth - left - right - 124)
     localStorage.setItem(
       targetKey,
@@ -41,7 +51,6 @@ export function migrateLegacyEditorLayout(options: LegacyEditorLayout): void {
         ),
       ),
     )
-  } catch {
-    // ⚠ 偏好损坏或浏览器禁止存储时仍须能打开编辑器。
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }

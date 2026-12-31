@@ -1,6 +1,5 @@
 /**
- * @fileoverview container —— 通用容器。它自己只画标题条与内容区，子节点由运行时
- * 按节点树注入默认插槽，坐标以内容区左上角为原点（DASHBOARD_DESIGN §5.4）。
+ * @fileoverview 通用容器模块声明与配置模式定义。
  */
 import { defineModule } from '../../registry'
 import {
@@ -18,9 +17,8 @@ export default defineModule({
   icon: 'layout-template',
   keywords: ['container', 'rongqi', '容器', '分组', '面板'],
   chrome: 'bare',
+  defaultConfig: { [SHOW_TITLE_CONFIG_KEY]: false, showDotGrid: false },
   isContainer: true,
-  // 标题条自绘（Component.vue）：竖条宽/高/辉光与标题字号字重字距字色走
-  // --card-title-* 变量是通的，其余标题键壳里没有对应消费点
   unsupportedChromeKeys: [
     'showTitle',
     'titleAlign',
@@ -39,6 +37,15 @@ export default defineModule({
   contentKeys: ['title', SHOW_TITLE_CONFIG_KEY, CONTAINER_CONFIG_KEY],
   configSchema: [
     {
+      key: SHOW_TITLE_CONFIG_KEY,
+      label: '显示标题条',
+      type: 'boolean',
+      help: '标题条占用顶部 28 px，切换后子节点的内容区起点随之移动。',
+      group: '标题',
+      default: true,
+      span: 'half',
+    },
+    {
       key: 'title',
       label: '标题',
       type: 'string',
@@ -46,18 +53,7 @@ export default defineModule({
       default: '',
       span: 'full',
       placeholder: '留空则隐藏标题文字',
-      // 标题文本只在标题条里渲染，条关着时填了不会上屏 → 面板同步隐藏，免得「填了没反应」
       when: { key: SHOW_TITLE_CONFIG_KEY, in: [true] },
-    },
-    {
-      key: SHOW_TITLE_CONFIG_KEY,
-      label: '显示标题条',
-      type: 'boolean',
-      group: '标题',
-      // ⚠ 改这一项会挪动**存量**容器里全部子节点：标题条占 28px 内容区高度，
-      //   而子节点坐标以内容区左上角为原点
-      default: true,
-      span: 'half',
     },
     {
       key: 'accent',
@@ -70,7 +66,7 @@ export default defineModule({
     },
     {
       key: 'background',
-      label: '背景',
+      label: '背景色',
       type: 'color',
       group: '外观',
       default: '',
@@ -78,7 +74,6 @@ export default defineModule({
       placeholder: '留空时透明并继承大屏背景',
     },
     {
-      // 与页头页脚同一格：素材库能挑，也接图片地址与 CSS 值
       key: 'backgroundImage',
       label: '背景底图',
       type: 'image',
@@ -92,7 +87,7 @@ export default defineModule({
       key: 'radius',
       label: '圆角 (px)',
       type: 'number',
-      group: '外观',
+      group: '圆角与边框',
       default: 4,
       min: 0,
       max: 32,
@@ -103,9 +98,7 @@ export default defineModule({
       key: 'showBorder',
       label: '描边',
       type: 'boolean',
-      group: '外观',
-      // ⚠ 缺省是**关**：容器一直没有边框，回落成开会给存量大屏里每一个容器
-      //   凭空描一圈线
+      group: '圆角与边框',
       default: false,
       span: 'half',
       help: '描边使用卡片外观中的边框颜色。',
@@ -114,7 +107,7 @@ export default defineModule({
       key: 'borderWidth',
       label: '描边粗细 (px)',
       type: 'number',
-      group: '外观',
+      group: '圆角与边框',
       default: 1,
       min: 0,
       max: 8,
@@ -126,16 +119,17 @@ export default defineModule({
       key: 'showDotGrid',
       label: '点阵底纹',
       type: 'boolean',
-      group: '外观',
+      group: '点阵底纹',
       default: true,
       span: 'half',
       help: '在内容区显示点阵底纹，用于辅助识别子节点可用区域。',
     },
     {
       key: 'dotSize',
-      label: '点径 (px)',
+      label: '圆点半径 (px)',
       type: 'number',
-      group: '外观',
+      help: '每个圆点的半径。点距控制圆点之间的距离，可分别调节大小与疏密。',
+      group: '点阵底纹',
       default: 1,
       min: 1,
       max: 6,
@@ -147,7 +141,8 @@ export default defineModule({
       key: 'dotGap',
       label: '点距 (px)',
       type: 'number',
-      group: '外观',
+      group: '点阵底纹',
+      help: '相邻圆点中心之间的距离，数值越小点阵越密。',
       default: 16,
       min: 4,
       max: 64,
@@ -159,7 +154,7 @@ export default defineModule({
       key: 'dotOpacity',
       label: '点阵浓度',
       type: 'number',
-      group: '外观',
+      group: '点阵底纹',
       default: 0.12,
       min: 0,
       max: 1,
@@ -171,8 +166,8 @@ export default defineModule({
       key: CONTAINER_CONFIG_KEY,
       label: '内部布局',
       type: 'object',
+      span: 'full',
       group: '布局',
-      // ⚠ 整块缺省写在这里，不从子字段拼：两个形状一定会漂（shared/config.ts）
       default: { pad: CONTAINER_PAD_DEFAULT_PX },
       help: '内边距决定子节点内容区相对容器矩形的内缩量。',
       fields: [
@@ -188,7 +183,6 @@ export default defineModule({
       ],
     },
   ],
-  // 容器自己不取数：读数、图表、文字都是子节点，各自绑各自的
   bindings: [],
   preview: { config: { title: '分组' } },
   component: () => import('./Component.vue'),

@@ -1,6 +1,7 @@
 """模型面的读侧：对外模型的组装与折外预测的游标翻页。"""
 
 import uuid
+from collections.abc import Mapping
 from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,10 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    effective_mode,
+    includes_startup,
+)
 from platform_server.apps.hvac.schemas import (
     AcModelOut,
     ErrorStatsOut,
@@ -25,7 +30,9 @@ from platform_server.apps.hvac.schemas import (
 from platform_server.apps.hvac.schemas.common import RoomRef, WorkshopRef
 from platform_server.apps.hvac.services import ac_model_service
 from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
     load_configurations,
+    model_matches_configuration,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 
@@ -37,7 +44,7 @@ def to_model_out(
     *,
     is_batch_stale: bool,
 ) -> AcModelOut:
-    """模型行 → 对外模型。
+    """将模型实体组装为对外响应对象。
 
     Args: model, room, workshop, is_batch_stale。
     """
@@ -47,15 +54,19 @@ def to_model_out(
         description=model.description,
         room=RoomRef(id=room.id, name=room.name),
         workshop=WorkshopRef(id=workshop.id, name=workshop.name),
+        prediction_mode=effective_mode(model.prediction_mode),
         serving_sets=[list(item) for item in model.serving_sets],
         half_life_days=model.half_life_days,
         status=model.status,
         error=model.error,
+        training_pipeline_id=model.training_pipeline_id,
+        workflow_run_id=model.workflow_run_id,
         feature_version=model.feature_version,
         trained_at=model.trained_at,
         sample_count=model.sample_count,
         window_start=model.window_start,
         window_end=model.window_end,
+        precomputed_batch_id=model.precomputed_batch_id,
         metrics=_metrics_out(model.metrics),
         is_batch_stale=is_batch_stale,
         is_feature_stale=(
@@ -73,29 +84,49 @@ async def stale_flags(
     models: list[AcModel],
     *,
     timezone: str,
+    configurations: Mapping[uuid.UUID, RoomConfiguration] | None = None,
 ) -> dict[uuid.UUID, bool]:
-    """一批模型的「数据已更新」位。
+    """计算一批模型的数据过期标记。
 
-    Args: session, models。
+    Args: session, models, timezone, configurations。
     """
-    fingerprints = await ac_model_service.current_fingerprints(
-        session, [model.room_id for model in models]
+    found = {model.id: False for model in models}
+    startup = [
+        model for model in models if includes_startup(model.prediction_mode)
+    ]
+    if not startup:
+        return found
+    room_ids = list({model.room_id for model in startup})
+    batches = await ac_model_service.current_batch_identities(session, room_ids)
+    found.update(ac_model_service.batch_stale_map(startup, batches))
+    trained = [model for model in startup if model.trained_at is not None]
+    if not trained:
+        return found
+    trained_room_ids = list({model.room_id for model in trained})
+    missing_room_ids = (
+        trained_room_ids
+        if configurations is None
+        else [
+            room_id
+            for room_id in trained_room_ids
+            if room_id not in configurations
+        ]
     )
-    found = ac_model_service.batch_stale_map(models, fingerprints)
-    current = await load_configurations(
-        session,
-        list({model.room_id for model in models}),
-        timezone=timezone,
-        rules=ExtractionRules(),
+    loaded = (
+        await load_configurations(
+            session,
+            missing_room_ids,
+            timezone=timezone,
+            rules=ExtractionRules(),
+        )
+        if missing_room_ids
+        else {}
     )
-    for model in models:
-        if model.trained_at is not None:
-            found[model.id] = (
-                found[model.id]
-                or model.configuration_snapshot is None
-                or current[model.room_id].fingerprint()
-                != model.batch_fingerprint
-            )
+    current = loaded if configurations is None else {**configurations, **loaded}
+    for model in trained:
+        found[model.id] = found[model.id] or not model_matches_configuration(
+            model, current[model.room_id]
+        )
     return found
 
 
@@ -106,10 +137,8 @@ async def prediction_page(
     running_set: tuple[str, ...] | None,
     params: PageParams,
 ) -> Page[ModelPredictionOut]:
-    """折外逐条的页码翻页，最新的在前，可按组合过滤。
+    """按页查询模型的折外预测记录，可按开机组合过滤。
 
-    页码而不是游标：折外预测是训练时整体替换的有界快照，不是追加型
-    时序流——总数可知且不会翻着翻着多出新行，页码直选对用户更顺手。
     Args: session, model_id, running_set, params。
     """
     serials = list(running_set) if running_set else None
@@ -132,10 +161,7 @@ async def prediction_page(
 
 
 def _to_prediction(row: AcModelPrediction) -> ModelPredictionOut:
-    """折外预测行 → 对外模型。
-
-    Args: row。
-    """
+    """将折外预测记录转换为对外响应对象。Args: row。"""
     return ModelPredictionOut(
         started_at=row.started_at,
         running_set=list(row.running_set),
@@ -148,10 +174,7 @@ def _to_prediction(row: AcModelPrediction) -> ModelPredictionOut:
 
 
 def _metrics_out(stored: dict[str, object] | None) -> ModelMetricsOut | None:
-    """存库的评估 JSON → 对外模型，可靠性分档在读侧现算。
-
-    Args: stored。
-    """
+    """将存库评估结果转换为对外模型并计算可靠性分档。Args: stored。"""
     if stored is None:
         return None
     overall = _block_out(stored.get("overall"))
@@ -166,12 +189,7 @@ def _metrics_out(stored: dict[str, object] | None) -> ModelMetricsOut | None:
 
 
 def _block_out(raw: object) -> MetricsBlockOut | None:
-    """一个指标块的 JSON → 对外模型；形状不对按没有处理。
-
-    ⚠ 热行/判零字段是后加的，老评估 JSON 里没有——缺就给 None，不算坏形状；
-    重训后自然补齐。
-    Args: raw。
-    """
+    """将单个指标块转换为对外模型，无效输入返回空值。Args: raw。"""
     if not isinstance(raw, dict):
         return None
     values = cast(dict[str, object], raw)
@@ -199,10 +217,7 @@ def _block_out(raw: object) -> MetricsBlockOut | None:
 
 
 def _hot_out(raw: object) -> ErrorStatsOut | None:
-    """热行统计的 JSON → 对外模型；没有热行或老 JSON 都是 None。
-
-    Args: raw。
-    """
+    """将热行误差统计转换为对外模型，缺失时返回空值。Args: raw。"""
     if not isinstance(raw, dict):
         return None
     try:
@@ -212,12 +227,7 @@ def _hot_out(raw: object) -> ErrorStatsOut | None:
 
 
 def _stats_of(values: dict[str, object]) -> ErrorStatsOut:
-    """误差统计的 JSON → 对外模型，可靠性按区间宽度现算。
-
-    ⚠ 六元组按必需键直取（缺一个就整块判坏形状），后加的 `r2` 只能按可选取：
-    写成必需键会让全部老评估 JSON 连同它们完好的六元组一起变成 None。
-    Args: values。
-    """
+    """解析误差统计并计算可靠性分档。Args: values。"""
     mean_width = float(cast(float, values["mean_width"]))
     return ErrorStatsOut(
         count=int(cast(int, values["count"])),
@@ -232,10 +242,7 @@ def _stats_of(values: dict[str, object]) -> ErrorStatsOut:
 
 
 def _number_of(raw: object) -> float | None:
-    """可选的数值字段；缺失或非数按 None。
-
-    Args: raw。
-    """
+    """解析可选数值字段，缺失或非数值时返回空值。Args: raw。"""
     if isinstance(raw, (int, float)):
         return float(raw)
     return None

@@ -1,6 +1,11 @@
 /** @fileoverview 跨展示行连接的侧通道分配。 */
 import type { Group, Row } from './diagramTypes'
 import { required } from './required'
+/**
+ * 为跨展示行或非相邻层的连线组分配右侧垂直通道轨道。
+ * @param rows 展示行列表
+ * @param groups 连线组列表
+ */
 export function railPlan(rows: Row[], groups: Group[]) {
   const rowOf = new Map(
     rows.flatMap((r, i) => r.nodes.map((n) => [n.id, i] as const)),

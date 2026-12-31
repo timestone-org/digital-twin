@@ -1,11 +1,5 @@
 /**
- * @fileoverview data-table 的值规则：判据与颜色的口径整份复用 `shared/valueRules.ts`
- * （列表族与卡片族读的是同一份），这里只多一件事——每条规则挑一列。
- *
- * ⚠ 多挑这一列不是装饰：一张表里各列的量纲互不相干，同一条 `> 80` 套到所有列上
- * 就是给别的列乱上色，而上出来的色完全合法、没有任何报错。
- * ⚠ 规则行与列表行**一一对齐**地规整：脏行在这里被丢掉时，它挑的那一列也一起丢，
- * 不许出现「规则丢了、列号还在」而让后面每条规则改判前一条的列。
+ * @fileoverview 数据表格值规则定义与求值函数，用于按列匹配阈值规则并返回命中样式。
  */
 import type { ConfigField } from '@dt/contracts'
 
@@ -25,20 +19,17 @@ import {
 
 export type { ValueHit, ValueRule } from '../../shared/valueRules'
 
-/** 值规则的配置键。 */
-export const TABLE_RULES_KEY = 'rules'
+export const TABLE_RULES_KEY = 'rules' // 值规则配置键
 
-/** 一条挑了列的值规则。`column` 空串 = 这条管全部列。 */
+/** 指定适用列的数据表格值规则。 */
 export interface TableRule {
   column: TableRuleColumn
   rule: ValueRule
 }
 
 /**
- * 把配置里的规则表规整成挑了列的规则；判不出运算符或阈值的那一行整条丢掉。
- * ⚠ 逐行单独过一次 `normalizeValueRules`，而不是先整表规整再配对列号：整表规整
- * 会把脏行滤掉、剩下的规则与原始行号错位，于是每条规则都改判了前一条挑的列。
- * @param raw `config.rules` 的原值
+ * 将原始规则配置规整为带适用列的值规则列表。
+ * @param raw 原始规则配置
  */
 export function normalizeTableRules(raw: unknown): TableRule[] {
   const rules: TableRule[] = []
@@ -54,10 +45,10 @@ export function normalizeTableRules(raw: unknown): TableRule[] {
 }
 
 /**
- * 这一格命中哪一条规则；按声明序取首个命中。
- * @param value 这一格的实时值；缺值与非数一律不命中
- * @param column 这一格所在的列键
- * @param rules 已经过 `normalizeTableRules` 规整的规则
+ * 按声明顺序匹配指定单元格的首条命中规则。
+ * @param value 单元格原始读数
+ * @param column 单元格所属列键
+ * @param rules 已规整的值规则列表
  */
 export function evaluateTableRules(
   value: unknown,
@@ -70,21 +61,20 @@ export function evaluateTableRules(
   return evaluateValueRules(value, scoped)
 }
 
-/** 规则行最前面那一格：这条规则管哪一列。 */
+// 规则适用列选择器字段
 const COLUMN_FIELD: ConfigField = {
   key: 'column',
-  label: '管哪一列',
+  group: '命中条件',
+  label: '适用列',
   type: 'enum',
   default: '',
   options: [...TABLE_RULE_COLUMNS],
-  help: '这条规则只判这一列的读数。选「全部列」要当心：各列量纲不同，同一个阈值套到别的列上会给出完全合法却毫无意义的颜色。',
+  help: '按列键选择，例如 c2 只检查第二个绑定子槽。选择「全部列」会对每个数值单元格应用同一阈值。',
 }
 
 /**
- * 在一份规则字段的 `itemSchema` 最前面插「管哪一列」。
- * ⚠ 插在最前面是有意的：规则行在属性面板上折叠成一行，先看见管哪列才读得懂
- * 后面的判据。
- * @param base 共用那一份的规则字段
+ * 在规则字段的项配置前添加适用列选择字段。
+ * @param base 基础值规则字段定义
  */
 export function withColumnPicker(base: ConfigField): ConfigField {
   const rest = base.itemSchema
@@ -94,13 +84,13 @@ export function withColumnPicker(base: ConfigField): ConfigField {
   }
 }
 
-/** 「值规则」配置字段：共用那一份，再插一格「管哪一列」。 */
+/** 生成包含适用列选择的数据表格值规则字段定义。 */
 export function tableRulesField(): ConfigField {
   return withColumnPicker(
     valueRulesField(
       TABLE_RULES_KEY,
       '值规则',
-      '按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。⚠ 规则只给单元格文字上色，不改单位与小数位。',
+      '每个单元格按列键和原始数值从上到下匹配规则。命中首条后改变文字颜色，可开启闪烁；鼠标悬停可查看规则文案。',
     ),
   )
 }

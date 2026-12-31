@@ -1,7 +1,9 @@
 /** @fileoverview 能管参数联动与时间写法的即时校验。 */
+// 支持的分钟级采样间隔选项
 export const BDM_MINUTE_INTERVALS = [
   1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60,
 ] as const
+// 预设的相对时间范围选项
 export const BDM_RECENT_RANGES = [
   { value: '-1h', label: '最近 1 小时' },
   { value: '-6h', label: '最近 6 小时' },
@@ -13,6 +15,12 @@ export const BDM_RECENT_RANGES = [
   { value: '-365d', label: '最近 365 天' },
 ]
 
+/**
+ * 更新能管参数并清理不再适用的联动字段。
+ * @param config 当前配置对象
+ * @param key 修改的参数名
+ * @param value 新的参数值
+ */
 export function changeBdmConfig(
   config: Record<string, unknown>,
   key: string,
@@ -25,6 +33,12 @@ export function changeBdmConfig(
   return next
 }
 
+/**
+ * 读取配置中的字符串字段，缺失或非字符串时返回默认值。
+ * @param config 配置对象
+ * @param key 参数名
+ * @param fallback 默认字符串
+ */
 export function bdmText(
   config: Record<string, unknown>,
   key: string,
@@ -34,6 +48,11 @@ export function bdmText(
   return typeof value === 'string' ? value : fallback
 }
 
+/**
+ * 将相对或绝对时间字符串解析为时间戳。
+ * @param value 时间字符串
+ * @param now 参考当前时间戳
+ */
 function timeOf(value: string, now: number): number {
   const relative = /^-(\d{1,6})([mhdw])$/.exec(value)
   if (relative) {
@@ -50,6 +69,10 @@ function timeOf(value: string, now: number): number {
     : Number.NaN
 }
 
+/**
+ * 校验能管配置中的起止时间范围并返回错误提示。
+ * @param config 配置对象
+ */
 export function bdmTimeError(config: Record<string, unknown>): string {
   const since = bdmText(config, 'since', '-7d').trim()
   const until = bdmText(config, 'until', '').trim()
@@ -63,6 +86,10 @@ export function bdmTimeError(config: Record<string, unknown>): string {
   return ''
 }
 
+/**
+ * 校验公式查询配置中的分钟间隔取值并返回错误提示。
+ * @param config 配置对象
+ */
 export function bdmIntervalError(config: Record<string, unknown>): string {
   if (config['kind'] !== 'formula') return ''
   const value = config['interval_minutes']

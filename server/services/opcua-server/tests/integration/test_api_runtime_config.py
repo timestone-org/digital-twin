@@ -1,4 +1,4 @@
-"""运行实例的端点、地址空间与保存配置的一致性。"""
+"""验证运行实例的端点、地址空间与保存配置一致性契约。"""
 
 import asyncio
 from collections.abc import Callable
@@ -14,13 +14,17 @@ from opcua_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-OK = 200
-CREATED = 201
+INSTANCES = f"{API_PREFIX}/instances"  # 实例资源路径
+OK = 200  # 成功状态码
+CREATED = 201  # 已创建状态码
 Headers = Callable[..., dict[str, str]]
 
 
 def _payload(name: str, **overrides: object) -> dict[str, object]:
+    """构造创建实例的请求体。
+
+    Args: name, overrides。
+    """
     body: dict[str, object] = {
         "name": name,
         "namespace_uri": f"urn:test:{name}",
@@ -33,6 +37,10 @@ def _payload(name: str, **overrides: object) -> dict[str, object]:
 async def _create(
     client: httpx.AsyncClient, headers: Headers, name: str, **overrides: object
 ) -> dict[str, object]:
+    """通过接口创建测试实例并返回响应数据。
+
+    Args: client, headers, name, overrides。
+    """
     response = await client.post(
         INSTANCES,
         json=_payload(name, **overrides),
@@ -46,6 +54,10 @@ async def _create(
 async def test_a_running_instance_advertises_its_new_name_after_restart(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证修改实例名称后重启生效并清除待重启标记。
+
+    Args: client, sign_headers。
+    """
     data = await _create(client, sign_headers, "station")
     path = f"{INSTANCES}/{data['id']}"
     endpoint = f"opc.tcp://127.0.0.1:{data['port']}{data['endpoint_path']}"
@@ -82,6 +94,10 @@ async def test_a_running_instance_advertises_its_new_name_after_restart(
 async def test_endpoint_discovery_matches_the_configured_policies(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证端点发现结果与安全策略配置及待重启状态一致。
+
+    Args: client, sign_headers。
+    """
     response = await client.post(
         INSTANCES,
         json=_payload(
@@ -126,6 +142,10 @@ async def test_endpoint_discovery_matches_the_configured_policies(
 async def test_reported_endpoint_changes_when_the_listener_restarts(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证修改端点路径后需重启监听才对上报地址与发现结果生效。
+
+    Args: client, sign_headers。
+    """
     data = await _create(client, sign_headers, "endpoint-path")
     path = f"{INSTANCES}/{data['id']}"
     operate, manage = sign_headers(PERM_OPERATE), sign_headers(PERM_MANAGE)
@@ -153,6 +173,10 @@ async def test_config_saved_while_rebuilding_remains_pending(
     sign_headers: Headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重启期间保存的配置变更仍保留待重启标记。
+
+    Args: client, sign_headers, monkeypatch。
+    """
     data = await _create(client, sign_headers, "rebuilding")
     path = f"{INSTANCES}/{data['id']}"
     manage, operate = sign_headers(PERM_MANAGE), sign_headers(PERM_OPERATE)
@@ -167,6 +191,10 @@ async def test_config_saved_while_rebuilding_remains_pending(
     start = RunningInstance.start
 
     async def delayed(instance: RunningInstance) -> None:
+        """拦截启动过程并等待测试释放后继续。
+
+        Args: instance。
+        """
         captured.set()
         await asyncio.wait_for(resume.wait(), timeout=10)
         await start(instance)
@@ -198,6 +226,10 @@ async def test_config_saved_while_rebuilding_remains_pending(
 async def test_restoring_nodes_clears_only_their_own_pending_changes(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证还原或删除节点仅清除各自关联的待重启标记。
+
+    Args: client, sign_headers。
+    """
     data = await _create(client, sign_headers, "revert-nodes")
     path = f"{INSTANCES}/{data['id']}"
     manage = sign_headers(PERM_MANAGE)

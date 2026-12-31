@@ -41,9 +41,8 @@ const savedMessage = computed(() =>
 )
 let isDisposed = false
 const canPublish = computed(() => auth.can([PERMISSION_CODES.modelingPublish]))
-/** 训练间隔的上下限（分钟）；与后端校验一致。 */
-const MIN_INTERVAL = 5
-const MAX_INTERVAL = 525600
+const MIN_INTERVAL = 5 // 最短训练间隔（分钟）
+const MAX_INTERVAL = 525600 // 最长训练间隔（分钟）
 const intervalError = computed(() => {
   const value = interval.value
   if (value === undefined) return '请填写训练间隔'
@@ -54,6 +53,7 @@ const intervalError = computed(() => {
 })
 const isValid = computed(() => intervalError.value === '')
 
+/** 加载当前工作流的定时训练配置。 */
 async function load(): Promise<void> {
   const pipeline = props.pipeline
   if (!pipeline) return
@@ -77,10 +77,15 @@ async function load(): Promise<void> {
   })
 }
 
+/**
+ * 判断指定工作流是否仍为当前打开且未卸载的弹窗目标。
+ * @param id 工作流标识
+ */
 function isCurrent(id: string): boolean {
   return !isDisposed && props.pipeline?.id === id
 }
 
+/** 保存当前工作流的定时训练设置。 */
 async function save(): Promise<void> {
   const pipeline = props.pipeline
   const current = schedule.value
@@ -158,14 +163,14 @@ onBeforeUnmount(() => {
         />
         <DtCheckbox
           v-model="autoPublish"
-          label="训练成功后自动发布最新模型"
+          label="通过共同验证后自动更新现用模型"
           :disabled="busy || !canPublish"
         />
         <DtNotice intent="info">
           {{
             autoPublish
-              ? '训练成功并通过发布校验后更新当前模型；发布失败时保留现有模型。'
-              : '训练成功后保留模型，由你选择何时发布。'
+              ? '首次可直接发布。后续回归和分类模型须在共同验证集上降低误差才换版。'
+              : '训练成功后保留模型版本，可手动发布。'
           }}
           有训练正在执行时跳过该次调度，避免同一工作流重复训练。
         </DtNotice>
@@ -194,7 +199,11 @@ onBeforeUnmount(() => {
       >
     </div>
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')"
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
         >取消</DtButton
       >
       <DtButton

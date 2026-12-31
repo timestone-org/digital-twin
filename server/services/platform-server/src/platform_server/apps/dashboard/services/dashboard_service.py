@@ -1,10 +1,13 @@
-"""大屏管理面：元数据、加载与自检。节点树的写入见 node/binding/layout。"""
+"""提供大屏元数据的查询、增删改与完整性自检服务。"""
 
 import uuid
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import DbErrorKind, classify_db_error, dialect_name_of
+from lib.errors import FieldError, ValidationFailed
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from platform_server.apps.dashboard.crud import dashboard_crud
@@ -37,9 +40,11 @@ from platform_server.apps.dashboard.services.project_service import (
     require_project,
 )
 from platform_server.apps.dashboard.services.state import (
+    DashboardState,
     binding_drafts,
     load_state,
     node_drafts,
+    record_snapshot,
 )
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
@@ -57,7 +62,7 @@ async def list_dashboards(
     page: PageParams,
     sort: str | None,
 ) -> Page[DashboardSummaryOut]:
-    """大屏列表。不带节点树——列表页拉整棵树是纯浪费。
+    """分页查询大屏摘要列表。
 
     Args: session, project_id, keyword, page, sort。
     """
@@ -91,7 +96,7 @@ async def list_dashboards(
 async def get_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> DashboardOut:
-    """加载一张大屏，运行时与编辑器共用同一份。
+    """加载指定大屏的完整数据与节点树。
 
     Args: session, dashboard_id。
     """
@@ -102,11 +107,13 @@ async def get_dashboard(
 async def create_dashboard(
     session: AsyncSession, *, payload: DashboardCreateIn
 ) -> DashboardOut:
-    """建大屏。项目不存在即 404。
+    """在指定项目下创建大屏。
 
     Args: session, payload。
     """
-    project = await require_project(session, payload.project_id)
+    project = await require_project(
+        session, payload.project_id, lock="key_share"
+    )
     dashboard = Dashboard(
         project_id=project.id,
         name=payload.name,
@@ -121,7 +128,7 @@ async def create_dashboard(
     _logger.info(
         "dashboard_created", "大屏已创建", dashboard_id=str(dashboard.id)
     )
-    return await present_dashboard(session, dashboard)
+    return to_dashboard_out(dashboard, nodes=[])
 
 
 async def update_dashboard(
@@ -130,13 +137,20 @@ async def update_dashboard(
     dashboard_id: uuid.UUID,
     payload: DashboardUpdateIn,
 ) -> DashboardOut:
-    """改大屏元数据。节点树不走这里。
+    """更新大屏元数据并推进版本号。
 
     Args: session, dashboard_id, payload。
     """
     dashboard = await locked_dashboard(session, dashboard_id)
     if payload.expected_version is not None:
         require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    record_snapshot(
+        session,
+        dashboard=dashboard,
+        state=state,
+        source_action="pre_update",
+    )
     changes = given_changes(payload)
     changes.pop("expected_version", None)
     dashboard_crud.apply_changes(dashboard, changes)
@@ -145,13 +159,13 @@ async def update_dashboard(
     _logger.info(
         "dashboard_updated", "大屏已更新", dashboard_id=str(dashboard.id)
     )
-    return await present_dashboard(session, dashboard)
+    return present_loaded_dashboard(dashboard, state)
 
 
 async def delete_dashboard(
     session: AsyncSession, *, dashboard_id: uuid.UUID
 ) -> None:
-    """删大屏，节点与绑定随级联外键一起走。
+    """删除指定大屏及其关联数据。
 
     Args: session, dashboard_id。
     """
@@ -168,7 +182,7 @@ async def validate_dashboard(
     dashboard_id: uuid.UUID,
     context: ValidationContext,
 ) -> ValidationReportOut:
-    """自检：把已落库的状态过一遍同一套校验，列出全部悬空引用。
+    """校验指定大屏当前状态的节点与绑定完整性。
 
     Args: session, dashboard_id, context。
     """
@@ -194,7 +208,7 @@ async def validate_dashboard(
 async def require_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> Dashboard:
-    """取大屏，取不到即 404。本模块内其它 service 也用它。
+    """按标识获取大屏，不存在时抛出未找到错误。
 
     Args: session, dashboard_id。
     """
@@ -204,32 +218,51 @@ async def require_dashboard(
     return dashboard
 
 
+async def run_locked_query[RowT](
+    session: AsyncSession,
+    query: Callable[[], Awaitable[RowT]],
+    *,
+    conflict_message: str,
+) -> RowT:
+    """执行行锁查询并将锁等待或语句超时统一映射为版本冲突。
+
+    Args: session, query, conflict_message。
+    """
+    try:
+        return await query()
+    except DBAPIError as error:
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        is_lock_expired = (
+            classified.kind
+            in {DbErrorKind.LOCK_TIMEOUT, DbErrorKind.STATEMENT_TIMEOUT}
+            or getattr(error.orig, "sqlstate", None) in LOCK_WAIT_EXPIRED
+        )
+        if not is_lock_expired:
+            raise
+        raise VersionConflict(conflict_message) from error
+
+
 async def locked_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> Dashboard:
-    """取大屏并锁到本事务结束，取不到即 404。
+    """获取大屏并在事务内加锁，冲突或超时时抛出版本冲突。
 
-    ⚠ 推进 `row_version` 的写路径一律走它：版本号是 Python 侧读后加一，不锁的
-    话两个事务都能通过版本断言、都写成同一个新版本，后到者静默盖掉先到者。
-    ⚠ 排队等锁吃的是语句预算：默认 2s 的 `statement_timeout` 先于 3s 的
-    `lock_timeout` 到期，等不到锁时多半是 57014，两种都按冲突答。
     Args: session, dashboard_id。
     """
-    try:
-        dashboard = await dashboard_crud.get_locked(session, dashboard_id)
-    except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) not in LOCK_WAIT_EXPIRED:
-            raise
-        raise VersionConflict(
-            "大屏正被其他人保存，请稍后重新加载再试"
-        ) from error
+    dashboard = await run_locked_query(
+        session,
+        lambda: dashboard_crud.get_locked(session, dashboard_id),
+        conflict_message="大屏正被其他人保存，请稍后重新加载再试",
+    )
     if dashboard is None:
         raise DashboardNotFound("大屏不存在")
     return dashboard
 
 
 def require_version(dashboard: Dashboard, expected_version: int) -> None:
-    """版本断言。不符即 409，不再是无条件覆盖。
+    """校验大屏当前版本号是否与期望值一致。
 
     Args: dashboard, expected_version。
     """
@@ -237,22 +270,42 @@ def require_version(dashboard: Dashboard, expected_version: int) -> None:
         raise VersionConflict("大屏已被其他人改过，请重新加载后再保存")
 
 
+def require_expected_version(
+    dashboard: Dashboard, expected_version: int | None
+) -> None:
+    """要求非预演写操作显式提供期望版本号并与当前版本一致。
+
+    Args: dashboard, expected_version。
+    """
+    if expected_version is None:
+        raise ValidationFailed(
+            "非预演写操作必须提供 expected_version",
+            details=(
+                FieldError(
+                    field="expected_version",
+                    code="expected_version_required",
+                    message="非预演写操作必须提供 expected_version",
+                ),
+            ),
+        )
+    require_version(dashboard, expected_version)
+
+
 def bump_version(dashboard: Dashboard) -> None:
-    """任何一次结构变更都推进行版本，`expected_version` 才有意义。
+    """将大屏行版本号递增。
 
     Args: dashboard。
     """
     dashboard.row_version += 1
 
 
-async def present_dashboard(
-    session: AsyncSession, dashboard: Dashboard
+def present_loaded_dashboard(
+    dashboard: Dashboard, state: DashboardState
 ) -> DashboardOut:
-    """把一张大屏连同它的节点树装成对外形态。
+    """将已加载的大屏及其节点绑定状态组装为对外响应。
 
-    Args: session, dashboard。
+    Args: dashboard, state。
     """
-    state = await load_state(session, dashboard.id)
     return to_dashboard_out(
         dashboard,
         nodes=[
@@ -260,3 +313,14 @@ async def present_dashboard(
             for node in state.nodes
         ],
     )
+
+
+async def present_dashboard(
+    session: AsyncSession, dashboard: Dashboard
+) -> DashboardOut:
+    """组装大屏及其节点绑定的对外响应。
+
+    Args: session, dashboard。
+    """
+    state = await load_state(session, dashboard.id)
+    return present_loaded_dashboard(dashboard, state)

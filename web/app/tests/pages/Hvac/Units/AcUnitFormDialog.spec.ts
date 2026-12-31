@@ -1,9 +1,5 @@
 /**
- * @fileoverview 建档 / 改空调弹窗的契约：打开即铺好现值、车间房间级联、
- * 没选房间不许提交、保存走对应的接口。
- *
- * ⚠ 「打开即铺好现值」这条最容易破：watch 不写 immediate 时，组件在已经是
- * 打开态时被挂载，表单会是空的，而看上去只是「用户自己没填」。
+ * @fileoverview 空调建档与编辑弹窗的回显、级联选择、提交校验与取消行为测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -12,8 +8,9 @@ import type { AcUnit, Room, Workshop } from '@dt/contracts'
 import * as hvac from '@/api/hvac'
 import AcUnitFormDialog from '@/pages/Hvac/Units/components/AcUnitFormDialog.vue'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试固定时间戳
 
+/** 构造测试用的车间数据。 */
 function workshop(): Workshop {
   return {
     id: 'w1',
@@ -25,6 +22,11 @@ function workshop(): Workshop {
   }
 }
 
+/**
+ * 构造测试用的房间数据。
+ * @param id 房间标识
+ * @param name 房间名称
+ */
 function room(id: string, name: string): Room {
   return {
     id,
@@ -36,6 +38,7 @@ function room(id: string, name: string): Room {
   }
 }
 
+/** 构造测试用的空调台账记录。 */
 function acUnit(): AcUnit {
   return {
     id: 'a1',
@@ -69,6 +72,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 挂载并打开空调建档或编辑弹窗。
+ * @param unit 编辑时的空调记录，新建时传 null
+ */
 async function open(unit: AcUnit | null) {
   const wrapper = mount(AcUnitFormDialog, {
     props: { modelValue: true, unit },
@@ -77,10 +84,16 @@ async function open(unit: AcUnit | null) {
   return wrapper
 }
 
+/** 获取当前页面中的全部表单输入框。 */
 function inputs(): HTMLInputElement[] {
   return [...document.querySelectorAll<HTMLInputElement>('.dt-input__el')]
 }
 
+/**
+ * 向指定序号的输入框填入文本并触发更新。
+ * @param index 输入框序号
+ * @param value 要填入的文本
+ */
 async function type(index: number, value: string): Promise<void> {
   const field = inputs()[index]
   if (field === undefined) throw new Error(`第 ${index} 个输入框不存在`)
@@ -89,7 +102,11 @@ async function type(index: number, value: string): Promise<void> {
   await flushPromises()
 }
 
-/** 在第 n 个 DtSelect 里点一个选项。弹窗与浮层都 teleport 在 body 上。 */
+/**
+ * 在指定序号的下拉选择器中选中对应标签的选项。
+ * @param index 下拉选择器序号
+ * @param label 目标选项文本
+ */
 async function pickInSelect(index: number, label: string): Promise<void> {
   const triggers = [...document.querySelectorAll('.dt-select__trigger')]
   triggers[index]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -101,6 +118,10 @@ async function pickInSelect(index: number, label: string): Promise<void> {
   await flushPromises()
 }
 
+/**
+ * 点击首个文本包含指定内容的按钮。
+ * @param text 按钮文本片段
+ */
 function clickByText(text: string): void {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.trim().includes(text),
@@ -108,7 +129,9 @@ function clickByText(text: string): void {
   button?.click()
 }
 
+/** 空调建档与编辑弹窗相关测试。 */
 describe('建档 / 改空调弹窗', () => {
+  /** 验证新建时表单为空且保存按钮禁用。 */
   it('新建时是空表单，且提交按钮先禁着', async () => {
     await open(null)
     expect(inputs()[0]?.value).toBe('')
@@ -118,6 +141,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(save?.hasAttribute('disabled')).toBe(true)
   })
 
+  /** 验证编辑时打开即回显序号、名称与当前房间。 */
   it('编辑时打开即铺好序号、名称与它现在所在的房间', async () => {
     await open(acUnit())
     expect(inputs()[0]?.value).toBe('AC-A-101')
@@ -125,6 +149,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(document.body.textContent).toContain('装配房')
   })
 
+  /** 验证选齐车间与房间后提交新建并通知关闭。 */
   it('两级都选定后建档走 createAcUnit，并把房间一起送上去', async () => {
     const create = vi
       .spyOn(hvac, 'createAcUnit')
@@ -145,6 +170,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
 
+  /** 验证编辑时直接保存可保留原所属房间。 */
   it('编辑时直接保存就把它留在原房间，不需要再选一遍', async () => {
     const update = vi.spyOn(hvac, 'updateAcUnit').mockResolvedValue(acUnit())
     const wrapper = await open(acUnit())
@@ -158,6 +184,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(wrapper.emitted('saved')?.[0]).toEqual(['空调已更新'])
   })
 
+  /** 验证保存失败时不关闭弹窗。 */
   it('保存失败时把原因说给用户，而不是静默关掉', async () => {
     vi.spyOn(hvac, 'createAcUnit').mockRejectedValue(new Error('boom'))
     const wrapper = await open(null)
@@ -168,8 +195,8 @@ describe('建档 / 改空调弹窗', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证表单未填齐时触发表单提交不会发起请求。 */
   it('没填齐时按回车也提交不了', async () => {
-    // 表单的 submit 事件绕过了那个禁用的按钮，这条守的是第二道判断
     const create = vi.spyOn(hvac, 'createAcUnit')
     await open(null)
     document
@@ -179,6 +206,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  /** 验证点击取消仅关闭弹窗而不发起请求。 */
   it('点取消只关窗，不发任何请求', async () => {
     const create = vi.spyOn(hvac, 'createAcUnit')
     const wrapper = await open(null)
@@ -188,6 +216,7 @@ describe('建档 / 改空调弹窗', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
 
+  /** 验证车间下无房间时引导前往空间配置。 */
   it('车间下没有房间时给的是出路，不是一个空下拉框', async () => {
     vi.mocked(hvac.listRooms).mockResolvedValue({
       items: [],

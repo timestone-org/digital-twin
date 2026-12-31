@@ -1,11 +1,4 @@
-"""采集配置面的进程内假件：命令总线、计划广播、归档只读源。
-
-三件都是纯进程内对象、零 IO，故住在 unit 层；整装应用的 fixture 与集成用例
-同样用它们替掉那三跳跨进程调用。
-
-⚠ 它们替的是**跨进程的那一跳**，不是被测逻辑：信封的构造、结论的翻译、SQL 的
-文本与游标编码走的都还是真代码，用例因此仍然拦得住口径写错。
-"""
+"""提供采集配置测试用的进程内命令总线、广播与归档只读假件。"""
 
 import json
 from collections.abc import Mapping
@@ -36,16 +29,12 @@ __all__ = [
 
 @dataclass
 class FakeCommandTransport:
-    """替掉 Redis 的命令总线：按动作名回预置应答。
-
-    `replies` 里没有的动作视为**没等到应答**（回 None），那正是超时那一档。
-    """
+    """按动作名返回预置应答并记录请求的进程内命令总线假件。"""
 
     replies: dict[str, dict[str, Any]] = field(
         default_factory=dict[str, dict[str, Any]]
     )
     sent: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
-    # 每次调用给的预算。⚠ 记下来才验得了「浏览与别的命令不共用一档超时」
     budgets: list[float] = field(default_factory=list[float])
     failure: Exception | None = None
 
@@ -56,8 +45,11 @@ class FakeCommandTransport:
         request_id: str,
         timeout_s: float,
     ) -> dict[str, Any] | None:
+        """记录请求信封并返回预置应答或超时空值。
+
+        Args: envelope, request_id, timeout_s。
+        """
         self.budgets.append(timeout_s)
-        # 信封必须是可 JSON 序列化的：真传输面会 json.dumps 它
         self.sent.append(json.loads(json.dumps(dict(envelope), default=str)))
         if self.failure is not None:
             raise self.failure
@@ -67,6 +59,7 @@ class FakeCommandTransport:
         return {"request_id": request_id, **prepared}
 
     async def close(self) -> None:
+        """清空预置应答并关闭假件。"""
         self.replies.clear()
 
     def envelopes_of(self, action: str) -> list[dict[str, Any]]:
@@ -86,7 +79,7 @@ def unreachable_transport() -> FakeCommandTransport:
 
 @dataclass
 class FakeChannelPublisher:
-    """替掉 Redis pub/sub：把广播记下来。"""
+    """记录发布消息的进程内频道广播假件。"""
 
     published: list[tuple[str, dict[str, object]]] = field(
         default_factory=list[tuple[str, dict[str, object]]]
@@ -94,6 +87,7 @@ class FakeChannelPublisher:
     failure: Exception | None = None
 
     async def publish(self, channel: str, payload: dict[str, object]) -> int:
+        """记录待广播消息或抛出预置异常。Args: channel, payload。"""
         if self.failure is not None:
             raise self.failure
         self.published.append((channel, payload))
@@ -102,11 +96,7 @@ class FakeChannelPublisher:
 
 @dataclass
 class FakeHistorySource:
-    """替掉归档库：按预置的行作答，并留下跑过的 SQL 与参数。
-
-    ⚠ 不解析 SQL：断言的是被测代码**生成**的文本与绑定参数，那才是会写错的
-    地方。真跑一遍需要 TimescaleDB，而 `time_bucket` 在普通 Postgres 上不存在。
-    """
+    """返回预置结果并记录查询语句与参数的归档只读假件。"""
 
     rows: list[dict[str, object]] = field(
         default_factory=list[dict[str, object]]
@@ -119,6 +109,7 @@ class FakeHistorySource:
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """记录查询并返回按数量截断的预置行。Args: sql, params。"""
         self.queries.append((sql, dict(params)))
         if self.failure is not None:
             raise self.failure

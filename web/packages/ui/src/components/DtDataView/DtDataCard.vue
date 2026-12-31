@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtDataView 卡片视图里的一张卡：标题行 + 操作 + 字段表。
- * 拆出来是为了把嵌套压回上限——卡片视图是全仓最深的一处。
- *
- * ⚠ 单元格插槽由父组件转发进来（`cell-<key>`），这里只按列取用；
- * 插槽名拼错不会报错，只会静静渲染成 `—`，由契约测试双向锁死。
- */
+/** @fileoverview 数据视图卡片项组件，按列角色渲染标题、元信息、操作与字段列表。 */
 import type { DtDataColumn } from '@dt/contracts'
 import DtCard from '../DtCard/DtCard.vue'
 

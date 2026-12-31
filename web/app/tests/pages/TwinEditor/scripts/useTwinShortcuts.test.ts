@@ -8,11 +8,17 @@ import {
   useTwinShortcuts,
 } from '@/pages/TwinEditor/scripts/useTwinShortcuts'
 
+/**
+ * 构造可取消的键盘按下测试事件。
+ * @param init 键盘事件初始化参数
+ */
 function key(init: KeyboardEventInit): KeyboardEvent {
   return new KeyboardEvent('keydown', { cancelable: true, ...init })
 }
 
+/** 测试快捷键映射规则。 */
 describe('twinShortcutOf', () => {
+  /** 验证组合键正确映射为保存、撤销与重做。 */
   it('⌘/Ctrl 的 S、Z、⇧Z、Y 分别是保存、撤销、重做', () => {
     expect(twinShortcutOf(key({ key: 's', metaKey: true }), false)).toBe('save')
     expect(twinShortcutOf(key({ key: 'z', ctrlKey: true }), false)).toBe('undo')
@@ -22,24 +28,27 @@ describe('twinShortcutOf', () => {
     expect(twinShortcutOf(key({ key: 'y', ctrlKey: true }), false)).toBe('redo')
   })
 
+  /** 验证删除键与退格键映射为删除选中项。 */
   it('Delete 与退格删除选中', () => {
     expect(twinShortcutOf(key({ key: 'Delete' }), false)).toBe('remove')
     expect(twinShortcutOf(key({ key: 'Backspace' }), false)).toBe('remove')
   })
 
-  // ⚠ 输入框里的退格是删一个字：接管了就是把整个实体删掉
+  /** 验证表单获焦时仅保留保存快捷键。 */
   it('表单获焦时只接管保存', () => {
     expect(twinShortcutOf(key({ key: 's', metaKey: true }), true)).toBe('save')
     expect(twinShortcutOf(key({ key: 'z', metaKey: true }), true)).toBeNull()
     expect(twinShortcutOf(key({ key: 'Backspace' }), true)).toBeNull()
   })
 
+  /** 验证未定义按键不触发任何快捷键动作。 */
   it('别的键不触发', () => {
     expect(twinShortcutOf(key({ key: 'a' }), false)).toBeNull()
     expect(twinShortcutOf(key({ key: 's' }), false)).toBeNull()
   })
 })
 
+/** 测试快捷键监听挂载、让位与卸载行为。 */
 describe('useTwinShortcuts', () => {
   const handlers = {
     save: vi.fn(),
@@ -55,9 +64,11 @@ describe('useTwinShortcuts', () => {
     document.body.innerHTML = ''
   })
 
+  /** 挂载绑定快捷键监听的测试宿主组件。 */
   function mountHost() {
     return mount(
       defineComponent({
+        /** 初始化测试宿主组件。 */
         setup() {
           useTwinShortcuts({ handlers, suspended: () => suspended })
           return () => h('div')
@@ -67,6 +78,7 @@ describe('useTwinShortcuts', () => {
     )
   }
 
+  /** 验证触发快捷键时调用对应回调并阻止默认行为。 */
   it('按下即落到对应动作，并拦下浏览器的缺省行为', () => {
     const wrapper = mountHost()
     const event = key({ key: 's', metaKey: true })
@@ -78,6 +90,7 @@ describe('useTwinShortcuts', () => {
     wrapper.unmount()
   })
 
+  /** 验证输入框获焦时撤销与删除不触发编辑动作。 */
   it('焦点在输入框里时撤销与删除让位', () => {
     const wrapper = mountHost()
     const input = document.createElement('input')
@@ -92,6 +105,7 @@ describe('useTwinShortcuts', () => {
     wrapper.unmount()
   })
 
+  /** 验证挂起状态下忽略所有快捷键。 */
   it('让位期间一个键都不接', () => {
     const wrapper = mountHost()
     suspended = true
@@ -102,7 +116,7 @@ describe('useTwinShortcuts', () => {
     wrapper.unmount()
   })
 
-  // ⚠ 监听留在 window 上的话，切到别的页面撤销键还会改这份草稿
+  /** 验证组件卸载后不再响应快捷键事件。 */
   it('卸载后不再接键', () => {
     const wrapper = mountHost()
     wrapper.unmount()

@@ -1,11 +1,5 @@
 /**
- * @fileoverview 画布底两层的求值：底图四档铺法、素材引用经解析槽落进 `url()`、消毒挡
- * 掉自己写的 `url()`，以及三档图案的取值。
- *
- * ⚠ 这一份是运行态舞台与编辑画布**共用**的那一份：谁再算一份，表现是底图偏一点、
- * 图案疏一格，而两边单看都对。这个文件是那份共用口径的锁。
- * ⚠ 素材解析不出来时整层不画，**不能**顺着落到 CSS 简写那一档：`asset:7f3a` 本身是
- * 一个「安全」的 CSS 值，注进去只会得到一条谁也解释不了的声明。
+ * @fileoverview 测试画布底图与背景图案 CSS 声明的求值及安全过滤规则。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -13,20 +7,31 @@ import { canvasBackdropStyles } from '../src/canvasBackdrop'
 import { normalizeCanvas } from '../src/normalize'
 import type { Twin2dCanvas } from '../src/types'
 
-/** 素材引用 → 地址那条槽的形状；两份假件都按它写。 */
+/** 素材引用到地址的解析函数类型。 */
 type Resolve = (assetRef: string) => string
 
-/** 解析不出任何素材的那一份，等同于「没注入」。 */
+/** 始终返回空字符串的素材解析桩函数。 */
 const NO_ASSETS: Resolve = () => ''
 
-/** 素材引用 → 部署前缀下的地址。 */
+/**
+ * 将素材引用映射为测试部署前缀地址。
+ * @param ref 素材引用标识
+ */
 const OSS: Resolve = (ref) => `/oss/${ref}`
 
+/**
+ * 构造用于背景测试的归一化画布配置。
+ * @param patch 画布覆盖字段
+ */
 function canvasOf(patch: Record<string, unknown>): Twin2dCanvas {
   return normalizeCanvas({ width: 400, height: 200, ...patch })
 }
 
-/** 底图那一层的取值；不画时给空串。 */
+/**
+ * 获取画布底图层的 CSS 变量值。
+ * @param patch 画布覆盖字段
+ * @param resolve 素材解析函数
+ */
 function backgroundOf(
   patch: Record<string, unknown>,
   resolve: Resolve = NO_ASSETS,
@@ -36,7 +41,10 @@ function backgroundOf(
   )
 }
 
-/** 图案那一层的取值；不画时给空串。 */
+/**
+ * 获取画布图案层的 CSS 变量值。
+ * @param patch 画布覆盖字段
+ */
 function patternOf(patch: Record<string, unknown>): string {
   return (
     canvasBackdropStyles(canvasOf(patch), NO_ASSETS).pattern['--t2-pattern'] ??
@@ -44,11 +52,14 @@ function patternOf(patch: Record<string, unknown>): string {
   )
 }
 
+/** 验证画布底图层的样式生成与安全过滤。 */
 describe('底图', () => {
+  /** 验证空底图配置不输出任何样式声明。 */
   it('留空时一条声明都不产', () => {
     expect(canvasBackdropStyles(canvasOf({}), NO_ASSETS).background).toEqual({})
   })
 
+  /** 验证素材引用经解析后生成带铺法的 url 声明。 */
   it('素材引用经解析槽落进 url() 并带上铺法', () => {
     const value = backgroundOf(
       { background: 'asset:7f3a', backgroundFit: 'contain' },
@@ -60,6 +71,7 @@ describe('底图', () => {
     )
   })
 
+  /** 验证四种底图铺法各自生成对应的样式值。 */
   it('四档铺法各出各的', () => {
     const fits = ['cover', 'contain', 'stretch', 'tile']
 
@@ -75,6 +87,7 @@ describe('底图', () => {
     ])
   })
 
+  /** 验证 http 与 data 地址按图片底图处理。 */
   it('http 与 data 两种地址一样当图片用', () => {
     expect(backgroundOf({ background: 'https://cdn.example/a.png' })).toContain(
       'url("https://cdn.example/a.png")',
@@ -84,11 +97,12 @@ describe('底图', () => {
     )
   })
 
-  // ⚠ 解析不出来时整层不画，不发一个必 404 的请求，也不把 `asset:…` 原样注进 CSS
+  /** 验证无法解析的素材引用不生成底图声明。 */
   it('解析不出的素材引用一层都不画', () => {
     expect(backgroundOf({ background: 'asset:7f3a' })).toBe('')
   })
 
+  /** 验证合法的 CSS background 简写值原样输出。 */
   it('CSS background 简写原样用', () => {
     const value = backgroundOf({
       background: 'linear-gradient(180deg, #04121f, #071a2c)',
@@ -97,7 +111,7 @@ describe('底图', () => {
     expect(value).toBe('linear-gradient(180deg, #04121f, #071a2c)')
   })
 
-  // 引号、括号与空白能把 url() 提前闭合
+  /** 验证包含危险 url 或特殊字符的地址被过滤。 */
   it('自己写的 url() 与带引号的地址都被挡掉', () => {
     expect(
       backgroundOf({ background: 'url(https://evil.example/x.png)' }),
@@ -109,11 +123,14 @@ describe('底图', () => {
   })
 })
 
+/** 验证画布图案层的样式生成规则。 */
 describe('图案底', () => {
+  /** 验证 none 图案不输出样式声明。 */
   it('none 一档一条声明都不产', () => {
     expect(canvasBackdropStyles(canvasOf({}), NO_ASSETS).pattern).toEqual({})
   })
 
+  /** 验证斜织图案生成对称双层斜线渐变。 */
   it('斜织是两层角度对称的等距斜线', () => {
     const value = patternOf({
       pattern: 'weave',
@@ -128,6 +145,7 @@ describe('图案底', () => {
     )
   })
 
+  /** 验证平行线图案仅生成单层渐变。 */
   it('平行线只出一层', () => {
     const value = patternOf({ pattern: 'lines', patternGap: 20 })
 
@@ -135,6 +153,7 @@ describe('图案底', () => {
     expect(value).not.toContain('-45deg')
   })
 
+  /** 验证点阵图案输出径向渐变与网格尺寸。 */
   it('点阵靠 background-size 按格铺', () => {
     const style = canvasBackdropStyles(
       canvasOf({ pattern: 'dots', patternGap: 18, patternWidth: 2 }),
@@ -145,13 +164,14 @@ describe('图案底', () => {
     expect(style['background-size']).toBe('18px 18px')
   })
 
-  // 图案色留空时走兜底表达式：参考项目那三个变量全仓无定义，实际生效的就是兜底
+  /** 验证未指定图案色时使用默认兜底色表达式。 */
   it('没给图案色时用兜底表达式', () => {
     expect(patternOf({ pattern: 'lines' })).toContain(
       'color-mix(in srgb, var(--accent-primary) 5%, transparent)',
     )
   })
 
+  /** 验证非法图案色值回退至默认兜底色表达式。 */
   it('图案色带括号时按脏值落回兜底', () => {
     expect(patternOf({ pattern: 'lines', patternColor: 'url(x)' })).toContain(
       'var(--accent-primary)',

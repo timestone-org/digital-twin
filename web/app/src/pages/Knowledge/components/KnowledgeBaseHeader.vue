@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 选中知识库的详情头：名 / 策略与嵌入档 / 描述 / 刷新与删除 / 元信息行。
+ * @fileoverview 选中知识库的详情头：展示名称、策略、向量状态、元信息及操作入口。
  */
 import type {
   KnowledgeBaseMetadataPatch,
@@ -18,7 +18,7 @@ import KnowledgeBaseMetadataEditor from './KnowledgeBaseMetadataEditor.vue'
 
 defineProps<{
   base: KnowledgeBase
-  /** 表里此刻的文档数：库清单上那个数不随上传与删除动。 */
+  /** 当前文档列表中的文档数量。 */
   documentCount: number
   canEditMetadata: boolean
   refreshing: boolean
@@ -33,11 +33,13 @@ defineEmits<{
   remove: []
 }>()
 
+// 检索策略显示文案
 const STRATEGY_LABELS: Record<KnowledgeStrategy, string> = {
   naive: '关键词',
   hybrid: '混合',
   agentic: '智能体',
 }
+// 向量索引状态显示文案
 const VECTOR_LABELS: Record<KnowledgeVectorStatus | 'unknown', string> = {
   ready: '向量索引可用',
   unindexed: '未建索引',
@@ -97,7 +99,6 @@ const VECTOR_LABELS: Record<KnowledgeVectorStatus | 'unknown', string> = {
       </div>
 
       <div class="flex shrink-0 flex-wrap items-center gap-2">
-        <!-- 刷新状态是纯读，不设门禁 -->
         <DtButton
           variant="ghost"
           size="sm"
@@ -125,7 +126,6 @@ const VECTOR_LABELS: Record<KnowledgeVectorStatus | 'unknown', string> = {
       </div>
     </div>
 
-    <!-- 元信息行 -->
     <div
       class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-border-subtle pt-3 text-xs"
     >

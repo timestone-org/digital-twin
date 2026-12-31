@@ -1,9 +1,4 @@
-"""上位机身份面的入参与出参：会话、凭据、信任证书。
-
-⚠ 这一层的「用户」是**上位机**，不是平台的人类用户（CONTEXT.md §7）。
-两个账号池完全分离：上位机账号不该能登录 Web，人类用户也不该把登录口令
-填进某台 SCADA 的连接配置里。
-"""
+"""定义上位机会话、凭据与客户端信任证书的请求与响应模型。"""
 
 import uuid
 from typing import Annotated, Final
@@ -17,8 +12,8 @@ from opcua_server.apps.instance.schemas.common import (
     Utc,
 )
 
-MAX_USERNAME_LENGTH: Final[int] = 64
-MAX_PASSWORD_LENGTH: Final[int] = 128
+MAX_USERNAME_LENGTH: Final[int] = 64  # 用户名最大长度
+MAX_PASSWORD_LENGTH: Final[int] = 128  # 口令最大长度
 
 Username = Annotated[
     str,
@@ -29,14 +24,13 @@ Username = Annotated[
         pattern=r"^[A-Za-z0-9._-]+$",
     ),
 ]
-# ⚠ 不开 strip_whitespace：口令被静默去空白等于悄悄改了凭据
 Password = Annotated[
     str, StringConstraints(min_length=12, max_length=MAX_PASSWORD_LENGTH)
 ]
 
 
 class SessionOut(OutputModel):
-    """一条在线的上位机会话。"""
+    """表示一条在线的上位机会话信息。"""
 
     session_id: str
     peer: str
@@ -45,7 +39,7 @@ class SessionOut(OutputModel):
 
 
 class CredentialOut(OutputModel):
-    """实例凭据。⚠ 明文口令永远不在这里——它只在创建时返回一次。"""
+    """表示实例凭据摘要，不包含明文口令。"""
 
     id: uuid.UUID
     instance_id: uuid.UUID
@@ -54,24 +48,21 @@ class CredentialOut(OutputModel):
 
 
 class CredentialCreatedOut(OutputModel):
-    """刚建成的凭据。`password` 是**唯一一次**能拿到明文的地方。
-
-    ⚠ 丢了只能重建，不能找回：库里存的是散列。
-    """
+    """表示新建实例凭据的结果，仅此时返回一次明文口令。"""
 
     credential: CredentialOut
     password: str
 
 
 class CredentialCreateIn(InputModel):
-    """建实例凭据。不填口令则由服务端生成一个高强度随机口令。"""
+    """定义创建实例凭据的请求参数；未提供口令时自动生成。"""
 
     username: Username
     password: Password | None = None
 
 
 class TrustedCertificateOut(OutputModel):
-    """一张被信任的客户端证书。公钥不是秘密，故可入库。"""
+    """表示已登记的受信任客户端证书信息。"""
 
     id: uuid.UUID
     instance_id: uuid.UUID
@@ -82,10 +73,6 @@ class TrustedCertificateOut(OutputModel):
 
 
 class TrustedCertificateCreateIn(InputModel):
-    """登记客户端证书。
-
-    ⚠ 只收 PEM 公钥。带私钥的输入一律拒绝——库里出现私钥意味着它会随
-    数据库备份跑到任何存备份的地方（不变式 7）。
-    """
+    """定义登记受信任客户端证书的请求参数，仅接受公钥。"""
 
     certificate_pem: Trimmed

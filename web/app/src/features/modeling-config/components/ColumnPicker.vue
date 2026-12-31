@@ -1,20 +1,11 @@
 <script setup lang="ts">
-/**
- * @fileoverview 列选择器：从上游帧的列里勾几列。
- *
- * ⚠ 勾中的顺序**跟着台账的列序**，不按点击先后：按点击顺序存的话，同一份选择
- * 在两个人手里会存出两份不同的图，比对流水线时满屏都是无意义的差异。
- * ⚠ 列不出候选时要说清是**哪一种**空：还没选台账、台账真没有列、还是上游取数
- * 把列挑窄了。
- * ⚠ 勾着却已经不在候选里的列要**单独列出来**，不能直接不画：上游取数改窄之后
- * 那几列会从选择器里消失，而保存与运行仍被后端拦下——用户看得见的只有一句
- * 报错，界面上却找不到该动哪里。
- */
+/** @fileoverview 从上游候选列中勾选并支持按需排序及保留未提供列。 */
 import { DtCheckbox, DtField, DtInput } from '@dt/ui'
 import { computed, ref } from 'vue'
 
 import ColumnPriorities from './ColumnPriorities.vue'
 
+/** 上游候选列描述。 */
 type LedgerColumn = { key: string; name: string }
 
 const props = defineProps<{
@@ -22,7 +13,7 @@ const props = defineProps<{
   columns: readonly LedgerColumn[]
   label: string
   hint: string
-  /** 没有候选时要显示的那句人话。 */
+  /** 无候选列时的提示文案。 */
   note: string
   isReadonly: boolean
   error?: string | undefined
@@ -32,14 +23,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 
-/** 超过这么多列才给搜索框——三五列时它只是多占一行。 */
-const SEARCH_FROM = 8
+const SEARCH_FROM = 8 // 启用搜索框的最小列数
 
 const keyword = ref('')
+const draftColumn = ref('')
 
 const picked = computed(() => new Set(props.modelValue))
 const known = computed(() => new Set(props.columns.map((item) => item.key)))
-/** 勾着、但上游已经不产出的那些列。 */
 const strays = computed(() =>
   props.modelValue.filter((key) => !known.value.has(key)),
 )
@@ -59,15 +49,35 @@ const priorities = computed(() =>
   })),
 )
 
-/** 按台账列序重排一份选择；候选之外的那几列排在最后，直到被显式取消。 */
+/**
+ * 按候选列序或保留原顺序整理已选列名。
+ * @param keys 已选列标识集合
+ */
 function ordered(keys: ReadonlySet<string>): string[] {
   if (props.isOrdered) return [...keys]
   const inOrder = props.columns
     .filter((item) => keys.has(item.key))
     .map((item) => item.key)
-  return [...inOrder, ...strays.value.filter((key) => keys.has(key))]
+  const extras = [...keys].filter((key) => !known.value.has(key))
+  return [...inOrder, ...extras]
 }
 
+/** 将手动输入的列名加入当前选择。 */
+function addCustomColumn(): void {
+  if (props.isReadonly) return
+  const key = draftColumn.value.trim()
+  if (key === '') return
+  const next = new Set(picked.value)
+  next.add(key)
+  emit('update:modelValue', ordered(next))
+  draftColumn.value = ''
+}
+
+/**
+ * 切换指定列的选中状态。
+ * @param key 列标识
+ * @param isOn 是否选中
+ */
 function toggle(key: string, isOn: boolean): void {
   if (props.isReadonly) return
   const next = new Set(picked.value)
@@ -76,6 +86,7 @@ function toggle(key: string, isOn: boolean): void {
   emit('update:modelValue', ordered(next))
 }
 
+/** 选中当前筛选出的全部候选列。 */
 function pickAll(): void {
   if (props.isReadonly) return
   const selected = new Set([
@@ -85,7 +96,7 @@ function pickAll(): void {
   emit('update:modelValue', ordered(selected))
 }
 
-/** 只丢掉上游没有的那几列，已勾的正常列原样留着。 */
+/** 移除已选中但上游未提供的列。 */
 function dropStrays(): void {
   if (props.isReadonly) return
   emit(
@@ -94,6 +105,11 @@ function dropStrays(): void {
   )
 }
 
+/**
+ * 在有序列中调整指定列的优先级位置。
+ * @param key 列标识
+ * @param direction 移动偏移量（上移为负、下移为正）
+ */
 function move(key: string, direction: number): void {
   if (props.isReadonly) return
   const order = [...props.modelValue]
@@ -152,7 +168,7 @@ function move(key: string, direction: number): void {
           :disabled="props.isReadonly"
           @click="dropStrays"
         >
-          清掉上游没有的 {{ strays.length }} 列
+          移除上游未提供的 {{ strays.length }} 列
         </button>
       </div>
       <div class="dt-ml-cols__list">
@@ -169,7 +185,7 @@ function move(key: string, direction: number): void {
           :key="key"
           class="dt-ml-cols__stray"
           :model-value="true"
-          :label="`${key}（上游没有这一列）`"
+          :label="`${key}（上游未提供此列）`"
           :disabled="props.isReadonly"
           @update:model-value="toggle(key, $event)"
         />
@@ -182,6 +198,24 @@ function move(key: string, direction: number): void {
       />
       <p class="dt-ml-cols__note">已选 {{ props.modelValue.length }} 列</p>
     </template>
+    <div v-if="!props.isReadonly" class="dt-ml-cols__custom">
+      <DtInput
+        v-model="draftColumn"
+        size="sm"
+        placeholder="手动添加派生列名"
+        aria-label="手动添加列名"
+        @keydown.enter.prevent="addCustomColumn"
+      />
+      <button
+        type="button"
+        class="dt-ml-cols__act"
+        aria-label="添加列名"
+        :disabled="draftColumn.trim() === ''"
+        @click="addCustomColumn"
+      >
+        添加
+      </button>
+    </div>
   </DtField>
 </template>
 
@@ -212,7 +246,7 @@ function move(key: string, direction: number): void {
 
     &--warn {
       border-color: var(--state-warning);
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
   }
 
@@ -225,13 +259,25 @@ function move(key: string, direction: number): void {
   }
 
   &__stray {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__note {
     margin: 0.25rem 0 0;
     color: var(--text-disabled);
     font-size: var(--ctl-hint-fs-sm);
+  }
+
+  &__custom {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.375rem;
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
   }
 }
 </style>

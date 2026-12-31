@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtButton 的展示：variant × intent 两条正交轴，加统一 size，
- * 以及加载 / 禁用 / 图标位 / 块级这几个会改变外观的开关。
+ * @fileoverview 按钮组件（DtButton）的展示场景，涵盖变体与语义色矩阵、尺寸、图标、加载、禁用、块级及前后插槽。
  */
 import { DT_BUTTON_VARIANTS, DT_INTENTS, DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -61,6 +60,7 @@ const meta = {
 } satisfies Meta<typeof DtButton>
 
 export default meta
+/** 按钮组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 /** 右侧面板可以逐项改，改完的样子就是页面里的样子。 */

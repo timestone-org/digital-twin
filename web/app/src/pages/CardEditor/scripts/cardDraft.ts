@@ -1,24 +1,32 @@
-/**
- * @fileoverview 自定义卡片页对配置做的那几笔改动，全是**纯函数**：进去一份 config，
- * 出来一份新的。判定收在这里而不是组件里，是为了让「删到只剩一件时该拦住」这类
- * 边界能被单测钉住。
- *
- * ⚠ 一律返回新对象，不就地改：页面把整份 config 交给 `shallowRef` 持有，
- * 就地改的话预览与表单都不会重算，用户看到的是「拖了没反应」。
- */
+/** @fileoverview 自定义卡片配置的纯函数编辑工具，提供部件与数据格的读取、增删、排序、绑定交换与字段更新。 */
+import {
+  remapComputeBindings,
+  type BindingPayload,
+  type ConfigField,
+} from '@dt/contracts'
 import { readArray, readRecord, readText } from '@dt/modules'
 
-/** 部件表与格表落在配置的这两个键上。⚠ 与可组合卡片那个模块清单里的键逐字相同。 */
-export const PARTS_KEY = 'parts'
-export const CELLS_KEY = 'cells'
+export const PARTS_KEY = 'parts' // 部件列表配置键名
+export const CELLS_KEY = 'cells' // 数据格列表配置键名
 
-/** 至少留一件 / 一格：空表时卡片是一块什么都没有的白板，看着像坏了。 */
-const MIN_ROWS = 1
+const MIN_ROWS = 1 // 部件与数据格的最少保留数量
+const CELL_BINDING_PATTERN = /^cellValues\[(\d+)\](\..+)$/ // 数据格绑定键名格式
 
+/**
+ * 读取配置中指定列表的副本。
+ * @param config 卡片配置
+ * @param key 列表键名
+ */
 function rowsOf(config: Record<string, unknown>, key: string): unknown[] {
   return [...readArray(config[key])]
 }
 
+/**
+ * 返回替换指定列表后的新配置。
+ * @param config 卡片配置
+ * @param key 列表键名
+ * @param rows 新列表
+ */
 function withRows(
   config: Record<string, unknown>,
   key: string,
@@ -27,14 +35,20 @@ function withRows(
   return { ...config, [key]: [...rows] }
 }
 
-/** 部件表；每一项至少带得出一个 `kind`。 */
+/**
+ * 读取卡片配置中的部件列表。
+ * @param config 卡片配置
+ */
 export function partsOf(
   config: Record<string, unknown>,
 ): Record<string, unknown>[] {
   return rowsOf(config, PARTS_KEY).map((one) => readRecord(one))
 }
 
-/** 格表。 */
+/**
+ * 读取卡片配置中的数据格列表。
+ * @param config 卡片配置
+ */
 export function cellsOf(
   config: Record<string, unknown>,
 ): Record<string, unknown>[] {
@@ -54,10 +68,9 @@ export function addPart(
 }
 
 /**
- * 删一件部件。
- * ⚠ 删到最后一件时拒绝：一件都不剩的卡片是空白板，而用户多半只是想换一件。
+ * 删除指定部件，仅剩最少数量时保持不变。
  * @param config 当前配置
- * @param index 第几件
+ * @param index 部件下标
  */
 export function removePart(
   config: Record<string, unknown>,
@@ -74,11 +87,10 @@ export function removePart(
 }
 
 /**
- * 把一件部件上移或下移一位。
- * ⚠ 到头了就原样返回，不绕回另一端：绕回去在一列表里看着像「跳走了」。
+ * 上移或下移指定部件，越界时保持不变。
  * @param config 当前配置
- * @param index 第几件
- * @param delta -1 上移 / 1 下移
+ * @param index 部件下标
+ * @param delta 移动偏移量
  */
 export function movePart(
   config: Record<string, unknown>,
@@ -100,7 +112,7 @@ export function movePart(
 }
 
 /**
- * 加一个格。名字按序号起，免得一排「未命名」分不清。
+ * 在数据格列表末尾新增一个带默认名称的数据格。
  * @param config 当前配置
  */
 export function addCell(
@@ -114,11 +126,9 @@ export function addCell(
 }
 
 /**
- * 删一个格。
- * ⚠ 删中间一格之后，它之后每一格的**绑定都会改喂前一格**——调用方必须把这句话
- * 告诉用户（DASHBOARD_DESIGN §4.2）。这里只管数据。
+ * 删除指定数据格，仅剩最少数量时保持不变。
  * @param config 当前配置
- * @param index 第几格
+ * @param index 数据格下标
  */
 export function removeCell(
   config: Record<string, unknown>,
@@ -135,12 +145,158 @@ export function removeCell(
 }
 
 /**
- * 改一件部件或一个格上的某个键。
+ * 上移或下移指定数据格，越界时保持不变。
  * @param config 当前配置
- * @param key 表键（部件表或格表）
- * @param index 第几行
- * @param field 字段键
- * @param value 新值
+ * @param index 数据格下标
+ * @param delta 移动偏移量
+ */
+export function moveCell(
+  config: Record<string, unknown>,
+  index: number,
+  delta: number,
+): Record<string, unknown> {
+  const rows = cellsOf(config)
+  const to = index + delta
+  if (index < 0 || index >= rows.length || to < 0 || to >= rows.length) {
+    return config
+  }
+  const next = [...rows]
+  const moved = next[index]
+  const target = next[to]
+  if (moved === undefined || target === undefined) return config
+  next[index] = target
+  next[to] = moved
+  return withRows(config, CELLS_KEY, next)
+}
+
+/**
+ * 将单个数据格绑定键名在两个目标下标间互换，其余键名保持不变。
+ * @param fieldKey 原绑定键名
+ * @param fromIndex 原下标
+ * @param toIndex 目标下标
+ */
+function remapCellKey(
+  fieldKey: string,
+  fromIndex: number,
+  toIndex: number,
+): string {
+  const matched = CELL_BINDING_PATTERN.exec(fieldKey)
+  if (matched === null) return fieldKey
+  const current = Number(matched[1])
+  const suffix = matched[2] ?? ''
+  if (current === fromIndex) return `cellValues[${String(toIndex)}]${suffix}`
+  if (current === toIndex) return `cellValues[${String(fromIndex)}]${suffix}`
+  return fieldKey
+}
+
+/**
+ * 交换两个数据格对应的点位绑定索引，并同步重映射计算绑定的输入槽键。
+ * @param bindings 节点当前绑定列表
+ * @param fromIndex 原下标
+ * @param toIndex 目标下标
+ */
+export function swapCellBindings(
+  bindings: readonly BindingPayload[],
+  fromIndex: number,
+  toIndex: number,
+): BindingPayload[] {
+  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) {
+    return [...bindings]
+  }
+  /**
+   * 按当前交换对映射单个绑定键名。
+   * @param fieldKey 原绑定键名
+   */
+  const mapKey = (fieldKey: string): string =>
+    remapCellKey(fieldKey, fromIndex, toIndex)
+  const swapped = bindings.map((binding) => {
+    const nextKey = mapKey(binding.fieldKey)
+    return nextKey === binding.fieldKey
+      ? binding
+      : { ...binding, fieldKey: nextKey }
+  })
+  return remapComputeBindings(swapped, mapKey)
+}
+
+/**
+ * 将删除指定数据格后的单个绑定键名重映射；被删除格返回 null，后续格下标减一。
+ * @param fieldKey 原绑定键名
+ * @param removedIndex 被删除的数据格下标
+ */
+function shiftCellKeyOnRemove(
+  fieldKey: string,
+  removedIndex: number,
+): string | null {
+  const matched = CELL_BINDING_PATTERN.exec(fieldKey)
+  if (matched === null) return fieldKey
+  const current = Number(matched[1])
+  const suffix = matched[2] ?? ''
+  if (current === removedIndex) return null
+  if (current > removedIndex) {
+    return `cellValues[${String(current - 1)}]${suffix}`
+  }
+  return fieldKey
+}
+
+/**
+ * 移除指定数据格的点位绑定，将后续各格绑定下标前移一位并同步重映射计算绑定输入槽键。
+ * @param bindings 节点当前绑定列表
+ * @param index 被删除的数据格下标
+ */
+export function removeCellBindings(
+  bindings: readonly BindingPayload[],
+  index: number,
+): BindingPayload[] {
+  if (index < 0) return [...bindings]
+  /**
+   * 按删除下标映射单个绑定键名。
+   * @param fieldKey 原绑定键名
+   */
+  const mapKey = (fieldKey: string): string | null =>
+    shiftCellKeyOnRemove(fieldKey, index)
+  const shifted: BindingPayload[] = []
+  for (const binding of bindings) {
+    const nextKey = mapKey(binding.fieldKey)
+    if (nextKey === null) continue
+    shifted.push(
+      nextKey === binding.fieldKey
+        ? binding
+        : { ...binding, fieldKey: nextKey },
+    )
+  }
+  return remapComputeBindings(shifted, mapKey)
+}
+
+/**
+ * 生成部件在结构栏中的辅助标识文案，优先显示自定义标签，其次显示读数来源名称。
+ * @param row 部件行配置
+ * @param itemSchema 部件列表项字段声明
+ */
+export function partRowNote(
+  row: Record<string, unknown>,
+  itemSchema: readonly ConfigField[],
+): string {
+  const kind = readText(row.kind).trim()
+  const labelKey = kind !== '' ? `${kind}-label` : 'label'
+  const label = (readText(row[labelKey]) || readText(row.label)).trim()
+  if (label !== '') return label
+  const slotKey = kind !== '' ? `${kind}-slot` : 'slot'
+  const slot = (readText(row[slotKey]) || readText(row.slot)).trim()
+  if (slot === '') return ''
+  const slotField =
+    itemSchema.find((field) => field.key === slotKey) ??
+    itemSchema.find((field) => field.key === 'slot')
+  const slotOption = slotField?.options?.find((one) => one.value === slot)
+  return slotOption?.label ?? slot
+}
+
+/**
+ * 修改指定部件或数据格的单个字段值。
+ * @param config 当前配置
+ * @param key 列表键名
+ * @param index 行下标
+ * @param field 字段键名
+ * @param value 新字段值
  */
 export function setRowField(
   config: Record<string, unknown>,
@@ -157,9 +313,9 @@ export function setRowField(
 }
 
 /**
- * 某一件部件是哪一档。
+ * 获取指定下标部件的类型标识。
  * @param config 当前配置
- * @param index 第几件
+ * @param index 部件下标
  */
 export function partKindAt(
   config: Record<string, unknown>,

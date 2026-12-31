@@ -1,4 +1,4 @@
-"""PostgreSQL 会话测试设施。"""
+"""提供数据库事务提交失败场景的测试辅助函数。"""
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -10,10 +10,14 @@ type SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 def deferred_commit_failure(open_session: SessionFactory) -> SessionFactory:
-    """生成写入可执行、在提交时因延迟唯一约束失败的会话。Args: open_session。"""
+    """包装会话工厂，使其产出的会话在提交时触发延迟唯一约束失败。
+
+    Args: open_session。
+    """
 
     @asynccontextmanager
     async def session() -> AsyncGenerator[AsyncSession]:
+        """创建一个在提交阶段必然触发唯一约束冲突的异步会话上下文。"""
         async with open_session() as db:
             await db.execute(
                 text(

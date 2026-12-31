@@ -1,8 +1,4 @@
-"""API 密钥面的入参与出参。
-
-⚠ 出参里**只有前缀，没有明文**。明文只在签发那一次的 `ApiKeySecretOut` 里出现，
-之后任何读面都拿不回它——库里只有散列，我们自己也拿不回。
-"""
+"""定义 API 密钥管理接口的请求与响应模型。"""
 
 import uuid
 from typing import Annotated
@@ -23,16 +19,12 @@ KeyName = Annotated[
     ),
 ]
 
-MIN_TTL_DAYS = 1
-MAX_TTL_DAYS = 3650
+MIN_TTL_DAYS = 1  # 密钥最短有效天数
+MAX_TTL_DAYS = 3650  # 密钥最长有效天数
 
 
 class ApiKeyCreateIn(InputModel):
-    """签发一枚密钥。
-
-    ⚠ `expires_in_days` 没有默认值，`null` 要显式写出来：一枚永不过期的密钥
-    必须是有人主动选的，不能是漏填字段的结果。
-    """
+    """创建 API 密钥的请求载荷。"""
 
     user_id: uuid.UUID
     name: KeyName
@@ -40,7 +32,7 @@ class ApiKeyCreateIn(InputModel):
 
 
 class ApiKeyOut(OutputModel):
-    """一枚密钥的元信息。`is_active` = 未吊销且未过期。"""
+    """API 密钥的元信息响应。"""
 
     id: uuid.UUID
     user_id: uuid.UUID
@@ -54,14 +46,14 @@ class ApiKeyOut(OutputModel):
 
 
 class ApiKeySecretOut(OutputModel):
-    """签发结果。`secret` 是明文，**只此一次**。"""
+    """签发 API 密钥时包含明文的响应。"""
 
     api_key: ApiKeyOut
     secret: str
 
 
 class ApiKeyFilters(InputModel):
-    """列表过滤条件。默认只列还没吊销的。"""
+    """API 密钥列表查询的过滤条件。"""
 
     user_id: uuid.UUID | None = None
     should_include_revoked: bool = False

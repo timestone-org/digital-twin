@@ -1,9 +1,4 @@
-"""自定义类型定义表：ObjectType / VariableType / DataType。
-
-一行 = 实例地址空间里的一个自定义类型。`definition` 用 jsonb 装类型的形状
-（字段、父类型引用、结构体成员），因为它按类型种类而异且不作为查询维度；
-写入前由 schemas 层的 Pydantic 校验，jsonb 不是「什么都能塞」的借口。
-"""
+"""定义实例自定义类型表模型。"""
 
 import uuid
 
@@ -15,42 +10,58 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    json_object_default,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from opcua_server.apps.instance.models.base import Base
 from opcua_server.apps.instance.models.node import IDENTIFIER_KINDS
 
-TYPE_KINDS = ("object_type", "variable_type", "data_type")
+TYPE_KINDS = ("object_type", "variable_type", "data_type")  # 自定义类型种类
+_IDENTIFIER_MAX = 256  # 类型标识唯一索引最大长度
+_IDENTIFIER_KIND_MAX = 16  # 标识类型最大长度
 
+# 自定义类型 SQL 字面量集合
 _KIND_LITERALS = ", ".join(f"'{item}'" for item in TYPE_KINDS)
+# 标识类型 SQL 字面量集合
 _IDENTIFIER_LITERALS = ", ".join(f"'{item}'" for item in IDENTIFIER_KINDS)
 
 
 class TypeDefinition(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个自定义类型。"""
+    """表示实例中的自定义类型定义。"""
 
     __tablename__ = "opcua_types"
 
     instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("opcua.opcua_instances.id", ondelete="CASCADE"),
         nullable=False,
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     browse_name: Mapped[str] = mapped_column(Text, nullable=False)
-    # 与节点同一套口径：由人指定、实例内唯一、永不自动改写
-    identifier: Mapped[str] = mapped_column(Text, nullable=False)
-    identifier_kind: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'string'")
+    identifier: Mapped[str] = mapped_column(
+        portable_key_string(_IDENTIFIER_MAX), nullable=False
     )
-    # 父类型的标识；为空表示直接继承 OPC UA 的基类型
+    identifier_kind: Mapped[str] = mapped_column(
+        portable_key_string(_IDENTIFIER_KIND_MAX),
+        nullable=False,
+        server_default=text("'string'"),
+    )
     super_type_identifier: Mapped[str | None] = mapped_column(
         Text, nullable=True
     )
     definition: Mapped[dict[str, object]] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+        portable_json(),
+        nullable=False,
+        default=dict,
+        server_default=json_object_default(),
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -68,7 +79,15 @@ class TypeDefinition(UuidPrimaryKeyMixin, TimestampMixin, Base):
             name="identifier_kind_valid",
         ),
         CheckConstraint(
-            "identifier_kind <> 'numeric' OR identifier ~ '^[0-9]+$'",
+            DialectSql(
+                postgresql=(
+                    "identifier_kind <> 'numeric' OR identifier ~ '^[0-9]+$'"
+                ),
+                mysql=(
+                    "identifier_kind <> 'numeric' "
+                    "OR REGEXP_LIKE(identifier, '^[0-9]+$')"
+                ),
+            ),
             name="numeric_identifier_is_digits",
         ),
         Index("ix_opcua_types_instance_id", "instance_id"),

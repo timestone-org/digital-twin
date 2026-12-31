@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 
+/** 验证层级图画布使用的 CSS 变量均已在主题令牌中定义。 */
 it('画布颜色令牌全部在主题底座登记', () => {
   const tokens = readFileSync(
     join(process.cwd(), 'packages/tokens/src/tokens.scss'),

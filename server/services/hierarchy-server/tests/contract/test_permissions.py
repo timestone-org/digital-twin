@@ -1,4 +1,4 @@
-"""层级图三道闸的路由与权限目录契约。"""
+"""验证层级图业务路由与权限目录的契约一致性。"""
 
 import re
 from fnmatch import fnmatchcase
@@ -11,6 +11,7 @@ from lib.web.authdeps import REQUIRED_CODES_ATTR
 
 
 def test_every_business_endpoint_matches_auth_catalog():
+    """验证全部业务端点声明的权限码与权限目录规则一致。"""
     routes = [route for route in router.routes if isinstance(route, APIRoute)]
     assert len(routes) == 8
     for route in routes:

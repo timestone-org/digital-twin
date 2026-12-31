@@ -1,29 +1,51 @@
 """管理列表游标的范围绑定及稳定分页。"""
 
+from __future__ import annotations
+
 import hashlib
 import uuid
 from datetime import datetime
-
-from pydantic import BaseModel
+from typing import Protocol
 
 from lib.errors import ValidationFailed
 from lib.web import CursorPage, Page, decode_cursor, encode_cursor
 from platform_server.apps.modeling.schemas.management import (
     ManagementCursor,
     ManagementListQuery,
+    VersionListQuery,
 )
 
 
+class CursorItem(Protocol):
+    """定义支持游标分页锚点提取的列表条目协议。"""
+
+    @property
+    def id(self) -> uuid.UUID:
+        """返回条目的唯一标识。"""
+        ...
+
+    @property
+    def created_at(self) -> datetime:
+        """返回条目的创建时间。"""
+        ...
+
+
 def query_fingerprint(query: ManagementListQuery, resource: str) -> str:
-    payload = query.model_dump_json(
-        exclude={"page", "size", "after", "limit", "pagination"}
-    )
+    """计算资源类型与过滤条件对应的查询指纹。Args: query, resource。"""
+    excluded = {"page", "size", "after", "limit", "pagination"}
+    if isinstance(query, VersionListQuery):
+        if query.folder_id is None:
+            excluded.add("folder_id")
+        if not query.is_unfiled:
+            excluded.add("is_unfiled")
+    payload = query.model_dump_json(exclude=excluded)
     return hashlib.sha256(f"{resource}:{payload}".encode()).hexdigest()
 
 
 def read_cursor(
     query: ManagementListQuery, resource: str
 ) -> ManagementCursor | None:
+    """解析并校验分页游标与当前查询范围是否匹配。Args: query, resource。"""
     if query.after is None:
         return None
     try:
@@ -40,30 +62,42 @@ def read_cursor(
         ) from error
 
 
-def paginate[ItemT: BaseModel](
+def cursor_page[ItemT: CursorItem](
+    items: list[ItemT],
+    query: ManagementListQuery,
+    resource: str,
+) -> CursorPage[ItemT]:
+    """按游标模式截取单页条目并编码续页游标。
+
+    Args: items, query, resource。
+    """
+    has_more = len(items) > query.limit
+    selected = items[: query.limit]
+    next_cursor = None
+    if has_more:
+        final = selected[-1]
+        next_cursor = encode_cursor(
+            {
+                "scope": query_fingerprint(query, resource),
+                "created_at": final.created_at.isoformat(
+                    timespec="microseconds"
+                ),
+                "id": str(final.id),
+            }
+        )
+    return CursorPage(items=selected, next=next_cursor, has_more=has_more)
+
+
+def paginate[ItemT: CursorItem](
     items: list[ItemT],
     total: int,
     query: ManagementListQuery,
     resource: str,
 ) -> Page[ItemT] | CursorPage[ItemT]:
+    """按查询模式返回页码分页或游标分页结果。
+
+    Args: items, total, query, resource。
+    """
     if query.pagination == "page":
         return Page(items=items, page=query.page, size=query.size, total=total)
-    has_more = len(items) > query.limit
-    selected = items[: query.limit]
-    next_cursor = None
-    if has_more and selected:
-        final = selected[-1]
-        moment = getattr(final, "created_at", None)
-        identity = getattr(final, "id", None)
-        if not isinstance(moment, datetime) or not isinstance(
-            identity, uuid.UUID
-        ):
-            raise ValueError("游标条目缺少时间与标识")
-        next_cursor = encode_cursor(
-            {
-                "scope": query_fingerprint(query, resource),
-                "created_at": moment.isoformat(timespec="microseconds"),
-                "id": str(identity),
-            }
-        )
-    return CursorPage(items=selected, next=next_cursor, has_more=has_more)
+    return cursor_page(items, query, resource)

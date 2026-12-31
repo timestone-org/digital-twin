@@ -32,7 +32,7 @@ pytestmark = [
     pytest.mark.requires_postgres,
     pytest.mark.usefixtures("_require_postgres"),
 ]
-VALUE = {"value": 31.25}
+VALUE = {"value": 31.25}  # 测试写入的目标点位值
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,7 @@ class LiveWrite:
 
     @property
     def path(self) -> str:
+        """返回当前测试点位的写值接口路径。"""
         return f"{POINTS}/{self.point_id}:write"
 
     async def receive(self) -> str:
@@ -72,6 +73,7 @@ class LiveWrite:
 
 
 async def _seed(database: Database) -> tuple[UUID, UUID]:
+    """写入合成数据源与点位供审计测试使用。Args: database。"""
     source_id, point_id = uuid4(), uuid4()
     async with database.session() as session:
         session.add(
@@ -111,6 +113,10 @@ async def live_write(
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[LiveWrite]:
+    """构造带隔离队列与真实数据库的写值审计夹具。
+
+    Args: settings, redis_url, sign, monkeypatch。
+    """
     queue = f"qa:collect-audit:{uuid4()}"
     monkeypatch.setattr(command_transport, "REQUEST_KEY", queue)
     tuned = settings.model_copy(update={"collect_command_timeout_s": 1.0})
@@ -155,6 +161,10 @@ async def live_write(
 async def test_real_queue_has_committed_intent_before_the_device_reply(
     live_write: LiveWrite, mode: str, status: int, event: str
 ) -> None:
+    """验证设备回执到达前已落库写入意图并正确结算审计。
+
+    Args: live_write, mode, status, event。
+    """
     headers = {"Idempotency-Key": str(uuid4())}
     pending = asyncio.create_task(
         live_write.client.post(live_write.path, json=VALUE, headers=headers)
@@ -201,9 +211,14 @@ async def test_real_queue_has_committed_intent_before_the_device_reply(
 async def test_audit_settlement_commit_failure_keeps_the_device_hold(
     live_write: LiveWrite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证结算审计提交失败时仍保留重复下发拦截。
+
+    Args: live_write, monkeypatch。
+    """
     commit = AsyncSession.commit
 
     async def fail_settlement(session: AsyncSession) -> None:
+        """在结算审计事件提交时抛出异常。Args: session。"""
         for row in session.new:
             if isinstance(row, CollectAuditEvent) and row.intent_id is not None:
                 raise OSError("合成结算提交失败")
@@ -238,6 +253,7 @@ async def test_audit_settlement_commit_failure_keeps_the_device_hold(
 async def test_cancellation_leaves_unsettled_intent_and_keeps_hold(
     live_write: LiveWrite,
 ) -> None:
+    """验证请求取消后保留未结算意图且阻止重复下发。Args: live_write。"""
     headers = {"Idempotency-Key": str(uuid4())}
     pending = asyncio.create_task(
         live_write.client.post(live_write.path, json=VALUE, headers=headers)
@@ -264,9 +280,14 @@ async def test_cancellation_leaves_unsettled_intent_and_keeps_hold(
 async def test_intent_commit_failure_does_not_send_a_device_command(
     live_write: LiveWrite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证意图审计提交失败时不向设备下发写命令。
+
+    Args: live_write, monkeypatch。
+    """
     commit = AsyncSession.commit
 
     async def reject_intent(session: AsyncSession) -> None:
+        """在写入意图审计事件提交时抛出异常。Args: session。"""
         for row in session.new:
             if (
                 isinstance(row, CollectAuditEvent)
@@ -288,6 +309,7 @@ async def test_intent_commit_failure_does_not_send_a_device_command(
 async def test_uncredentialed_device_request_is_not_audited(
     live_write: LiveWrite,
 ) -> None:
+    """验证未鉴权的写值请求被拒绝且不产生审计事件。Args: live_write。"""
     live_write.client.headers.clear()
     response = await live_write.client.post(
         live_write.path, json=VALUE, headers={"Idempotency-Key": str(uuid4())}

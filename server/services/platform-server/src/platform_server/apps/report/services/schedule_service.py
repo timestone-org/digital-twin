@@ -1,4 +1,4 @@
-"""定时规则管理的事务边界。"""
+"""提供报告定时规则的查询、创建、更新与删除服务。"""
 
 import uuid
 
@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.web import Page, PageParams
 from platform_server.apps.report.crud import schedules
-from platform_server.apps.report.errors import ReportConflict, ReportNotFound
+from platform_server.apps.report.errors import (
+    ReportConflict,
+    ReportInvalid,
+    ReportNotFound,
+)
 from platform_server.apps.report.models import ReportSchedule
 from platform_server.apps.report.schemas.jobs import (
     ScheduleCreateIn,
@@ -22,6 +26,7 @@ from platform_server.apps.report.services.template_service import (
 async def list_schedules(
     session: AsyncSession, page: PageParams
 ) -> Page[ScheduleOut]:
+    """分页查询报告定时规则列表。Args: session, page。"""
     rows, total = await schedules.page(session, page.offset, page.size)
     return Page[ScheduleOut](
         items=[ScheduleOut.model_validate(row) for row in rows],
@@ -34,7 +39,10 @@ async def list_schedules(
 async def create_schedule(
     session: AsyncSession, payload: ScheduleCreateIn, actor: str
 ) -> ScheduleOut:
-    await require_template(session, payload.template_id)
+    """创建报告定时规则并记录审计。Args: session, payload, actor。"""
+    template = await require_template(session, payload.template_id)
+    if not template.is_enabled:
+        raise ReportInvalid("模板已停用，启用后再创建定时规则")
     row = await schedules.add(session, ReportSchedule(**payload.model_dump()))
     record_audit(
         session,
@@ -52,6 +60,10 @@ async def update_schedule(
     payload: ScheduleUpdateIn,
     actor: str,
 ) -> ScheduleOut:
+    """按乐观锁版本更新报告定时规则并记录审计。
+
+    Args: session, schedule_id, payload, actor。
+    """
     row = await schedules.get(session, schedule_id)
     if row is None:
         raise ReportNotFound("定时规则不存在")
@@ -71,6 +83,10 @@ async def update_schedule(
 async def delete_schedule(
     session: AsyncSession, schedule_id: uuid.UUID, actor: str
 ) -> None:
+    """删除尚无生成历史的报告定时规则并记录审计。
+
+    Args: session, schedule_id, actor。
+    """
     row = await schedules.get(session, schedule_id)
     if row is None:
         return

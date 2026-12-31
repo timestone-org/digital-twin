@@ -1,32 +1,46 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「此刻真在用什么」：两个消费方各自能力面报回来的状态。
- *
- * ⚠ 这一栏读的是助手与知识库**自己**的能力面，不是目录：目录里分配了、那一侧
- * 没跟上（目录还没刷新、或那一路密钥解不开）时，只有这里看得出来。
- * ⚠ 服务没部署时那一栏如实缺席，不算错。
- */
-import type { AssistantCapability } from '@dt/contracts'
+/** @fileoverview 展示 AI 助手、知识库与点位智能搜索当前生效的模型能力状态。 */
+import type {
+  AssistantCapability,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
+} from '@dt/contracts'
 import { DtTag } from '@dt/ui'
 
 import type { KnowledgeCapability } from '@/api/knowledge'
+import PointEmbeddingStatusPanel from './PointEmbeddingStatusPanel.vue'
 
-defineProps<{
-  assistant: AssistantCapability | null
-  knowledge: KnowledgeCapability | null
+withDefaults(
+  defineProps<{
+    assistant: AssistantCapability | null
+    knowledge: KnowledgeCapability | null
+    pointEmbedding?: PointEmbeddingStatus | null
+    canManage?: boolean
+    isRebuildingPoints?: boolean
+  }>(),
+  {
+    pointEmbedding: null,
+    canManage: false,
+    isRebuildingPoints: false,
+  },
+)
+
+const emit = defineEmits<{
+  rebuildPoints: [mode: PointEmbeddingRebuildMode]
+  refreshPoints: []
 }>()
 </script>
 
 <template>
-  <div class="grid gap-4 md:grid-cols-2">
+  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
     <section class="effective">
       <h3 class="effective__title">AI 助手</h3>
       <p v-if="assistant === null" class="effective__hint">
-        这套部署没接助手，或它此刻不可达。
+        当前部署未启用 AI 助手，或服务暂不可用。
       </p>
       <template v-else>
         <p v-if="assistant.models.length === 0" class="effective__hint">
-          一路模型都没接：给「对话」用途分配一个模型，或在环境变量里配一路。
+          暂无可用对话模型。请为「对话」用途分配模型，或通过环境变量配置默认模型。
         </p>
         <ul v-else class="effective__list">
           <li
@@ -50,16 +64,22 @@ defineProps<{
     <section class="effective">
       <h3 class="effective__title">知识库</h3>
       <p v-if="knowledge === null" class="effective__hint">
-        这套部署没接知识库，或它此刻不可达。
+        当前部署未启用知识库，或服务暂不可用。
       </p>
       <ul v-else class="effective__list">
+        <li class="effective__row">
+          <span class="text-text-title">MinerU 文档解析</span>
+          <DtTag size="sm">{{
+            knowledge.acceptedSuffixes.includes('.pdf') ? '已配置' : '未配置'
+          }}</DtTag>
+        </li>
         <li class="effective__row">
           <span class="text-text-title">文档嵌入</span>
           <DtTag
             :intent="knowledge.isEmbeddingEnabled ? 'success' : 'warning'"
             size="sm"
           >
-            {{ knowledge.isEmbeddingEnabled ? '已接' : '没接' }}
+            {{ knowledge.isEmbeddingEnabled ? '已启用' : '未启用' }}
           </DtTag>
         </li>
         <li class="effective__row">
@@ -68,7 +88,16 @@ defineProps<{
             :intent="knowledge.isModelEnabled ? 'success' : 'warning'"
             size="sm"
           >
-            {{ knowledge.isModelEnabled ? '已接' : '没接' }}
+            {{ knowledge.isModelEnabled ? '已启用' : '未启用' }}
+          </DtTag>
+        </li>
+        <li class="effective__row">
+          <span class="text-text-title">语音识别</span>
+          <DtTag
+            :intent="knowledge.isAsrEnabled ? 'success' : 'neutral'"
+            size="sm"
+          >
+            {{ knowledge.isAsrEnabled ? '已配置' : '未配置' }}
           </DtTag>
         </li>
         <li class="effective__row">
@@ -77,9 +106,8 @@ defineProps<{
             :intent="knowledge.rerank.isEnabled ? 'success' : 'neutral'"
             size="sm"
           >
-            {{ knowledge.rerank.isEnabled ? '已接' : '没接' }}
+            {{ knowledge.rerank.isEnabled ? '已启用' : '未启用' }}
           </DtTag>
-          <!-- ⚠ 没接时把原因摆出来：不摆的话，「质量忽然变了」没有任何线索 -->
           <span class="effective__models">
             {{
               knowledge.rerank.isEnabled
@@ -89,6 +117,22 @@ defineProps<{
           </span>
         </li>
       </ul>
+    </section>
+
+    <section class="effective">
+      <h3 class="effective__title">智能搜索</h3>
+      <p v-if="!pointEmbedding" class="effective__hint">
+        当前部署未启用点位智能搜索，或服务暂不可用。
+      </p>
+      <PointEmbeddingStatusPanel
+        v-else
+        :status="pointEmbedding"
+        :can-manage="Boolean(canManage)"
+        :is-rebuilding="Boolean(isRebuildingPoints)"
+        compact
+        @rebuild="emit('rebuildPoints', $event)"
+        @refresh="emit('refreshPoints')"
+      />
     </section>
   </div>
 </template>
@@ -127,18 +171,16 @@ defineProps<{
 
 .effective__row {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   font-size: 0.8125rem;
 }
 
 .effective__models {
-  flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--text-secondary);
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 
+# 危险配置项匹配规则、禁用默认值与原因说明
 DANGEROUS_DEFAULTS: tuple[tuple[re.Pattern[str], bool | str, str], ...] = (
     (re.compile(r"(?:app_)?cors_origins"), "*", "CORS 放开全部来源"),
     (re.compile(r"(?:app_)?debug(?:_enabled)?"), True, "DEBUG 默认开"),
@@ -22,6 +23,7 @@ DANGEROUS_DEFAULTS: tuple[tuple[re.Pattern[str], bool | str, str], ...] = (
 
 
 def _field_names(tree: ast.Module) -> frozenset[str]:
+    """收集模块内指向 Pydantic Field 的可用名称。Args: tree。"""
     names = {"Field", "pydantic.Field"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -43,6 +45,7 @@ def _field_names(tree: ast.Module) -> frozenset[str]:
 
 
 def _field_default(value: ast.expr, field_names: frozenset[str]) -> ast.expr:
+    """提取 Field 调用或普通表达式的默认值节点。Args: value, field_names。"""
     if not isinstance(value, ast.Call):
         return value
     if ast.unparse(value.func) not in field_names:
@@ -57,6 +60,7 @@ def _field_default(value: ast.expr, field_names: frozenset[str]) -> ast.expr:
 
 
 def _target_name(node: ast.expr) -> str:
+    """提取赋值目标对应的配置字段名。Args: node。"""
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
@@ -67,6 +71,7 @@ def _target_name(node: ast.expr) -> str:
 
 
 def _literal_name(node: ast.expr | None) -> str:
+    """读取字符串字面量作为配置名。Args: node。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     return ""
@@ -75,6 +80,7 @@ def _literal_name(node: ast.expr | None) -> str:
 def _target_defaults(
     target: ast.expr, value: ast.expr
 ) -> list[tuple[str, ast.expr]]:
+    """展开赋值目标与默认值表达式的绑定关系。Args: target, value。"""
     if isinstance(target, ast.Tuple | ast.List):
         if not isinstance(value, ast.Tuple | ast.List):
             return []
@@ -90,6 +96,7 @@ def _target_defaults(
 
 
 def _parameter_defaults(node: ast.arguments) -> list[tuple[str, ast.expr]]:
+    """收集函数参数声明中的默认值绑定。Args: node。"""
     positional = [*node.posonlyargs, *node.args]
     start = len(positional) - len(node.defaults)
     pairs = [
@@ -102,6 +109,7 @@ def _parameter_defaults(node: ast.arguments) -> list[tuple[str, ast.expr]]:
 
 
 def _configuration_defaults(node: ast.AST) -> list[tuple[str, ast.expr]]:
+    """提取语法节点中声明的配置名与默认值绑定。Args: node。"""
     if (
         isinstance(node, ast.AnnAssign | ast.NamedExpr)
         and node.value is not None
@@ -127,6 +135,7 @@ def _configuration_defaults(node: ast.AST) -> list[tuple[str, ast.expr]]:
 
 
 def _contains_wildcard(value: ast.expr) -> bool:
+    """判断表达式是否包含通配来源字面量。Args: value。"""
     if isinstance(value, ast.Constant):
         return value.value == "*"
     if isinstance(value, ast.List | ast.Tuple | ast.Set):
@@ -135,6 +144,7 @@ def _contains_wildcard(value: ast.expr) -> bool:
 
 
 def _is_dangerous(value: ast.expr, expected: bool | str) -> bool:
+    """判断默认值节点是否命中危险配置值。Args: value, expected。"""
     if isinstance(expected, str):
         return _contains_wildcard(value)
     return isinstance(value, ast.Constant) and value.value is expected

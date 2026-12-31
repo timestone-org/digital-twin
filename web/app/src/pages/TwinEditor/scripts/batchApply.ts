@@ -1,13 +1,13 @@
-/** @fileoverview 批量配置弹窗的两种落地：整份部件改动、批量替换草稿绑定；各为一次撤销。 */
+/** @fileoverview 批量配置结果的写回工具，负责整份部件配置与草稿绑定的提交及变更计数。 */
 import type { BindingPayload } from '@dt/contracts'
 import type { TwinConfig } from '@dt/twin-config'
 
 import type { TwinDoc } from './twinDoc'
 
 /**
- * 把批量改好的配置整份写回，返回真正变了的部件数；一个都没变就不写。
- * @param doc 当前草稿
- * @param next 批量改完的配置
+ * 提交批量修改后的配置并返回实际变更的部件数量，无变更时不提交。
+ * @param doc 当前编辑文档
+ * @param next 批量修改后的配置
  */
 export function applyBatchConfig(doc: TwinDoc, next: TwinConfig): number {
   const count = doc.config.value.parts.filter(
@@ -20,9 +20,9 @@ export function applyBatchConfig(doc: TwinDoc, next: TwinConfig): number {
 }
 
 /**
- * 把批量替换后的绑定整份写回，返回点位真正换了的条数；一条都没换就不写。
- * @param doc 当前草稿
- * @param next 替换后的全部绑定
+ * 提交批量替换后的绑定并返回点位变更条数，无变更时不提交。
+ * @param doc 当前编辑文档
+ * @param next 替换后的完整绑定列表
  */
 export function applyBatchBindings(
   doc: TwinDoc,

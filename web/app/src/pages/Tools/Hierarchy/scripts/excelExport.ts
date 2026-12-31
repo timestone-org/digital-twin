@@ -2,6 +2,7 @@
 import type ExcelJS from 'exceljs'
 import type { GraphDocument } from './types'
 import { validate } from './graph'
+// 节点工作表表头列名
 const NODE_COLUMNS = [
   '编号',
   '名称',
@@ -12,7 +13,14 @@ const NODE_COLUMNS = [
   '画布Y',
   '节点ID',
 ]
-const EDGE_COLUMNS = ['上级编号', '下级编号', '连接ID']
+const EDGE_COLUMNS = ['上级编号', '下级编号', '连接ID'] // 连接工作表表头列名
+/**
+ * 创建带冻结表头与样式的工作表。
+ * @param book 目标工作簿
+ * @param name 工作表名称
+ * @param headers 表头列名列表
+ * @param widths 各列宽度列表
+ */
 function table(
   book: ExcelJS.Workbook,
   name: string,
@@ -43,6 +51,10 @@ function table(
   })
   return sheet
 }
+/**
+ * 为工作表统一设置筛选、行高与数据单元格样式。
+ * @param sheet 待收尾美化的工作表
+ */
 function finish(sheet: ExcelJS.Worksheet) {
   sheet.autoFilter = {
     from: { row: 1, column: 1 },
@@ -68,6 +80,10 @@ function finish(sheet: ExcelJS.Worksheet) {
     })
   })
 }
+/**
+ * 校验配置文档并导出为兼容 Layerflow v1 的 Excel 二进制数据。
+ * @param original 待导出的层级图配置数据
+ */
 export async function exportExcel(
   original: unknown,
 ): Promise<Uint8Array<ArrayBuffer>> {
@@ -118,6 +134,10 @@ export async function exportExcel(
   return new Uint8Array(await book.xlsx.writeBuffer())
 }
 
+/**
+ * 向工作簿添加导入与编辑规则说明工作表。
+ * @param book 目标工作簿
+ */
 function helpSheet(book: ExcelJS.Workbook) {
   const help = table(book, '使用说明', ['项目', '说明'], [24, 100])
   help.addRows([
@@ -158,6 +178,11 @@ function helpSheet(book: ExcelJS.Workbook) {
   return help
 }
 
+/**
+ * 向工作簿添加项目元信息与视图配置工作表。
+ * @param book 目标工作簿
+ * @param document 层级图文档
+ */
 function projectSheet(book: ExcelJS.Workbook, document: GraphDocument) {
   const project = table(book, '项目', ['设置', '值'], [25, 56])
   project.addRows([

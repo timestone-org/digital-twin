@@ -1,10 +1,4 @@
-"""填缺失与离群裁剪的结果面：逐列的表、格子账、处理前的分布。
-
-⚠ 这一组反复验的是**参数只在训练行上学**：拿整帧算出来的均值与界，每个数看着
-都正常，而讲解里印出来的那份正是用户要拿去核对的。
-⚠ 界在训练行上定、裁的却是整帧，所以「整帧的极值超出训练段」是一条免费的告警
-（docs/MODELING_RESULT_VIEW_DESIGN.md §11 的 R-21）。
-"""
+"""填缺失与离群裁剪结果报告的逐列表、变更账与分布图测试。"""
 
 from typing import Any
 
@@ -30,13 +24,11 @@ from platform_server.apps.modeling.operators.reporting import ReportBlock
 from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 
-KEY = "温度"
-OTHER = "负荷"
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
-# √2，总体口径标准差在 [1,2,3,4,5] 上的取值
-ROOT_TWO = 2**0.5
+KEY = "温度"  # 主测试列名
+OTHER = "负荷"  # 辅助测试列名
+WIDE_COLUMNS = 60  # 压测宽帧列数
+YEAR_ROWS = 366 * 24  # 一年逐时样本行数
+ROOT_TWO = 2**0.5  # 示例序列总体标准差基准值
 
 
 def frame_of(columns: dict[str, list[float | None]]) -> Frame:

@@ -11,6 +11,7 @@ from platform_server.apps.modeling.operators import (
 
 
 def table() -> Frame:
+    """构造通用表格算子测试用的固定输入表。"""
     return Frame(
         columns=(
             FrameColumn(key="id", name="编号", dtype="string"),
@@ -37,6 +38,10 @@ def table() -> Frame:
 def run(
     code: str, config: dict[str, object], source: Frame | None = None
 ) -> Frame:
+    """按编码与配置运行单输入表格算子并返回输出表。
+
+    Args: code, config, source。
+    """
     operator, _ = registry.build(code, config)
     output = operator.run({"frame": source if source is not None else table()})[
         "frame"
@@ -48,6 +53,10 @@ def run(
 def run_pair(
     code: str, left: Frame, right: Frame, config: dict[str, object]
 ) -> Frame:
+    """按编码与配置运行双输入表格算子并返回输出表。
+
+    Args: code, left, right, config。
+    """
     operator, _ = registry.build(code, config)
     output = operator.run({"left": left, "right": right})["frame"]
     assert isinstance(output, Frame)

@@ -1,0 +1,59 @@
+[
+  {
+    "name": "knowledge-retrieval",
+    "title": "资料检索与引用",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [
+      "kb.list_bases",
+      "kb.search",
+      "kb.read_chunk"
+    ],
+    "client_tools": []
+  },
+  {
+    "name": "knowledge-live-data",
+    "title": "实时点位与卡片",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [],
+    "client_tools": [
+      "collect.search_points",
+      "collect.watch_point"
+    ]
+  },
+  {
+    "name": "knowledge-flowchart",
+    "title": "流程图与架构图绘制",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [
+      "kb.list_bases",
+      "kb.search",
+      "kb.read_chunk"
+    ],
+    "client_tools": [
+      "diagram.render"
+    ]
+  },
+  {
+    "name": "knowledge-data-analysis",
+    "title": "工业数据分析与可视化",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [
+      "analysis.compute",
+      "kb.list_bases",
+      "kb.search"
+    ],
+    "client_tools": [
+      "collect.search_points",
+      "collect.query_history",
+      "chart.render"
+    ]
+  }
+]

@@ -10,11 +10,15 @@ import {
   textsAt,
 } from './formulaArgs'
 
+/**
+ * 生成选列算子的公式说明。
+ * @param context 公式上下文。
+ */
 function selectColumns(context: FormulaContext): FormulaSpec {
   const columns = textsAt(context.config, 'columns')
   return {
     id: 'columns',
-    title: '按哪些列及顺序组成数据',
+    title: '输入列与排列顺序',
     symbolic: [run(varOf('X_out'), opOf('='), varOf('X[:, C]'))],
     filled:
       columns.length === 0
@@ -27,11 +31,15 @@ function selectColumns(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 生成历史对齐算子的公式说明。
+ * @param context 公式上下文。
+ */
 function timeShift(context: FormulaContext): FormulaSpec {
   const offset = numberAt(context.config, 'offset_minutes')
   return {
     id: 'shift',
-    title: '历史观测对齐到哪个目标时刻',
+    title: '历史观测与目标时刻对齐',
     symbolic: [
       run(varOf('t_target'), opOf('='), varOf('t_history + Δ · 60000')),
     ],
@@ -49,12 +57,16 @@ function timeShift(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 生成周期时间编码算子的公式说明。
+ * @param context 公式上下文。
+ */
 function cyclicTime(context: FormulaContext): FormulaSpec {
   const offset = numberAt(context.config, 'timezone_offset_minutes')
   const cycles = textsAt(context.config, 'cycles')
   return {
     id: 'cycle',
-    title: '时刻如何编码为连续周期特征',
+    title: '周期时间特征编码',
     symbolic: [
       run(varOf('θ'), opOf('='), varOf('2π · ((m + δ) mod P) / P')),
       run(varOf('ts_sin'), opOf('='), varOf('sin(θ)')),
@@ -78,6 +90,10 @@ function cyclicTime(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 生成异常距离判定算子的公式说明。
+ * @param context 公式上下文。
+ */
 function anomalyDistance(context: FormulaContext): FormulaSpec {
   const quantile =
     hyperNumber(context.ports, 'quantile') ??
@@ -119,6 +135,7 @@ function anomalyDistance(context: FormulaContext): FormulaSpec {
   }
 }
 
+// 数据准备类算子公式注册表。
 export const PREPARATION_FORMULAS = {
   select_columns: [selectColumns],
   time_shift: [timeShift],

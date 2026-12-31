@@ -1,10 +1,5 @@
 /**
- * @fileoverview 标注实例的纯变更：增删改、复制、层序与对齐分布。
- * id 工厂、删除口径、层序重排与盒算术都借 `nodeOps` 那一份，三支 ops 只有一套口径。
- *
- * ⚠ 一律纯函数：收一份 `Twin2dConfig` 出一份新的，不碰文档态、不碰选中态。
- * ⚠ 挪一条标注要连 `x2/y2` 一起挪：辅助线的第二个端点是**绝对坐标**而不是相对起点
- *   的偏移，只挪 `x/y` 的表现是一拖起点线就越拉越长，而每一处取值都是「对」的。
+ * @fileoverview 标注实体的纯变更操作，支持新增、更新、复制、删除、层序调整、平移以及对齐与分布。
  */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Pt, Twin2dConfig, Twin2dMark, Twin2dMarkKind } from '@dt/twin2d'
@@ -30,24 +25,17 @@ import type {
 } from './nodeOps'
 import type { Twin2dSnapBox } from './snapping'
 
-/** 标注 id 的前缀。 */
-export const TWIN_2D_MARK_ID_PREFIX = 'mark'
-
-/** 新加一条标注的盒尺寸（设计像素）。 */
-const NEW_MARK_SIZE = { w: 120, h: 80 }
-
-/** 新加的文字标注的起手文字。 */
-const NEW_MARK_TEXT = '文字'
+export const TWIN_2D_MARK_ID_PREFIX = 'mark' // 标注 id 前缀
+const NEW_MARK_SIZE = { w: 120, h: 80 } // 新建标注的默认尺寸
+const NEW_MARK_TEXT = '文字' // 新建文字标注的默认文本
 
 /**
- * 新标注的种子：摆在画布正中。
- * ⚠ 文字标注起手就带字：空文字画出来什么都没有，加完找不到它在哪。
+ * 构造位于画布中心的新标注初始数据。
  * @param config 当前配置
- * @param kind 标注哪一档
+ * @param kind 标注类型
  */
 function markSeed(config: Twin2dConfig, kind: Twin2dMarkKind): object {
   const { width, height } = config.canvas
-  // 取整：画布边长是奇数时正中落在半像素上，检查器里读出来是 554.5
   const x = Math.round(width / 2 - NEW_MARK_SIZE.w / 2)
   const y = Math.round(height / 2 - NEW_MARK_SIZE.h / 2)
   const mid = Math.round(height / 2)
@@ -58,15 +46,18 @@ function markSeed(config: Twin2dConfig, kind: Twin2dMarkKind): object {
   return { kind, x, y, ...NEW_MARK_SIZE, text }
 }
 
-/** 一张表里现有的全部 id。 */
+/**
+ * 收集列表中的全部标识集合。
+ * @param list 含 id 字段的条目列表
+ */
 function idsOf(list: readonly { id: string }[]): Set<string> {
   return new Set(list.map((item) => item.id))
 }
 
 /**
- * 整条标注平移；辅助线的两端一起挪。
- * @param mark 一条标注
- * @param at 位移（设计坐标）
+ * 返回整体平移后的标注副本。
+ * @param mark 目标标注
+ * @param at 位移量
  */
 function movedMark(mark: Twin2dMark, at: Pt): Twin2dMark {
   return {
@@ -78,7 +69,11 @@ function movedMark(mark: Twin2dMark, at: Pt): Twin2dMark {
   }
 }
 
-/** 被点名的那些标注，连同它们占的盒（文档序）。 */
+/**
+ * 提取指定标注的标识与包围盒（保持文档顺序）。
+ * @param marks 标注列表
+ * @param ids 待筛选的标注 id
+ */
 function pickedMarkBoxes(
   marks: readonly Twin2dMark[],
   ids: readonly string[],
@@ -91,7 +86,12 @@ function pickedMarkBoxes(
   }
 }
 
-/** 按 id 给标注加位移；一步都没挪时原样返回入参那份配置。 */
+/**
+ * 按 id 为对应标注应用位移，无实际移动时返回原配置。
+ * @param config 当前配置
+ * @param ids 目标标注 id 列表
+ * @param deltas 与 ids 一一对应的位移量
+ */
 function withMarkDeltas(
   config: Twin2dConfig,
   ids: readonly string[],
@@ -113,11 +113,10 @@ function withMarkDeltas(
 }
 
 /**
- * 新加一条标注，追加在末尾（= 同一层里画在最上面）。
- * ⚠ 种子只给要紧的几项，其余交给归一化补缺省，与 `addNode` 同一个理由。
+ * 新增一条标注并追加到末尾。
  * @param config 当前配置
- * @param kind 标注哪一档
- * @param makeId id 工厂，缺省随机
+ * @param kind 标注类型
+ * @param makeId 可选的 id 生成函数
  */
 export function addMark(
   config: Twin2dConfig,
@@ -134,11 +133,10 @@ export function addMark(
 }
 
 /**
- * 改一条标注的若干字段；标注不在就原样返回入参那份配置。
- * ⚠ `id` 不在可改之列：绑定行与诊断都按它寻址，改 id 两处一起失联。
+ * 更新指定标注的字段，标注不存在时返回原配置。
  * @param config 当前配置
- * @param id 要改的标注
- * @param patch 要覆盖的字段
+ * @param id 目标标注 id
+ * @param patch 待更新字段
  */
 export function updateMark(
   config: Twin2dConfig,
@@ -155,11 +153,11 @@ export function updateMark(
 }
 
 /**
- * 复制一批标注，每份副本插在它自己后面。
+ * 复制指定标注并在各自后方插入偏移副本。
  * @param config 当前配置
- * @param ids 要复制的那一批
- * @param offset 副本相对原件的位移（设计坐标）
- * @param makeId id 工厂，缺省随机
+ * @param ids 待复制的标注 id 列表
+ * @param offset 副本相对原件的位移量
+ * @param makeId 可选的 id 生成函数
  */
 export function duplicateMarks(
   config: Twin2dConfig,
@@ -184,9 +182,9 @@ export function duplicateMarks(
 }
 
 /**
- * 删掉一批标注。标注不被任何东西引用，删了不级联。
+ * 删除指定标注列表。
  * @param config 当前配置
- * @param ids 要删的那一批
+ * @param ids 待删除的标注 id 列表
  */
 export function removeMarks(
   config: Twin2dConfig,
@@ -204,12 +202,10 @@ export function removeMarks(
 }
 
 /**
- * 调一批标注的层序。
- * ⚠ 标注先按 `zOrder` 分成节点层上下两摞再各自按文档序画：同一摞里动层序才看得出
- * 变化，跨摞的先后由 `zOrder` 说了算（`updateMark` 改它）。
+ * 调整指定标注的层序位置。
  * @param config 当前配置
- * @param ids 要动的那一批
- * @param move 四档层序
+ * @param ids 目标标注 id 列表
+ * @param move 层序移动方式
  */
 export function orderMarks(
   config: Twin2dConfig,
@@ -221,11 +217,10 @@ export function orderMarks(
 }
 
 /**
- * 把一批标注整体平移（方向键微调走这一支）；辅助线的两端一起挪。
- * ⚠ 不点名任何一条、或位移为零时原样返回入参那份配置。
+ * 整体平移指定标注列表，无有效移动时返回原配置。
  * @param config 当前配置
- * @param ids 要挪的那一批
- * @param at 位移（设计坐标）
+ * @param ids 目标标注 id 列表
+ * @param at 位移量
  */
 export function moveMarks(
   config: Twin2dConfig,
@@ -240,10 +235,10 @@ export function moveMarks(
 }
 
 /**
- * 把一批标注对到同一条边上。
+ * 将指定标注对齐到其外接范围的指定边。
  * @param config 当前配置
- * @param ids 要对齐的那一批
- * @param edge 对齐到哪一边
+ * @param ids 目标标注 id 列表
+ * @param edge 对齐边类型
  */
 export function alignMarks(
   config: Twin2dConfig,
@@ -255,10 +250,10 @@ export function alignMarks(
 }
 
 /**
- * 把一批标注沿一条轴摆成等距。
+ * 将指定标注沿指定轴等距分布。
  * @param config 当前配置
- * @param ids 要分布的那一批
- * @param axis 沿哪条轴
+ * @param ids 目标标注 id 列表
+ * @param axis 分布轴向
  */
 export function distributeMarks(
   config: Twin2dConfig,

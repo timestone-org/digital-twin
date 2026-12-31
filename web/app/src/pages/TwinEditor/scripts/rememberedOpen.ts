@@ -9,7 +9,6 @@ import { ref, watch, type Ref } from 'vue'
  * @param fallback 缺省开合
  */
 function readOpen(key: string, fallback: boolean): boolean {
-  // ⚠ Safari 无痕模式下访问 localStorage 会抛，丢个偏好不该把页面带崩
   try {
     const raw = localStorage.getItem(key)
     return raw === null ? fallback : raw === '1'
@@ -19,9 +18,9 @@ function readOpen(key: string, fallback: boolean): boolean {
 }
 
 /**
- * 记住开合的那个 ref；改它即写回存储。
+ * 返回并持久化面板开合状态。
  * @param key 存储键
- * @param fallback 没存过时的开合
+ * @param fallback 缺省开合状态
  */
 export function useRememberedOpen(
   key: string,
@@ -31,9 +30,8 @@ export function useRememberedOpen(
   watch(open, (value) => {
     try {
       localStorage.setItem(key, value ? '1' : '0')
-    } catch {
-      /* 存不下就只在本次会话内有效 */
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   })
   return open
 }

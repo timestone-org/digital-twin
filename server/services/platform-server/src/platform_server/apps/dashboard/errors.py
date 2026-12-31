@@ -1,155 +1,145 @@
-"""大屏与绑定域的异常（错误码领域号 10）。
-
-每个异常自带错误码与 HTTP 状态，处理器不做 `isinstance` 长链分派。
-message 面向最终用户，不含表名、SQL、内网地址等内部信息。
-404 同时覆盖「不存在」与「存在但无权看见」，不用 403 泄露 id 是否存在。
-"""
+"""定义大屏与绑定域的业务异常及对应错误码与 HTTP 状态码。"""
 
 from lib.errors import AppError
 
-# 项目行与大屏行等待锁超时的 SQLSTATE
-LOCK_WAIT_EXPIRED = frozenset({"57014", "55P03"})
+LOCK_WAIT_EXPIRED = frozenset({"57014", "55P03"})  # 等待行锁超时错误码
 
 
 class ProjectNotFound(AppError):
-    """项目不存在，或存在但调用者无权看见。"""
+    """表示项目不存在或调用者无权访问。"""
 
     code = 41001
     http_status = 404
 
 
 class DashboardNotFound(AppError):
-    """大屏不存在，或存在但调用者无权看见。"""
+    """表示大屏不存在或调用者无权访问。"""
 
     code = 41002
     http_status = 404
 
 
 class NodeNotFound(AppError):
-    """画布节点不存在。"""
+    """表示画布节点不存在。"""
 
     code = 41003
     http_status = 404
 
 
 class BindingNotFound(AppError):
-    """绑定不存在。"""
+    """表示节点绑定不存在。"""
 
     code = 41004
     http_status = 404
 
 
 class ClientKeyTaken(AppError):
-    """同一张大屏里已有同名 `client_key`。"""
+    """表示同一大屏内节点标识键已被占用。"""
 
     code = 41005
     http_status = 409
 
 
 class FieldKeyTaken(AppError):
-    """这个节点的该绑定槽已经绑过了。"""
+    """表示节点指定字段槽位已被绑定。"""
 
     code = 41006
     http_status = 409
 
 
 class VersionConflict(AppError):
-    """等锁超时或行版本已变化，调用方需重新加载。"""
+    """表示大屏版本冲突或等待锁超时，需重新加载。"""
 
     code = 41007
     http_status = 409
 
 
 class ProjectNotEmpty(AppError):
-    """项目下还有大屏。删项目前先删大屏。"""
+    """表示项目下仍存在大屏，无法直接删除。"""
 
     code = 41008
     http_status = 409
 
 
 class LayoutInvalid(AppError):
-    """节点树不合法：父节点、模块类型或绑定槽写错了。"""
+    """表示节点树结构、模块类型或绑定槽配置不合法。"""
 
     code = 41010
     http_status = 400
 
 
 class BindingSourceInvalid(AppError):
-    """绑定来源不合法：来源种类未注册，或指向的点位不存在。"""
+    """表示绑定来源类型无效或目标点位不存在。"""
 
     code = 41011
     http_status = 400
 
 
 class ModuleTypeNotFound(AppError):
-    """模块类型不在清单里。"""
+    """表示指定模块类型不存在。"""
 
     code = 41012
     http_status = 404
 
 
 class ExportPayloadInvalid(AppError):
-    """导入包不是本系统导出的形状：缺字段、节点父子指向不存在的 client_key。"""
+    """表示导入包结构不符合大屏导出规范。"""
 
     code = 41013
     http_status = 400
 
 
 class ImportTargetMismatch(AppError):
-    """要覆盖的大屏不在目标项目下。"""
+    """表示待覆盖的目标大屏不属于当前项目。"""
 
     code = 41014
     http_status = 409
 
 
 class TemplateNotFound(AppError):
-    """模板不存在。"""
+    """表示指定模板不存在。"""
 
     code = 41015
     http_status = 404
 
 
 class DashboardNotPublished(AppError):
-    """这个公开令牌没有对应的已发布大屏。
-
-    ⚠ 「令牌不存在」与「已取消发布」共用这一个 404：分开回会让人拿旧链接
-    试出「这张屏确实存在过」。
-    """
+    """表示公开令牌未对应任何已发布大屏。"""
 
     code = 41016
     http_status = 404
 
 
 class ThumbnailNotFound(AppError):
-    """这张大屏还没有缩略图。"""
+    """表示指定大屏尚无缩略图。"""
 
     code = 41017
     http_status = 404
 
 
 class ThumbnailTooLarge(AppError):
-    """缩略图超出体积上限。"""
+    """表示缩略图体积超出允许上限。"""
 
     code = 41018
     http_status = 413
 
 
 class ThemeNotFound(AppError):
-    """项目下没有这个自定义主题。"""
+    """表示项目下不存在指定的自定义主题。"""
 
     code = 41019
     http_status = 404
 
 
 class RuntimeParamUnknown(AppError):
-    """参数目录里没有这一项。"""
+    """表示运行时参数目录中不存在该参数项。"""
 
     code = 41020
     http_status = 400
 
 
 class ModuleCatalogUnreadable(AppError):
-    """模块清单文件损坏或缺失，属于部署产物问题。"""
+    """表示模块清单缺失或损坏，无法读取。"""
 
     code = 51001
     http_status = 500

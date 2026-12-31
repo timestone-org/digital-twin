@@ -1,18 +1,23 @@
-"""闸 1 对 `/api/v1/assistant` 的规则。
-
-⚠ 事件流那条走的是普通 HTTP POST，闸 1 照常认得出它——与 realtime 的 WebSocket
-不同，那一条因为凭据在子协议里而必须免认证放行。这里没有那个问题。
-"""
+"""定义 AI 助手接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     ASSISTANT_MANAGE,
     ASSISTANT_USE,
+    MODELING_MANAGE,
+    MODELING_VIEW,
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_A = "/api/v1/assistant"
+_A = "/api/v1/assistant"  # 助手接口前缀
 
-ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
+ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (  # AI 助手路由规则
+    RouteRuleSpec(
+        f"{_A}/runtime-params*",
+        "*",
+        codes=(ASSISTANT_MANAGE,),
+        priority=910,
+        description="管理业务与模型运行参数",
+    ),
     RouteRuleSpec(f"{_A}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_A}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_A}/docs", "GET", priority=998, description="文档"),
@@ -57,6 +62,13 @@ ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
         ),
     ),
     RouteRuleSpec(
+        f"{_A}/workflow-proposals:generate",
+        "POST",
+        codes=(MODELING_VIEW, MODELING_MANAGE),
+        priority=890,
+        description="生成工作流候选图",
+    ),
+    RouteRuleSpec(
         f"{_A}/skills",
         "GET",
         codes=(ASSISTANT_USE,),
@@ -69,7 +81,7 @@ ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(ASSISTANT_MANAGE,),
         priority=880,
         description=(
-            "模型账号的登录与退出。⚠ 比会话那几条**更严**：这一份凭据是"
+            "模型账号的登录与退出。⚠ 比会话那几条更严：这一份凭据是"
             "整套部署共用的，换掉它等于替所有人换了说话的账号。"
             "端点只回账号掩码与过期时刻，令牌本身一个字都不出库"
         ),

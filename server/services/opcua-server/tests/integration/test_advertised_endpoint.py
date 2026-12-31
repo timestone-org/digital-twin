@@ -13,15 +13,18 @@ from opcua_server.apps.instance.deps import PERM_MANAGE, PERM_OPERATE, PERM_VIEW
 from opcua_server.settings import API_PREFIX, Settings
 
 pytestmark = pytest.mark.requires_postgres
-HOST = "opcua-node.example.test"
-INSTANCES = f"{API_PREFIX}/instances"
+HOST = "opcua-node.example.test"  # 通告域名测试值
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
 
 
 @pytest.fixture(scope="session")
 def settings(
     settings: Settings, tmp_path_factory: pytest.TempPathFactory
 ) -> Settings:
-    """本组使用仅作通告的域名，连接走本机。Args: settings, tmp_path_factory。"""
+    """为本组测试配置仅作通告的域名与临时 PKI 目录。
+
+    Args: settings, tmp_path_factory。
+    """
     return settings.model_copy(
         update={
             "advertised_host": HOST,
@@ -34,6 +37,10 @@ def settings(
 async def test_saved_and_serving_endpoints_use_the_advertised_host(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
+    """验证接口响应、发现端点与服务器证书均使用通告主机。
+
+    Args: client, sign_headers。
+    """
     created = await client.post(
         INSTANCES,
         json={

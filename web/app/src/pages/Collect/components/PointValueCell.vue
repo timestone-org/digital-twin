@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表里的「当前值」一格：值 + 状态徽标 + 采样时刻。
- *
- * ⚠ 「没收到过」「取不到」「有值」三档在这里必须各有各的样子。合并任意两档
- * 都会造出一条假读数——尤其是把「取不到」画成一个空值。
- */
+/** @fileoverview 点位表实时值单元格，展示读数、状态徽标与采样时间。 */
 import { computed } from 'vue'
 import type { PointSample } from '@dt/contracts'
 import { DtTag, DtTooltip } from '@dt/ui'
@@ -29,9 +24,17 @@ const sampledAt = computed(() =>
 </script>
 
 <template>
-  <div class="flex flex-col gap-0.5">
-    <div class="flex items-center gap-1.5">
-      <span class="font-mono">{{ look.text }}</span>
+  <div class="flex min-w-0 flex-col gap-0.5">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <DtTooltip
+        v-if="sample && sample.state !== 'error'"
+        class="min-w-0 max-w-full"
+        :content="look.text"
+        tabindex="0"
+      >
+        <span class="truncate font-mono">{{ look.text }}</span>
+      </DtTooltip>
+      <span v-else class="font-mono">{{ look.text }}</span>
       <DtTooltip v-if="look.reason" :content="look.reason">
         <DtTag :intent="look.intent" size="sm">{{ look.badge }}</DtTag>
       </DtTooltip>

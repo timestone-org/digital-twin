@@ -1,11 +1,5 @@
 /**
- * @fileoverview 五套预设逐个真挂一遍：档位类、逐格 CSS 变量、外层网格，以及它声称要画的
- * 那几件是不是真在 DOM 里。末尾一段把关键取值逐个对回参考仓的选择器——预设是照设计文档
- * 写的，再拿预设去对那份文档是循环验证，只有对回源码才算数。
- *
- * ⚠ 预设的数据面（键集合、簇的键序、颜色写法）在 `presets.test.ts`；这一份守的是
- * 「配出来的观感真画得出来」——预设写对了而模板没接那一档，两边都不报错。
- * ⚠ 期望表按 id 逐条对上，新增一套预设而忘了写期望时，这里当场红。
+ * @fileoverview 验证信息卡片各套预设挂载后的档位类、逐格样式变量、网格样式与关键 DOM 结构契约。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -16,9 +10,9 @@ import manifest from '../../../src/modules/info-card/manifest'
 import { INFO_CARD_PRESETS } from '../../../src/modules/info-card/presets'
 import { configDefaults } from '../../../src/shared/config'
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 清单默认配置
 
-// 两格都带图与 emoji：角标档与图标容器档各有得画，缺图那一条分支另有专门的用例
+// 测试用两格数据项
 const ITEMS = [
   {
     label: '温度',
@@ -38,7 +32,7 @@ const ITEMS = [
   },
 ]
 
-// aux 是「对比值」子槽：涨跌块只有它在场才画得出来
+// 测试用槽位读数与对比值
 const VALUES = {
   [CARD_SLOT_KEY]: [
     { value: 23.4, aux: 20 },
@@ -60,6 +54,7 @@ interface Expected {
   absent: string[]
 }
 
+// 各预设对应的渲染期望映射
 const EXPECTED: Record<string, Expected> = {
   'kpi-single': {
     classes: [
@@ -153,7 +148,7 @@ const EXPECTED: Record<string, Expected> = {
   },
 }
 
-/** 一套都没写期望时的底；哪一套漏了由那条 id 覆盖闸当场报出来。 */
+// 未配置期望时的空兜底对象
 const NOTHING_EXPECTED: Expected = {
   classes: [],
   vars: [],
@@ -170,6 +165,10 @@ function expectedOf(id: string): Expected {
   return EXPECTED[id] ?? NOTHING_EXPECTED
 }
 
+/**
+ * 挂载指定配置的信息卡片组件。
+ * @param config 待覆盖的卡片配置
+ */
 function render(config: Record<string, unknown>) {
   return mount(Component, {
     props: {
@@ -179,19 +178,25 @@ function render(config: Record<string, unknown>) {
   })
 }
 
-/** 一套预设配出来的卡片。 */
+/**
+ * 挂载指定预设配置对应的信息卡片组件。
+ * @param id 预设 id
+ */
 function withPreset(id: string): ReturnType<typeof render> {
   const preset = INFO_CARD_PRESETS.find((item) => item.id === id)
   return render({ ...preset?.config })
 }
 
+/** 验证五套预设均可正常挂载并渲染预期结构与样式。 */
 describe('五套预设逐个挂起来', () => {
+  /** 验证期望表完整覆盖全部已登记预设。 */
   it('期望表覆盖了每一套，一套都不落下', () => {
     expect(Object.keys(EXPECTED).sort()).toEqual(
       INFO_CARD_PRESETS.map((preset) => preset.id).sort(),
     )
   })
 
+  /** 验证各预设挂出预期的类、变量、网格与子节点。 */
   it.each(INFO_CARD_PRESETS.map((preset) => [preset.id, preset] as const))(
     '%s 画出它声称的那几件',
     (id, preset) => {
@@ -211,6 +216,7 @@ describe('五套预设逐个挂起来', () => {
     },
   )
 
+  /** 验证所有预设均正确渲染全部数据格。 */
   it('五套都摆得出两格，没有一套把格吃掉', () => {
     const counts = INFO_CARD_PRESETS.map(
       (preset) => withPreset(preset.id).findAll('.ic-cell').length,
@@ -220,41 +226,42 @@ describe('五套预设逐个挂起来', () => {
   })
 })
 
+/** 验证各预设的关键样式参数契约。 */
 describe('逐值对回参考仓的那几处', () => {
+  /** 验证单值大字预设将留白置于外层容器且格内留白为零。 */
   it('单值大字的留白是参考仓 kpi-card 那一处 padding，格自己不再留白', () => {
     const wrapper = withPreset('kpi-single')
     const grid = wrapper.get('.ic-card').attributes('style') ?? ''
     const cell = wrapper.get('.ic-cell').attributes('style') ?? ''
 
-    // .kpi-body { padding: 4px 12px }：整块留白全在容器上
     expect(grid).toContain('padding: 4px 12px')
     expect(cell).toContain('--ic-cell-px: 0px')
     expect(cell).toContain('--ic-cell-py: 0px')
   })
 
+  /** 验证单值大字预设的单位字号、角标尺寸与透明度。 */
   it('单值大字的单位十三号、角标二十像素压到八五成', () => {
     const cell = withPreset('kpi-single').get('.ic-cell').attributes('style')
 
-    // .kpi-unit { font-size: 13px }；.kpi-icon { width/height: 20px; opacity: .85 }
     expect(cell).toContain('--ic-unit-size: 13px')
     expect(cell).toContain('--ic-icon-size: 20px')
     expect(cell).toContain('--ic-icon-opacity: 0.85')
   })
 
+  /** 验证指标小卡预设的辉光半径与悬停上浮类。 */
   it('指标小卡的辉光十像素，悬停是带位移的上浮档', () => {
     const wrapper = withPreset('kpi-grid')
 
-    // .kpi-cell__value { text-shadow: 0 0 10px … }；.kpi-cell:hover 带 translateY(-2px)
     expect(wrapper.get('.ic-cell').attributes('style')).toContain(
       '--ic-value-glow: 10px',
     )
     expect(wrapper.get('.ic-card').classes()).toContain('ic--hover-lift')
   })
 
+  /** 验证图标网格预设的列数、零间距与图标尺寸。 */
   it('图标网格的两列、零间距与四十像素圆形容器逐个对上', () => {
     const wrapper = withPreset('icon-grid')
 
-    // resolveGridStyle 的 columns 缺省 '2'；--ikg-gap 缺省 0；iconSize 缺省 40
     expect(wrapper.get('.ic-card').attributes('style')).toContain(
       'grid-template-columns: repeat(2, minmax(0, 1fr))',
     )
@@ -266,16 +273,17 @@ describe('逐值对回参考仓的那几处', () => {
     )
   })
 
+  /** 验证图标网格预设的标签色透明度与固定读数字号。 */
   it('图标两套的标签是标题色压到六成、读数钉死二十六号且不带辉光', () => {
     const cell = withPreset('icon-grid').get('.ic-cell').attributes('style')
 
-    // .ikg-cell__label { color: var(--text-title); opacity: .6 }；--ikg-value-size 缺省 26
     expect(cell).toContain('--ic-label-color: var(--text-title)')
     expect(cell).toContain('--ic-label-opacity: 0.6')
     expect(cell).toContain('--ic-value-size: 26px')
     expect(cell).not.toContain('--ic-value-glow')
   })
 
+  /** 验证闪烁样式仅作用于读数节点而不影响单位节点。 */
   it('闪烁落在读数那一件上，单位不跟着一起闪', () => {
     const wrapper = render({
       ...INFO_CARD_PRESETS[1]?.config,
@@ -291,7 +299,6 @@ describe('逐值对回参考仓的那几处', () => {
       ],
     })
 
-    // .kpi-cell__value--blink / .ikg-cell__value--blink 都只挂在读数那个 span 上
     expect(wrapper.get('.ic-value').classes()).toContain('ic-value--blink')
     expect(wrapper.get('.ic-unit').classes()).not.toContain('ic-value--blink')
   })

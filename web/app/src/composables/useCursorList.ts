@@ -1,19 +1,13 @@
-/**
- * @fileoverview 游标翻页：首屏替换、「加载更多」追加。
- *
- * ⚠ 游标是**不透明串**，只能把上一页响应里的 `next` 原样带回去；解析它等于把
- * 后端的分页实现钉死在前端。
- * ⚠ 首屏与追加共用一个竞态序号，这是刻意的：两者写的是同一份列表，换了筛选之后
- * 上一段的「下一页」再回来就该被丢掉——它接的是另一份结果的尾巴。
- */
+/** @fileoverview 游标列表状态：首屏加载替换结果，加载更多按游标追加结果。 */
 import { getCurrentScope, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
 import type { CursorPage } from '@dt/contracts'
 
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
+/** 游标追加式列表的状态与操作契约。 */
 export interface CursorList<TItem, TProblem> {
   items: Ref<TItem[]>
-  /** 首屏取数中。追加时不置位，否则整张表会闪成骨架。 */
+  /** 首屏取数中标志。 */
   loading: Ref<boolean>
   loadingMore: Ref<boolean>
   hasMore: Ref<boolean>
@@ -22,6 +16,7 @@ export interface CursorList<TItem, TProblem> {
   loadMore: () => Promise<void>
 }
 
+/** 游标列表内部运行态。 */
 interface ListState<TItem, TProblem> {
   fetcher: (after: string | null) => Promise<CursorPage<TItem>>
   describe: (caught: unknown) => TProblem
@@ -35,8 +30,9 @@ interface ListState<TItem, TProblem> {
 }
 
 /**
- * @param fetcher 按游标取一页；`null` 表示取第一页
- * @param describe 把失败翻成调用方要显示的形状——各页对错误的分诊口径不同
+ * 创建支持首屏刷新与游标追加的列表状态。
+ * @param fetcher 按游标取一页数据，传入 null 表示第一页
+ * @param describe 将异常转换为调用方展示的错误对象
  */
 export function useCursorList<TItem, TProblem>(
   fetcher: (after: string | null) => Promise<CursorPage<TItem>>,
@@ -45,7 +41,6 @@ export function useCursorList<TItem, TProblem>(
   const state: ListState<TItem, TProblem> = {
     fetcher,
     describe,
-    // 一次能攒到几千行，深层代理没有收益；同 useAsyncList
     items: shallowRef<TItem[]>([]),
     loading: ref(false),
     loadingMore: ref(false),
@@ -54,7 +49,6 @@ export function useCursorList<TItem, TProblem>(
     problem: ref<TProblem | null>(null) as Ref<TProblem | null>,
     raced: useRacedFetch(),
   }
-  // 卸载即作废在途那一页，免得它写进一棵已经没人看的树；同 useAsyncList
   if (getCurrentScope() !== undefined)
     onScopeDispose(() => state.raced.cancel())
   return {
@@ -68,6 +62,12 @@ export function useCursorList<TItem, TProblem>(
   }
 }
 
+/**
+ * 写入成功返回的分页结果。
+ * @param state 列表内部状态
+ * @param page 当前返回的游标页
+ * @param append 是否追加到现有列表末尾
+ */
 function accept<TItem, TProblem>(
   state: ListState<TItem, TProblem>,
   page: CursorPage<TItem>,
@@ -81,6 +81,11 @@ function accept<TItem, TProblem>(
   state.problem.value = null
 }
 
+/**
+ * 处理首屏加载失败并清空列表与游标状态。
+ * @param state 列表内部状态
+ * @param caught 捕获的异常
+ */
 function fail<TItem, TProblem>(
   state: ListState<TItem, TProblem>,
   caught: unknown,
@@ -91,7 +96,11 @@ function fail<TItem, TProblem>(
   state.cursor.value = null
 }
 
-/** 追加失败只报错：已经摊开的行与游标都留着，用户能原地再点一次。 */
+/**
+ * 处理追加加载失败并保留已加载数据与游标。
+ * @param state 列表内部状态
+ * @param caught 捕获的异常
+ */
 function failAppend<TItem, TProblem>(
   state: ListState<TItem, TProblem>,
   caught: unknown,
@@ -99,6 +108,10 @@ function failAppend<TItem, TProblem>(
   state.problem.value = state.describe(caught)
 }
 
+/**
+ * 重新加载第一页数据。
+ * @param state 列表内部状态
+ */
 async function reload<TItem, TProblem>(
   state: ListState<TItem, TProblem>,
 ): Promise<void> {
@@ -113,7 +126,10 @@ async function reload<TItem, TProblem>(
   })
 }
 
-/** 没有下一页、或正在取数时不重复发起。 */
+/**
+ * 按当前游标加载下一页；无更多数据或请求进行中时跳过。
+ * @param state 列表内部状态
+ */
 async function loadMore<TItem, TProblem>(
   state: ListState<TItem, TProblem>,
 ): Promise<void> {

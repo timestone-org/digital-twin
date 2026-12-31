@@ -1,4 +1,4 @@
-"""正常工况的收缩协方差、校准与有界纯数值推理。"""
+"""提供基于正常工况样本的异常距离模型拟合、校验与评分能力。"""
 
 import math
 from dataclasses import dataclass
@@ -13,13 +13,13 @@ from platform_server.apps.modeling.operators.base import (
 )
 from platform_server.apps.modeling.operators.frame import Frame, matrix_of
 
-MAX_FEATURES = 16
-MIN_TRAIN_ROWS = 80
-MAX_VALUE = 1e100
+MAX_FEATURES = 16  # 支持的最大特征列数
+MIN_TRAIN_ROWS = 80  # 拟合所需最少训练样本行数
+MAX_VALUE = 1e100  # 允许的输入数值绝对值上限
 
 
 class DistanceProfile(OperatorConfig):
-    """按列名保存的正常工况参数与平方距离阈值。"""
+    """描述按列名保存的正常工况异常距离模型参数。"""
 
     feature_keys: tuple[str, ...] = Field(min_length=1, max_length=MAX_FEATURES)
     center: dict[str, FiniteFloat]
@@ -29,6 +29,7 @@ class DistanceProfile(OperatorConfig):
 
     @model_validator(mode="after")
     def coherent_parameters(self) -> Self:
+        """校验模型参数的列名一致性与数值合法性。"""
         keys = set(self.feature_keys)
         if len(keys) != len(self.feature_keys) or "" in keys:
             raise ValueError("特征列必须非空且不重复")
@@ -66,6 +67,7 @@ class FitOptions:
 
 
 def checked_matrix(frame: Frame, keys: tuple[str, ...]) -> list[list[float]]:
+    """提取并校验样本帧中指定列的有限数值行。Args: frame, keys。"""
     rows = matrix_of(frame, keys)
     if any(
         not math.isfinite(value) or abs(value) > MAX_VALUE
@@ -77,7 +79,7 @@ def checked_matrix(frame: Frame, keys: tuple[str, ...]) -> list[list[float]]:
 
 
 def fit_profile(frame: Frame, options: FitOptions) -> DistanceProfile:
-    """前 75% 拟合，后 25% 校准，测试帧不参与。Args: frame, options。"""
+    """基于正常工况训练帧拟合异常距离模型。Args: frame, options。"""
     if not 1 <= len(frame.columns) <= MAX_FEATURES:
         raise OperatorError(f"异常检测需要 1 到 {MAX_FEATURES} 个数值特征")
     if frame.row_count < MIN_TRAIN_ROWS:
@@ -116,7 +118,7 @@ def fit_profile(frame: Frame, options: FitOptions) -> DistanceProfile:
 
 
 def score_row(profile: DistanceProfile, row: list[float]) -> float:
-    """计算相对阈值的平方马氏距离。Args: profile, row。"""
+    """计算单行样本相对校准阈值的异常分数。Args: profile, row。"""
     keys = profile.feature_keys
     if len(row) != len(keys):
         raise OperatorError("异常检测输入列数不一致")
@@ -136,6 +138,7 @@ def score_row(profile: DistanceProfile, row: list[float]) -> float:
 
 
 def score_frame(profile: DistanceProfile, frame: Frame) -> list[float]:
+    """批量计算样本帧各行的异常分数。Args: profile, frame。"""
     return [
         score_row(profile, row)
         for row in checked_matrix(frame, profile.feature_keys)

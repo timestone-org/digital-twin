@@ -1,7 +1,4 @@
-"""整树替换的计划：给了 id 就用它，没给才发新的；同一次里 id 不许重复。
-
-⚠ 新节点必须排在父节点之后插入，否则自引用外键在插入那一刻就不成立。
-"""
+"""验证整树替换计划的标识分配、重复检测与父节点优先排序契约。"""
 
 import uuid
 
@@ -27,7 +24,7 @@ def entry(
     parent_id: uuid.UUID | None = None,
     bindings: list[BindingCreateIn] | None = None,
 ) -> LayoutNodeIn:
-    """造一个替换条目。
+    """构造测试用布局节点条目。
 
     Args: node_id, parent_id, bindings。
     """
@@ -44,7 +41,7 @@ def entry(
 
 
 def payload(nodes: list[LayoutNodeIn]) -> ReplaceLayoutIn:
-    """造一次替换请求。
+    """构造测试用整树替换请求。
 
     Args: nodes。
     """
@@ -52,17 +49,20 @@ def payload(nodes: list[LayoutNodeIn]) -> ReplaceLayoutIn:
 
 
 def test_a_supplied_node_id_survives_planning() -> None:
+    """校验传入的节点 ID 在规划结果中保持不变。"""
     node_id = uuid7()
     plan = build_plan(payload([entry(node_id=node_id)]))
     assert plan.node_ids() == {node_id}
 
 
 def test_a_node_without_an_id_gets_one() -> None:
+    """校验未传入 ID 的节点在规划后获得新 ID。"""
     plan = build_plan(payload([entry()]))
     assert len(plan.node_ids()) == 1
 
 
 def test_a_supplied_binding_id_survives_planning() -> None:
+    """校验传入的绑定 ID 在规划结果中保持不变。"""
     binding_id = uuid7()
     plan = build_plan(
         payload(
@@ -84,6 +84,7 @@ def test_a_supplied_binding_id_survives_planning() -> None:
 
 
 def test_two_entries_claiming_one_id_are_rejected() -> None:
+    """校验重复节点 ID 抛出重复错误。"""
     node_id = uuid7()
     with pytest.raises(LayoutInvalid) as failure:
         build_plan(payload([entry(node_id=node_id), entry(node_id=node_id)]))
@@ -91,6 +92,7 @@ def test_two_entries_claiming_one_id_are_rejected() -> None:
 
 
 def test_the_duplicate_id_error_points_at_the_second_entry() -> None:
+    """校验重复 ID 错误定位到后续冲突条目字段。"""
     node_id = uuid7()
     with pytest.raises(LayoutInvalid) as failure:
         build_plan(payload([entry(node_id=node_id), entry(node_id=node_id)]))
@@ -98,6 +100,7 @@ def test_the_duplicate_id_error_points_at_the_second_entry() -> None:
 
 
 def test_drafts_carry_the_index_of_the_entry_they_came_from() -> None:
+    """校验节点草稿携带对应的请求路径索引。"""
     plan = build_plan(payload([entry(), entry()]))
     assert [draft.field_path for draft in plan.node_drafts()] == [
         "nodes[0]",
@@ -106,6 +109,7 @@ def test_drafts_carry_the_index_of_the_entry_they_came_from() -> None:
 
 
 def test_binding_drafts_carry_the_nested_path() -> None:
+    """校验绑定草稿携带嵌套的请求路径索引。"""
     plan = build_plan(
         payload(
             [
@@ -128,6 +132,7 @@ def test_binding_drafts_carry_the_nested_path() -> None:
 
 
 def test_children_are_ordered_after_their_parents() -> None:
+    """校验父节点排序在子节点之前。"""
     parent_id = uuid7()
     child_id = uuid7()
     plan = build_plan(
@@ -143,7 +148,7 @@ def test_children_are_ordered_after_their_parents() -> None:
 
 
 def test_nodes_that_cannot_be_ordered_are_still_all_returned() -> None:
-    # 成环由校验拦在前面，但排序本身不许静默丢节点
+    """校验循环依赖节点在排序结果中均被保留。"""
     first = uuid7()
     second = uuid7()
     plan = build_plan(
@@ -159,6 +164,7 @@ def test_nodes_that_cannot_be_ordered_are_still_all_returned() -> None:
 
 
 def test_a_node_whose_parent_lives_outside_the_batch_keeps_its_place() -> None:
+    """校验父节点不在当前批次的节点仍保留在排序结果中。"""
     outside = uuid7()
     node_id = uuid7()
     plan = build_plan(payload([entry(node_id=node_id, parent_id=outside)]))

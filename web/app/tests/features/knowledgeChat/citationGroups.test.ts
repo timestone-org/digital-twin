@@ -1,6 +1,4 @@
-/**
- * @fileoverview 引用按文档收拢、页码合并。守的是「只列用到的页」这件事。
- */
+/** @fileoverview 验证引用按文档分组与页码区间合并行为。 */
 import { describe, expect, it } from 'vitest'
 import type { KnowledgeCitation } from '@dt/contracts'
 
@@ -10,6 +8,13 @@ import {
   pagesLabel,
 } from '@/features/knowledgeChat/citationGroups'
 
+/**
+ * 构造测试用的知识库引用条目。
+ * @param marker 引用角标
+ * @param documentId 所属文档标识
+ * @param page 起始页码，无页码时为 null
+ * @param pageEnd 结束页码
+ */
 function cite(
   marker: string,
   documentId: string,
@@ -31,9 +36,10 @@ function cite(
   }
 }
 
+/** 验证页码区间合并与格式化行为。 */
 describe('页码区间合并', () => {
+  /** 验证重叠与相邻页码区间合并为连续区间。 */
   it('重叠与相邻都合成一段', () => {
-    // ⚠ 相邻也合：读的人翻的是连续的几页，而「4–6、7」只是把同一件事说得更碎
     expect(
       mergedSpans([
         { from: 4, to: 6 },
@@ -48,6 +54,7 @@ describe('页码区间合并', () => {
     ).toEqual([{ from: 4, to: 9 }])
   })
 
+  /** 验证不连续页码区间保持独立并按页码排序。 */
   it('隔开的保持两段，且按页排序', () => {
     expect(
       mergedSpans([
@@ -60,6 +67,7 @@ describe('页码区间合并', () => {
     ])
   })
 
+  /** 验证页码区间列表格式化为可读文本。 */
   it('摊成一句给人看', () => {
     expect(
       pagesLabel([
@@ -71,10 +79,10 @@ describe('页码区间合并', () => {
   })
 })
 
+/** 验证引用按文档分组并保留首次引用顺序。 */
 describe('按文档收拢', () => {
+  /** 验证同文档引用合并为一组并汇总页码。 */
   it('同一份文档的几段并成一行，页码合并', () => {
-    // ⚠ 这就是这一轮的核心：用户要的是「哪份文件的哪几页」，
-    // 而不是十来条各自成行的召回
     const made = groupedCitations([
       cite('①', 'd1', 4, 6),
       cite('②', 'd1', 9),
@@ -82,7 +90,6 @@ describe('按文档收拢', () => {
     ])
     expect(made).toHaveLength(2)
     const [first, second] = made
-    // ⚠ 不写 `!`：断言被闸门拦，而这里正好也该证明「真的有两组」
     expect(first).toBeDefined()
     expect(second).toBeDefined()
     expect(pagesLabel(first?.pages ?? [])).toBe('4–6、9')
@@ -90,19 +97,20 @@ describe('按文档收拢', () => {
     expect(pagesLabel(second?.pages ?? [])).toBe('12')
   })
 
+  /** 验证文档分组顺序遵循首次被引用的先后。 */
   it('顺序是「第一次被引到」的先后，不是文件名', () => {
-    // ⚠ 读的人扫答案是从上往下的，引用面跟着那个顺序走才对得上
     const made = groupedCitations([cite('①', 'd2', 12), cite('②', 'd1', 4)])
     expect(made.map((one) => one.documentId)).toEqual(['d2', 'd1'])
   })
 
+  /** 验证无页码引用返回空页码区间与空文本。 */
   it('没有页码的格式给空区间，不硬凑一个页码', () => {
-    // ⚠ docx / md 根本没有页这个概念；凑一个「第 1 页」是在说假话
     const [only] = groupedCitations([cite('①', 'd1', null)])
     expect(only?.pages).toEqual([])
     expect(pagesLabel(only?.pages ?? [])).toBe('')
   })
 
+  /** 验证空引用列表返回空数组。 */
   it('一条都没有时给空数组', () => {
     expect(groupedCitations([])).toEqual([])
   })

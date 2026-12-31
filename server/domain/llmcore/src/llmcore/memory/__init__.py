@@ -1,8 +1,4 @@
-"""上下文里放什么：短期窗口、窗口外折成的那一段。
-
-⚠ 这一包对外只认这个再导出面。别的模块直接伸进子模块时结构闸**不会拦**，
-只能靠这份清单与评审守。
-"""
+"""导出会话短期历史管理、消息转换与摘要相关接口。"""
 
 from llmcore.memory.history import (
     DEFAULT_DROP_STEP,
@@ -19,13 +15,11 @@ from llmcore.memory.history import (
 )
 from llmcore.memory.ports import (
     HistoryRow,
-    ShortTermStore,
     Summarizer,
     Summary,
 )
 from llmcore.memory.summarize import (
     ModelSummarizer,
-    NullSummarizer,
     as_json,
     messages_of,
     reuse,
@@ -38,8 +32,6 @@ __all__ = [
     "IMAGE_PLACEHOLDER",
     "HistoryRow",
     "ModelSummarizer",
-    "NullSummarizer",
-    "ShortTermStore",
     "Summarizer",
     "Summary",
     "as_json",

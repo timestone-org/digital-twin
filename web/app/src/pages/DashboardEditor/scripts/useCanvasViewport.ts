@@ -1,13 +1,19 @@
 /**
- * @fileoverview 画布视口：适应窗口倍率、固定倍率下的滚动、⌘滚轮以指针为锚缩放、
- * 空格按住或中键拖拽平移，以及把某个矩形滚进视口中央。这里只持有运行态。
- * ⚠ ResizeObserver 与 window 监听都在卸载时收掉：大屏一开就是几天，漏一次就累积一份。
+ * @fileoverview 管理画布视口的自适应倍率、固定倍率缩放、拖拽平移与定位居中状态。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  computed,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 
 import { computeStageGeometry, type DesignSize } from '@dt/runtime'
 
 import { clampZoom } from '@/features/dashboard/canvasZoom'
+import { useWorkspacePage } from '@/features/workspace/context'
 import {
   centerViewport,
   mountViewport,
@@ -22,9 +28,14 @@ import {
   type ViewportRuntime,
 } from './canvasViewport'
 
+/**
+ * 创建画布视口状态与交互控制句柄。
+ * @param options 画布设计尺寸与缩放状态配置
+ */
 export function useCanvasViewport(
   options: CanvasViewportOptions,
 ): CanvasViewportView {
+  const page = useWorkspacePage()
   const size = ref<DesignSize>({ width: 0, height: 0 })
   const fitScale = computed(
     () => computeStageGeometry(size.value, options.design()).scale,
@@ -43,9 +54,25 @@ export function useCanvasViewport(
     observer: null,
     keys: null,
     pan: null,
+    isActive: () => page?.active.value !== false,
   }
 
+  /** 释放当前的平移与按键交互状态。 */
+  function releaseInteraction(): void {
+    runtime.isSpaceHeld.value = false
+    runtime.pan?.abort()
+    runtime.pan = null
+  }
+
+  watch(
+    () => page?.active.value,
+    (active) => {
+      if (active === false) releaseInteraction()
+    },
+  )
+
   onMounted(() => mountViewport(runtime))
+  onDeactivated(releaseInteraction)
   onUnmounted(() => stopViewport(runtime))
 
   return {

@@ -1,8 +1,4 @@
-/**
- * @fileoverview 模块库拖进画布：跟着指针记住落点所在的容器（画高亮用），
- * 松手时把模块类型与**目标层**的局部坐标交出去。
- * ⚠ 只认自定义 MIME：认 text/plain 的话，从别处拖进来的任意文本都会被当成一次添加。
- */
+/** @fileoverview 处理从模块库拖入画布的悬停容器高亮与目标层局部坐标落位。 */
 import { ref, type Ref } from 'vue'
 
 import {
@@ -14,9 +10,9 @@ import { MODULE_DRAG_MIME } from '@/features/dashboard/moduleLibrary'
 import type { DropTarget } from './canvasDrag'
 import type { ClientPoint } from './canvasViewport'
 
-/** 从模块库拖进来的节点还不在树上，落点不排除任何子树。 */
-const NO_EXCLUSION: ReadonlySet<string> = new Set<string>()
+const NO_EXCLUSION: ReadonlySet<string> = new Set<string>() // 新拖入节点无须排除既有子树
 
+/** 模块库拖放交互配置选项。 */
 export interface PaletteDropOptions {
   dropTargetAt: (
     at: ClientPoint,
@@ -31,17 +27,26 @@ export interface PaletteDropOptions {
   ) => void
 }
 
+/** 模块库拖放状态与事件处理接口。 */
 export interface PaletteDrop {
-  /** 指针底下的容器；不在容器上时为 null。 */
+  /** 当前悬停的目标容器 ID，不在容器上时为 null。 */
   containerId: Ref<string | null>
   onDragOver: (event: DragEvent) => void
   onDragLeave: () => void
   onDrop: (event: DragEvent) => void
 }
 
+/**
+ * 提供模块库拖入画布所需的容器高亮状态与拖放事件处理器。
+ * @param options 拖放目标判定、吸附配置与新增回调
+ */
 export function usePaletteDrop(options: PaletteDropOptions): PaletteDrop {
   const containerId = ref<string | null>(null)
 
+  /**
+   * 更新拖拽悬停期间的目标容器高亮状态。
+   * @param event 拖拽悬停事件
+   */
   function onDragOver(event: DragEvent): void {
     if (event.dataTransfer === null) return
     event.preventDefault()
@@ -50,10 +55,15 @@ export function usePaletteDrop(options: PaletteDropOptions): PaletteDrop {
       options.dropTargetAt(event, NO_EXCLUSION)?.parentId ?? null
   }
 
+  /** 拖拽离开画布时清除悬停容器高亮。 */
   function onDragLeave(): void {
     containerId.value = null
   }
 
+  /**
+   * 解析拖入模块的类型与落点坐标并触发添加回调。
+   * @param event 拖拽释放事件
+   */
   function onDrop(event: DragEvent): void {
     event.preventDefault()
     containerId.value = null

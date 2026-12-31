@@ -26,6 +26,10 @@ const options = computed(() => [
   { value: '', label: `关联对象 · ${links.value.length}` },
   ...links.value,
 ])
+/**
+ * 跳转到所选关联对象或动画。
+ * @param value 关联对象标识
+ */
 function navigate(value: string): void {
   const link = links.value.find((link) => link.value === value)
   if (link?.selection) emit('select', link.selection)

@@ -1,8 +1,7 @@
 # 隔离交付树视觉与范围核验（2026-11-02）
 
-本记录属于 [Issue #362](https://github.com/timestone-org/digital-twin/issues/362) 的隔离整合树，
+本记录属于 Issue #362 的隔离整合树，
 基于 `origin/main` 的 `44081f8819771d19440f96c00180c18ea88b855b`，只验证抽取后的交付代码。
-实际目录为 `/Users/heyufan/.codex/worktrees/assistant-ui-optimization-verify-20261102/DigitalTwin`。
 原项目目录与旧证据没有被本轮修改；旧工作区的 90 个弹窗文件 / 93 处声明等统计仅属于
 当时物理快照，不能代替本次隔离版本的覆盖数字。
 
@@ -66,17 +65,21 @@ ignored `logs/isolated-release-visual-20261102/`；生产入口、应用源码�
 
 ## 可复查入口与边界
 
-- [本树截图索引](../../logs/isolated-release-visual-20261102/index.html)
-- [汇总数字与断言](../../logs/isolated-release-visual-20261102/summary.json)
-- [实际路由 / 弹窗库存](../../logs/isolated-release-visual-20261102/inventory.json)
-- [源码归属核对](../../logs/isolated-release-visual-20261102/ownership.json)
-- [独立依赖安装核对](../../logs/isolated-release-visual-20261102/dependency-ownership.json)
-- [两个注释变化的 AST 比对](../../logs/isolated-release-visual-20261102/comment-only-source-review.json)
-- [最终源码哈希](../../logs/isolated-release-visual-20261102/source-hashes-final.json)
-- [720p Home](../../logs/isolated-release-visual-20261102/finalchecks/720p/--.png)
-- [720p 大屏编辑器](../../logs/isolated-release-visual-20261102/finalchecks/720p/--dashboards--sample--edit.png)
-- [720p HTTP 长表单](../../logs/isolated-release-visual-20261102/variants/720p/source-http.png)
-- [720p 助手未确认状态](../../logs/isolated-release-visual-20261102/ai-dock/720p/model-unconfirmed.png)
+以下路径以当时隔离工作树的根目录为基准，产物保存在本机。交付范围及验证结果见
+前端布局交付 PR #367和
+验收与隔离模型仿真 PR #368。
+
+- 本树截图索引 `logs/isolated-release-visual-20261102/index.html`
+- 汇总数字与断言 `logs/isolated-release-visual-20261102/summary.json`
+- 实际路由 / 弹窗库存 `logs/isolated-release-visual-20261102/inventory.json`
+- 源码归属核对 `logs/isolated-release-visual-20261102/ownership.json`
+- 独立依赖安装核对 `logs/isolated-release-visual-20261102/dependency-ownership.json`
+- 两个注释变化的 AST 比对 `logs/isolated-release-visual-20261102/comment-only-source-review.json`
+- 最终源码哈希 `logs/isolated-release-visual-20261102/source-hashes-final.json`
+- 720p Home `logs/isolated-release-visual-20261102/finalchecks/720p/--.png`
+- 720p 大屏编辑器 `logs/isolated-release-visual-20261102/finalchecks/720p/--dashboards--sample--edit.png`
+- 720p HTTP 长表单 `logs/isolated-release-visual-20261102/variants/720p/source-http.png`
+- 720p 助手未确认状态 `logs/isolated-release-visual-20261102/ai-dock/720p/model-unconfirmed.png`
 
 这些结果证明隔离交付源码在所列样例与尺寸下的实际渲染和交互布局，不是对本次清洁树
 重新开展真实业务写入或真实模型的声明。旧工作区的真实联调证据保持原快照归属；正式
@@ -89,6 +92,6 @@ main CI 的提交与运行终态以 Issue #362 的交付记录为准。临时验
 
 后端审查补修同正文工具配对、用户粘贴摘要前缀保留、恢复流式用量基数三处边界后，共享层514项、助手871项单元/契约加96项独立数据库集成、知识库定向75项通过；完整后端增量 **98.50%**。未纳入原dirty的errors两文件。
 
-截图复跑后还补充了不改变执行语句的函数参数说明，以及最后具名插槽和默认后备同时存在的契约用例。上述源文件哈希记录对应具体采集时点，不冒称后续注释更新后的每个字节都重新截图；最新测试及正式CI以 [议题 #362](https://github.com/timestone-org/digital-twin/issues/362) 的各提交记录为准。
+截图复跑后还补充了不改变执行语句的函数参数说明，以及最后具名插槽和默认后备同时存在的契约用例。上述源文件哈希记录对应具体采集时点，不冒称后续注释更新后的每个字节都重新截图；最新测试及正式 CI 以议题 #362 的各提交记录为准。
 
 日志保留在本机 `/tmp/dt-clean-frontend-coverage-final-20261102.log`、`/tmp/dt-clean-frontend-build-final-20261102.log`、`/tmp/dt-clean-frontend-diff-coverage-20261102.log` 和 `/tmp/dt-phase2-backend-verification-summary-20261102.json`。

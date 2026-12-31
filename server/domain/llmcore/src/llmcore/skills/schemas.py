@@ -1,10 +1,10 @@
-"""标准技能 frontmatter 与本地页面映射的配置边界。"""
+"""定义技能元数据、集成配置与页面路由映射的校验模型。"""
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class SkillMetadata(BaseModel):
-    """保留跨客户端扩展字段，核心元数据严格校验。"""
+    """技能入口文件的核心元数据校验模型。"""
 
     model_config = ConfigDict(extra="ignore", strict=True)
     name: str = Field(
@@ -15,7 +15,7 @@ class SkillMetadata(BaseModel):
 
 
 class SkillIntegration(BaseModel):
-    """部署方维护的业务工具集成，独立于可复制的技能包。"""
+    """宿主维护的技能业务集成配置模型。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str
@@ -27,7 +27,7 @@ class SkillIntegration(BaseModel):
 
 
 class SkillRoute(BaseModel):
-    """多个页面路径可映射同一组技能。"""
+    """单组页面路径到技能列表的映射配置模型。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     paths: list[str] = Field(min_length=1, max_length=100)
@@ -35,6 +35,8 @@ class SkillRoute(BaseModel):
 
 
 class SkillRoutes(BaseModel):
+    """页面路径与技能映射集合的配置模型。"""
+
     model_config = ConfigDict(extra="forbid", strict=True)
     routes: list[SkillRoute] = Field(
         default_factory=list[SkillRoute], max_length=200

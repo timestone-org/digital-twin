@@ -1,66 +1,50 @@
 /**
- * @fileoverview 画布视口的纯算术：屏幕坐标 ⇄ 设计坐标、以指针为锚的缩放、平移、
- * 「适应」取景，以及舞台那一串 transform。视口本身由画布层持有，这里不留状态。
- *
- * ⚠ 缩放以**指针**为锚，不以画布中心为锚：以中心为锚时指针底下的那块图会往外跑，
- * 表现是「越放大越找不到刚才在看的地方」。
- * ⚠ 容器宽高为 0（首帧、被隐藏的页签）时一律回单位视口，绝不产出 NaN：
- * `translate(NaN, NaN)` 只会让整块空白，而 devtools 里看什么都正常。
+ * @fileoverview 画布视口纯计算工具，提供坐标换算、缩放、平移、适应取景与舞台变换样式生成。
  */
 import { clamp, finiteOr, posDim } from '@dt/twin2d'
 import type { Pt } from '@dt/twin2d'
 import type { CSSProperties } from 'vue'
 
-/**
- * 视口：`屏幕 = 设计 × scale + (tx, ty)`。
- * ⚠ 屏幕坐标以**画布宿主的左上角**为原点，不是窗口左上角。
- */
+/** 视口缩放与平移参数。 */
 export interface Twin2dViewport {
   scale: number
   tx: number
   ty: number
 }
 
-/** 一块矩形区域的宽高（CSS 像素或设计像素，看用在哪一侧）。 */
+/** 矩形区域的宽高尺寸。 */
 export interface Twin2dViewBox {
   width: number
   height: number
 }
 
-/** 指针事件上那两个坐标；`PointerEvent` 与 `WheelEvent` 都满足它。 */
+/** 指针事件的窗口客户端坐标。 */
 export interface Twin2dClientPoint {
   clientX: number
   clientY: number
 }
 
-/** 画布宿主在窗口里的原点；`DOMRect` 满足它。 */
+/** 画布宿主在窗口中的原点位置。 */
 export interface Twin2dHostRect {
   left: number
   top: number
 }
 
-/** 缩放下限：再小就只剩一团色块，不如让用户按「适应」。 */
-export const TWIN_2D_MIN_ZOOM = 0.1
+export const TWIN_2D_MIN_ZOOM = 0.1 // 视口最小缩放倍率
 
-/** 缩放上限。 */
-export const TWIN_2D_MAX_ZOOM = 8
+export const TWIN_2D_MAX_ZOOM = 8 // 视口最大缩放倍率
 
-/** 一档缩放的倍率，滚轮与工具栏的 +/− 共用。 */
-export const TWIN_2D_ZOOM_STEP = 1.1
+export const TWIN_2D_ZOOM_STEP = 1.1 // 单档缩放倍率步进
 
-/** 「适应」时四周留白占比。 */
-export const TWIN_2D_FIT_MARGIN = 0.04
+export const TWIN_2D_FIT_MARGIN = 0.04 // 适应取景时的四周留白比例
 
-/** `viewBox` 的除零护栏。 */
-const MIN_CANVAS_SIDE = 1
+const MIN_CANVAS_SIDE = 1 // 画布最小边长
 
-/** 一格滚轮的 deltaY（像素档），触控板的连续小量按它折算成档数。 */
-const WHEEL_NOTCH_PX = 100
+const WHEEL_NOTCH_PX = 100 // 单档滚轮折算像素值
 
-/** 单次滚轮最多顶几档：触控板一次甩出的巨大 delta 不该直接跳到底。 */
-const MAX_WHEEL_NOTCHES = 3
+const MAX_WHEEL_NOTCHES = 3 // 单次滚轮事件最大缩放档数
 
-/** 没有平移也没有缩放的视口。 */
+// 单位视口（无缩放与平移）
 export const TWIN_2D_IDENTITY_VIEW: Readonly<Twin2dViewport> = Object.freeze({
   scale: 1,
   tx: 0,
@@ -68,11 +52,10 @@ export const TWIN_2D_IDENTITY_VIEW: Readonly<Twin2dViewport> = Object.freeze({
 })
 
 /**
- * 造一个视口：倍率夹进上下限，位移收掉非有限值。
- * ⚠ 所有对外的构造口都走这里，NaN 只在这一处挡。
- * @param scale 倍率
- * @param tx 横向位移
- * @param ty 纵向位移
+ * 构造视口参数并约束缩放范围与有效位移值。
+ * @param scale 缩放倍率
+ * @param tx 横向平移量
+ * @param ty 纵向平移量
  */
 function viewOf(scale: number, tx: number, ty: number): Twin2dViewport {
   return {
@@ -83,7 +66,7 @@ function viewOf(scale: number, tx: number, ty: number): Twin2dViewport {
 }
 
 /**
- * 倍率夹进 [0.1, 8]；非有限值回 1。
+ * 将缩放倍率限制在允许的最小与最大范围内，无效值归一化为 1。
  * @param scale 原始倍率
  */
 export function clampZoom(scale: number): number {
@@ -91,12 +74,8 @@ export function clampZoom(scale: number): number {
 }
 
 /**
- * 屏幕像素 → 当前倍率下的设计像素。把手、命中带与吸附圈都要在屏幕上恒定几个像素，
- * 画进设计坐标系之前就得先除回倍率。
- * ⚠ 编辑器里这一路换算**只有这一份**：各层自己写 `px / scale` 的话，护栏与夹取各写
- * 各的，表现是「大部分倍率下对得上、某几档差几个像素」，而没有一条用例会红。
- * ⚠ 倍率非正时原样返回：除下去只会得到 Infinity，那一层会被撑成整块。
- * @param screenPx 屏幕上想要的尺寸
+ * 将屏幕像素长度换算为当前缩放倍率下的设计像素长度。
+ * @param screenPx 屏幕像素尺寸
  * @param scale 当前视口倍率
  */
 export function screenToDesignPx(screenPx: number, scale: number): number {
@@ -105,8 +84,7 @@ export function screenToDesignPx(screenPx: number, scale: number): number {
 }
 
 /**
- * 画布自己那套坐标系的 `viewBox`；各 SVG 层共用一份。
- * ⚠ 两边都过一手 `posDim`：`0 0 0 0` 会让整层什么都不画，而它看起来像「这一层没数据」。
+ * 生成画布 SVG 层的 viewBox 字符串。
  * @param canvas 画布尺寸
  */
 export function canvasViewBox(canvas: Twin2dViewBox): string {
@@ -114,9 +92,9 @@ export function canvasViewBox(canvas: Twin2dViewBox): string {
 }
 
 /**
- * 指针的**宿主内**屏幕坐标。
- * @param rect 画布宿主的原点
- * @param at 指针事件
+ * 计算指针相对于画布宿主原点的局部屏幕坐标。
+ * @param rect 画布宿主原点
+ * @param at 指针窗口坐标
  */
 export function localPoint(rect: Twin2dHostRect, at: Twin2dClientPoint): Pt {
   return {
@@ -165,9 +143,7 @@ export function designPointAt(
 }
 
 /**
- * 平移：按屏幕位移挪，倍率不变。
- * ⚠ 吃的是**屏幕**位移：平移过程中指针底下的设计坐标恒定不动，拿设计位移算的话
- * 画面纹丝不动。
+ * 按屏幕位移平移视口且保持倍率不变。
  * @param view 当前视口
  * @param dx 屏幕横向位移
  * @param dy 屏幕纵向位移
@@ -220,11 +196,10 @@ export function zoomByWheel(
 }
 
 /**
- * 工具栏的 +/−：以视口正中为锚按倍率缩放。
- * ⚠ 不锚在正中的话，每按一次图都会往左上角跑一截。
+ * 以视口中心为锚按倍率因子缩放。
  * @param view 当前视口
- * @param box 视口容器尺寸（CSS 像素）
- * @param factor 这一次的倍率，放大给 `TWIN_2D_ZOOM_STEP`、缩小给它的倒数
+ * @param box 视口容器尺寸
+ * @param factor 缩放倍率因子
  */
 export function zoomByFactor(
   view: Twin2dViewport,
@@ -239,11 +214,10 @@ export function zoomByFactor(
 }
 
 /**
- * 「适应」取景：整张画布等比缩进容器并居中。
- * ⚠ 容器或画布任一边为 0 时回单位视口——首帧就是这样，算下去只会得到 NaN。
- * @param canvas 画布自己的坐标系尺寸
- * @param box 视口容器尺寸（CSS 像素）
- * @param margin 四周留白占比
+ * 计算使整张画布等比居中放入容器的视口参数。
+ * @param canvas 画布设计尺寸
+ * @param box 视口容器尺寸
+ * @param margin 四周留白比例
  */
 export function fitView(
   canvas: Twin2dViewBox,
@@ -262,12 +236,9 @@ export function fitView(
 }
 
 /**
- * 舞台元素的样式：画布尺寸原样铺开，整块一次变换。
- * ⚠ `transform-origin` 必须是 `0 0`，且 CSS 的变换列表从右往左作用到点上，
- * 所以这一串正好等价于 `屏幕 = 设计 × scale + t`——与 `toLocalPoint` 同一条式子。
- * origin 一改，指针命中就与画出来的图整体错位。
+ * 生成画布舞台元素的尺寸与变换样式。
  * @param view 当前视口
- * @param canvas 画布自己的坐标系尺寸
+ * @param canvas 画布设计尺寸
  */
 export function stageStyle(
   view: Twin2dViewport,

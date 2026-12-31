@@ -1,7 +1,8 @@
-/** @fileoverview 历史桶回填的输入校验与实际任务展示。 */
+/** @fileoverview 历史桶回填的状态文案、时间格式化与时间范围校验。 */
 import type { DatasetBackfillStatus } from '@dt/contracts'
 import { formatLocalMinute } from '@dt/ui'
 
+// 回填任务状态对应的显示文案
 export const BACKFILL_STATUS_LABELS: Record<DatasetBackfillStatus, string> = {
   running: '正在回填',
   done: '回填完成',
@@ -10,19 +11,28 @@ export const BACKFILL_STATUS_LABELS: Record<DatasetBackfillStatus, string> = {
 }
 
 /**
- * 状态的中文名；认不出的状态原样显示代码，不渲染成空标签。
- * @param status 后端给的状态码
+ * 获取回填状态的中文显示文案。
+ * @param status 回填状态码
  */
 export function backfillStatusLabel(status: string): string {
   const labels: Partial<Record<string, string>> = BACKFILL_STATUS_LABELS
   return labels[status] ?? status
 }
 
+/**
+ * 将时间字符串格式化为本地分钟文本。
+ * @param value 原始时间字符串
+ */
 export function backfillTime(value: string): string {
   const timestamp = Date.parse(value)
   return Number.isFinite(timestamp) ? formatLocalMinute(timestamp) : value
 }
 
+/**
+ * 校验回填起止时间范围并返回错误文案。
+ * @param since 起始时间字符串
+ * @param until 结束时间字符串
+ */
 export function backfillRangeProblem(
   since: string,
   until: string,

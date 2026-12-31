@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""测试运行结果闸：testing-standard-python.md §4.3、§6.2、§6.4。
-
-⚠ `--cov=` 写成路径形式时，coverage 会**静默**跳过并报 module-not-imported，
-数字虚高而无人察觉——闸门于是形同虚设。
-⚠ CI 里 skip 掉的用例等于没跑：本机缺 Postgres 是环境问题，CI 里不存在这回事。
-
-用法：`check_pytest_run.py <junit.xml> <pytest 输出日志>`
-"""
+"""校验测试运行报告中的跳过项、异常、覆盖率漏测与外网访问。"""
 
 from __future__ import annotations
 
@@ -15,26 +8,58 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-from _report import Violation, main, read
+from _report import GateError, Violation, main, read
 
+# 覆盖率漏测告警匹配模式
 MODULE_NOT_IMPORTED = re.compile(r"module-not-imported|was never imported")
-# 真实外网请求会让测试从「稳定失败」退化成「偶发超时」
+# 真实外网请求异常匹配模式
 NETWORK_LEAK = re.compile(r"ConnectTimeout|NameResolutionError|Max retries")
-# junit 报告 + pytest 日志，两个必填参数
-REQUIRED_ARGS = 3
+REQUIRED_ARGS = 3  # 最少命令行参数个数
 
 
 def _suites(path: Path) -> list[ElementTree.Element]:
-    root = ElementTree.parse(path).getroot()
-    return list(root.iter("testsuite"))
+    """获取 JUnit 报告中的全部测试套件节点。
+
+    Args: path。
+    """
+    return list(read_junit(path).iter("testsuite"))
+
+
+def read_junit(path: Path) -> ElementTree.Element:
+    """读取并解析 UTF-8 JUnit 报告文档。
+
+    Args: path。
+    """
+    if not path.is_file():
+        raise GateError(f"JUnit 报告不存在：{path}")
+    content = path.read_text(encoding="utf-8")
+    if "<!DOCTYPE" in content.upper():
+        raise ValueError(f"JUnit 报告包含文档类型声明：{path}")
+    parser = ElementTree.XMLParser()
+    parser.feed(content)
+    return parser.close()
+
+
+def _read_log(path: Path) -> str:
+    """读取测试运行日志内容。
+
+    Args: path。
+    """
+    if not path.is_file():
+        raise GateError(f"测试日志不存在：{path}")
+    return read(path)
 
 
 def _count(path: Path, attribute: str) -> int:
+    """汇总 JUnit 报告各测试套件的指定统计属性。
+
+    Args: path, attribute。
+    """
     return sum(int(suite.get(attribute, "0")) for suite in _suites(path))
 
 
 def check_no_skipped_tests() -> list[Violation]:
-    """CI 里不接受 skip：环境能力由服务容器保证，缺了就该红。"""
+    """校验测试报告不包含被跳过的用例。"""
     report = Path(sys.argv[1])
     skipped = _count(report, "skipped")
     if not skipped:
@@ -55,7 +80,7 @@ def check_no_skipped_tests() -> list[Violation]:
 
 
 def check_no_errors() -> list[Violation]:
-    """collection error 与 fixture 报错不会体现在失败数里，要单独看。"""
+    """校验测试报告不包含收集或夹具错误。"""
     report = Path(sys.argv[1])
     errors = _count(report, "errors")
     if not errors:
@@ -64,11 +89,9 @@ def check_no_errors() -> list[Violation]:
 
 
 def check_coverage_measured_every_module() -> list[Violation]:
-    """`--cov=` 必须用点号模块名，否则覆盖率数字虚高。"""
+    """校验测试日志未出现覆盖率漏测模块提示。"""
     log = Path(sys.argv[2])
-    if not log.is_file():
-        return []
-    match = MODULE_NOT_IMPORTED.search(read(log))
+    match = MODULE_NOT_IMPORTED.search(_read_log(log))
     if match is None:
         return []
     return [
@@ -81,11 +104,9 @@ def check_coverage_measured_every_module() -> list[Violation]:
 
 
 def check_no_real_network() -> list[Violation]:
-    """测试进程不许发起真实外网请求。"""
+    """校验测试日志未出现真实外网请求异常。"""
     log = Path(sys.argv[2])
-    if not log.is_file():
-        return []
-    match = NETWORK_LEAK.search(read(log))
+    match = NETWORK_LEAK.search(_read_log(log))
     if match is None:
         return []
     return [
@@ -97,7 +118,7 @@ def check_no_real_network() -> list[Violation]:
     ]
 
 
-CHECKS = (
+CHECKS = (  # 本门禁启用的全部检查项
     check_no_skipped_tests,
     check_no_errors,
     check_coverage_measured_every_module,

@@ -1,19 +1,16 @@
-/**
- * @fileoverview 空间总览那两份数据的纯整形：按房间归组、说清哪一类没取全。
- * 独立出来是为了能脱离 Vue 单测——它们是这一页里最容易算错的部分。
- */
+/** @fileoverview 空间总览数据的纯函数整理：按房间归组并生成截断提示。 */
 
 import type { AcUnit, Page, Room } from '@dt/contracts'
 
+/** 房间与空调列表的分页结果集合。 */
 export interface BoardPages {
   rooms: Page<Room>
   units: Page<AcUnit>
 }
 
 /**
- * 取不全时说清少了多少，取全了返回 `null`。
- * ⚠ 空间配置页上少画一台空调，人是看不出来的，所以宁可啰嗦也不静默截断。
- * @param pages 房间与空调各自的一页
+ * 生成房间或空调未取全时的提示文案，已取全时返回 null。
+ * @param pages 房间与空调各自的分页数据
  */
 export function describePartial(pages: BoardPages): string | null {
   const missing: string[] = []
@@ -28,7 +25,7 @@ export function describePartial(pages: BoardPages): string | null {
 }
 
 /**
- * 按房间把空调归组。没有空调的房间不会出现在结果里，由调用方兜底成空数组。
+ * 按房间 ID 将空调归组。
  * @param items 当前车间下的全部空调
  */
 export function groupByRoom(items: readonly AcUnit[]): Map<string, AcUnit[]> {

@@ -1,17 +1,8 @@
 <script setup lang="ts">
 /**
- * @fileoverview 数据台账列表：台账的建、改、删与检索。
- * 一张台账 = 一份自定义表结构 + 按周期落的行（docs/DATASET_DESIGN.md §1.2）。
- * 列配置、数据录入与趋势在详情页 `/datasets/:tableId`：台账名与行尾那枚图标
- * 都进得去（名称那格是主入口——一行里最先被点的就是它）。
- *
- * ⚠ 搜索是**纯客户端过滤**：台账是业务级资源，几十张顶天（设计 §7.9）。
- * 于是一次取回、本地筛，既不用为每个字符发一次请求，也不会出现「服务端翻页
- * 与本地筛选各筛各的」——那时第 2 页会漏掉本该命中的行，且不报任何错。
- * ⚠ 「未生效」读的是采集总开关的**真实有效值**，一个字都不写死（设计 §13.3）：
- * 两个后台任务默认都是关的，而关着的表看起来只是「今天还没有数据」。
+ * @fileoverview 数据台账列表页，提供台账检索、新建、编辑与删除入口。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { DatasetTableSummary, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -22,13 +13,12 @@ import {
   DtInput,
   DtNotice,
   DtTag,
-  DtIconButton,
+  type DtPaginationState,
 } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
+import { AppShell, PageWarning } from '@/components/layout'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
@@ -40,37 +30,37 @@ import { useDatasetSwitches } from './scripts/useDatasetSwitches'
 import { matchesKeyword, retentionLabel } from './scripts/tableView'
 import { useTableOps } from './scripts/useTableOps'
 
-// ⚠ 固定列宽之和加最小表宽要装得进 1280 宽屏的内容区（约 64rem）：装不下时
-// 横向滚动条在这里看不见，最右的操作列整列消失
+// 台账列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', card: 'title' },
-  { key: 'code', label: '编码', width: '12rem', card: 'meta' },
-  { key: 'collect', label: '取数方式', width: '11rem' },
+  { key: 'code', label: '编码', width: '14.5rem', card: 'meta' },
+  { key: 'collect', label: '取数方式', width: '9.5rem' },
   { key: 'column_count', label: '列数', width: '4rem', align: 'right' },
-  { key: 'retention', label: '保留期', width: '7rem' },
+  { key: 'retention', label: '保留期', width: '6rem' },
   { key: 'status', label: '状态', width: '4.5rem' },
   { key: 'created_at', label: '创建时间', width: '10rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    // 三枚图标：进详情、改、删
     width: '7rem',
     card: 'actions',
   },
 ]
 
+// 空列表默认提示文案
 const BLANK_EMPTY = {
-  title: '还没有台账',
-  hint: '台账用来记周期性的业务数据：先建一张表，再给它配列——人工填的、从点位历史汇总的、或由公式算出来的。',
+  title: '暂无台账',
+  hint: '创建台账后，可配置人工录入、点位历史汇总或公式计算列。',
 }
 
-// 后端 size 的上限。一次取满是「客户端过滤」的前提
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 单次拉取台账上限条数
+const DEFAULT_VIEW_SIZE = 20 // 默认每页展示条数
 
 const view = useViewMode('dataset-tables')
 const keyword = ref('')
-const isParamsOpen = ref(false)
+const currentPage = ref(1)
+const pageSize = ref(DEFAULT_VIEW_SIZE)
 const switches = useDatasetSwitches()
 
 const list = useAsyncList<DatasetTableSummary>(
@@ -83,14 +73,39 @@ const visible = computed(() =>
   list.items.value.filter((table) => matchesKeyword(table, keyword.value)),
 )
 
-// ⚠ 取回的比库里的少时必须明说：本地筛选只筛得到手上这一批，闭口不谈
-// 就是在拿一份不完整的结果冒充全部（设计 §7.13）
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(visible.value.length / pageSize.value)),
+)
+const safePage = computed(() =>
+  Math.min(Math.max(currentPage.value, 1), totalPages.value),
+)
+const pagedRows = computed(() => {
+  const start = (safePage.value - 1) * pageSize.value
+  return visible.value.slice(start, start + pageSize.value)
+})
+const pagination = computed<DtPaginationState>(() => ({
+  page: safePage.value,
+  size: pageSize.value,
+  total: visible.value.length,
+}))
+
+/**
+ * 切换每页展示条数并回到第一页。
+ * @param next 新的每页条数
+ */
+function onPageSizeChange(next: number): void {
+  pageSize.value = next
+  currentPage.value = 1
+}
+
+watch(keyword, () => {
+  currentPage.value = 1
+})
+
 const missing = computed(() =>
   Math.max(list.total.value - list.items.value.length, 0),
 )
 
-// ⚠ 筛出来是空的不等于一张都没有：合成一种的话，关键词打错一个字，界面就在
-// 劝人再建一张台账（见 utils/listEmpty）
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: keyword.value.trim() !== '',
@@ -100,18 +115,11 @@ const emptyState = computed(() =>
   }),
 )
 
-// 采集总开关关着，而这一屏里有按周期汇总的台账——那些表一行都不会新增
 const stalled = computed(
   () =>
     switches.collectEnabled.value === false &&
     visible.value.some((table) => table.collect_mode === 'aggregate'),
 )
-
-/** 弹窗一关就重读开关：刚被拨过的话，页面上那几句话得跟着改口。 */
-function onParamsToggle(open: boolean): void {
-  isParamsOpen.value = open
-  if (!open) void switches.load()
-}
 
 onMounted(() => {
   void list.reload()
@@ -122,77 +130,69 @@ onMounted(() => {
 <template>
   <AppShell title="数据台账" subtitle="自定义表结构 · 人工录入 / 点位汇总">
     <template #actions>
-      <!-- ⚠ 不挂 PermGuard：读这一组只要 `dataset:view`，与本页同码；改不改得动
-           由弹窗按后端下发的写码自己决定 -->
       <DtButton
-        variant="ghost"
+        v-if="switches.error.value"
         size="sm"
-        icon="settings"
-        data-test="open-dataset-params"
-        @click="isParamsOpen = true"
+        variant="ghost"
+        icon="refresh-cw"
+        :disabled="switches.isLoading.value"
+        data-test="retry-dataset-switches"
+        @click="switches.load()"
       >
-        运行参数
+        重试读取
       </DtButton>
+      <DtNotice v-else-if="switches.isLoading.value" intent="info">
+        正在读取运行开关状态…
+      </DtNotice>
       <PermGuard :codes="[PERMISSION_CODES.datasetManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建台账"
           @click="ops.openCreate"
-        />
+        >
+          新建台账
+        </DtButton>
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice
+      <PageWarning
         v-if="switches.error.value !== ''"
-        intent="warning"
-        icon="alert-triangle"
-      >
-        运行开关状态未知。{{ switches.error.value }}
-        <DtButton
-          size="sm"
-          variant="ghost"
-          :disabled="switches.isLoading.value"
-          data-test="retry-dataset-switches"
-          @click="switches.load()"
-        >
-          重试读取
-        </DtButton>
-      </DtNotice>
-      <DtNotice v-else-if="switches.isLoading.value" intent="info">
-        正在读取运行开关状态…
-      </DtNotice>
+        title="运行开关状态未知"
+        :message="switches.error.value"
+      />
 
-      <DtNotice v-if="missing > 0" intent="warning" icon="alert-triangle">
-        还有 {{ missing }} 张台账没取回来，搜索只筛得到已经列出的这
-        {{ list.items.value.length }} 张。
-      </DtNotice>
+      <PageWarning
+        v-if="missing > 0"
+        title="台账列表不完整"
+        :message="`有 ${missing} 张台账未加载，搜索范围仅限已加载的 ${list.items.value.length} 张。`"
+      />
 
-      <!-- 配好了列却一行数据都不出，头号原因就是这个开关；不明说的话，那张表
-           看起来只是「今天还没有数据」 -->
-      <DtNotice v-if="stalled" intent="warning" icon="alert-triangle">
-        台账采集总开关当前是关的，按周期汇总的台账不会出新行。在「运行参数」里
-        打开它；关闭期间的桶不会自己补回来，那一段要在详情页显式触发回填。
-      </DtNotice>
+      <PageWarning
+        v-if="stalled"
+        title="台账自动采集已停止"
+        message="台账采集总开关当前是关的，按周期汇总的台账不会出新行。请在「系统管理 → 运行参数」中开启，关闭期间的数据需要在详情页手动回填。"
+      />
 
       <DtDataView
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
-        :rows="visible"
+        :rows="pagedRows"
         :loading="list.loading.value"
         :error="list.error.value"
         :empty="emptyState"
+        :pagination="pagination"
         :layout="{
           minWidth: '62rem',
           fixedLayout: true,
           cardColumns: 3,
           cardMinWidth: '20rem',
         }"
+        @update:page="currentPage = $event"
+        @update:size="onPageSizeChange"
         @retry="list.reload()"
       >
         <template #toolbar>
@@ -208,15 +208,15 @@ onMounted(() => {
           </DtInput>
         </template>
 
-        <template #summary>共 {{ visible.length }} 张</template>
+        <template #summary>
+          共 {{ visible.length }} 张 · 本页 {{ pagedRows.length }} 张
+        </template>
 
-        <!-- ⚠ 名称是**链接**不是文字：进详情才配得了列与公式，而这一格就是一行里
-             最先被点的地方。用 RouterLink 而不是 @click，中键新开与复制链接才在 -->
         <template #cell-name="{ row }">
           <div class="min-w-0">
             <RouterLink
               :to="`/datasets/${row.id}`"
-              class="block truncate rounded-sm text-text-primary transition-colors hover:text-accent-primary"
+              class="block truncate rounded-sm font-medium text-accent-on-surface transition-colors hover:underline"
               :title="row.name"
             >
               {{ row.name }}
@@ -232,7 +232,6 @@ onMounted(() => {
 
         <template #cell-code="{ row }">
           <DtTag mono size="sm" class="max-w-full" :title="row.code">
-            <!-- leading-normal：标签的行高等于字号，截断裁掉基线以下，下划线就没了 -->
             <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
           </DtTag>
         </template>
@@ -256,7 +255,7 @@ onMounted(() => {
               "
               :title="
                 switches.collectEnabled.value === false
-                  ? '台账采集总开关是关的，这张表不会出新行'
+                  ? '台账采集总开关已关闭，当前台账不会自动生成新记录。'
                   : '尚未取得采集总开关的有效值'
               "
             >
@@ -269,22 +268,18 @@ onMounted(() => {
           </div>
         </template>
 
-        <!-- ⚠ 一列都没有的台账要标出来：它和配好的长得一模一样，却一行数据都
-             落不下去，而这一格正是唯一看得出来的地方 -->
         <template #cell-column_count="{ row }">
           <RouterLink
             v-if="row.column_count === 0"
             :to="`/datasets/${row.id}/columns`"
             class="text-state-warning transition-colors hover:underline"
-            title="这张台账还没有列，点这里去配"
+            title="当前台账暂无数据列，点击配置"
           >
             未配列
           </RouterLink>
           <template v-else>{{ row.column_count }}</template>
         </template>
 
-        <!-- ⚠ 清理关着不算异常（默认就是关的，且它开着才会真删行），故只补一句
-             灰字而不是警告色——把安全的那一侧标成红的，警告就不值钱了 -->
         <template #cell-retention="{ row }">
           {{ retentionLabel(row.retention_days) }}
           <span
@@ -332,14 +327,6 @@ onMounted(() => {
       v-model="ops.isFormOpen.value"
       :table="ops.editing.value"
       @saved="(message, createdId) => ops.afterSaved(message, createdId)"
-    />
-
-    <RuntimeParamsDialog
-      :model-value="isParamsOpen"
-      section="dataset"
-      title="运行参数 · 数据台账"
-      intro="聚合采集与保留期清理两条循环的旋钮，九项全是即时档：改完下一拍就生效，不必重启进程。"
-      @update:model-value="onParamsToggle"
     />
   </AppShell>
 </template>

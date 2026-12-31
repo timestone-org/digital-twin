@@ -1,6 +1,6 @@
 /**
- * @fileoverview 契约：帮助面板按 `shortcutGroups` 分组渲染，修饰键随平台变形。
- * ⚠ Mac 上显示 Ctrl 等于把整页手势写错，而这一步没有任何报错。
+ * @fileoverview 验证快捷键帮助弹窗的分组渲染、条目对齐、
+ * 平台修饰键适配以及开关显示与关闭回调契约。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -11,10 +11,16 @@ import {
 } from '@/pages/DashboardEditor/scripts/shortcuts'
 import ShortcutsDialog from '@/pages/DashboardEditor/components/ShortcutsDialog.vue'
 
+/**
+ * 模拟浏览器运行平台信息。
+ * @param platform 平台标识
+ * @param userAgent 用户代理字符串
+ */
 function stubPlatform(platform: string, userAgent: string): void {
   vi.stubGlobal('navigator', { platform, userAgent })
 }
 
+/** 查询当前文档中渲染的快捷键分组元素列表。 */
 function groupsInDom(): Element[] {
   return [...document.querySelectorAll('[data-test="sc-group"]')]
 }
@@ -24,7 +30,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证快捷键帮助弹窗的内容渲染、平台适配与关闭行为。 */
 describe('快捷键帮助', () => {
+  /** 验证渲染的分组数量与快捷键清单一致。 */
   it('分组数与清单一致', () => {
     stubPlatform('Win32', 'Windows NT')
     mount(ShortcutsDialog, { props: { open: true } })
@@ -32,6 +40,7 @@ describe('快捷键帮助', () => {
     expect(groupsInDom()).toHaveLength(shortcutGroups('Ctrl').length)
   })
 
+  /** 验证各分组标题与按键条目数量与清单一致。 */
   it('每一组的标题与条数都照清单摆', () => {
     stubPlatform('Win32', 'Windows NT')
     mount(ShortcutsDialog, { props: { open: true } })
@@ -45,6 +54,7 @@ describe('快捷键帮助', () => {
     )
   })
 
+  /** 验证苹果平台修饰键显示为命令键符号。 */
   it('Mac 上修饰键显示 ⌘', () => {
     stubPlatform('MacIntel', 'Macintosh')
     mount(ShortcutsDialog, { props: { open: true } })
@@ -56,6 +66,7 @@ describe('快捷键帮助', () => {
     expect(keys.some((text) => text?.includes('Ctrl') === true)).toBe(false)
   })
 
+  /** 验证非苹果平台修饰键显示为控制键名称。 */
   it('非 Mac 上修饰键显示 Ctrl', () => {
     stubPlatform('Win32', 'Windows NT 10.0')
     mount(ShortcutsDialog, { props: { open: true } })
@@ -67,6 +78,7 @@ describe('快捷键帮助', () => {
     expect(keys.some((text) => text?.includes('⌘') === true)).toBe(false)
   })
 
+  /** 验证关闭状态下不渲染分组内容。 */
   it('关着的时候一个字都不画', () => {
     stubPlatform('Win32', 'Windows NT')
     mount(ShortcutsDialog, { props: { open: false } })
@@ -74,6 +86,7 @@ describe('快捷键帮助', () => {
     expect(groupsInDom()).toHaveLength(0)
   })
 
+  /** 验证点击关闭按钮触发开合状态更新事件。 */
   it('点关闭把开合状态交还给父组件', async () => {
     stubPlatform('Win32', 'Windows NT')
     const wrapper = mount(ShortcutsDialog, { props: { open: true } })

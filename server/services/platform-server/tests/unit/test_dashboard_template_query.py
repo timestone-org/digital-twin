@@ -1,16 +1,12 @@
-"""模板列表查询不许把整包一起拖出来，翻页序也不许不确定。
-
-⚠ 「出参里没有 payload」不等于「库里没读 payload」：不把那一列 defer 掉，
-一页 20 条照样从库里拖十几 MB，而这件事在响应体上完全看不出来。
-"""
+"""校验大屏模板列表查询的列裁剪、分类筛选与稳定排序契约。"""
 
 from platform_server.apps.dashboard.crud.template import template_crud
 
-CATEGORY_CLAUSE = "dashboard_templates.category ="
+CATEGORY_CLAUSE = "dashboard_templates.category ="  # 分类筛选 SQL 片段
 
 
 def compiled(*, category: str | None) -> str:
-    """列表查询编译出来的 SQL。
+    """编译模板列表查询 SQL。
 
     Args: category。
     """
@@ -18,32 +14,36 @@ def compiled(*, category: str | None) -> str:
 
 
 def test_the_list_query_never_selects_the_package_column() -> None:
+    """验证列表查询不包含整屏包载荷列。"""
     assert "payload_json" not in compiled(category=None)
 
 
 def test_the_list_query_still_selects_what_the_wall_shows() -> None:
-    # 上面那条会在整条查询写坏时也全绿，这里钉住它确实选了东西
+    """验证列表查询包含模板名称和缩略图列。"""
     sql = compiled(category=None)
     assert "dashboard_templates.name" in sql
     assert "dashboard_templates.thumbnail" in sql
 
 
 def test_no_category_means_no_filter() -> None:
+    """验证未指定分类时不添加分类筛选条件。"""
     assert CATEGORY_CLAUSE not in compiled(category=None)
 
 
 def test_a_category_becomes_an_equality_filter() -> None:
+    """验证指定分类时添加等值筛选条件。"""
     assert CATEGORY_CLAUSE in compiled(category="光伏")
 
 
 def test_the_newest_template_comes_first() -> None:
+    """验证列表查询按创建时间倒序排列。"""
     assert "ORDER BY platform.dashboard_templates.created_at DESC" in compiled(
         category=None
     )
 
 
 def test_the_order_breaks_ties_so_pages_do_not_overlap() -> None:
-    # 同一毫秒建出来的两条若无次序，翻页时它们会在两页之间来回跳
+    """验证列表查询以 ID 倒序作为次级稳定排序条件。"""
     assert (
         compiled(category=None)
         .rstrip()

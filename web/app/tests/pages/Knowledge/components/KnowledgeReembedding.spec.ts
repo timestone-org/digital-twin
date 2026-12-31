@@ -11,8 +11,8 @@ import * as api from '@/api/knowledgeReembedding'
 import Panel from '@/pages/Knowledge/components/KnowledgeReembedding.vue'
 
 vi.mock('@/api/knowledgeReembedding')
-const SPACE = 'b'.repeat(64)
-const NEXT_SPACE = 'c'.repeat(64)
+const SPACE = 'b'.repeat(64) // 预检目标向量空间标识
+const NEXT_SPACE = 'c'.repeat(64) // 预检过期后新空间标识
 const base: KnowledgeBase = {
   id: 'a',
   name: '资料甲',
@@ -46,9 +46,16 @@ const job: KnowledgeReembeddingJob = {
   finished_at: null,
   error_message: null,
 }
+/** 挂载整库重嵌管理面板组件。 */
 const mountPanel = () =>
   mount(Panel, { props: { base }, global: { stubs: { teleport: true } } })
+/** 整库重嵌面板测试挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountPanel>
+/**
+ * 在面板内点击指定文本的按钮并等待异步更新。
+ * @param wrapper 组件挂载包装器
+ * @param label 目标按钮文字
+ */
 async function click(wrapper: Wrapper, label: string) {
   const button = wrapper
     .findAll('button')
@@ -57,6 +64,7 @@ async function click(wrapper: Wrapper, label: string) {
   await button.trigger('click')
   await flushPromises()
 }
+/** 挂载整库重嵌面板并等待初始状态加载完成。 */
 async function render() {
   const wrapper = mountPanel()
   await flushPromises()
@@ -71,6 +79,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
+/** 验证预检弹窗展示模型与工作量，确认后才按修订号启动。 */
 it('展示旧目标模型及工作量，返回不会启动；确认才按预检修订启动', async () => {
   const wrapper = await render()
   await click(wrapper, '整库重嵌')
@@ -100,6 +109,7 @@ it('展示旧目标模型及工作量，返回不会启动；确认才按预检�
   expect(wrapper.emitted('published')).toBeUndefined()
 })
 
+/** 验证预检过期后重新拉取信息并要求管理员再次确认。 */
 it('预检过期后重读工作量与空间，管理员须再次确认', async () => {
   vi.mocked(api.previewReembedding)
     .mockResolvedValueOnce(preview)
@@ -128,6 +138,7 @@ it('预检过期后重读工作量与空间，管理员须再次确认', async (
   expect(calls[1]?.[2]).not.toBe(calls[0]?.[2])
 })
 
+/** 验证提交结果未确认时重试同一目标和修订沿用原幂等键。 */
 it('未确认的提交由管理员显式重试，同一目标和修订沿用原幂等键', async () => {
   vi.mocked(api.startReembedding).mockRejectedValueOnce(
     new TransportError(0, '连接中断'),
@@ -145,6 +156,7 @@ it('未确认的提交由管理员显式重试，同一目标和修订沿用原�
   expect(second).toEqual(first)
 })
 
+/** 验证运行中任务持续更新进度且仅在成功后通知刷新索引。 */
 it('在处理中的任务可观察进度，只有服务端报告成功才刷新已发布索引', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   vi.mocked(api.latestReembedding).mockResolvedValue({
@@ -169,6 +181,7 @@ it('在处理中的任务可观察进度，只有服务端报告成功才刷新�
   expect(api.readReembedding).toHaveBeenCalledTimes(2)
 })
 
+/** 验证取消任务需二次确认且取消或失败后保留已发布版本。 */
 it('取消需要确认；收到取消或失败时显示原因并保留已发布版本', async () => {
   vi.mocked(api.latestReembedding).mockResolvedValue(job)
   vi.mocked(api.cancelReembedding).mockResolvedValue({
@@ -194,6 +207,7 @@ it('取消需要确认；收到取消或失败时显示原因并保留已发布�
   expect(wrapper.emitted('published')).toBeUndefined()
 })
 
+/** 验证目标模型不可用时展示原因并阻止启动。 */
 it('目标不可用时显示服务端说明并保留预检入口', async () => {
   vi.mocked(api.previewReembedding).mockResolvedValue({
     ...preview,
@@ -210,6 +224,7 @@ it('目标不可用时显示服务端说明并保留预检入口', async () => {
   expect(api.startReembedding).not.toHaveBeenCalled()
 })
 
+/** 验证存在并发任务时转为展示现有任务而不重复创建。 */
 it('另一管理员已启动任务时读取后台现有任务，不重复创建', async () => {
   vi.mocked(api.latestReembedding)
     .mockResolvedValueOnce(null)
@@ -225,6 +240,7 @@ it('另一管理员已启动任务时读取后台现有任务，不重复创建'
   expect(wrapper.text()).toContain('3 / 6 块')
 })
 
+/** 验证查询进度失败时保留旧进度并在下次刷新后恢复。 */
 it('读任务失败时保留上次进度，刷新后恢复', async () => {
   vi.mocked(api.latestReembedding).mockResolvedValue(job)
   vi.mocked(api.readReembedding)
@@ -239,6 +255,7 @@ it('读任务失败时保留上次进度，刷新后恢复', async () => {
   expect(wrapper.text()).toContain('2 / 6 块')
 })
 
+/** 验证卸载组件时中止进行中的读取并停止定时轮询。 */
 it('切离知识库时中止任务读取和定时轮询', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   vi.mocked(api.latestReembedding).mockResolvedValue(job)
@@ -257,9 +274,11 @@ it('切离知识库时中止任务读取和定时轮询', async () => {
   expect(api.readReembedding).toHaveBeenCalledOnce()
 })
 
+/** 验证取消成功后晚到的旧轮询结果不会覆盖终态。 */
 it('取消成功后，先发出的轮询不能把任务改回进行中', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   vi.mocked(api.latestReembedding).mockResolvedValue(job)
+  /** 占位的轮询响应结算函数。 */
   let finish: (value: KnowledgeReembeddingJob) => void = () => undefined
   vi.mocked(api.readReembedding).mockImplementationOnce(
     () =>

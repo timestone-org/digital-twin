@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 按权限码条件渲染。
- * ⚠ 这是闸 3，**不是安全边界**：它让元素在无权限时**不存在于 DOM**，
- * 而不是仅仅隐藏——隐藏元素仍可被读取与触发。真正的拦截在后端。
- *
- * ⚠ 页面级的主动作（顶栏那个「新建 X」）藏掉时要开 `explain`：只读账号打开
- * 页面只会看到主按钮凭空不见，既分不清是功能没做、页面坏了、还是自己没权限，
- * 最后变成一张「这个功能是不是没上线」的工单。行内小按钮不必——每行都挂一句
- * 「只读」是纯噪音，那时页面顶上的这一句已经说清楚了。
- */
+/** @fileoverview 按权限码条件渲染插槽内容，并在无权限时支持显示回退内容或只读提示。 */
 import { computed } from 'vue'
 
 import { DtTag } from '@dt/ui'
@@ -19,7 +10,7 @@ const props = withDefaults(
   defineProps<{
     codes: readonly string[]
     mode?: 'all' | 'any'
-    /** 没权限时留一句说明，而不是什么都不留。 */
+    /** 无权限时是否显示只读提示。 */
     explain?: boolean
   }>(),
   { mode: 'all', explain: false },

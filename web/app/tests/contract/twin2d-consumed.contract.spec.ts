@@ -1,40 +1,26 @@
 /**
- * @fileoverview 契约：2D 孪生文档契约里的每个字段，画东西的那一层真的读过。
- *
- * ⚠ 契约加一个字段、检查器加一个控件，两边都不会报错；只要没人读它，用户就得到
- * 一个配了永远不生效的开关——typecheck 与 lint 双双放行，界面上也没有任何迹象。
- * 这个文件是它反过来那半边（`twin2d-inspector-coverage` 守的是「配得到」，这条守的
- * 是「配了算数」）。
- *
- * ⚠ 扫描的范围不照搬 `twin-config-consumed` 那三个包：画东西的那一层横跨包与编辑器页
- * （`@dt/twin2d` 的渲染件加编辑画布各层），漏掉后者会把只在画布上读的字段判成死字段。
- * 反过来，`inspector/` 与 `fields/` 两个目录是**写**侧，放进来这条契约就退化成上一条的
- * 同义反复，所以整目录排除。
- *
- * ⚠ 判据比 grep 严一点（认取值、对象键、解构与字符串键），够挡住「只在注释里出现」，
- * 但不分辨是哪个接口的同名字段。它挡的是「全仓没人读」，不是「读错了地方」。
+ * @fileoverview 校验 2D 孪生文档契约中的全部字段均被渲染与画布层实际读取。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
-const WEB_ROOT = process.cwd()
+const WEB_ROOT = process.cwd() // 前端工作区根目录
 
-/** 文档契约本身：一块画布加五张表，外加图元那一族。 */
+// 2D 孪生文档契约类型文件列表
 const TYPE_FILES = [
   join(WEB_ROOT, 'packages', 'twin2d', 'src', 'types.ts'),
   join(WEB_ROOT, 'packages', 'twin2d', 'src', 'typesPrim.ts'),
 ]
 
-/** 画东西的那一层，以及为它算数的纯逻辑。 */
+// 消费侧源码目录列表
 const CONSUMER_DIRS = [
   join(WEB_ROOT, 'packages', 'twin2d', 'src'),
   join(WEB_ROOT, 'packages', 'modules', 'src'),
   join(WEB_ROOT, 'app', 'src', 'pages', 'Twin2dEditor', 'components'),
 ]
 
-/** 契约、归一化与闭合取值表都不算消费：它们只是把字段搬来搬去或者列一遍档位。 */
+// 排除的非消费侧文件名特征
 const NOT_CONSUMERS = [
   'types.ts',
   'typesPrim.ts',
@@ -45,18 +31,15 @@ const NOT_CONSUMERS = [
   'issues',
 ]
 
-/** 写侧目录：检查器与字段控件往文档里写，不算「画出来了」。 */
-const NOT_CONSUMER_DIRS = ['node_modules', 'dist', 'inspector', 'fields']
+const NOT_CONSUMER_DIRS = ['node_modules', 'dist', 'inspector', 'fields'] // 排除的非消费侧目录名
 
-/** 字段总数下限：类型文件改了形状时正则会静默扫出空表，这道拦住它。 */
-const MIN_FIELDS = 200
+const MIN_FIELDS = 200 // 契约字段数下限阈值
 
-/** 消费侧文件份数下限：目录改名或后缀变了，扫描器本来会静默空转。 */
-const MIN_CONSUMER_FILES = 40
+const MIN_CONSUMER_FILES = 40 // 消费侧文件数下限阈值
 
 /**
- * 一个目录下的源码文件，递归。
- * @param dir 目录
+ * 递归收集指定目录下的消费侧源码文件路径。
+ * @param dir 待扫描的目录路径
  */
 function sourcesIn(dir: string): string[] {
   const found: string[] = []
@@ -74,18 +57,21 @@ function sourcesIn(dir: string): string[] {
   return found
 }
 
-/** 去掉注释：注释里提到一个字段名不等于读了它。 */
+/**
+ * 移除源码文本中的块注释与行注释。
+ * @param source 原始源码文本
+ */
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
 }
 
-/** 契约里的一个字段。 */
+/** 契约接口中的单个字段描述。 */
 interface ContractField {
   iface: string
   field: string
 }
 
-/** 从类型文件里抽出每个 interface 的顶层字段名。 */
+/** 提取契约类型文件中各导出接口的顶层字段。 */
 function contractFields(): ContractField[] {
   const found: ContractField[] = []
   for (const file of TYPE_FILES) {
@@ -102,26 +88,30 @@ function contractFields(): ContractField[] {
   return found
 }
 
-const CONSUMER_FILES = CONSUMER_DIRS.flatMap((dir) => sourcesIn(dir))
+const CONSUMER_FILES = CONSUMER_DIRS.flatMap((dir) => sourcesIn(dir)) // 消费侧源码文件清单
+// 去注释后的消费侧源码汇总
 const HAYSTACK = CONSUMER_FILES.map((file) =>
   stripComments(readFileSync(file, 'utf8')),
 ).join('\n')
-const FIELDS = contractFields()
+const FIELDS = contractFields() // 契约字段清单
 
 /**
- * 这个字段名被读过没有。
- * @param field 字段名
+ * 判断字段名是否在消费侧源码中被实际读取。
+ * @param field 待检查的字段名
  */
 function isRead(field: string): boolean {
   return new RegExp(`[.'"\\[]${field}\\b|\\b${field}\\s*[,:}]`).test(HAYSTACK)
 }
 
+/** 校验 2D 孪生契约字段均被消费侧读取。 */
 describe('2D 孪生契约的字段都有人读', () => {
+  /** 确认字段提取结果满足下限并包含关键字段。 */
   it('抽得出字段来，别让正则悄悄失效', () => {
     expect(FIELDS.length).toBeGreaterThan(MIN_FIELDS)
     expect(FIELDS.map((item) => item.field)).toContain('nonScalingStroke')
   })
 
+  /** 确认消费侧文件扫描结果满足下限并包含关键组件。 */
   it('扫到了消费侧的文件，别让扫描器对着空表报绿', () => {
     expect(CONSUMER_FILES.length).toBeGreaterThan(MIN_CONSUMER_FILES)
     expect(
@@ -129,12 +119,14 @@ describe('2D 孪生契约的字段都有人读', () => {
     ).toBe(true)
   })
 
+  /** 确认检查器组件未被计入消费侧源码。 */
   it('写侧的检查器不算消费', () => {
     expect(CONSUMER_FILES.some((file) => file.includes('NodeInspector'))).toBe(
       false,
     )
   })
 
+  /** 校验每个契约字段均被消费侧源码读取。 */
   it('每个字段都被画东西的那一层读过', () => {
     const dead = FIELDS.filter((item) => !isRead(item.field)).map(
       (item) => `${item.iface}.${item.field}`,

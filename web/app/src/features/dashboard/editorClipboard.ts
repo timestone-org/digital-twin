@@ -1,9 +1,4 @@
-/**
- * @fileoverview 节点剪贴板：内存与 localStorage 两个通道，同浏览器里跨大屏、
- * 跨标签页都粘得出来。payload 剥掉后端 id，用局部键 ck/parentCk 保住容器子树结构，
- * 粘贴时全部重发 id；坐标保持原层局部像素，粘贴方按目标层夹取并加 16px 逐次累加的偏移。
- * 选中集内部闭合的联动规则跟着一起走，粘贴时按 ck → 新 id 重映射。
- */
+/** @fileoverview 大屏编辑器节点剪贴板的序列化、跨标签页读写与粘贴重建工具。 */
 import type {
   BindingPayload,
   DashboardNodePayload,
@@ -15,7 +10,7 @@ import type {
 import { newClientUuid } from '@/api/idempotency'
 import { topMostIds } from './editorDoc'
 
-/** 剪贴板里的一条绑定：id 与归属都在粘贴时重建。 */
+/** 剪贴板中的单条绑定数据。 */
 export interface ClipboardBinding {
   fieldKey: string
   sourceKind: BindingPayload['sourceKind']
@@ -26,7 +21,7 @@ export interface ClipboardBinding {
   transformJson: BindingPayload['transformJson']
 }
 
-/** 剪贴板里的一个节点；`ck` 是 payload 内局部键，`parentCk: null` 即复制根。 */
+/** 剪贴板中的单个节点数据。 */
 export interface ClipboardNode {
   moduleType: string
   x: number
@@ -40,42 +35,49 @@ export interface ClipboardNode {
   parentCk: string | null
 }
 
-/** 剪贴板里的一条联动规则；规则 id 与节点引用都在粘贴时重建。 */
+/** 剪贴板中的单条联动规则数据。 */
 export interface ClipboardRule {
   sourceCk: string
   event: InteractionEventName
-  /** ⚠ 动作里的节点引用装的是 ck，不是 id。 */
+  /** 使用局部键引用的联动动作。 */
   action: InteractionAction
 }
 
-/** 载荷版本：形状一变就加一，读到别的版本一律当没有。 */
-const CLIPBOARD_VERSION = 2
+const CLIPBOARD_VERSION = 2 // 剪贴板载荷版本号
 
+/** 剪贴板完整载荷结构。 */
 export interface ClipboardPayload {
   version: typeof CLIPBOARD_VERSION
-  /** 复制时刻；跨标签页只用来比新旧。 */
+  /** 复制时间戳（毫秒）。 */
   stampMs: number
   nodes: ClipboardNode[]
   rules: ClipboardRule[]
 }
 
-/** 一次复制的产物：载荷，加上因目标全在复制范围外而整条丢掉的规则数。 */
+/** 构建剪贴板载荷的结果与丢弃规则统计。 */
 export interface ClipboardDraft {
   payload: ClipboardPayload
   droppedRules: number
 }
 
-const STORAGE_KEY = 'dt.editor.clipboard'
-const PASTE_OFFSET_PX = 16
+const STORAGE_KEY = 'dt.editor.clipboard' // 剪贴板本地存储键名
+const PASTE_OFFSET_PX = 16 // 每次粘贴累加的偏移像素
 
 let memory: ClipboardPayload | null = null
 let pasteSeq = 0
 
-/** JSONB 值的深拷贝；JSON 往返顺带丢掉 undefined，与落库形状一致。 */
+/**
+ * 深拷贝 JSON 可序列化的值。
+ * @param value 待拷贝的值
+ */
 function jsonClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+/**
+ * 将节点绑定序列化为剪贴板绑定结构。
+ * @param binding 原始绑定对象
+ */
 function packBinding(binding: BindingPayload): ClipboardBinding {
   return {
     fieldKey: binding.fieldKey,
@@ -89,15 +91,18 @@ function packBinding(binding: BindingPayload): ClipboardBinding {
 }
 
 /**
- * 把动作里的节点引用逐个换掉：`map` 给 null 即这个目标出局，目标全出局时整条
- * 动作作废。复制时拿它筛掉范围外的目标，粘贴时拿它把 ck 换成新 id。
- * ⚠ `navigate` / `navigateByValue` 的 target 是**大屏句柄**不是节点 id，不参与
- * 替换——跨屏粘过去仍指向原来那张屏，那正是要的行为。
+ * 按映射函数重写联动动作中的节点引用，无有效目标时返回 null。
+ * @param action 原始联动动作
+ * @param map 节点标识映射函数
  */
 function remapAction(
   action: InteractionAction,
   map: (nodeId: string) => string | null,
 ): InteractionAction | null {
+  /**
+   * 映射并过滤有效的目标节点标识。
+   * @param ids 待映射的节点标识列表
+   */
   const pick = (ids: readonly string[]): string[] =>
     ids.map(map).filter((id): id is string => id !== null)
   if (
@@ -122,8 +127,9 @@ function remapAction(
 }
 
 /**
- * 收规则：源节点在复制集内的才算这次复制的规则；动作目标只留集内的，
- * 全落在集外的整条丢弃并计数（部分目标出局的照常裁剪着带走）。
+ * 筛选并打包源节点与目标节点均在复制范围内的联动规则。
+ * @param rules 大屏联动规则列表
+ * @param inScope 复制范围内的节点标识集合
  */
 function packRules(
   rules: readonly InteractionRule[],
@@ -149,7 +155,11 @@ function packRules(
   return { rules: out, dropped }
 }
 
-/** 由选中集摊平出要复制的节点：整棵容器子树，父先子后。 */
+/**
+ * 摊平并打包待复制的根节点及其完整子树。
+ * @param nodes 全量节点列表
+ * @param roots 待复制的顶层根节点列表
+ */
 function packNodes(
   nodes: readonly DashboardNodePayload[],
   roots: readonly DashboardNodePayload[],
@@ -184,10 +194,11 @@ function packNodes(
 }
 
 /**
- * 由选中集构建剪贴板载荷：含整棵容器子树，加上选中集内部闭合的联动规则。
- * 没有可复制的根时给 null——头/底钉位节点是单例，复制它只会粘出第二个然后被拒。
- * @param isRegionType 判定某模块是不是钉位单例
- * @param rules 当前大屏的联动规则表
+ * 根据选中节点构建剪贴板载荷与闭合联动规则，无有效根节点时返回 null。
+ * @param nodes 全量节点列表
+ * @param selectedIds 当前选中的节点标识列表
+ * @param isRegionType 判断模块类型是否为钉位区域单例
+ * @param rules 当前大屏的联动规则列表
  */
 export function buildClipboardPayload(
   nodes: readonly DashboardNodePayload[],
@@ -217,23 +228,31 @@ export function buildClipboardPayload(
   }
 }
 
-/** 换上新的一份并把粘贴偏移归零：刚复制的东西该从第一格偏移贴起。 */
+/**
+ * 更新内存剪贴板载荷并重置粘贴偏移计数。
+ * @param payload 新的剪贴板载荷
+ */
 function adopt(payload: ClipboardPayload): void {
   memory = payload
   pasteSeq = 0
 }
 
-/** 写剪贴板；localStorage 是 best-effort，禁用时内存通道仍在。 */
+/**
+ * 将载荷写入剪贴板并尝试同步至本地存储。
+ * @param payload 待写入的剪贴板载荷
+ */
 export function writeClipboard(payload: ClipboardPayload): void {
   adopt(payload)
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
-  } catch {
-    /* Safari 无痕或配额满：丢跨屏通道不该把复制整个弄失败 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 脏数据防御：只认本版本、节点非空、规则是数组、时刻是数字。 */
+/**
+ * 校验未知值是否为合法的剪贴板载荷结构。
+ * @param value 待校验的值
+ */
 function isPayload(value: unknown): value is ClipboardPayload {
   if (typeof value !== 'object' || value === null) return false
   const shape = value as Partial<ClipboardPayload>
@@ -246,7 +265,7 @@ function isPayload(value: unknown): value is ClipboardPayload {
   )
 }
 
-/** localStorage 里的那份；取不到、坏形或版本不符一律当没有。 */
+/** 从本地存储读取并校验剪贴板载荷，不可用时返回 null。 */
 function stored(): ClipboardPayload | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -258,11 +277,7 @@ function stored(): ClipboardPayload | null {
   }
 }
 
-/**
- * 读剪贴板：两个通道里按复制时刻取新的那份。
- * ⚠ 不许内存优先——另一个标签页后来复制的那份更新，内存优先会让这个标签页
- * 永远粘出旧货，而且没有任何报错。
- */
+/** 读取最新的剪贴板载荷，无可用载荷时返回 null。 */
 export function readClipboard(): ClipboardPayload | null {
   const outside = stored()
   if (
@@ -274,36 +289,40 @@ export function readClipboard(): ClipboardPayload | null {
   return memory
 }
 
-/** 下一次粘贴的偏移像素：16 逐次累加，换上新的一份时归零。 */
+/** 递增并返回下一次粘贴使用的偏移像素。 */
 export function nextPasteOffset(): number {
   pasteSeq += 1
   return pasteSeq * PASTE_OFFSET_PX
 }
 
-/** 清空剪贴板与偏移计数，供测试隔离。 */
+/** 清空剪贴板状态与本地存储记录。 */
 export function __resetClipboard(): void {
   memory = null
   pasteSeq = 0
   try {
     localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    /* 同上：拿不到 localStorage 就只清内存 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 一次粘贴的产物：新的节点表、新建节点的 id，与要追加的联动规则。 */
+/** 一次粘贴操作返回的节点列表、新建节点标识与重建规则。 */
 export interface PasteResult {
   nodes: DashboardNodePayload[]
   pastedIds: readonly string[]
   rules: InteractionRule[]
 }
 
-/** 本地草稿节点的时刻，保存后由服务端的值取代。 */
+/** 生成新建草稿节点使用的 ISO 时间戳。 */
 function draftMoment(): string {
   return new Date().toISOString()
 }
 
-/** 一条绑定的克隆：id 与归属重发，JSONB 值一律深拷贝。 */
+/**
+ * 克隆剪贴板绑定并赋予新的标识与归属节点。
+ * @param binding 剪贴板绑定数据
+ * @param nodeId 归属的新节点标识
+ * @param moment 草稿时间戳
+ */
 function cloneBinding(
   binding: ClipboardBinding,
   nodeId: string,
@@ -324,7 +343,12 @@ function cloneBinding(
   }
 }
 
-/** 子按 ck→新 id 认父；根一律落到目标层。 */
+/**
+ * 解析粘贴节点的新父节点标识。
+ * @param item 剪贴板节点数据
+ * @param idOf 局部键到新节点标识的映射
+ * @param targetParentId 粘贴目标父节点标识
+ */
 function parentIdOf(
   item: ClipboardNode,
   idOf: ReadonlyMap<string, string>,
@@ -334,7 +358,10 @@ function parentIdOf(
   return idOf.get(item.parentCk) ?? targetParentId
 }
 
-/** 单个节点的重建：id / 父 / 层序由调用方定，根另加粘贴偏移。 */
+/**
+ * 将剪贴板节点重建为新的画布节点。
+ * @param input 重建节点所需的载荷与上下文参数
+ */
 function rebuildNode(input: {
   item: ClipboardNode
   id: string
@@ -365,7 +392,11 @@ function rebuildNode(input: {
   }
 }
 
-/** 规则的重建：源与目标按 ck → 新 id 换过来，规则 id 重发。 */
+/**
+ * 按新节点标识映射重建剪贴板中的联动规则。
+ * @param packed 剪贴板规则列表
+ * @param idOf 局部键到新节点标识的映射
+ */
 function rebuildRules(
   packed: readonly ClipboardRule[],
   idOf: ReadonlyMap<string, string>,
@@ -386,10 +417,8 @@ function rebuildRules(
 }
 
 /**
- * 把剪贴板粘进节点表：全部重发 id、按 ck→新 id 重建父子、根节点加偏移落到目标层。
- * ⚠ 根的 `parentCk` 一律换成 `targetParentId`——跨容器粘贴时坐标是原层局部值，
- * 越界与否由调用方按目标层夹取，这里不吞。
- * ⚠ 规则只是回给调用方，不落在节点上：它住在大屏级 chromeJson，是另一条轴。
+ * 将剪贴板载荷粘贴进节点表并返回新建节点与重建联动规则。
+ * @param input 粘贴操作所需的现有节点、剪贴板载荷与目标层信息
  */
 export function pasteNodes(input: {
   nodes: readonly DashboardNodePayload[]
@@ -404,9 +433,12 @@ export function pasteNodes(input: {
     idOf.set(item.ck, newClientUuid())
   }
   const moment = draftMoment()
-  // 根从目标层顶端排起；子树内兄弟按 payload 里的先后（即原 z 序）从 0 重排
   let rootZ = input.zIndexStart
   const childZ = new Map<string, number>()
+  /**
+   * 分配指定父节点下的下一个子节点层级序号。
+   * @param parentId 父节点标识
+   */
   const nextChildZ = (parentId: string): number => {
     const z = childZ.get(parentId) ?? 0
     childZ.set(parentId, z + 1)

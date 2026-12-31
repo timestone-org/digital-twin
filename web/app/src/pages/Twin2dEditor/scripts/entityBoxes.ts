@@ -1,13 +1,4 @@
-/**
- * @fileoverview 三类实体在画布上占的那只轴对齐盒：节点（含四档旋转）、标注、一条
- * 折线的外接盒。吸附、框选与把手三处都按它算，几何本身一律借 `@dt/twin2d`。
- *
- * ⚠ 这是编辑器里**唯一**一份「节点的世界盒」：连线两端解析、拖动吸附与框选命中三处
- * 各算一份的话，转过 90° 的节点会在某几处对、另几处偏半个身位，而三处单看都画得对。
- * ⚠ 节点盒有两种参考点，别混用：`nodeWorldBox` 以**中心**为参考（几何层的口径），
- * `nodeSnapBox` 以**左上角**为参考（`Twin2dNode` 与吸附的口径）。混了的表现是整体
- * 偏半个身位，而它看起来像「吸附点算错了」。
- */
+/** @fileoverview 计算节点、标注与折线点集在画布设计坐标系中的轴对齐包围盒。 */
 import { centerBoxOf } from '@dt/twin2d'
 import type {
   Box,
@@ -20,24 +11,19 @@ import type {
 import type { Twin2dPickKind } from './editorSelection'
 import type { Twin2dSnapBox } from './snapping'
 
-/**
- * 一个可被框中的实体：包围盒按设计坐标给（旋转过的节点给外接盒）。
- * ⚠ 三类共用同一个形状：框选按类分批，而「一批里只有同一类」是选中态的硬口径。
- */
+/** 可框选实体及其设计坐标包围盒。 */
 export interface Twin2dEntityBox {
   kind: Twin2dPickKind
   id: string
   box: Twin2dSnapBox
 }
 
-/** 转过这两档的节点，画面上占的是换过来的宽高。 */
-const QUARTER_TURNS: readonly number[] = [90, 270]
+const QUARTER_TURNS: readonly number[] = [90, 270] // 需交换宽高的旋转角度
 
 /**
- * 节点在画布上占的那只盒（中心参考）。
- * ⚠ 只交换宽高、不转斜：旋转只有四档 90°，镜像不改盒。
+ * 计算节点以中心为参考的世界坐标包围盒。
  * @param node 节点实例
- * @param style 该节点用的样式
+ * @param style 节点样式
  */
 export function nodeWorldBox(node: Twin2dNode, style: Twin2dNodeStyle): Box {
   const box = centerBoxOf(node, style.size)
@@ -46,11 +32,9 @@ export function nodeWorldBox(node: Twin2dNode, style: Twin2dNodeStyle): Box {
 }
 
 /**
- * 节点在画布上占的那只盒（左上角参考），吸附与框选按它算。
- * ⚠ 转过 90 / 270 的节点占的是换过来的宽高：按原尺寸吸会吸到一条画面上根本没有的
- * 边上，表现是「明明对齐了，看着还差一截」。
+ * 计算节点以左上角为参考的轴对齐包围盒。
  * @param node 节点实例
- * @param style 该节点用的样式
+ * @param style 节点样式
  */
 export function nodeSnapBox(
   node: Twin2dNode,
@@ -61,8 +45,8 @@ export function nodeSnapBox(
 }
 
 /**
- * 一条标注占的那只盒（左上角参考）；辅助线取两端的外接盒。
- * @param mark 标注
+ * 计算标注以左上角为参考的轴对齐包围盒。
+ * @param mark 标注对象
  */
 export function markSnapBox(mark: Twin2dMark): Twin2dSnapBox {
   if (mark.kind !== 'line') {
@@ -77,8 +61,7 @@ export function markSnapBox(mark: Twin2dMark): Twin2dSnapBox {
 }
 
 /**
- * 一串点的外接盒；一个点都没有时 null。
- * ⚠ 连线的框选盒只能这么算：连线自己没有尺寸，它占多大取决于两端解析到哪。
+ * 计算折线点序列的外接包围盒，空序列时返回 null。
  * @param points 折线点序列
  */
 export function pointsBox(points: readonly Pt[]): Twin2dSnapBox | null {

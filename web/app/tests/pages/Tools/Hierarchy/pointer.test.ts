@@ -1,5 +1,5 @@
 /** @fileoverview 画布拖动、多选、端口连线与视口几何契约。 */
-import { ref, shallowRef } from 'vue'
+import { nextTick, ref, shallowRef, watch } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useToast } from '@dt/ui'
 import { useHierarchyDocument } from '../../../../src/pages/Tools/Hierarchy/scripts/useHierarchyDocument'
@@ -16,6 +16,12 @@ afterEach(() => {
   useToast().clear()
   vi.restoreAllMocks()
 })
+/**
+ * 构造指针按下事件。
+ * @param x 指针横坐标。
+ * @param y 指针纵坐标。
+ * @param options 额外事件选项。
+ */
 const event = (x: number, y: number, options: PointerEventInit = {}) =>
   new PointerEvent('pointerdown', {
     clientX: x,
@@ -24,6 +30,10 @@ const event = (x: number, y: number, options: PointerEventInit = {}) =>
     button: 0,
     ...options,
   })
+/**
+ * 创建画布指针测试上下文。
+ * @param edit 是否允许编辑。
+ */
 function setup(edit = true) {
   return harness(() => {
     const editor = useHierarchyDocument()
@@ -47,6 +57,7 @@ function setup(edit = true) {
     }
   })
 }
+/** 创建用于测量的画布容器元素。 */
 function documentElement() {
   const frame = document.createElement('div')
   document.body.append(frame)
@@ -57,6 +68,7 @@ function documentElement() {
   frame.releasePointerCapture = vi.fn()
   return frame
 }
+/** 验证拖动结束提交并支持多选与辅助线。 */
 it('拖动只在结束时提交一次，并支持多选和辅助线', () => {
   const {
     state: { editor, pointer, frame },
@@ -89,6 +101,7 @@ it('拖动只在结束时提交一次，并支持多选和辅助线', () => {
   frame.remove()
   wrapper.unmount()
 })
+/** 验证框选、平移以及点击和拖拽连线行为。 */
 it('框选和平移独立于节点编辑，支持点击及拖拽连线', () => {
   const {
     state: { editor, pointer, frame },
@@ -126,6 +139,7 @@ it('框选和平移独立于节点编辑，支持点击及拖拽连线', () => {
   frame.remove()
   wrapper.unmount()
 })
+/** 验证只读限制、坐标换算与视口适应边界。 */
 it('只读不能移动和连接，坐标换算与适应全部有明确边界', () => {
   const {
     state: { editor, pointer, frame },
@@ -160,6 +174,7 @@ it('只读不能移动和连接，坐标换算与适应全部有明确边界', (
   frame.remove()
   wrapper.unmount()
 })
+/** 验证内容过大时视口缩放保持最小可读比例并居中对齐。 */
 it('⚠ 适应全部不缩到看不清：内容太大时停在 40%，顶端对齐、水平居中', () => {
   const nodes = Array.from({ length: 40 }, (_, index) => ({
     id: `n${index}`,
@@ -174,5 +189,47 @@ it('⚠ 适应全部不缩到看不清：内容太大时停在 40%，顶端对�
   expect(view.zoom).toBe(0.4)
   const right = 100 + 39 * 300 + 208
   expect(view.x).toBeCloseTo((1000 - (right + 100) * 0.4) / 2)
-  expect(view.y).toBeCloseTo(40 + 32 - 60 * 0.4)
+  expect(view.y).toBeCloseTo(40 - 60 * 0.4)
+})
+
+/** 验证画布平移与视口更新不触发整文档序列化与文档引用变更。 */
+it('平移与视口更新零 JSON.stringify 且不触发 document 订阅重建', async () => {
+  const {
+    state: { editor, pointer, frame },
+    wrapper,
+  } = setup()
+  let docChanges = 0
+  watch(editor.document, () => {
+    docChanges += 1
+  })
+  const stringifySpy = vi.spyOn(JSON, 'stringify')
+  try {
+    pointer.backgroundDown(event(10, 10))
+    pointer.move(event(70, 40))
+    pointer.move(event(110, 80))
+    pointer.finish(event(110, 80))
+    editor.setViewport({ x: 100, y: 70, zoom: 1 })
+    editor.commit(
+      {
+        ...required(editor.document.value),
+        viewport: { x: 120, y: 90, zoom: 1.5 },
+      },
+      false,
+    )
+    editor.commit(required(editor.document.value), false)
+    await nextTick()
+
+    expect(stringifySpy).not.toHaveBeenCalled()
+    expect(docChanges).toBe(0)
+    expect(editor.viewport.value).toEqual({ x: 120, y: 90, zoom: 1.5 })
+    expect(editor.document.value?.viewport).toEqual({
+      x: 120,
+      y: 90,
+      zoom: 1.5,
+    })
+  } finally {
+    stringifySpy.mockRestore()
+    frame.remove()
+    wrapper.unmount()
+  }
 })

@@ -1,4 +1,4 @@
-"""时间口径：一律 UTC aware，对外序列化为 RFC3339 毫秒精度带 Z。"""
+"""提供统一的 UTC 时间获取、归一与 RFC3339 字符串序列化函数。"""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -7,14 +7,14 @@ Clock = Callable[[], datetime]
 
 
 def utcnow() -> datetime:
-    """当前 UTC 时刻（aware）。"""
+    """返回当前带时区的 UTC 时刻。"""
     return datetime.now(UTC)
 
 
 def to_utc(value: datetime) -> datetime:
-    """把任意 datetime 归一为 UTC aware。
+    """将时间对象归一化为带时区的 UTC 时刻。
 
-    Args: value（naive 视为 UTC）。
+    Args: value（无时区时视为 UTC）。
     """
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
@@ -22,7 +22,7 @@ def to_utc(value: datetime) -> datetime:
 
 
 def format_rfc3339(value: datetime) -> str:
-    """序列化为 `2026-08-10T09:30:00.000Z`。
+    """将时间对象格式化为 UTC RFC3339 毫秒精度字符串。
 
     Args: value。
     """

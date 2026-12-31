@@ -73,6 +73,19 @@
   text-overflow: ellipsis;
 }
 
+.if--level-pill .if-level {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, currentcolor 22%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentcolor 12%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .if--pulse-danger .if-dot--danger {
+    animation: dc-cell-blink 1.8s ease-in-out infinite;
+  }
+}
+
 .if-time {
   flex: none;
   color: var(--text-secondary);

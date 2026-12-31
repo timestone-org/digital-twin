@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：「通用配置」页管每个模块都有的那几样——名字、几何、层序、
- * 显隐、模块级卡片外观。
- * ⚠ 外观这一段的铁律是「未设置 = 删键」：清空最后一项要把整段 `__cardStyle` 删掉，
- * 留一只空袋在配置里，看上去像配过、导出的 JSON 也多一段永远读不出差别的噪声。
+ * @fileoverview 通用配置面板的几何、层序、显隐、名称与卡片外观配置测试。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
@@ -14,6 +11,7 @@ import type { LayerPosition } from '@/features/dashboard/editorDoc'
 import CardStyleFields from '@/components/chrome/CardStyleFields.vue'
 import NodeCommonPanel from '@/pages/DashboardEditor/components/NodeCommonPanel.vue'
 
+// 测试用演示模块清单
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -24,6 +22,11 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用节点载荷。
+ *
+ * @param over 需要覆盖的节点字段。
+ */
 function node(over: Partial<DashboardNodePayload> = {}): DashboardNodePayload {
   return {
     id: 'n1',
@@ -45,6 +48,14 @@ function node(over: Partial<DashboardNodePayload> = {}): DashboardNodePayload {
   }
 }
 
+/**
+ * 挂载 NodeCommonPanel 测试组件。
+ *
+ * @param over 需要覆盖的节点字段。
+ * @param manifest 模块清单。
+ * @param layer 节点层序信息。
+ * @param canvasCard 画布级卡片外观配置引用。
+ */
 function mountPanel(
   over: Partial<DashboardNodePayload> = {},
   manifest: ModuleManifest | undefined = MANIFEST,
@@ -60,7 +71,12 @@ function mountPanel(
   })
 }
 
-/** 从外观字段组那一侧推一袋新值上来，走组件的真实出口而不是敲控件。 */
+/**
+ * 触发卡片外观字段更新事件。
+ *
+ * @param wrapper 组件挂载包装器。
+ * @param next 新的卡片外观配置对象。
+ */
 async function pushChrome(
   wrapper: ReturnType<typeof mountPanel>,
   next: Record<string, unknown>,
@@ -70,7 +86,9 @@ async function pushChrome(
   await wrapper.vm.$nextTick()
 }
 
+/** 验证几何属性与层序操作的显示与事件派发。 */
 describe('几何与层序', () => {
+  /** 验证几何输入框按节点当前坐标回显。 */
   it('几何四项按节点当前坐标显示', () => {
     const numbers = mountPanel()
       .findAll('[data-test="geometry"] .dt-number__el')
@@ -80,6 +98,7 @@ describe('几何与层序', () => {
     expect(numbers).toContain('78')
   })
 
+  /** 验证修改几何输入时抛出带连续标记的 geometry 事件。 */
   it('改几何抛 geometry，且是连续输入', async () => {
     const wrapper = mountPanel()
 
@@ -93,6 +112,7 @@ describe('几何与层序', () => {
     ])
   })
 
+  /** 验证钉位区域节点仅允许修改高度字段。 */
   it('钉位节点只留高度可改', () => {
     const wrapper = mountPanel({}, { ...MANIFEST, region: 'header' })
     const disabled = wrapper
@@ -102,6 +122,7 @@ describe('几何与层序', () => {
     expect(disabled).toEqual([true, true, true, false])
   })
 
+  /** 验证点击五个层序按钮分别抛出对应层序指令。 */
   it('层序五个键各抛各的档位', async () => {
     const wrapper = mountPanel()
 
@@ -118,11 +139,12 @@ describe('几何与层序', () => {
     ])
   })
 
+  /** 验证面板展示当前节点所在层级与总层数。 */
   it('标出这一层排第几，方便对着画布数', () => {
     expect(mountPanel().text()).toContain('第 2 / 3 层')
   })
 
-  // center 是「视口滚动定位到节点」，不动几何——文案照着定位说，别再叫「居中」
+  /** 验证定位按钮使用定位语义的无障碍名称与图标样式。 */
   it('定位键的文案与无障碍名都说「定位」，档位键不变', () => {
     const button = mountPanel().get('[data-test="order-center"]')
 
@@ -131,8 +153,14 @@ describe('几何与层序', () => {
     expect(button.find('.dt-icon').exists()).toBe(true)
   })
 
+  /** 验证位于最顶层时置顶与上移按钮禁用而下移操作可用。 */
   it('已经在最上面时置顶与上移置灰，往下的两个照常', () => {
     const wrapper = mountPanel({}, MANIFEST, { index: 2, total: 3 })
+    /**
+     * 判断指定层序按钮是否处于禁用态。
+     *
+     * @param kind 层序动作名称。
+     */
     const isOff = (kind: string): boolean =>
       wrapper.find(`[data-test="order-${kind}"]`).attributes('disabled') !==
       undefined
@@ -141,8 +169,14 @@ describe('几何与层序', () => {
     expect([isOff('back'), isOff('backward')]).toEqual([false, false])
   })
 
+  /** 验证位于最底层时置底与下移按钮禁用而上移操作可用。 */
   it('已经在最下面时置底与下移置灰', () => {
     const wrapper = mountPanel({}, MANIFEST, { index: 0, total: 3 })
+    /**
+     * 判断指定层序按钮是否处于禁用态。
+     *
+     * @param kind 层序动作名称。
+     */
     const isOff = (kind: string): boolean =>
       wrapper.find(`[data-test="order-${kind}"]`).attributes('disabled') !==
       undefined
@@ -152,7 +186,9 @@ describe('几何与层序', () => {
   })
 })
 
+/** 验证节点显隐开关与名称编辑行为。 */
 describe('显隐与名字', () => {
+  /** 验证切换显隐开关时抛出 visible 事件。 */
   it('改显隐抛 visible', async () => {
     const wrapper = mountPanel()
 
@@ -161,6 +197,7 @@ describe('显隐与名字', () => {
     expect(wrapper.emitted('visible')?.[0]).toEqual([false])
   })
 
+  /** 验证节点名称回填别名且缺失时使用模块名作为占位符。 */
   it('名字回填别名，没有别名时占位符是模块名', () => {
     const named = mountPanel({ configJson: { __label: '左上角标题' } })
     const bare = mountPanel()
@@ -173,6 +210,7 @@ describe('显隐与名字', () => {
     ).toBe('演示')
   })
 
+  /** 验证名称输入框失焦时提交 rename 事件。 */
   it('失焦提交名字', async () => {
     const wrapper = mountPanel()
     const input = wrapper.get('input[data-test="node-name"]')
@@ -184,7 +222,9 @@ describe('显隐与名字', () => {
   })
 })
 
+/** 验证模块级卡片外观配置的回显、写入、清空与过滤规则。 */
 describe('模块级卡片外观', () => {
+  /** 验证已保存的模块级卡片外观字段正确回显。 */
   it('回填已存的模块级覆盖', () => {
     const wrapper = mountPanel({ configJson: { __cardStyle: { radius: 12 } } })
     const radius = wrapper
@@ -194,6 +234,7 @@ describe('模块级卡片外观', () => {
     expect(radius).toBeDefined()
   })
 
+  /** 验证修改单项外观属性时整体写入 __cardStyle 配置键。 */
   it('改一项写进 __cardStyle 整袋', async () => {
     const wrapper = mountPanel()
 
@@ -206,6 +247,7 @@ describe('模块级卡片外观', () => {
     ])
   })
 
+  /** 验证清空全部外观配置时删除 __cardStyle 键而非写入空对象。 */
   it('清空到一项不剩就把整段删掉，而不是留一只空袋', async () => {
     const wrapper = mountPanel({ configJson: { __cardStyle: { radius: 8 } } })
 
@@ -218,6 +260,7 @@ describe('模块级卡片外观', () => {
     ])
   })
 
+  /** 验证显式设置为 false 的外观开关在写回时得到保留。 */
   it('显式关掉的开关要留住——false 不是「没配」', async () => {
     const wrapper = mountPanel()
 
@@ -230,14 +273,14 @@ describe('模块级卡片外观', () => {
     ])
   })
 
+  /** 验证禁止配置外观的模块不渲染卡片外观区块。 */
   it('清单显式关掉外观配置的模块不出这一段', () => {
     const wrapper = mountPanel({}, { ...MANIFEST, chromeConfigurable: false })
 
     expect(wrapper.text()).not.toContain('卡片外观')
   })
 
-  // ⚠ 刻意的语义变化：袋子落库是自由 JSON，没登记进 CHROME_KEYS 的野键
-  //   经面板任一次编辑写回后即被过滤，不再跟着这只袋子走
+  /** 验证写回卡片外观时过滤未登记的未知字段。 */
   it('存量袋子里的野键在任一次写回时被过滤掉', async () => {
     const wrapper = mountPanel({
       configJson: { __cardStyle: { radius: 8, hack: 'boom' } },
@@ -253,7 +296,9 @@ describe('模块级卡片外观', () => {
   })
 })
 
+/** 验证画布默认配置与模块级外观开关对分组禁用态的联动。 */
 describe('画布缺省与禁用联动', () => {
+  /** 验证画布默认关闭显示标题时禁用标题条分组并给出提示。 */
   it('画布缺省关了显示标题，模块级面板的标题条组即被禁用并说明', async () => {
     const canvasCard = ref<unknown>({ showTitle: false })
     const wrapper = mountPanel({}, MANIFEST, { index: 1, total: 3 }, canvasCard)
@@ -268,6 +313,7 @@ describe('画布缺省与禁用联动', () => {
     )
   })
 
+  /** 验证画布默认配置变化时标题条分组禁用态实时更新。 */
   it('右栏改画布缺省时禁用态即时跟着变，不用重新选中', async () => {
     const canvasCard = ref<unknown>({ showTitle: false })
     const wrapper = mountPanel({}, MANIFEST, { index: 1, total: 3 }, canvasCard)
@@ -287,6 +333,7 @@ describe('画布缺省与禁用联动', () => {
     )
   })
 
+  /** 验证模块级关闭显示标题时同样禁用标题条分组。 */
   it('模块级显式 showTitle=false 也能自己锁掉标题条组——两级合成后判定', async () => {
     const wrapper = mountPanel({
       configJson: { __cardStyle: { showTitle: false } },

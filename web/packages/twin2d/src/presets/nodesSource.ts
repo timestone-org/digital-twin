@@ -1,9 +1,5 @@
 /**
- * @fileoverview 四个能源源预置节点样式（余热回收 / 蒸汽锅炉 / 空气能 / 太阳能）的字面量
- * 数据：224×124 的盒 + 图标底板 + 标题 + 能量三件套 + 能量悬浮卡，配 hover / selected /
- * alarm 三档变体、四边中点端口，以及参考项目 `SOURCE_FIELDS` 落成的槽位与两条派生兜底链。
- * 这四份数据与用户自建的样式走同一条渲染路径，渲染件里没有一处按样式 id 的分支。
- * 逐值口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.1–§7.3、§7.7、§7.12。
+ * @fileoverview 余热回收、蒸汽锅炉、空气能与太阳能四个能源源预置节点样式。
  */
 import { TWIN_2D_DEFAULT_PLACEHOLDER } from '../constants'
 import { TWIN_2D_STATUSES } from '../kinds'
@@ -26,82 +22,70 @@ import type {
   Twin2dVecPrim,
 } from '../typesPrim'
 
-/** 节点根注入的强调色，四个样式的图元一律引它而不引各自的字面色。 */
-const ACCENT = 'var(--t2-accent)'
+const ACCENT = 'var(--t2-accent)' // 节点强调色 CSS 变量
+const TRANSITION_MS = 180 // 交互过渡动画时长（毫秒）
+const ALARM_MS = 1000 // 报警动画周期（毫秒）
 
-/** 七处 `0.18s ease` 过渡的时长（§7.2 #8）。 */
-const TRANSITION_MS = 180
-
-/** 报警呼吸与状态点脉冲的周期（§7.7 #49 / #53）。 */
-const ALARM_MS = 1000
-
-/**
- * 盒 / 图标底板 / 能效药丸共用的四属性过渡。
- * ⚠ 少了它 hover 是硬切：所有取值都对，只是手感不一样，没有一处报错（§7.2 #8）。
- */
+// 外壳、图标底板与能效药丸共用的过渡配置
 const SURFACE_TRANSITION: Twin2dTransition = {
   props: ['border-color', 'background', 'box-shadow', 'transform'],
   durationMs: TRANSITION_MS,
   easing: 'ease',
 }
 
-/** 悬浮卡只补间这两项（§7.3 #20）。 */
+// 悬浮卡显隐过渡配置
 const TIP_TRANSITION: Twin2dTransition = {
   props: ['opacity', 'transform'],
   durationMs: TRANSITION_MS,
   easing: 'ease',
 }
 
-/** 悬浮卡的底与箭头填充：§7.3 #20 把参考项目写死的 `rgba(3, 16, 32, .98)` 换成弹层语义 token。 */
-const TIP_SURFACE = 'var(--surface-overlay)'
-
-/** 悬浮卡渐变高端，取自参考项目写死的 `rgba(8, 36, 62, .98)`；本仓没有对应的语义 token。 */
-const TIP_SHEEN_TOP = 'rgba(8, 36, 62, 0.98)'
-
-/** 悬浮卡中层投影，取自参考项目的 `0 12px 26px rgba(0, 0, 0, .48)`。 */
-const TIP_DROP_COLOR = 'rgba(0, 0, 0, 0.48)'
-
-/** hover 时盒的中层投影，取自参考项目的 `0 8px 18px rgba(0, 0, 0, .24)`。 */
-const HOVER_DROP_COLOR = 'rgba(0, 0, 0, 0.24)'
+const TIP_SURFACE = 'var(--surface-overlay)' // 悬浮卡背景与箭头填充色
+const TIP_SHEEN_TOP = 'rgba(8, 36, 62, 0.98)' // 悬浮卡渐变顶部颜色
+const TIP_DROP_COLOR = 'rgba(0, 0, 0, 0.48)' // 悬浮卡下坠投影颜色
+const HOVER_DROP_COLOR = 'rgba(0, 0, 0, 0.24)' // 悬停态外壳下坠投影颜色
+const ICON_PLATE_FILL = 'rgba(var(--accent-primary-rgb), 0.06)' // 图标底板底色
+const HOVER_BORDER = `color-mix(in srgb, ${ACCENT} 86%, var(--text-primary))` // 悬停态描边颜色
+const ALARM_BORDER = 'var(--state-danger)' // 报警态描边颜色
+const STATUS_COLOR = 'var(--t2-status)' // 节点状态点颜色变量
+const RADIUS_MD = 8 // 外壳圆角半径
+const RADIUS_SM = 4 // 图标底板与悬浮卡圆角半径
 
 /**
- * 图标底板的底色。
- * ⚠ 逐字照抄参考项目的写死值，不改成 `--t2-accent` 派生：它**不跟节点色**，
- * 换成派生只在换主题或换节点色时才看得出不一致（§7.1 #2）。
+ * 生成指定透明度的强调色混色串。
+ * @param percent 保留的原色百分比
  */
-const ICON_PLATE_FILL = 'rgba(var(--accent-primary-rgb), 0.06)'
-
-/** hover 时描边掺进正文色，参考项目的 `color-mix(accent 86%, text-primary)`。 */
-const HOVER_BORDER = `color-mix(in srgb, ${ACCENT} 86%, var(--text-primary))`
-
-/** 报警描边（§7.7 #49）。 */
-const ALARM_BORDER = 'var(--state-danger)'
-
-/** 状态点取节点根注入的状态色；`hidden` 档整点不渲染，故这四个样式一律给 `online`。 */
-const STATUS_COLOR = 'var(--t2-status)'
-
-/** `--radius-md` 的取值，盒的圆角（§7.1 #1）。 */
-const RADIUS_MD = 8
-
-/** `--radius-sm` 的取值，图标底板与悬浮卡的圆角。 */
-const RADIUS_SM = 4
-
-/** 掺进透明底的一档取值。 */
 function alpha(percent: number): string {
   return mixTransparent(ACCENT, percent)
 }
 
-/** 外发光：只有模糊半径与颜色。 */
+/**
+ * 构建外发光阴影配置。
+ * @param id 阴影标识
+ * @param blur 模糊半径
+ * @param color 阴影颜色
+ */
 function glow(id: string, blur: number, color: string): Twin2dShadow {
   return { id, inset: false, x: 0, y: 0, blur, spread: 0, color }
 }
 
-/** 内发光，与外发光只差一个前缀。 */
+/**
+ * 构建内发光阴影配置。
+ * @param id 阴影标识
+ * @param blur 模糊半径
+ * @param color 阴影颜色
+ */
 function innerGlow(id: string, blur: number, color: string): Twin2dShadow {
   return { id, inset: true, x: 0, y: 0, blur, spread: 0, color }
 }
 
-/** 下坠投影：纵向偏移 + 模糊。 */
+/**
+ * 构建向下偏移的投影配置。
+ * @param id 阴影标识
+ * @param y 纵向偏移量
+ * @param blur 模糊半径
+ * @param color 阴影颜色
+ */
 function drop(
   id: string,
   y: number,
@@ -111,17 +95,32 @@ function drop(
   return { id, inset: false, x: 0, y, blur, spread: 0, color }
 }
 
-/** 一圈实边（选中态那 2px），靠 `spread` 而不是 `blur` 撑出来。 */
+/**
+ * 构建扩散实边阴影配置。
+ * @param id 阴影标识
+ * @param spread 扩散半径
+ * @param color 阴影颜色
+ */
 function ring(id: string, spread: number, color: string): Twin2dShadow {
   return { id, inset: false, x: 0, y: 0, blur: 0, spread, color }
 }
 
-/** 一层纯色填充。 */
+/**
+ * 构建纯色填充配置。
+ * @param id 填充层标识
+ * @param color 填充颜色
+ */
 function solid(id: string, color: string): Twin2dFill {
   return { kind: 'solid', id, color, opacity: 1 }
 }
 
-/** 一层线性渐变，两个色标。 */
+/**
+ * 构建双色标线性渐变填充配置。
+ * @param id 填充层标识
+ * @param angle 渐变角度
+ * @param from 起始颜色
+ * @param to 结束颜色
+ */
 function linear(
   id: string,
   angle: number,
@@ -141,9 +140,11 @@ function linear(
 }
 
 /**
- * 一层径向光斑，从 `(cx, cy)` 起、到 `fade` 处收干。
- * ⚠ 参考项目写的是 `circle`（缺省 farthest-corner），本模型的径向恒是按盒宽高定尺的
- * ellipse，所以同一个百分比落点不同：光斑的衰减范围会略有出入（§7.2 #9、§7.3 #20）。
+ * 构建顶部径向光斑填充配置。
+ * @param id 填充层标识
+ * @param cx 圆心横坐标比例
+ * @param percent 中心原色百分比
+ * @param fade 渐隐终止位置比例
  */
 function halo(
   id: string,
@@ -165,7 +166,12 @@ function halo(
   }
 }
 
-/** 一遍描边；`nonScaling` 恒开，让线宽不随舞台缩放变粗。 */
+/**
+ * 构建非缩放矢量描边配置。
+ * @param id 描边层标识
+ * @param width 描边线宽
+ * @param color 描边颜色
+ */
 function stroke(id: string, width: number, color: string): Twin2dStrokePass {
   return {
     id,
@@ -179,7 +185,7 @@ function stroke(id: string, width: number, color: string): Twin2dStrokePass {
   }
 }
 
-/** 图元基类十五项的缺省：留在父级的流里、自适应尺寸、无条件、无动画。 */
+// 图元基础字段默认值
 const PRIM_BASE: Omit<Twin2dPrimBase, 'id'> = {
   at: { kind: 'flow' },
   size: { w: 'auto', h: 'auto' },
@@ -198,7 +204,7 @@ const PRIM_BASE: Omit<Twin2dPrimBase, 'id'> = {
   keepUpright: false,
 }
 
-/** box 独有那九项的缺省：横排、不上色、无边框、无圆角、不裁剪。 */
+// 容器图元默认属性
 const BOX_REST: Omit<Twin2dBoxPrim, keyof Twin2dPrimBase | 'kind'> = {
   layout: {
     flow: 'row',
@@ -209,8 +215,6 @@ const BOX_REST: Omit<Twin2dBoxPrim, keyof Twin2dPrimBase | 'kind'> = {
     pad: [0, 0, 0, 0],
   },
   fills: [],
-  // ⚠ 无边框那一档的颜色写 `currentColor` 而不是空串：空串是归一化的兜底触发值，
-  //   落库再读回来会被改成 `currentColor`，于是「存进去的」与「写下的」不是同一份
   border: {
     width: 0,
     style: 'none',
@@ -225,7 +229,7 @@ const BOX_REST: Omit<Twin2dBoxPrim, keyof Twin2dPrimBase | 'kind'> = {
   children: [],
 }
 
-/** txt 独有那十项的缺省：空字面量、跟随主题的字体与行高、左对齐、不省略。 */
+// 文本图元默认属性
 const TXT_REST: Omit<Twin2dTxtPrim, keyof Twin2dPrimBase | 'kind'> = {
   src: { kind: 'lit', text: '' },
   font: {},
@@ -239,7 +243,11 @@ const TXT_REST: Omit<Twin2dTxtPrim, keyof Twin2dPrimBase | 'kind'> = {
   outline: null,
 }
 
-/** 四边全开的实边。 */
+/**
+ * 构建四边全开的实线边框配置。
+ * @param width 边框线宽
+ * @param color 边框颜色
+ */
 function edge(width: number, color: string): Twin2dBoxPrim['border'] {
   return {
     width,
@@ -249,32 +257,28 @@ function edge(width: number, color: string): Twin2dBoxPrim['border'] {
   }
 }
 
-/**
- * 状态点的显示条件：样式的 `defaultStatus` 落在 `hidden` 时整枝摘掉（§7.7 #55）。
- * ⚠ 不能只靠 `--t2-status` 不注入：那一档 `var(--t2-status)` 整条声明报废，
- * 点子还在 DOM 里、只是没了颜色，编辑器的图元树里照样能选中一枚看不见的点。
- */
+// 状态点可见性条件（有效运行状态时显示）
 const STATUS_PRESENT: Twin2dCondition = { kind: 'status', in: TWIN_2D_STATUSES }
 
-/** 能量三件套与悬浮卡的显示条件：三个能量槽任一有值（§7.1 #7）。 */
+// 能量读数区与悬浮卡的可见性条件
 const ENERGY_WHEN: Twin2dPrimBase['when'] = {
   kind: 'has',
   slots: ['input_kwh', 'output_kwh', 'efficiency_pct'],
   mode: 'any',
 }
 
-/** 盒的常态底：150° 的两段渐变，两端取节点根注入的 `--t2-fill-*`（§7.1 #1）。 */
+// 节点外壳默认渐变填充
 const FRAME_FILLS: readonly Twin2dFill[] = [
   linear('frame-base', 150, 'var(--t2-fill-a)', 'var(--t2-fill-b)'),
 ]
 
-/** 盒的常态阴影：一层内发光 + 一层外发光。 */
+// 节点外壳默认阴影
 const FRAME_SHADOWS: readonly Twin2dShadow[] = [
   innerGlow('frame-inner', 14, alpha(12)),
   glow('frame-outer', 8, alpha(22)),
 ]
 
-/** 一个 SOURCE_FIELDS 里的实时槽要填的四项。 */
+/** 实时数值槽位构造参数。 */
 interface LiveSlotSpec {
   key: string
   label: string
@@ -282,7 +286,10 @@ interface LiveSlotSpec {
   precision: number | null
 }
 
-/** 一个实时数值槽：`live` 档、无映射表、占位符走节点侧的 em dash。 */
+/**
+ * 构建实时数值槽位。
+ * @param spec 槽位配置（键名、显示标签、单位与精度）
+ */
 function liveSlot(spec: LiveSlotSpec): Twin2dSlot {
   return {
     key: spec.key,
@@ -299,7 +306,7 @@ function liveSlot(spec: LiveSlotSpec): Twin2dSlot {
   }
 }
 
-/** 一个派生槽要填的五项。 */
+/** 派生数值槽位构造参数。 */
 interface DerivedSlotSpec {
   key: string
   label: string
@@ -308,7 +315,10 @@ interface DerivedSlotSpec {
   expr: Twin2dExpr
 }
 
-/** 一个派生槽：`derived` 档不成绑定行，值由算式得出。 */
+/**
+ * 构建由表达式计算的派生数值槽位。
+ * @param spec 槽位配置（键名、显示标签、单位、精度与表达式）
+ */
 function derivedSlot(spec: DerivedSlotSpec): Twin2dSlot {
   return {
     key: spec.key,
@@ -325,12 +335,7 @@ function derivedSlot(spec: DerivedSlotSpec): Twin2dSlot {
   }
 }
 
-/**
- * 输出能量的兜底链。
- * ⚠ 只有两级而不是参考项目那三级：参考项目的中间一级是 `outputKwh`（`output_kwh` 的
- * 驼峰别名），而它自己的字段选择器只从 `SOURCE_FIELDS` 取键，那一级永远绑不上；
- * 照抄它就是多一个谁也填不了的槽外加一条 `dangling-slot` 诊断（§7.12 #99）。
- */
+// 输出能量回退表达式
 const OUTPUT_EXPR: Twin2dExpr = {
   kind: 'first',
   of: [
@@ -339,11 +344,7 @@ const OUTPUT_EXPR: Twin2dExpr = {
   ],
 }
 
-/**
- * 能效的三级兜底链：显式能效 → COP×100 → 输出 ÷ 投入 ×100。
- * ⚠ 第三级的分子只能是 `output_kwh` 而不是上面那条链的结果：算式递归上限是 3 层，
- * `first` 套在 `ratio.num` 里时它的子项落在第 3 层、整枝求值恒为 null（§9.5）。
- */
+// 能效回退计算表达式
 const EFFICIENCY_EXPR: Twin2dExpr = {
   kind: 'first',
   of: [
@@ -358,14 +359,8 @@ const EFFICIENCY_EXPR: Twin2dExpr = {
   ],
 }
 
-/**
- * 四个源类共用的槽位表：参考项目 `SOURCE_FIELDS` 的八个字段逐字照抄，加一个 `cop`
- * 撑起能效链的第二级，再加三个派生槽。
- * ⚠ 输出能量落成两个派生槽：同一个数在大字上不带单位、在悬浮卡里带 `kWh`，
- * 而单位与精度是**槽位**上的口径，一个槽出不了两种写法（§7.12 #91）。
- */
+// 能源源节点共用槽位定义表
 const SOURCE_SLOTS: readonly Twin2dSlot[] = [
-  // ⚠ 悬浮卡那一行要千分位：`grouped` 档走 fmtNumber，与主读数的压缩档并存（§7.12 #94）
   {
     ...liveSlot({
       key: 'input_kwh',
@@ -407,16 +402,12 @@ const SOURCE_SLOTS: readonly Twin2dSlot[] = [
     unit: '',
     precision: null,
     format: 'auto',
-    // ⚠ 键是字符串：JSON 的键永远是字符串，标成数字时拿数值读数去索引会静默查不到
     enumMap: { '0': '离线', '1': '运行', '2': '待机', '3': '报警' },
     placeholder: TWIN_2D_DEFAULT_PLACEHOLDER,
     primary: false,
     expr: null,
   },
   liveSlot({ key: 'cop', label: '性能系数', unit: '', precision: null }),
-  // ⚠ 主读数走压缩档且**不给 precision**：这一档的缺省位数随值分两支（千位留一位、
-  //   万位不留），与参考项目的 `toFixed(abs >= 10_000 ? 0 : 1)` 同源。写死一个位数
-  //   只对得上其中一支——写 0 会把 3300 显成「3k」（§7.12 #93）
   {
     ...derivedSlot({
       key: 'output',
@@ -437,7 +428,6 @@ const SOURCE_SLOTS: readonly Twin2dSlot[] = [
     }),
     format: 'grouped',
   },
-  // ⚠ 能效两位小数且去尾随零：参考项目这一处不是 `toFixed(1)`，抄错不报错、只差一位（§7.12 #95）
   {
     ...derivedSlot({
       key: 'efficiency',
@@ -450,7 +440,7 @@ const SOURCE_SLOTS: readonly Twin2dSlot[] = [
   },
 ]
 
-/** 一个端口要填的三项。 */
+/** 四边中点端口构造参数。 */
 interface PortSpec {
   id: string
   side: Twin2dPort['side']
@@ -458,9 +448,8 @@ interface PortSpec {
 }
 
 /**
- * 一个四边中点端口。
- * ⚠ `side` 一律给定死的四档而不是 `'auto'`：`auto` 必须在进路由之前解析掉，
- * 流进正交路由会让这一条线从节点中心横穿出去、其余线全对（§4.4）。
+ * 构建位于节点边缘中点的双向连接端口。
+ * @param spec 端口标识、朝向边及周长参数
  */
 function midPort(spec: PortSpec): Twin2dPort {
   return {
@@ -474,10 +463,7 @@ function midPort(spec: PortSpec): Twin2dPort {
   }
 }
 
-/**
- * 四边中点：周长参数顺时针绕一圈、原点在左上角，故上 .125 / 右 .375 / 下 .625 / 左 .875。
- * 文档序与参考项目的 `ANCHORS_LRTB` 一致。
- */
+// 能源源节点四边中点端口列表
 const SOURCE_PORTS: readonly Twin2dPort[] = [
   midPort({ id: 'l', side: 'left', t: 0.875 }),
   midPort({ id: 'r', side: 'right', t: 0.375 }),
@@ -485,17 +471,23 @@ const SOURCE_PORTS: readonly Twin2dPort[] = [
   midPort({ id: 'b', side: 'bottom', t: 0.625 }),
 ]
 
-/** 「输出」与「kWh」两个字面量的排版（§7.3 #18）。 */
+// 读数说明文字字体配置
 const CAPTION_FONT = {
   size: 12,
   letterSpacing: 0,
   color: 'var(--text-secondary)',
 }
 
-/** 悬浮卡里三行左侧的说明字。 */
+// 悬浮卡行标签字体配置
 const TIP_LABEL_FONT = { size: 12, color: 'var(--text-secondary)' }
 
-/** 一个字面量说明字。 */
+/**
+ * 构建静态说明文字图元。
+ * @param id 图元标识
+ * @param text 显示文本
+ * @param font 字体配置
+ * @param lineHeight 可选行高倍数
+ */
 function caption(
   id: string,
   text: string,
@@ -514,23 +506,21 @@ function caption(
 }
 
 /**
- * 读数行里跟着大字的那两个说明字（「输出」「kWh」）。
- * ⚠ 必须不换行：读数一长这一行就挤，可折行的中文会按字折成竖排「输 / 出」。
- * @param id 图元 id
- * @param text 说明字
+ * 构建读数行内不换行的说明文字图元。
+ * @param id 图元标识
+ * @param text 显示文本
  */
 function inlineCaption(id: string, text: string): Twin2dTxtPrim {
   return { ...caption(id, text, CAPTION_FONT), nowrap: true }
 }
 
-/**
- * 悬浮卡一行的行高：参考项目 `.tnv-energy-tip__row` 的 1.55。
- * ⚠ 行距由行高撑而不是 `gap`：`tip-rows` 的 gap 是 0，改用 gap 会让三行之间等距、
- * 而每一行自己的上下留白消失，整张卡看着挤在一起（§7.3）。
- */
-const TIP_ROW_LINE_HEIGHT = 1.55
+const TIP_ROW_LINE_HEIGHT = 1.55 // 悬浮卡数据行行高倍数
 
-/** 悬浮卡里一行右侧的读数：digit 字体 15px，带一层字发光。 */
+/**
+ * 构建悬浮卡数据行右侧的读数图元。
+ * @param id 图元标识
+ * @param slot 绑定的槽位键名
+ */
 function tipValue(id: string, slot: string): Twin2dTxtPrim {
   return {
     ...PRIM_BASE,
@@ -550,7 +540,12 @@ function tipValue(id: string, slot: string): Twin2dTxtPrim {
   }
 }
 
-/** 悬浮卡里的一行：说明字靠左、读数靠右，基线对齐、间距 14。 */
+/**
+ * 构建悬浮卡内包含标签与读数的单行容器图元。
+ * @param id 行标识后缀
+ * @param label 行标签文本
+ * @param slot 读数绑定的槽位键名
+ */
 function tipRow(id: string, label: string, slot: string): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -572,13 +567,7 @@ function tipRow(id: string, label: string, slot: string): Twin2dBoxPrim {
   }
 }
 
-/**
- * 悬浮卡下沿的小箭头：参考项目那个 8×8、转 45°、只有右下两条边有描边的方块。
- * ⚠ 走开口折线（`closed: false`）而不是闭合三角：闭合会把斜边也描出来，而那条边
- * 在参考项目里正是**没有** border 的那两条之一。
- * ⚠ `stretch` 配 `coord: 'unit'`：vec 的 viewBox 取的是**父级盒**的尺寸，而悬浮卡是
- * 内容撑开的（`size` 为 `auto` 时回落父级盒），不拉伸这枚 8×8 会被按 224×124 的比例压扁。
- */
+/** 构建悬浮卡底边指示箭头矢量图元。 */
 function tipArrow(): Twin2dVecPrim {
   return {
     ...PRIM_BASE,
@@ -594,11 +583,9 @@ function tipArrow(): Twin2dVecPrim {
       ty: '0',
     },
     size: { w: 8, h: 8 },
-    // 转的是 `<svg>` 这个 CSS 盒，不是盒里的坐标，故三角尖朝下而内容不被 viewBox 裁掉
     rotate: 45,
     pointerEvents: 'none',
     coord: 'unit',
-    // 右边与下边两条：起点右上、拐点右下、终点左下
     shape: {
       kind: 'poly',
       points: [
@@ -615,21 +602,21 @@ function tipArrow(): Twin2dVecPrim {
   }
 }
 
-/** 卡体的三层底，文档序从下往上：写死的底 → 顶上那圈光斑 → 近乎不透明的两段渐变。 */
+// 悬浮卡背景填充层列表
 const TIP_FILLS: readonly Twin2dFill[] = [
   solid('tip-base', TIP_SURFACE),
   halo('tip-halo', 0.5, 22, 0.58),
   linear('tip-sheen', 180, TIP_SHEEN_TOP, TIP_SURFACE),
 ]
 
-/** 卡体的三重阴影：内发光 + 下坠投影 + 外发光。 */
+// 悬浮卡阴影层列表
 const TIP_SHADOWS: readonly Twin2dShadow[] = [
   innerGlow('tip-inner', 18, alpha(14)),
   drop('tip-drop', 12, 26, TIP_DROP_COLOR),
   glow('tip-glow', 18, alpha(30)),
 ]
 
-/** 卡片抬头：显示名，220 宽上限之外省略号。 */
+/** 构建悬浮卡标题文本图元。 */
 function tipTitle(): Twin2dTxtPrim {
   return {
     ...PRIM_BASE,
@@ -641,12 +628,11 @@ function tipTitle(): Twin2dTxtPrim {
     font: { size: 12, weight: 600, color: 'var(--text-title)' },
     nowrap: true,
     ellipsis: true,
-    // ⚠ 不挂 title：整张卡是 `pointerEvents: 'none'`，原生提示永远弹不出来
     titleAttr: false,
   }
 }
 
-/** 卡片正文：投入 / 产出 / 能效三行一列，行距由各行自己的行高撑。 */
+/** 构建悬浮卡正文指标行列表容器图元。 */
 function tipRows(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -669,12 +655,7 @@ function tipRows(): Twin2dBoxPrim {
   }
 }
 
-/**
- * 能量悬浮卡。
- * ⚠ `pointerEvents: 'none'` 不能省：卡片弹出来盖住指针 → 节点失去 hover → 卡片收起 →
- * 指针回到节点 → 再弹出，**每秒抖十几次**，而每一帧的样式都是「对」的（§9.3）。
- * ⚠ `transformOrigin` 是下沿：从上沿放大的话卡片会朝节点里长，看着像「弹反了」。
- */
+/** 构建能量详情悬浮卡容器图元。 */
 function energyTip(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -715,7 +696,7 @@ function energyTip(): Twin2dBoxPrim {
   }
 }
 
-/** 能效药丸：`pill` 圆角 + 半透明底 + 一圈描边 + 一层外发光（§7.3 #19）。 */
+/** 构建能效百分比药丸图元。 */
 function efficiencyPill(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -748,19 +729,13 @@ function efficiencyPill(): Twin2dBoxPrim {
           letterSpacing: 0.4,
           color: ACCENT,
         },
-        // ⚠ 参考项目 `.tnv-energy-pct` 的 1.1：缺省行高会把这枚药丸撑高一截，
-        //   于是它压不住同一行里 28px 的大字（§7.3 #19）
         lineHeight: 1.1,
       },
     ],
   }
 }
 
-/**
- * 「输出 <大字> kWh」这一组：字面量说明字与大字基线对齐、间距 4。
- * ⚠ 大字 28px 而不是通用读数那档 32px：参考项目给能量档单降了一级，
- * 抄错了不会报错，只是同一行里药丸压不住它。
- */
+/** 构建输出能量主读数组容器图元。 */
 function energyMain(): Twin2dBoxPrim {
   const value: Twin2dTxtPrim = {
     ...PRIM_BASE,
@@ -797,7 +772,7 @@ function energyMain(): Twin2dBoxPrim {
   }
 }
 
-/** 读数行：「输出 <大字> kWh」靠左、能效药丸靠右，基线对齐、两端分布（§7.1 #7）。 */
+/** 构建包含输出能量主读数与能效药丸的读数行图元。 */
 function readingsRow(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -817,15 +792,13 @@ function readingsRow(): Twin2dBoxPrim {
   }
 }
 
-/** 标题与读数行两行一列；`stretch` 让读数行铺满，两端分布才有得可分。 */
+/** 构建包含标题与读数行的主体列容器图元。 */
 function bodyColumn(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
     ...BOX_REST,
     kind: 'box',
     id: 'body',
-    // ⚠ 宽度给 100% 而不是 auto：本模型出不了 `flex: 1 1 auto`，靠「想要满宽 + 恒定
-    //   的 min-width: 0 + 缺省可收缩」挤成剩余宽度，auto 会让读数行缩到内容宽
     size: { w: '100%', h: 'auto' },
     layout: {
       flow: 'col',
@@ -854,10 +827,8 @@ function bodyColumn(): Twin2dBoxPrim {
 }
 
 /**
- * 图标底板：34×34 居中摆一枚 26×26 的 sprite。
- * ⚠ 那枚 sprite 的 id 是 `glyph`，与末端 / 方块两族**逐字同名**：图元 id 是节点级
- * patch 与变体补丁的寻址键，一族自己另起一个名字，用户把一条变体补丁从末端抄到这里
- * 就寻不到址——表现是「变体命中了、外观纹丝不动」，零报错。
+ * 构建带底板的能源源图标图元。
+ * @param sprite 图标资源标识
  */
 function iconPlate(sprite: Twin2dSpriteId): Twin2dBoxPrim {
   const glyph: Twin2dIcoPrim = {
@@ -866,8 +837,6 @@ function iconPlate(sprite: Twin2dSpriteId): Twin2dBoxPrim {
     id: 'glyph',
     size: { w: 26, h: 26 },
     src: { kind: 'sprite', id: sprite },
-    // ⚠ 这四枚 sprite 的颜色是插画的一部分、写死在 symbol 里，`color` 对它们无效；
-    //   照写参考项目那一处 `color: var(--accent)` 只为口径一致（§5）
     color: ACCENT,
   }
   return {
@@ -893,9 +862,8 @@ function iconPlate(sprite: Twin2dSpriteId): Twin2dBoxPrim {
 }
 
 /**
- * 节点的外框。
- * ⚠ `cursor: 'help'` 落在这一层：参考项目挂在根上，而本模型的节点根不吃图元字段，
- * 悬浮卡自己是 `pointerEvents: 'none'`，所以能吃指针的只有这块可见面（§7.3 #24）。
+ * 构建能源源节点外框图元。
+ * @param sprite 图标资源标识
  */
 function frameBox(sprite: Twin2dSpriteId): Twin2dBoxPrim {
   return {
@@ -922,7 +890,7 @@ function frameBox(sprite: Twin2dSpriteId): Twin2dBoxPrim {
   }
 }
 
-/** 右下角的状态点：7×7 的圆，取节点根注入的状态色（§7.7 #53）。id 同上，四族共用 `status-dot`。 */
+/** 构建节点右下角状态指示点图元。 */
 function statusDot(): Twin2dBoxPrim {
   return {
     ...PRIM_BASE,
@@ -947,18 +915,15 @@ function statusDot(): Twin2dBoxPrim {
   }
 }
 
-/** 一个源类样式的全部图元：外框（含图标、标题、读数行）+ 能量悬浮卡 + 状态点。 */
+/**
+ * 构建单个能源源节点的完整图元列表。
+ * @param sprite 图标资源标识
+ */
 function sourcePrims(sprite: Twin2dSpriteId): readonly Twin2dPrim[] {
   return [frameBox(sprite), energyTip(), statusDot()]
 }
 
-/**
- * hover 一档。
- * ⚠ `lift` 与 `scale` 是同一条根 transform 上的两段，两样都要给：只给 `lift` 就是
- * 「抬起来了但没变大」（§7.2 #9）。
- * ⚠ `z` 必须一起抬：不抬的话能量悬浮卡被右邻节点整块盖住，而它只在两个节点靠得近时
- * 才看得出来（§7.2 #14）。
- */
+// 悬停状态变体
 const HOVER_VARIANT: Twin2dNodeStyle['variants'][number] = {
   id: 'hover',
   when: { kind: 'state', state: 'hover' },
@@ -966,7 +931,6 @@ const HOVER_VARIANT: Twin2dNodeStyle['variants'][number] = {
   patch: {
     frame: {
       border: edge(1.5, HOVER_BORDER),
-      // 常态那层渐变照旧，顶上**追加**一层左上角的光斑
       fills: [...FRAME_FILLS, halo('frame-halo', 0.25, 18, 0.54)],
       shadows: [
         innerGlow('frame-inner', 18, alpha(18)),
@@ -996,13 +960,7 @@ const HOVER_VARIANT: Twin2dNodeStyle['variants'][number] = {
   },
 }
 
-/**
- * 选中一档。
- * ⚠ 补丁落在 `frame` 而不是 `rootPatch.shadows`：节点根没有圆角，那 2px 的实边会画成
- * 直角框套在圆角盒外面（§7.7 #48）。
- * ⚠ 整组替换而不是追加：参考项目那条 `box-shadow` 是一个属性，选中时它把常态的
- * 内外发光整条顶掉。
- */
+// 选中状态变体
 const SELECTED_VARIANT: Twin2dNodeStyle['variants'][number] = {
   id: 'selected',
   when: { kind: 'state', state: 'selected' },
@@ -1014,13 +972,7 @@ const SELECTED_VARIANT: Twin2dNodeStyle['variants'][number] = {
   },
 }
 
-/**
- * 报警一档：描边转危险色，盒呼吸、状态点脉冲。
- * ⚠ 新模型里没有 `!important`——变体补丁本来就是最后一层（§7.7 #49）。
- * ⚠ 命中的是**状态**不是交互态：参考项目的 `is-alarm` 由 `node.status` 推出来，
- * 而交互态那一档只从外部 props 进（舞台一个都不传），写成 `state` 是一条永不命中的
- * 变体——报警节点照常画成常态，且没有任何一处报错（§10.1）。
- */
+// 报警状态变体
 const ALARM_VARIANT: Twin2dNodeStyle['variants'][number] = {
   id: 'alarm',
   when: { kind: 'status', in: ['alarm'] },
@@ -1034,14 +986,14 @@ const ALARM_VARIANT: Twin2dNodeStyle['variants'][number] = {
   },
 }
 
-/** 三档变体的文档序即覆盖序：后者盖前者（§4.5）。 */
+// 能源源节点变体覆盖顺序列表
 const SOURCE_VARIANTS: Twin2dNodeStyle['variants'] = [
   HOVER_VARIANT,
   SELECTED_VARIANT,
   ALARM_VARIANT,
 ]
 
-/** 一个源类样式的身份四项。 */
+/** 能源源样式身份配置。 */
 interface SourceStyleSpec {
   id: string
   name: string
@@ -1050,9 +1002,8 @@ interface SourceStyleSpec {
 }
 
 /**
- * 一个源类预置样式。
- * ⚠ `category` 只用于调色板分栏，一处渲染判断都不参与：参考项目按
- * `category === 'source'` 决定能量三件套画不画，本模型把那件事交给了图元的 `when`（§7 #55）。
+ * 构建单个能源源预置节点样式。
+ * @param spec 样式配置（标识、名称、强调色与图标标识）
  */
 function sourceStyle(spec: SourceStyleSpec): Twin2dNodeStyle {
   return twin2dWithChrome({
@@ -1069,7 +1020,7 @@ function sourceStyle(spec: SourceStyleSpec): Twin2dNodeStyle {
   })
 }
 
-/** 四个能源源样式的 id，与参考项目的节点类型 id 逐字相同。 */
+// 能源源预置样式标识列表
 export const TWIN_2D_SOURCE_STYLE_IDS = [
   'waste-heat-source',
   'steam-source',
@@ -1077,7 +1028,7 @@ export const TWIN_2D_SOURCE_STYLE_IDS = [
   'solar-source',
 ] as const
 
-/** 四个能源源预置样式，文档序与参考项目的内置库一致。 */
+// 能源源预置样式列表
 export const TWIN_2D_SOURCE_STYLES: readonly Twin2dNodeStyle[] = [
   sourceStyle({
     id: 'waste-heat-source',

@@ -1,8 +1,12 @@
-/** @fileoverview 大屏与子编辑器页签的资源名称、保存版本联动。 */
+/** @fileoverview 同步大屏与子编辑器页签的标题及保存版本。 */
 import { watch } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
 import { useWorkspace, useWorkspacePage } from './context'
 
+/**
+ * 将大屏数据变化同步到当前页签标题与版本记录。
+ * @param dashboard 读取当前大屏载荷的函数
+ */
 export function useWorkspaceDashboard(
   dashboard: () => DashboardPayload | null,
 ): void {

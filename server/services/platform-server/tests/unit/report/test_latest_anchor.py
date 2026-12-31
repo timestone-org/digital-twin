@@ -33,6 +33,10 @@ from platform_server.apps.report.services.source import SourceData
 async def test_latest_is_stale_only_before_shifted_business_period(
     monkeypatch, calendar, window, older
 ):
+    """验证最新锚点仅在早于偏移后业务报告期时判定为陈旧。
+
+    Args: monkeypatch, calendar, window, older。
+    """
     period, granularity, offset, start = calendar
     stamp = datetime.fromisoformat(start)
     if older:
@@ -61,10 +65,18 @@ async def test_latest_is_stale_only_before_shifted_business_period(
 async def test_latest_warnings_agree_across_metrics_tables_and_charts(
     monkeypatch, period
 ):
+    """验证最新锚点的陈旧警告在指标、表格和图表间保持一致。
+
+    Args: monkeypatch, period。
+    """
     stamp = datetime(2023, 11, 30, 16, tzinfo=UTC)
     monkeypatch.setattr(metrics, "latest_stamp", AsyncMock(return_value=stamp))
 
     async def read_window(_session, wanted):
+        """按请求窗口状态返回固定测试数据。
+
+        Args: _session, wanted。
+        """
         return SourceData(
             rows=(
                 EffectiveRow(

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 对外服务一览：谁在开着、钉的哪个版本、配额多少。
- *
- * ⚠ 「停用」与「版本不可上线」是**两格**：一个是人关的，一个是模型本身用不了，
- * 两者的补救办法完全不同（docs/MODELING_PLATFORM_DESIGN.md D15 的防线 ⑭）。
- */
+/** @fileoverview 已发布模型服务列表，展示版本、状态、调用配额与行操作。 */
 import type {
   DtDataColumn,
   DtDataViewMode,
@@ -18,26 +13,27 @@ import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { taskLabel } from '../../scripts/taskPresentation'
 
-// ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
+// 服务列表表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '11rem', card: 'title' },
-  { key: 'code', label: '对外标识', width: '10rem' },
-  { key: 'model', label: '钉住的版本', width: '11rem' },
-  { key: 'task', label: '模型类型', width: '6rem' },
-  { key: 'state', label: '状态', width: '9rem' },
-  { key: 'quota', label: '配额', width: '10rem', align: 'right' },
-  { key: 'created_at', label: '开通时间', width: '9.5rem' },
+  { key: 'name', label: '服务名称', card: 'title' },
+  { key: 'code', label: '服务标识', width: '10.5rem' },
+  { key: 'model', label: '固定版本', width: '11rem' },
+  { key: 'task', label: '模型类型', width: '5.5rem' },
+  { key: 'state', label: '状态', width: '7.5rem' },
+  { key: 'quota', label: '调用配额', width: '7rem', align: 'right' },
+  { key: 'created_at', label: '创建时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '13rem',
+    width: '15rem',
     card: 'actions',
   },
 ]
 
+// 空列表提示文案
 const EMPTY = {
-  title: '还没有已发布模型',
+  title: '暂无已发布模型',
   hint: '在工作流中点击「训练并发布」，或在训练记录中选择成功模型直接发布。',
 }
 
@@ -76,7 +72,7 @@ defineEmits<{
     :pagination="props.pagination"
     :layout="{
       fixedLayout: true,
-      minWidth: '83rem',
+      minWidth: '84rem',
       cardColumns: 2,
       cardMinWidth: '24rem',
     }"
@@ -86,11 +82,20 @@ defineEmits<{
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      {{
+        props.pagination
+          ? `共 ${props.pagination.total} 个服务 · 本页 ${props.rows.length} 个`
+          : `本页 ${props.rows.length} 个服务`
+      }}
+    </template>
     <template #cell-name="{ row }">
       <span class="block truncate" :title="row.name">{{ row.name }}</span>
     </template>
     <template #cell-code="{ row }">
-      <code class="dt-ml-deploys__code" :title="row.code">{{ row.code }}</code>
+      <DtTag mono size="sm" class="max-w-full" :title="row.code">
+        <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+      </DtTag>
     </template>
     <template #cell-model="{ row }">
       <span
@@ -116,7 +121,7 @@ defineEmits<{
           intent="success"
           size="sm"
         >
-          在服务
+          服务中
         </DtTag>
         <DtTag v-else class="shrink-0" intent="danger" size="sm"
           >版本不可用</DtTag
@@ -131,51 +136,52 @@ defineEmits<{
     </template>
     <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>
     <template #cell-quota="{ row }">
-      {{ row.rate_limit_per_minute }} 次/分 · {{ row.max_rows_per_call }} 行/次
+      <div class="flex flex-wrap justify-end gap-x-2 text-xs tabular-nums">
+        <span>{{ row.rate_limit_per_minute }} 次/分</span>
+        <span>{{ row.max_rows_per_call }} 行/次</span>
+      </div>
     </template>
     <template #cell-created_at="{ row }">
       {{ formatDateTime(row.created_at) }}
     </template>
     <template #cell-actions="{ row }">
-      <DtButton variant="ghost" size="sm" @click="$emit('access', row)">
-        调用说明
-      </DtButton>
-      <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
-        <DtIconButton
-          icon="pencil"
-          label="改配置"
-          :disabled="props.actionsDisabled"
-          @click="$emit('edit', row)"
-        />
-        <DtIconButton
-          :icon="row.is_enabled ? 'power-off' : 'play'"
-          :label="row.is_enabled ? '停用' : '启用'"
-          :disabled="props.actionsDisabled"
-          @click="$emit('toggle', row, !row.is_enabled)"
-        />
-        <DtIconButton
-          icon="trash"
-          label="删掉"
-          intent="danger"
-          :disabled="props.actionsDisabled"
-          @click="$emit('remove', row)"
-        />
-      </PermGuard>
+      <div class="flex flex-wrap items-center justify-end gap-1">
+        <DtButton variant="ghost" size="sm" @click="$emit('access', row)">
+          调用说明
+        </DtButton>
+        <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
+          <DtIconButton
+            icon="pencil"
+            intent="primary"
+            label="编辑配置"
+            :disabled="props.actionsDisabled"
+            @click="$emit('edit', row)"
+          />
+          <DtIconButton
+            :icon="row.is_enabled ? 'power-off' : 'play'"
+            intent="primary"
+            :label="row.is_enabled ? '停用' : '启用'"
+            :disabled="props.actionsDisabled"
+            @click="$emit('toggle', row, !row.is_enabled)"
+          />
+          <DtIconButton
+            icon="trash"
+            label="删除服务"
+            intent="danger"
+            :disabled="props.actionsDisabled"
+            @click="$emit('remove', row)"
+          />
+        </PermGuard>
+      </div>
     </template>
   </DtDataView>
 </template>
 
 <style scoped lang="scss">
 .dt-ml-deploys {
-  &__code {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   &__state {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.375rem;
     align-items: flex-start;
   }

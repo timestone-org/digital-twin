@@ -9,7 +9,7 @@ import {
   fieldsOf,
 } from '@/features/modeling-config/scripts/schemaForm'
 
-const BRANDS = ['xgboost', 'lightgbm', 'catboost'] as const
+const BRANDS = ['xgboost', 'lightgbm', 'catboost'] as const // 支持的品牌算法列表
 const schema = {
   properties: {
     algorithm: {
@@ -69,6 +69,11 @@ const schema = {
     },
   },
 }
+/**
+ * 挂载品牌模型配置编辑弹窗。
+ * @param code 模型算子编码
+ * @param algorithm 当前选中的品牌算法
+ */
 function dialog(code: string, algorithm: string) {
   const operator: ModelingOperator = {
     code,
@@ -109,6 +114,7 @@ function dialog(code: string, algorithm: string) {
     global: { stubs: { Teleport: true } },
   })
 }
+/** 验证不同品牌回归与分类算子仅展示所属专属数值参数并支持编辑。 */
 it.each(
   ['regression_model', 'classification_model'].flatMap((code) =>
     BRANDS.map((algorithm) => [code, algorithm] as const),
@@ -136,6 +142,7 @@ it.each(
   wrapper.unmount()
 })
 
+/** 验证采样比例支持按步长递减且不限制自由输入精度。 */
 it('采样比例可从1便捷减少至0.95，UI步长不新增数值约束', async () => {
   const wrapper = dialog('regression_model', 'xgboost')
   const ratio = wrapper

@@ -1,4 +1,4 @@
-"""PATCH 入参 → 可直接赋值的变更集。"""
+"""提供部分更新入参到变更字典的转换工具。"""
 
 from typing import Any
 
@@ -6,11 +6,8 @@ from pydantic import BaseModel
 
 
 def given_changes(payload: BaseModel) -> dict[str, Any]:
-    """取本次真正给了值的字段，**保留显式的 `null`**。
+    """提取入参中显式提供的字段并保留空值。
 
-    ⚠ 与「丢掉 null」相反：本模块有可空列（`parent_id` / `client_key` /
-    `node_key` …），`null` 在它们上面是「清空」这个明确语义。非空列上的 `null`
-    由 `UpdateModel` 在入参层就拒了，不会走到这里。
     Args: payload。
     """
     return payload.model_dump(exclude_unset=True)

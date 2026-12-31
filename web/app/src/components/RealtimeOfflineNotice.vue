@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏上的「通道断了」角标。连着时**什么都不画**。
- *
- * ⚠ 这条不是模块、不由制作者摆：一块挂在墙上的屏，最危险的失效就是数值停住
- * 而屏上一切如常。靠制作者记得放一个 connection-status 模块，等于把这件事
- * 交给了最容易忘的一环。
- * ⚠ 也不跟着返回按钮那套「闲置淡出」走：淡出是给装饰用的，这条是故障告知。
- * ⚠ 文案说的是后果不是协议名：「数值停在断开前」看的人能立刻判断该不该信，
- * 「WebSocket disconnected」不能。
- */
+/** @fileoverview 实时通道断开时显示状态提示，连接正常时不渲染内容。 */
 import { DtIcon } from '@dt/ui'
 
 import { useRealtimeOffline } from '@/composables/useRealtimeOffline'

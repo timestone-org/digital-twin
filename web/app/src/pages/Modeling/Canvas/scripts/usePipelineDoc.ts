@@ -1,11 +1,4 @@
-/**
- * @fileoverview 一条流水线的读、存与静态校验。
- *
- * ⚠ 存图**不带 `Idempotency-Key`**：PATCH 是幂等的，而带上一个新键反而会让
- * 「连点两次保存」被当成两次不同的写（见 `api/modeling.ts`）。
- * ⚠ 校验按的是**画布上当前那张图**，不是库里那份：让用户在保存前就知道图有
- * 没有问题，是这个端点存在的全部理由。
- */
+/** @fileoverview 管理单条建模流水线的读取、保存与工作流图静态校验状态。 */
 import type {
   ModelingGraph,
   ModelingGraphCheck,
@@ -23,29 +16,26 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 
 import { createPipelineLoader } from './pipelineReads'
 
-/**
- * 一次校验的结局。`failed` 已经弹过错；`aborted` = 被后一次校验顶掉，结论
- * 属于那一次，这一次什么也说明不了。
- */
+/** 单次工作流静态校验的结局分类。 */
 export type CheckOutcome = 'valid' | 'invalid' | 'failed' | 'aborted'
 
-/** 跑一次校验要碰的那几摊状态。 */
+/** 执行静态校验所需的流水线与界面状态依赖。 */
 interface CheckDeps {
   pipeline: ShallowRef<ModelingPipeline | null>
   issues: Ref<readonly ModelingGraphIssue[]>
-  /** 逐节点的列候选，参数面板的列选择器读它。 */
+  /** 各节点可选的输入列候选映射。 */
   knownColumns: Ref<Readonly<Record<string, string[] | null>>>
+  checked: ShallowRef<CheckedGraph | null>
+  failedCheckGraph: ShallowRef<ModelingGraph | null>
   toast: ReturnType<typeof useToast>
   raced: RacedFetch
 }
 
 /**
- * 静态检查画布上这张图，把问题逐条挂到 `issues` 上。
- *
- * ⚠ 校验的是**画布上当前那张图**，不是库里那份：让用户在保存前就知道图有没有
- * 问题，是这个端点存在的全部理由。
- * ⚠ 边改边校验那一路要 `isQuiet`：每改一笔弹一次 toast 的话，掉线时整屏都是
- * 红条；而按「运行」那一路必须出声，否则用户按了没反应。
+ * 校验指定工作流图并更新校验问题与列候选状态。
+ * @param deps 校验所需的状态与提示依赖
+ * @param graph 待校验的当前工作流图
+ * @param isQuiet 为真时校验失败不弹出错误提示
  */
 async function runCheck(
   deps: CheckDeps,
@@ -53,17 +43,20 @@ async function runCheck(
   isQuiet: boolean,
 ): Promise<CheckOutcome> {
   const current = deps.pipeline.value
+  deps.failedCheckGraph.value = null
   if (current === null) return 'failed'
   let outcome: CheckOutcome = 'aborted'
   await deps.raced.run(
     (signal) => modeling.validateModelingGraph(current.id, graph, signal),
     {
       ok: (check: ModelingGraphCheck) => {
+        deps.checked.value = { graph, result: check }
         deps.issues.value = check.issues
         deps.knownColumns.value = check.known_columns
         outcome = check.is_valid ? 'valid' : 'invalid'
       },
       fail: (caught) => {
+        deps.failedCheckGraph.value = graph
         outcome = 'failed'
         if (!isQuiet) deps.toast.error(describeError(caught))
       },
@@ -73,15 +66,28 @@ async function runCheck(
   return outcome
 }
 
-/** 存图。出错时弹一次并给 null。 */
+/**
+ * 保存工作流图并返回更新后的流水线，失败时返回空。
+ * @param pipeline 目标流水线记录
+ * @param graph 待保存的工作流图
+ * @param toast 消息提示实例
+ * @param isCurrent 判断当前响应是否仍对应最新会话的函数
+ */
 async function putGraph(
-  pipelineId: string,
+  pipeline: ModelingPipeline,
   graph: ModelingGraph,
   toast: ReturnType<typeof useToast>,
   isCurrent: () => boolean,
 ): Promise<ModelingPipeline | null> {
   try {
-    const next = await modeling.updateModelingPipeline(pipelineId, { graph })
+    const revision =
+      graph.format_version === '1.1' || pipeline.graph.format_version === '1.1'
+        ? pipeline.graph_revision
+        : undefined
+    const next = await modeling.updateModelingPipeline(pipeline.id, {
+      graph,
+      ...(revision === undefined ? {} : { expected_graph_revision: revision }),
+    })
     if (isCurrent()) toast.success('已保存')
     return next
   } catch (caught) {
@@ -90,6 +96,7 @@ async function putGraph(
   }
 }
 
+/** 创建保存函数所需的流水线状态与代次依赖。 */
 interface SaveDeps {
   pipeline: ShallowRef<ModelingPipeline | null>
   isSaving: Ref<boolean>
@@ -97,15 +104,19 @@ interface SaveDeps {
   generation: () => number
 }
 
-/** 迟到回执仍如实返回，只回填当前资源并结束当前保存状态。 */
+/**
+ * 创建与当前流水线代次绑定的保存操作。
+ * @param deps 保存状态与提示依赖
+ */
 function createSave(deps: SaveDeps) {
   return async (graph: ModelingGraph) => {
     const current = deps.pipeline.value
     if (current === null || deps.isSaving.value) return false
     const token = deps.generation()
+    /** 判断保存请求是否仍属于当前流水线代次。 */
     const isCurrent = () => token === deps.generation()
     deps.isSaving.value = true
-    const next = await putGraph(current.id, graph, deps.toast, isCurrent)
+    const next = await putGraph(current, graph, deps.toast, isCurrent)
     if (isCurrent()) deps.isSaving.value = false
     if (next === null) return false
     if (isCurrent()) deps.pipeline.value = next
@@ -113,24 +124,30 @@ function createSave(deps: SaveDeps) {
   }
 }
 
-/** 回看历史时只清当前编辑校验状态。 */
-function clearCheck(
-  issues: Ref<readonly ModelingGraphIssue[]>,
-  knownColumns: Ref<Readonly<Record<string, string[] | null>>>,
-): void {
-  issues.value = []
-  knownColumns.value = {}
+/** 已完成静态校验的工作流图及其结果。 */
+interface CheckedGraph {
+  graph: ModelingGraph
+  result: ModelingGraphCheck
 }
 
+/** 初始化流水线文档所需的响应式状态集合。 */
+function documentState() {
+  return {
+    pipeline: shallowRef<ModelingPipeline | null>(null),
+    checked: shallowRef<CheckedGraph | null>(null),
+    failedCheckGraph: shallowRef<ModelingGraph | null>(null),
+    issues: ref<readonly ModelingGraphIssue[]>([]),
+    knownColumns: ref<Readonly<Record<string, string[] | null>>>({}),
+    isLoading: ref(false),
+    isSaving: ref(false),
+    error: ref<string | null>(null),
+  }
+}
+/** 管理当前建模流水线的加载、保存、静态校验及卸载清理。 */
 export function usePipelineDoc() {
-  const pipeline = shallowRef<ModelingPipeline | null>(null)
-  const issues = ref<readonly ModelingGraphIssue[]>([])
-  const knownColumns = ref<Readonly<Record<string, string[] | null>>>({})
-  const isLoading = ref(false)
-  const isSaving = ref(false)
-  const error = ref<string | null>(null)
+  const state = documentState()
+  const { pipeline, isSaving } = state
   const toast = useToast()
-  // 边改边校验：慢的那次后返回不许盖掉快的那次，否则问题清单会退回上一版图的
   const checking = useRacedFetch()
   const loading = useRacedFetch()
   let generation = 0
@@ -140,21 +157,23 @@ export function usePipelineDoc() {
     loading.cancel()
   })
 
+  /** 清空当前图的静态校验记录、问题列表与列候选。 */
+  function resetCheck(): void {
+    state.checked.value = null
+    state.failedCheckGraph.value = null
+    state.issues.value = []
+    state.knownColumns.value = {}
+  }
   return {
-    pipeline,
-    issues,
-    knownColumns,
-    isLoading,
-    isSaving,
-    error,
+    ...state,
     load: createPipelineLoader({
-      pipeline,
-      isSaving,
-      isLoading,
-      error,
+      ...state,
       checking,
       loading,
-      advance: () => ++generation,
+      advance: () => {
+        resetCheck()
+        return ++generation
+      },
     }),
     save: createSave({
       pipeline,
@@ -162,16 +181,12 @@ export function usePipelineDoc() {
       toast,
       generation: () => generation,
     }),
-    /** 校验一张图；按「运行」那一路要看结局，边改边校验那一路只要副作用。 */
     validate: (graph: ModelingGraph, isQuiet = false) =>
-      runCheck(
-        { pipeline, issues, knownColumns, toast, raced: checking },
-        graph,
-        isQuiet,
-      ),
-    /** 回看历史时清空：问题清单与列候选都是「正在编辑那张图」的。 */
-    clearCheck: () => clearCheck(issues, knownColumns),
-    /** 离开画布时作废在飞的那一次校验。 */
+      runCheck({ ...state, toast, raced: checking }, graph, isQuiet),
+    clearCheck: () => {
+      checking.cancel()
+      resetCheck()
+    },
     stopChecking: () => checking.cancel(),
   }
 }

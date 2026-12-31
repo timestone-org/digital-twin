@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：绑定行的**文档序**只有一处真源。行推导（`twin2dBindingRows`）、
- * 运行时缝合（`twin2dValues`）、行数与行名三张表，四者必须逐行对得上。
- *
- * ⚠ 守的是整套绑定里最安静的那个错：`fieldKey` 只带行号、不带实体，两边各算各的顺序
- * 时**每一行都会有值、每一层都不报错**，只是全都接错了对象——墙上照常刷新，用户没有
- * 任何办法看出第 7 行喂的其实是另一个节点。
- * ⚠ 扫描器自带自检：先断言这份样例真的产出了十行以上。样例一旦退化成空，下面三条
- * 断言就全都空转通过——本仓踩过这类空转。
+ * @fileoverview 验证绑定行文档序推导、运行时数据缝合、行数统计与行名表之间的一致性契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -23,18 +16,14 @@ import {
 } from '../src/constants'
 import { normalizeTwin2dConfig } from '../src/normalize'
 
-/** 一行落在谁身上：这三项就是这一层要守的全部。 */
+/** 绑定行归属的槽位键、实体标识与子槽位描述。 */
 interface RowSeat {
   slotKey: string
   entityId: string
   entitySlot: string
 }
 
-/**
- * 一份**足够复杂**的样例：四个节点分属三种样式、每个节点的有效槽位数各不相同，
- * 三条连线，外加派生槽、节点级 `layers` 与 `patch`、变体条件与变体补丁。
- * ⚠ 槽位数「不等」是有意的：等长时行号与节点号成整除关系，错一位也能碰巧对上。
- */
+// 包含多种节点样式、不等槽位数与派生槽的测试配置
 const CONFIG = normalizeTwin2dConfig({
   styles: [
     {
@@ -118,16 +107,16 @@ const CONFIG = normalizeTwin2dConfig({
   ],
 })
 
-/** 一行 `nodeValues`：节点 id 加它的槽位键。 */
+/**
+ * 构造节点读数绑定行的归属描述。
+ * @param entityId 节点标识
+ * @param entitySlot 节点槽位键
+ */
 function nodeSeat(entityId: string, entitySlot: string): RowSeat {
   return { slotKey: TWIN_2D_NODE_BINDING_KEY, entityId, entitySlot }
 }
 
-/**
- * 手写的期望行序，与实现两条腿：三处推导全都跟它对，谁跑偏都当场红。
- * ⚠ `eff` 是派生槽故自己不成行，但它 `expr` 里引到的 `kw` 成行；`idle` 无人引用
- * 故不成行——这两条正是「有效槽位」筛选里最容易少扫一处的地方。
- */
+// 预期的绑定行归属顺序表
 const EXPECTED: readonly RowSeat[] = [
   nodeSeat('n1', 'rpm'),
   nodeSeat('n1', 'kw'),
@@ -148,15 +137,15 @@ const EXPECTED: readonly RowSeat[] = [
   { slotKey: TWIN_2D_EDGE_BINDING_KEY, entityId: 'e3', entitySlot: '' },
 ]
 
-/** 期望里属于某个数组槽的那几行。 */
+/**
+ * 筛选预期表中属于指定绑定槽位的行归属。
+ * @param slotKey 绑定槽位键
+ */
 function expectedOf(slotKey: string): RowSeat[] {
   return EXPECTED.filter((seat) => seat.slotKey === slotKey)
 }
 
-/**
- * 一袋标记值：第 i 行装的是带行号的字符串，于是缝合把它放到哪个实体上一目了然。
- * ⚠ 行数按**手写期望**铺而不按 `twin2dRowCounts`：拿被测量自己当尺子，量出来永远是准的。
- */
+// 按预期行序生成的带行号标记输入数据包
 const BAG: Record<string, unknown> = {
   [TWIN_2D_NODE_BINDING_KEY]: expectedOf(TWIN_2D_NODE_BINDING_KEY).map(
     (_seat, index) => ({ value: `v${index}` }),
@@ -173,12 +162,12 @@ const BAG: Record<string, unknown> = {
   ),
 }
 
-const LIVE = twin2dValues(CONFIG, BAG)
+const LIVE = twin2dValues(CONFIG, BAG) // 运行时缝合后的实时数据结果
 
 /**
- * 标记里的行号；不是这一批的标记给 null。
- * @param value 缝合结果里读出来的那个值
- * @param prefix 这一批标记的前缀
+ * 解析带前缀标记字符串中的整数行号。
+ * @param value 待解析的字段值
+ * @param prefix 期望的标记前缀
  */
 function markIndex(value: unknown, prefix: string): number | null {
   if (typeof value !== 'string' || !value.startsWith(prefix)) return null
@@ -187,10 +176,8 @@ function markIndex(value: unknown, prefix: string): number | null {
 }
 
 /**
- * 按行号把落点排回一条数组。
- * ⚠ 撞号当场炸：两行落到同一个行号上时，排完的数组反而会短一截，
- * 与期望比长度只报「少了一行」，看不出真正发生的是两行挤在了一处。
- * @param pairs 行号与落点的配对
+ * 按行号排序归属记录并校验不存在重复行号。
+ * @param pairs 行号与行归属记录的配对数组
  */
 function seatsByIndex(
   pairs: readonly (readonly [number, RowSeat])[],
@@ -205,7 +192,7 @@ function seatsByIndex(
     .map(([, seat]) => seat)
 }
 
-/** 缝合真正把 `nodeValues` 的第 i 行放到了哪个节点的哪个槽位。 */
+/** 收集节点读数缝合结果对应的实际行顺序。 */
 function consumedNodeSeats(): RowSeat[] {
   const pairs: [number, RowSeat][] = []
   for (const [entityId, slots] of Object.entries(LIVE.slots)) {
@@ -217,7 +204,7 @@ function consumedNodeSeats(): RowSeat[] {
   return seatsByIndex(pairs)
 }
 
-/** 缝合真正把 `nodeStatus` 的第 i 行放到了哪个节点。 */
+/** 收集节点状态缝合结果对应的实际行顺序。 */
 function consumedStatusSeats(): RowSeat[] {
   const pairs: [number, RowSeat][] = []
   for (const [entityId, value] of Object.entries(LIVE.status)) {
@@ -231,11 +218,7 @@ function consumedStatusSeats(): RowSeat[] {
   return seatsByIndex(pairs)
 }
 
-/**
- * 缝合真正把 `edgeValues` 的第 i 行放到了哪条连线。
- * ⚠ 三个子槽的行号一并核对：只搬 `active` 时另外两项会留在旧行号上，
- * 于是同一条线的流向与标签从此喂给另一条线（§14.1）。
- */
+/** 收集连线读数缝合结果对应的实际行顺序并核对全部子槽位行号一致。 */
 function consumedEdgeSeats(): RowSeat[] {
   const pairs: [number, RowSeat][] = []
   for (const [entityId, reading] of Object.entries(LIVE.edges)) {
@@ -251,12 +234,15 @@ function consumedEdgeSeats(): RowSeat[] {
   return seatsByIndex(pairs)
 }
 
+/** 验证测试样例本身产出了非空且非等分布的绑定行集合。 */
 describe('扫描器自检：样例真的产出了足够多的行', () => {
+  /** 验证预期与实际绑定行总数均大于十行。 */
   it('手写期望与实际行数都在十行以上，三条断言才不是空转', () => {
     expect(EXPECTED.length).toBeGreaterThan(10)
     expect(twin2dBindingRows(CONFIG).length).toBeGreaterThan(10)
   })
 
+  /** 验证三类数组槽均有绑定行且各节点有效槽位数不等。 */
   it('三个数组槽各自都有行，且节点的槽位数彼此不等', () => {
     const counts = twin2dRowCounts(CONFIG)
 
@@ -275,7 +261,9 @@ describe('扫描器自检：样例真的产出了足够多的行', () => {
   })
 })
 
+/** 验证绑定行推导与运行时数据缝合遵循同一顺序。 */
 describe('行序与缝合消费的顺序同源', () => {
+  /** 验证行推导结果与预期行序逐行一致。 */
   it('行推导给出的落点与手写期望逐行相同', () => {
     expect(
       twin2dBindingRows(CONFIG).map((row) => ({
@@ -286,20 +274,24 @@ describe('行序与缝合消费的顺序同源', () => {
     ).toEqual(EXPECTED)
   })
 
+  /** 验证节点读数缝合落点与预期节点行序一致。 */
   it('节点读数缝到的槽位与行推导逐行相同', () => {
     expect(consumedNodeSeats()).toEqual(expectedOf(TWIN_2D_NODE_BINDING_KEY))
   })
 
+  /** 验证节点状态缝合落点与预期状态行序一致。 */
   it('节点状态缝到的节点与行推导逐行相同', () => {
     expect(consumedStatusSeats()).toEqual(
       expectedOf(TWIN_2D_STATUS_BINDING_KEY),
     )
   })
 
+  /** 验证连线各子槽缝合落点与预期连线行序一致。 */
   it('连线三个子槽缝到的连线与行推导逐行相同', () => {
     expect(consumedEdgeSeats()).toEqual(expectedOf(TWIN_2D_EDGE_BINDING_KEY))
   })
 
+  /** 验证全部三类槽合并后的缝合顺序与行推导结果完全一致。 */
   it('三个槽合起来看，缝合消费到的顺序与行推导整条相同', () => {
     const declared = twin2dBindingRows(CONFIG).map((row) => ({
       slotKey: row.slotKey,
@@ -314,6 +306,7 @@ describe('行序与缝合消费的顺序同源', () => {
     ]).toEqual(declared)
   })
 
+  /** 验证每类槽内部的行号按从零开始的连续序号递增。 */
   it('行号自己也对得上：第 i 行的 index 就是 i', () => {
     const rows = twin2dBindingRows(CONFIG)
     const byKey = new Map<string, number[]>()
@@ -327,7 +320,9 @@ describe('行序与缝合消费的顺序同源', () => {
   })
 })
 
+/** 验证行数表和行名表与绑定行推导结果保持同步。 */
 describe('行数表与行名表跟着同一份行走', () => {
+  /** 验证行数表逐项匹配按槽位键分组的绑定行计数。 */
   it('三个槽的行数与按 slotKey 分组的条数逐项相等', () => {
     const rows = twin2dBindingRows(CONFIG)
     const counts = twin2dRowCounts(CONFIG)
@@ -348,6 +343,7 @@ describe('行数表与行名表跟着同一份行走', () => {
     )
   })
 
+  /** 验证行名表键集合与全部唯一 fieldKey 集合一致。 */
   it('行名表的键集合与全部行的 fieldKey 集合逐项相等', () => {
     const rows = twin2dBindingRows(CONFIG)
     const fieldKeys = rows.map((row) => row.fieldKey)
@@ -358,6 +354,7 @@ describe('行数表与行名表跟着同一份行走', () => {
     expect(new Set(fieldKeys).size).toBe(rows.length)
   })
 
+  /** 验证行名表各条目的实体标识与对应绑定行一致。 */
   it('行名表每一条的实体 id 与那一行的实体逐条相同', () => {
     const labels = twin2dRowLabels(CONFIG)
 

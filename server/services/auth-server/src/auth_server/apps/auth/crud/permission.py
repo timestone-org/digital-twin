@@ -1,4 +1,4 @@
-"""权限目录数据访问。目录是只读面，写入只发生在种子里。"""
+"""提供权限目录的数据访问与授权变更锁能力。"""
 
 import uuid
 
@@ -6,17 +6,33 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.models import Permission
-from lib.db import CrudBase
+from auth_server.settings import DB_SCHEMA
+from lib.db import CrudBase, acquire_tx_lock
+
+_AUTHORIZATION_MUTATION_LOCK = "auth:authorization-mutation"  # 授权变更锁键
 
 
 class PermissionCrud(CrudBase[Permission]):
-    """`auth_permissions` 的数据访问。"""
+    """管理权限目录数据访问。"""
 
     def __init__(self) -> None:
+        """初始化权限目录数据访问对象。"""
         super().__init__(Permission)
 
+    async def try_lock_authorization(self, session: AsyncSession) -> bool:
+        """尝试获取授权变更互斥锁。Args: session。"""
+        return await acquire_tx_lock(
+            session,
+            _AUTHORIZATION_MUTATION_LOCK,
+            is_try_only=True,
+            schema=DB_SCHEMA,
+        )
+
     async def list_all(self, session: AsyncSession) -> list[Permission]:
-        """取全部权限码，按分组与组内序号排列。"""
+        """查询全部权限码记录。
+
+        Args: session。
+        """
         result = await session.execute(
             select(Permission).order_by(
                 Permission.group_code.asc(),
@@ -29,7 +45,7 @@ class PermissionCrud(CrudBase[Permission]):
     async def ids_by_codes(
         self, session: AsyncSession, codes: frozenset[str]
     ) -> dict[str, uuid.UUID]:
-        """码 → id 映射。缺失的码不会出现在结果里，由调用方判定。
+        """批量查询权限码与主键的映射关系。
 
         Args: session, codes。
         """
@@ -43,7 +59,10 @@ class PermissionCrud(CrudBase[Permission]):
         return {row.code: row.id for row in rows.all()}
 
     async def count_builtin(self, session: AsyncSession) -> int:
-        """内置码数量。全权账号计数用它做门槛。"""
+        """统计内置权限码总数。
+
+        Args: session。
+        """
         result = await session.execute(
             select(func.count())
             .select_from(Permission)

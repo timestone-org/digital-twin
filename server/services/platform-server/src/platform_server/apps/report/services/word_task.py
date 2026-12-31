@@ -1,6 +1,6 @@
-"""报告子进程的纯输入输出。"""
+"""提供报告生成与 Word 导入任务的纯输入输出执行入口。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zipfile import BadZipFile
 
 from platform_server.apps.report.errors import ReportInvalid
@@ -16,16 +16,17 @@ from platform_server.apps.report.services.docx_import import (
 
 @dataclass(frozen=True)
 class WordTask:
-    """二进制导入或模板生成。"""
+    """报告生成或 Word 导入任务的输入载荷。"""
 
     template: TemplateBody | None = None
     preview: PreviewOut | None = None
     source: bytes | None = None
+    images: dict[str, bytes] = field(default_factory=dict[str, bytes])
 
 
 @dataclass(frozen=True)
 class WordTaskResult:
-    """可回传父进程的结果。"""
+    """报告生成或导入任务的执行结果。"""
 
     payload: bytes | None
     warnings: tuple[str, ...]
@@ -33,17 +34,19 @@ class WordTaskResult:
 
 
 def run_task(task: WordTask) -> WordTaskResult:
+    """执行单个报告生成或 Word 导入任务。Args: task。"""
     if task.source is not None:
         return _import(task.source)
     if task.template is None or task.preview is None:
         raise ValueError("生成任务缺少模板或试算结果")
-    generated = build_docx(task.template, task.preview)
+    generated = build_docx(task.template, task.preview, images=task.images)
     return WordTaskResult(
         payload=generated.payload, warnings=generated.warnings
     )
 
 
 def _import(source: bytes) -> WordTaskResult:
+    """解析 Word 二进制原件并转换为统一错误契约。Args: source。"""
     try:
         imported = import_docx(source)
     except WordImportInvalid as error:

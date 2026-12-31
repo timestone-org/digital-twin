@@ -57,6 +57,7 @@ def trace_energy(
 
 
 def _read_flow(edge: EnergyFlowEdge, row: Mapping[str, object]) -> FlowReading:
+    """读取单条能流边的来源端计量与抵达量。Args: edge, row。"""
     measured = nonnegative_of(row, edge.column)
     return FlowReading(
         edge=edge, measured=measured, received=measured * edge.efficiency
@@ -64,6 +65,7 @@ def _read_flow(edge: EnergyFlowEdge, row: Mapping[str, object]) -> FlowReading:
 
 
 def _edge_result(flow: FlowReading, places: int) -> dict[str, object]:
+    """生成单条能流边的计量与损耗结果。Args: flow, places。"""
     return {
         "source": flow.edge.source,
         "target": flow.edge.target,
@@ -79,6 +81,7 @@ def _edge_result(flow: FlowReading, places: int) -> dict[str, object]:
 def _node_balance(
     node: str, flows: tuple[FlowReading, ...], config: EnergyRulesConfig
 ) -> dict[str, object]:
+    """计算单个拓扑节点的流入、流出与平衡状态。Args: node, flows, config。"""
     incoming = sum(
         (flow.received for flow in flows if flow.edge.target == node),
         Decimal(0),
@@ -111,6 +114,7 @@ def _node_balance(
 
 
 def _imbalance(node: str, flows: tuple[FlowReading, ...]) -> Decimal:
+    """计算内部节点的流入与流出净差额。Args: node, flows。"""
     incoming = [flow.received for flow in flows if flow.edge.target == node]
     outgoing = [flow.measured for flow in flows if flow.edge.source == node]
     if not incoming or not outgoing:
@@ -121,6 +125,7 @@ def _imbalance(node: str, flows: tuple[FlowReading, ...]) -> Decimal:
 def _totals(
     flows: tuple[FlowReading, ...], nodes: tuple[str, ...]
 ) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """汇总拓扑总供入、总消耗、边损耗与节点净差额。Args: flows, nodes。"""
     sources = {flow.edge.source for flow in flows}
     targets = {flow.edge.target for flow in flows}
     supply = sum(

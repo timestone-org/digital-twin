@@ -1,13 +1,9 @@
-"""下发一次预测：取实时读数 → 推荐 → 写点位 → 记心跳。
+"""单次预测结果下发服务：读取实时条件、计算预测、写入点位并记录结果。
 
-`:publish` 端点与每分钟的发布循环走的是**同一个** `publish_once`——「点一下
-试试」与「自动跑」必须是同一段代码，否则页面上试通了、循环里还是不通。
-
-降级口径见 docs/AC_PUBLISH_DESIGN.md §4.3：算不出数时数字点位写 `-1`、
-字符串点位写以「无预测：」开头的人话原因。⚠ 绝不用 0 表示「算不出来」——
-0 是合法预测值（一开机就已达标，现网占 48.7%）。
+口径见 docs/AC_PUBLISH_DESIGN.md §4.3。
 """
 
+import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,12 +11,18 @@ from datetime import datetime
 
 from lib.errors import AppError
 from lib.logging import get_logger
+from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
-from platform_server.apps.hvac.crud import ac_model_publication_crud
+from platform_server.apps.hvac.crud import (
+    ac_model_crud,
+    ac_model_publication_crud,
+)
 from platform_server.apps.hvac.errors import (
     PublicationBindingInvalid,
+    PublicationNotFound,
 )
 from platform_server.apps.hvac.models import AcModelPublication
+from platform_server.apps.hvac.prediction_modes import PredictionMode
 from platform_server.apps.hvac.publications import (
     NO_PREDICTION,
     NO_PREDICTION_PREFIX,
@@ -33,19 +35,30 @@ from platform_server.apps.hvac.schemas import (
     PredictReadingsIn,
     RecommendIn,
 )
-from platform_server.apps.hvac.services import ac_publication_service
-from platform_server.apps.hvac.services.ac_live_readings import (
-    fetch_live,
-    load_live_units,
+from platform_server.apps.hvac.services import (
+    ac_model_service,
+    ac_publication_service,
+    ac_shutdown_loss,
 )
+from platform_server.apps.hvac.services.ac_live_readings import fetch_live
 from platform_server.apps.hvac.services.ac_model_predictor import (
     RecommendResult,
-    recommend,
+    recommend_with_targets,
 )
 from platform_server.apps.hvac.services.ac_publication_service import (
     PublicationView,
 )
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+    load_configuration,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow import (
+    WorkflowInference,
+    WorkflowTargets,
+    load_targets,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.opcua import (
     NodeWrite,
@@ -65,7 +78,7 @@ _MAX_ERROR = 500
 class PlanItem:
     """一次下发里的一个点位。"""
 
-    # None = 区域推荐点位；否则是这个组合的时间点位
+    # 空组合键为全停失标，None 为区域推荐
     set_key: str | None
     node_id: uuid.UUID
     identifier: str
@@ -99,35 +112,112 @@ class PublishOutcome:
         return sum(1 for item in self.items if item.is_written)
 
 
+@dataclass(frozen=True)
+class _PublishContext:
+    """单次发布前置短事务加载的发布视图、房间配置与工作流目标。"""
+
+    view: PublicationView
+    serving_sets: tuple[tuple[str, ...], ...]
+    prediction_mode: PredictionMode | None
+    configuration: RoomConfiguration
+    targets: WorkflowTargets | None
+
+
+async def _load_context(
+    database: Sessions,
+    model_id: uuid.UUID,
+    timezone: str,
+) -> _PublishContext:
+    """在单个短事务中加载发布视图、房间配置与工作流目标。
+
+    Args: database, model_id, timezone。
+    """
+    async with database.session() as session:
+        model = await ac_model_service.get_model(session, model_id)
+        view = await ac_publication_service.get_view(
+            session, model_id, model=model
+        )
+        _require_fully_bound(view)
+        configuration = await load_configuration(
+            session,
+            view.room_id,
+            timezone=timezone,
+            rules=ExtractionRules(),
+        )
+        targets = await load_targets(
+            session,
+            model_id,
+            timezone,
+            model=model,
+            configuration=configuration,
+        )
+        serving_sets = tuple(tuple(group) for group in model.serving_sets)
+        prediction_mode = model.prediction_mode
+    return _PublishContext(
+        view=view,
+        serving_sets=serving_sets,
+        prediction_mode=prediction_mode,
+        configuration=configuration,
+        targets=targets,
+    )
+
+
 async def publish_once(
     database: Sessions,
     reader: AcSourceReader,
     nodes: NodeWriter,
     *,
     model_id: uuid.UUID,
+    inference: WorkflowInference | None = None,
 ) -> PublishOutcome:
-    """下发一次。绑定没绑齐就拒绝——没绑齐不该悄悄跳过。
+    """执行一次完整的预测结果下发流程。
 
-    ⚠ 每一段各开一个短事务，不是一个横跨外库与 opcua-server 的长事务：
-    事务内禁止做外部 IO（database-standard）。
-
-    Args: database, reader, nodes, model_id。
+    Args: database, reader, nodes, model_id, inference。
     """
+    context = await _load_context(database, model_id, reader.timezone)
+    view = context.view
+    plan = await _plan(database, reader, context=context, inference=inference)
+    async with asyncio.timeout(15):
+        claim = await _claim_current(database, view)
+        if claim is None:
+            return _all_failed(
+                model_id, utcnow(), plan, "发布配置已变化或正在写入"
+            )
+        return await _write(database, nodes, view=view, plan=plan, claim=claim)
+
+
+def _binding_identity(view: PublicationView) -> tuple[object, ...]:
+    """提取发布配置绑定的身份摘要用于一致性核对。Args: view。"""
+    row = view.publication
+    return (
+        row.opcua_instance_id,
+        row.is_enabled,
+        row.recommendation_node_id,
+        view.serving_keys,
+        tuple((b.set_key, b.node_id) for b in view.bindings),
+        view.shutdown_binding.node_id if view.shutdown_binding else None,
+    )
+
+
+async def _claim_current(
+    database: Sessions, view: PublicationView
+) -> datetime | None:
+    """核对当前绑定未变化并登记短期写入占用。Args: database, view。"""
+    model_id = view.publication.model_id
     async with database.session() as session:
-        view = await ac_publication_service.get_view(session, model_id)
-    _require_fully_bound(view)
-    plan = await _plan(database, reader, view=view)
-    return await _write(database, nodes, view=view, plan=plan)
+        if await ac_model_crud.lock(session, model_id) is None:
+            return None
+        try:
+            current = await ac_publication_service.get_view(session, model_id)
+        except PublicationNotFound:
+            return None
+        if _binding_identity(current) != _binding_identity(view):
+            return None
+        return await ac_model_publication_crud.claim_write(session, model_id)
 
 
 def _require_fully_bound(view: PublicationView) -> None:
-    """没绑齐就不发布，且要说出差在哪。
-
-    ⚠ 后端静默跳过是最糟的处置：页面上开关是开的、点位是空的，而没有任何
-    地方说过「它其实没在发」。
-
-    Args: view。
-    """
+    """校验发布配置所需的全部点位均已绑定。Args: view。"""
     if view.is_fully_bound:
         return
     if view.publication.recommendation_node_id is None:
@@ -139,38 +229,89 @@ def _require_fully_bound(view: PublicationView) -> None:
 
 
 async def _plan(
-    database: Sessions, reader: AcSourceReader, *, view: PublicationView
+    database: Sessions,
+    reader: AcSourceReader,
+    *,
+    context: _PublishContext,
+    inference: WorkflowInference | None,
 ) -> tuple[PlanItem, ...]:
-    """算出这一拍要写的每个点位的值。
+    """计算本次下发的各点位目标值计划。
 
-    ⚠ 取数在事务之外：它打的是厂商的外库。读配置与推理各开一个短事务。
-
-    Args: database, reader, view。
+    Args: database, reader, context, inference。
     """
+    view = context.view
     try:
-        async with database.session() as session:
-            units = await load_live_units(session, view.room_id)
-        live = await fetch_live(reader, units)
-        async with database.session() as session:
-            result = await recommend(
-                session,
-                view.publication.model_id,
-                _conditions(live),
-                timezone=reader.timezone,
-            )
-    # 领域异常（外库不可达、模型没训好、工件不可用、组合全被跳过）一律降级：
-    # ⚠ 这些是「这一拍答不出来」，不是「配置错了」——照写点位，写哨兵值
+        live = await fetch_live(reader, context.configuration.units)
+    except AppError as error:
+        return _degraded(view, reason=str(error)) + _loss_item(view, None)
+    startup = await _startup_plan(context, live, reader.timezone, inference)
+    if view.shutdown_binding is None:
+        return startup
+    if context.targets is None:
+        return startup + _loss_item(view, None)
+    try:
+        loss = await ac_shutdown_loss.predict_live(
+            database,
+            view.publication.model_id,
+            live,
+            reader=reader,
+            inference=inference,
+            targets=context.targets,
+        )
+    except AppError:
+        loss = None
+    return startup + _loss_item(view, loss)
+
+
+def _loss_item(
+    view: PublicationView, value: float | None
+) -> tuple[PlanItem, ...]:
+    """生成可选的全停至首次失标点位。Args: view, value。"""
+    binding = view.shutdown_binding
+    if binding is None:
+        return ()
+    return (
+        PlanItem(
+            set_key=binding.set_key,
+            node_id=binding.node_id,
+            identifier=binding.identifier,
+            value=NO_PREDICTION if value is None else value,
+        ),
+    )
+
+
+async def _startup_plan(
+    context: _PublishContext,
+    live: LiveReadingsOut,
+    timezone: str,
+    inference: WorkflowInference | None,
+) -> tuple[PlanItem, ...]:
+    """计算开机推荐与组合时长。
+
+    Args: context, live, timezone, inference。
+    """
+    view = context.view
+    if view.shutdown_only:
+        return ()
+    conditions = live_conditions(live)
+    if conditions is None:
+        return _degraded(view, reason="回看窗没有房间温湿度实测")
+    try:
+        result = await recommend_with_targets(
+            context.targets,
+            context.serving_sets,
+            context.prediction_mode,
+            conditions,
+            timezone=timezone,
+            inference=inference,
+        )
     except AppError as error:
         return _degraded(view, reason=str(error))
     return _normal(view, result)
 
 
-def _conditions(live: LiveReadingsOut) -> RecommendIn:
-    """房间实时读数 → 推荐入参。
-
-    ⚠ 缺测的字段**整个省略**而不是填 None 或 0：省略在特征层记 NaN，
-    填 0 会把「传感器坏了」伪装成「零度」。五项全缺的那台整台不进字典——
-    空对象与「没有这台」对模型是两回事。
+def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
+    """将房间实时读数转换为推荐输入条件，缺少温湿度时返回空值。
 
     Args: live。
     """
@@ -178,17 +319,35 @@ def _conditions(live: LiveReadingsOut) -> RecommendIn:
     for unit in live.units:
         values = unit.readings.model_dump(exclude_none=True)
         if values:
-            readings[unit.serial] = PredictReadingsIn.model_validate(values)
-    return RecommendIn(readings=readings, at=live.as_of, idle_minutes=None)
+            readings[unit.serial] = PredictReadingsIn.model_validate(
+                {
+                    **values,
+                    "sampled_at": unit.sampled_at,
+                    "raw_values": (
+                        unit.raw_values.model_dump()
+                        if unit.raw_values
+                        else None
+                    ),
+                    "raw_sampled_at": unit.raw_sampled_at,
+                }
+            )
+    if not any(
+        reading.workshop_temp_avg is not None
+        or reading.workshop_humidity_avg is not None
+        for reading in readings.values()
+    ):
+        return None
+    return RecommendIn(
+        readings=readings,
+        at=live.prediction_at or live.as_of,
+        idle_minutes=live.idle_minutes,
+    )
 
 
 def _normal(
     view: PublicationView, result: RecommendResult
 ) -> tuple[PlanItem, ...]:
-    """正常的一拍：区域点位写第一名，各组合点位写各自的 p50。
-
-    ⚠ 推荐里没答出来的组合（含工件不认识的机组）写哨兵值而不是跳过：
-    跳过会让那个点位停在上一拍的数，而上位机分辨不出它是旧的。
+    """按正常预测结果生成区域推荐及各组合点位写入计划。
 
     Args: view, result。
     """
@@ -199,6 +358,7 @@ def _normal(
     region = (
         top.set_key if top is not None else _no_prediction("没有可比的组合")
     )
+    serving = set(view.serving_keys)
     items = [_region_item(view, region)]
     items.extend(
         PlanItem(
@@ -212,7 +372,7 @@ def _normal(
             ),
         )
         for binding in view.bindings
-        if binding.set_key in set(view.serving_keys)
+        if binding.set_key in serving
     )
     return tuple(items)
 
@@ -222,6 +382,9 @@ def _degraded(view: PublicationView, *, reason: str) -> tuple[PlanItem, ...]:
 
     Args: view, reason。
     """
+    if view.shutdown_only:
+        return ()
+    serving = set(view.serving_keys)
     items = [_region_item(view, _no_prediction(reason))]
     items.extend(
         PlanItem(
@@ -231,7 +394,7 @@ def _degraded(view: PublicationView, *, reason: str) -> tuple[PlanItem, ...]:
             value=NO_PREDICTION,
         )
         for binding in view.bindings
-        if binding.set_key in set(view.serving_keys)
+        if binding.set_key in serving
     )
     return tuple(items)
 
@@ -242,8 +405,6 @@ def _region_item(view: PublicationView, value: str) -> PlanItem:
     Args: view, value。
     """
     row = view.publication
-    # `_require_fully_bound` 已经挡在前面；这里再判一次只为让类型收敛，
-    # 而它同时是一道真闸——将来有人绕过那道校验直接拼计划时会在这里响亮失败
     if row.recommendation_node_id is None:
         raise PublicationBindingInvalid("区域推荐点位还没绑，无法下发")
     return PlanItem(
@@ -268,10 +429,11 @@ async def _write(
     *,
     view: PublicationView,
     plan: Sequence[PlanItem],
+    claim: datetime,
 ) -> PublishOutcome:
-    """把这一拍写出去并记心跳。
+    """执行点位写入并记录本轮发布结果。
 
-    Args: database, nodes, view, plan。
+    Args: database, nodes, view, plan, claim。
     """
     published_at = utcnow()
     row = view.publication
@@ -281,28 +443,15 @@ async def _write(
             items=[
                 NodeWrite(id=item.node_id, value=item.value) for item in plan
             ],
-            idempotency_key=_tick_key(row.model_id, published_at),
+            idempotency_key=f"ac-publish:{row.model_id}:{uuid7()}",
         )
-    # opcua-server 不可达：一个字节都没写进去，点位停在旧值。⚠ 这是唯一
-    # 一处无法「把降级写进去」的情形，只能落在心跳上由页面报出来
     except OpcuaCallFailed as error:
         outcome = _all_failed(row.model_id, published_at, plan, str(error))
-        await _remember(database, outcome)
+        await _remember(database, outcome, claim)
         return outcome
     outcome = _outcome(row.model_id, published_at, plan, written)
-    await _remember(database, outcome)
+    await _remember(database, outcome, claim)
     return outcome
-
-
-def _tick_key(model_id: uuid.UUID, published_at: datetime) -> str:
-    """这一拍的幂等键。
-
-    ⚠ 按「模型 + 秒」而不是随机数：租约交接的瞬间可能有两个副本各发一拍，
-    同一秒的第二次因此是重放而不是第二次写。
-
-    Args: model_id, published_at。
-    """
-    return f"ac-publish:{model_id}:{int(published_at.timestamp())}"
 
 
 def _outcome(
@@ -311,10 +460,7 @@ def _outcome(
     plan: Sequence[PlanItem],
     written: Sequence[WriteResult],
 ) -> PublishOutcome:
-    """逐项回执 + 计划 → 这一拍的结论。
-
-    ⚠ **写失败优先于降级**：写不进去比写进去一个哨兵值严重得多——后者上位机
-    读得到并会走自己的兜底，前者读到的还是旧值。
+    """结合写入计划与回执汇总本次发布结论。
 
     Args: model_id, published_at, plan, written。
     """
@@ -405,24 +551,19 @@ def _all_failed(
     )
 
 
-async def _remember(database: Sessions, outcome: PublishOutcome) -> None:
-    """把这一拍的去向记回发布配置——这是这个功能唯一的心跳。
-
-    ⚠ 记不下来也不许把这一拍算失败：值已经写进现场了，改写心跳失败只是让
-    页面上的时间旧了一拍。但它必须**记一条日志**，否则「心跳永远不更新」在
-    日志里与「一次都没发过」长得一模一样。
-
-    Args: database, outcome。
-    """
+async def _remember(
+    database: Sessions, outcome: PublishOutcome, claim: datetime
+) -> None:
+    """将本次下发结论写回发布配置记录。Args: database, outcome, claim。"""
     try:
         async with database.session() as session:
             row = await ac_model_publication_crud.find(
                 session, outcome.model_id
             )
-            if row is None:
+            if row is None or row.writing_until != claim:
                 return
+            row.writing_until = None
             _apply(row, outcome)
-            await session.commit()
     except Exception as error:  # pragma: no cover - 依赖库同时不可用
         _logger.error(
             "ac_publish_heartbeat_unrecorded",

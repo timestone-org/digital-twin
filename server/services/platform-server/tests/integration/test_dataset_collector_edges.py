@@ -1,7 +1,6 @@
-"""采集器的调度面：水位往哪推、什么时候不推、以及报不报脏。
+"""台账采集器调度边界集成测试。
 
-⚠ 这几条守的是「不报错的错」：水位多推一格就是把那段时间**永久跳过**（此后只
-能靠回填补），漏报脏则是大屏数值静默不更新——两样都没有任何告警。
+验证水位推进条件、空运行静默跳过、报脏标记以及异常列容错行为。
 """
 
 from datetime import timedelta
@@ -37,7 +36,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_a_written_pass_reports_the_table_as_dirty(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 漏报的表现是大屏数值静默不更新，没有任何告警（§16）
+    """验证写入新数据的采集拍会标记台账为脏。Args: app_context, archive。"""
     sink = FakeSetSink()
     table = await aggregate_table(app_context.client)
     await create_column(
@@ -61,7 +60,7 @@ async def test_a_written_pass_reports_the_table_as_dirty(
 async def test_a_pass_that_writes_nothing_reports_nothing_dirty(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # 大屏没必要为一个什么都没写的拍子再取一遍数
+    """验证未写入任何行的采集拍不产生脏标记。Args: app_context, archive。"""
     sink = FakeSetSink()
     table = await aggregate_table(app_context.client)
     await create_column(
@@ -82,6 +81,10 @@ async def test_a_pass_that_writes_nothing_reports_nothing_dirty(
 async def test_the_table_list_shows_the_watermark_it_advanced_to(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
+    """验证台账详情返回最新推进后的采集水位。
+
+    Args: app_context, archive, dirty。
+    """
     table = await aggregate_table(app_context.client)
     await create_column(
         app_context.client,
@@ -104,7 +107,10 @@ async def test_the_table_list_shows_the_watermark_it_advanced_to(
 async def test_a_table_deleted_mid_tick_is_simply_skipped(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
-    # 名单是在另一个事务里取的：轮到这张表时它可能已经被删了
+    """验证采集目标台账已不存在时会直接跳过。
+
+    Args: app_context, archive, dirty。
+    """
     missing = str(uuid7())
     outcome = await run_pass(app_context, (dirty, archive), table_id=missing)
     assert outcome is None
@@ -113,7 +119,10 @@ async def test_a_table_deleted_mid_tick_is_simply_skipped(
 async def test_a_table_already_caught_up_does_nothing(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
-    # 水位已经压在最后一个已关闭的桶上、且不做尾部重算时，这一拍无事可做
+    """验证水位已追平且无尾部重算时不执行写入。
+
+    Args: app_context, archive, dirty。
+    """
     table = await aggregate_table(app_context.client)
     await create_column(
         app_context.client,
@@ -141,7 +150,10 @@ async def test_a_table_already_caught_up_does_nothing(
 async def test_a_table_without_point_columns_keeps_its_watermark(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
-    # ⚠ 推了水位就是把这段时间永久跳过：它此后只能靠回填补，而回填要人触发
+    """验证没有点位列的台账不会推进采集水位。
+
+    Args: app_context, archive, dirty。
+    """
     table = await aggregate_table(app_context.client)
     await create_column(
         app_context.client, table["id"], key="产量", name="产量"
@@ -157,7 +169,10 @@ async def test_a_table_without_point_columns_keeps_its_watermark(
 async def test_a_column_with_a_broken_binding_is_skipped(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
-    # 绑定串写坏的那一列跳过，同表的别的点位列照常出数
+    """验证绑定格式异常的点位列会被跳过并保持等待列状态。
+
+    Args: app_context, archive, dirty。
+    """
     table = await aggregate_table(app_context.client)
     await create_column(
         app_context.client,
@@ -168,8 +183,6 @@ async def test_a_column_with_a_broken_binding_is_skipped(
         node_key=archive.node_key(POINT),
         agg="avg",
     )
-    # 入参层拦得住这种绑定串，故只能直接改库造出这个局面——它对应的是「点位
-    # 改了名、而列上的绑定还留着旧串」那一类现场
     await app_context.session.execute(
         text(
             "UPDATE platform.dataset_columns SET node_key = '没有冒号'"

@@ -1,7 +1,6 @@
-"""建模面对外模型的共用基类与字段类型。
+"""建模面对外模型的共用基类与通用字段类型。
 
-时间一律 RFC3339 UTC 带 Z；入参一律 `extra="forbid"`——多带一个字段就拒绝，
-免得客户端以为某个拼错的字段生效了。
+时间统一为 RFC3339 UTC 格式，入参拒绝未声明的额外字段。
 """
 
 from datetime import datetime
@@ -20,6 +19,10 @@ from lib.utils.timeutils import format_rfc3339
 
 
 def normalize_search(value: object) -> object:
+    """规整检索文本，去除首尾空白并将空串转换为空值。
+
+    Args: value。
+    """
     if isinstance(value, str):
         return value.strip() or None
     return value
@@ -27,15 +30,14 @@ def normalize_search(value: object) -> object:
 
 SearchText = Annotated[str | None, BeforeValidator(normalize_search)]
 
-# ⚠ `WithJsonSchema` 不能省：PlainSerializer 会把 openapi 里的类型压成裸
-# `string`，前端由它生成的类型于是丢掉时间语义，而两侧都不会报错
+# RFC3339 UTC 时间字段类型
 Utc = Annotated[
     datetime,
     PlainSerializer(format_rfc3339, return_type=str),
     WithJsonSchema({"type": "string", "format": "date-time"}),
 ]
 
-# 流水线编码：导出 / 导入按它对齐，建后不可改
+# 流水线编码字段类型
 PipelineCode = Annotated[
     str,
     StringConstraints(
@@ -45,8 +47,7 @@ PipelineCode = Annotated[
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
     ),
 ]
-# 公式库里的标识。⚠ 与台账那一侧的 `ColumnKey` 同一份字符集：注册出来的条目
-# 要落进公式库那张表，两边字符集不同的话，界面收得下、落库时才拒
+# 公式标识字段类型
 FormulaCode = Annotated[
     str,
     StringConstraints(
@@ -56,7 +57,7 @@ FormulaCode = Annotated[
         pattern=r"^[^\s@'\"(),.:{}\[\]]+$",
     ),
 ]
-# 显示名可能是中文，故只限长度不限字符集
+# 展示名称字段类型
 Label = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)
 ]

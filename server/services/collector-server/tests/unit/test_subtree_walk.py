@@ -11,12 +11,12 @@ from collector_server.apps.collect.services.subtree import (
 )
 from collector_server.clock import Clock
 
-NOW_MS = 1_767_323_045_000
-FAR_DEADLINE_MS = NOW_MS + 60_000
+NOW_MS = 1_767_323_045_000  # 测试基准时间戳
+FAR_DEADLINE_MS = NOW_MS + 60_000  # 远期超时截止时间戳
 
 
 def folder(address: str, *, has_children: bool = True) -> BrowseItem:
-    """一个对象节点。
+    """构造对象节点。
 
     Args: address, has_children。
     """
@@ -29,7 +29,7 @@ def folder(address: str, *, has_children: bool = True) -> BrowseItem:
 
 
 def tag(address: str) -> BrowseItem:
-    """一个变量节点。
+    """构造变量节点。
 
     Args: address。
     """
@@ -39,9 +39,13 @@ def tag(address: str) -> BrowseItem:
 
 
 class FakeSpace:
-    """一棵写死的地址空间，记下每一次被浏览的节点。"""
+    """记录浏览轨迹的固定地址空间替身。"""
 
     def __init__(self, layers: dict[str | None, list[BrowseItem]]) -> None:
+        """初始化地址空间层级数据。
+
+        Args: layers。
+        """
         self.layers = layers
         self.asked: list[str | None] = []
         self.failing: set[str | None] = set()
@@ -53,6 +57,10 @@ class FakeSpace:
         limit: int = 200,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """分页返回指定父节点下的子节点列表。
+
+        Args: parent, limit, continuation_token。
+        """
         self.asked.append(parent)
         if parent in self.failing:
             raise RuntimeError("这一层拉不动")
@@ -63,19 +71,21 @@ class FakeSpace:
 
 
 def clock_at(*values: int) -> Clock:
-    """一只按次数往下念的假时钟；念完了停在最后一个值上。
+    """构造按序列递增返回时间戳的假时钟。
 
     Args: values。
     """
     remaining = list(values)
 
     def now() -> int:
+        """返回下一个预设时间戳并保留末值。"""
         return remaining.pop(0) if len(remaining) > 1 else remaining[0]
 
     return now
 
 
 async def test_a_flat_result_still_says_who_each_item_hangs_under() -> None:
+    """验证扁平化遍历结果保留每个节点的父级引用。"""
     space = FakeSpace(
         {
             "ch": [folder("dev"), tag("ch.a")],
@@ -100,7 +110,7 @@ async def test_a_flat_result_still_says_who_each_item_hangs_under() -> None:
 
 
 async def test_variables_are_leaves_even_if_they_claim_children() -> None:
-    # ⚠ 变量的子节点是工程单位一类的属性，不是点位；跟下去等于白打设备
+    """验证变量节点作为叶子处理且不继续向下展开。"""
     space = FakeSpace({"ch": [tag("ch.a")], "ch.a": [tag("ch.a.EU")]})
 
     result = await walk_subtree(
@@ -115,6 +125,7 @@ async def test_variables_are_leaves_even_if_they_claim_children() -> None:
 
 
 async def test_an_empty_folder_yields_nothing_and_is_not_truncated() -> None:
+    """验证空目录返回空结果且不标记截断。"""
     space = FakeSpace({"ch": []})
 
     result = await walk_subtree(
@@ -129,7 +140,7 @@ async def test_an_empty_folder_yields_nothing_and_is_not_truncated() -> None:
 
 
 async def test_a_cycle_does_not_walk_forever() -> None:
-    # 同一个节点挂在多处是合法的地址空间；不去重就绕着环一直打设备
+    """验证存在环引用的节点图不会重复遍历。"""
     space = FakeSpace({"a": [folder("b")], "b": [folder("a"), tag("b.x")]})
 
     result = await walk_subtree(
@@ -144,8 +155,7 @@ async def test_a_cycle_does_not_walk_forever() -> None:
 
 
 async def test_a_big_subtree_stops_at_the_node_budget() -> None:
-    # ⚠ 勾一个通道要的就是它下面的**全部**点位。按条数掐断等于替用户决定他
-    # 只要前 N 个，而他多半到建完点位才发现少了
+    """验证大型子树在触达节点预算上限后停止并标记截断。"""
     layers = {"ch": [folder(f"dev{index}") for index in range(40)]}
     for index in range(40):
         layers[f"dev{index}"] = [tag(f"dev{index}.t{one}") for one in range(50)]
@@ -165,7 +175,7 @@ async def test_a_big_subtree_stops_at_the_node_budget() -> None:
 
 
 async def test_the_callers_deadline_stops_the_walk_before_it_expires() -> None:
-    # ⚠ 发起方早就超时走人了，这时候再问现场只是白占一次设备往返
+    """验证接近调用方截止时间时提前停止遍历并标记截断。"""
     space = FakeSpace({"a": [folder("b")], "b": [tag("b.x")]})
     deadline_ms = NOW_MS + 10_000
     late_ms = deadline_ms - DEADLINE_RESERVE_MS
@@ -187,12 +197,21 @@ async def test_the_callers_deadline_stops_the_walk_before_it_expires() -> None:
 async def test_a_deadline_before_any_page_is_a_browse_failure(
     available_ms: int,
 ) -> None:
+    """验证首层读取前或读取中超时会抛出超时异常。
+
+    Args: available_ms。
+    """
+
     async def browse(
         _parent: str | None,
         *,
         limit: int = 200,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """模拟持续阻塞的浏览回调。
+
+        Args: _parent, limit, continuation_token。
+        """
         del limit, continuation_token
         await asyncio.Event().wait()
         raise AssertionError("超时后不能继续读取")
@@ -207,6 +226,7 @@ async def test_a_deadline_before_any_page_is_a_browse_failure(
 
 
 async def test_a_slow_continuation_returns_the_pages_already_read() -> None:
+    """验证后续分页超时时返回已读结果并释放续传令牌。"""
     released: list[str] = []
 
     async def browse(
@@ -215,6 +235,10 @@ async def test_a_slow_continuation_returns_the_pages_already_read() -> None:
         limit: int = 200,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """首层返回分页令牌并在后续调用中阻塞。
+
+        Args: parent, limit, continuation_token。
+        """
         del parent, limit
         if continuation_token is None:
             return BrowsePage((tag("first"),), "next")
@@ -222,6 +246,10 @@ async def test_a_slow_continuation_returns_the_pages_already_read() -> None:
         raise AssertionError("超时后不能继续读取")
 
     async def release(token: str) -> None:
+        """记录被释放的续传令牌。
+
+        Args: token。
+        """
         released.append(token)
 
     async with asyncio.timeout(0.2):
@@ -239,7 +267,7 @@ async def test_a_slow_continuation_returns_the_pages_already_read() -> None:
 
 
 async def test_a_dead_first_layer_is_raised_not_swallowed() -> None:
-    # 「这个数据源浏览不了」与「里面有一枝拉不动」是两回事
+    """验证首层浏览失败会向上抛出异常。"""
     space = FakeSpace({"a": [tag("a.1")]})
     space.failing = {"a"}
 
@@ -253,6 +281,7 @@ async def test_a_dead_first_layer_is_raised_not_swallowed() -> None:
 
 
 async def test_a_dead_branch_only_truncates_the_rest_keeps_walking() -> None:
+    """验证单个分支浏览失败仅标记截断而不中断其余分支遍历。"""
     space = FakeSpace(
         {
             "a": [folder("bad"), folder("good")],
@@ -279,6 +308,7 @@ async def test_a_dead_branch_only_truncates_the_rest_keeps_walking() -> None:
 async def test_walking_from_the_root_marks_the_first_layer_as_parentless() -> (
     None
 ):
+    """验证从根节点遍历时首层条目的父级标记为空。"""
     space = FakeSpace({None: [folder("ch")], "ch": [tag("ch.a")]})
 
     result = await walk_subtree(
@@ -293,6 +323,7 @@ async def test_walking_from_the_root_marks_the_first_layer_as_parentless() -> (
 
 
 async def test_a_single_large_folder_cannot_bypass_the_node_budget() -> None:
+    """验证单个超大目录同样受节点预算上限约束。"""
     space = FakeSpace({"ch": [tag(f"T{index}") for index in range(10_000)]})
     result = await walk_subtree(
         space.browse, "ch", deadline_ms=FAR_DEADLINE_MS, clock=lambda: NOW_MS
@@ -302,10 +333,15 @@ async def test_a_single_large_folder_cannot_bypass_the_node_budget() -> None:
 
 
 async def test_hitting_the_node_budget_releases_the_unread_page() -> None:
+    """验证触达节点预算上限时释放未读分页的续传令牌。"""
     space = FakeSpace({"ch": [tag(f"T{index}") for index in range(10_000)]})
     released: list[str] = []
 
     async def release(token: str) -> None:
+        """记录被释放的续传令牌。
+
+        Args: token。
+        """
         released.append(token)
 
     result = await walk_subtree(

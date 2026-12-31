@@ -1,9 +1,5 @@
 /**
- * @fileoverview 锁住三个末端预置样式：id / 尺寸 / 强调色逐值、图元树的结构与那批
- * 逐值抄来的几何与配色、hover 的 1.025（不是方块的 1.04）、四个槽位的顺序与 primary，
- * 以及「三者只差图标」这一条——它是「预置库是数据、不是渲染分支」的机械证明：
- * 一旦有人把某一件的观感挪进渲染件里的 `if (styleId === …)`，三棵树就不再逐字相同，
- * 而那个退化过程本身不会有任何一步报错。
+ * @fileoverview 校验三个末端预置样式的基础属性、图元结构、样式取值、槽位定义、变体行为与归一化幂等性。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -24,8 +20,13 @@ import type {
 } from '../../src/typesPrim'
 import type { Twin2dVariantCtx } from '../../src/variants'
 
-const ACCENT = 'var(--t2-accent)'
+const ACCENT = 'var(--t2-accent)' // 节点强调色 CSS 变量
 
+/**
+ * 在图元树中按标识递归查找图元。
+ * @param prims 待遍历的图元列表
+ * @param id 目标图元标识
+ */
 function walk(prims: readonly Twin2dPrim[], id: string): Twin2dPrim | null {
   for (const prim of prims) {
     if (prim.id === id) return prim
@@ -37,44 +38,76 @@ function walk(prims: readonly Twin2dPrim[], id: string): Twin2dPrim | null {
   return null
 }
 
+/**
+ * 按标识获取样式中的图元，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function primOf(style: Twin2dNodeStyle, id: string): Twin2dPrim {
   const hit = walk(style.prims, id)
   if (hit === null) throw new Error(`预置样式 ${style.id} 里没有图元 ${id}`)
   return hit
 }
 
+/**
+ * 按标识获取样式中的容器图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function boxOf(style: Twin2dNodeStyle, id: string): Twin2dBoxPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'box') throw new Error(`${id} 不是 box`)
   return prim
 }
 
+/**
+ * 按标识获取样式中的文本图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function txtOf(style: Twin2dNodeStyle, id: string): Twin2dTxtPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'txt') throw new Error(`${id} 不是 txt`)
   return prim
 }
 
+/**
+ * 按标识获取样式中的图标图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function icoOf(style: Twin2dNodeStyle, id: string): Twin2dIcoPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'ico') throw new Error(`${id} 不是 ico`)
   return prim
 }
 
+/**
+ * 按标识获取末端预置样式，缺失时抛出错误。
+ * @param id 预置样式标识
+ */
 function styleOf(id: string): Twin2dNodeStyle {
   const hit = TWIN_2D_TERMINAL_STYLES.find((style) => style.id === id)
   if (hit === undefined) throw new Error(`没有预置样式 ${id}`)
   return hit
 }
 
+/**
+ * 按标识获取样式中的变体定义，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 变体标识
+ */
 function variantOf(style: Twin2dNodeStyle, id: string): Twin2dVariant {
   const hit = style.variants.find((variant) => variant.id === id)
   if (hit === undefined) throw new Error(`${style.id} 没有变体 ${id}`)
   return hit
 }
 
-// ⚠ 三个取值器把「补丁里没有这一项」变成抛错而不是可选链：一串 `?.` 会让断言在
-// 补丁整块缺席时静默通过，而那正是「hover 配了没反应」的样子
+/**
+ * 按图元标识获取变体补丁，缺失时抛出错误。
+ * @param variant 目标变体
+ * @param primId 图元标识
+ */
 function patchOf(variant: Twin2dVariant, primId: string): Twin2dPrimPatch {
   const patch = variant.patch[primId]
   if (patch === undefined) {
@@ -83,24 +116,40 @@ function patchOf(variant: Twin2dVariant, primId: string): Twin2dPrimPatch {
   return patch
 }
 
+/**
+ * 获取补丁中的描边颜色，未修改描边时抛出错误。
+ * @param patch 图元补丁
+ */
 function borderColorOf(patch: Twin2dPrimPatch): string {
   const border = patch.border
   if (border === undefined) throw new Error('这条补丁没有换描边')
   return border.color
 }
 
+/**
+ * 获取补丁中的填充层列表，未修改填充时抛出错误。
+ * @param patch 图元补丁
+ */
 function fillsOf(patch: Twin2dPrimPatch): readonly Twin2dFill[] {
   const fills = patch.fills
   if (fills === undefined) throw new Error('这条补丁没有换填充')
   return fills
 }
 
+/**
+ * 获取补丁中的阴影列表，未修改阴影时抛出错误。
+ * @param patch 图元补丁
+ */
 function shadowsOf(patch: Twin2dPrimPatch): readonly Twin2dShadow[] {
   const shadows = patch.shadows
   if (shadows === undefined) throw new Error('这条补丁没有换阴影')
   return shadows
 }
 
+/**
+ * 构造仅指定节点状态的变体上下文。
+ * @param status 节点运行状态
+ */
 function ctxWith(status: Twin2dVariantCtx['status']): Twin2dVariantCtx {
   return {
     states: new Set(),
@@ -111,7 +160,9 @@ function ctxWith(status: Twin2dVariantCtx['status']): Twin2dVariantCtx {
   }
 }
 
+/** 验证三个末端预置样式的定义、外观与变体契约。 */
 describe('三个末端预置样式', () => {
+  /** 验证末端样式的标识、名称、分类、默认状态、尺寸与空端口表。 */
   it('id / 名字 / 分类 / 缺省状态 / 尺寸逐值与参考项目的 builtinLibrary 对齐', () => {
     expect(TWIN_2D_TERMINAL_STYLES.map((style) => style.id)).toEqual([
       'bath-terminal',
@@ -131,6 +182,7 @@ describe('三个末端预置样式', () => {
     }
   })
 
+  /** 验证三个末端样式各自使用不同的强调色。 */
   it('强调色三档逐值：冷色 / 热色 / 水色，两两不同', () => {
     expect(styleOf('bath-terminal').accent).toBe(TWIN_2D_PALETTE.tempCold)
     expect(styleOf('heating-terminal').accent).toBe(TWIN_2D_PALETTE.tempHot)
@@ -139,6 +191,7 @@ describe('三个末端预置样式', () => {
     expect(accents.size).toBe(TWIN_2D_TERMINAL_STYLES.length)
   })
 
+  /** 验证末端样式的图元树层级结构。 */
   it('图元树的结构：外壳套图标底板与主体，主体里是标题加一行读数', () => {
     const style = styleOf('bath-terminal')
     expect(style.prims.map((prim) => prim.id)).toEqual([
@@ -162,6 +215,7 @@ describe('三个末端预置样式', () => {
     ])
   })
 
+  /** 验证外框容器的描边、圆角、布局、背景、阴影与过渡配置。 */
   it('外壳逐值：1.5px 强调色描边、8 圆角、6/10 内边距、8 间距、两条发光', () => {
     const frame = boxOf(styleOf('bath-terminal'), 'frame')
     expect(frame.border).toEqual({
@@ -190,6 +244,7 @@ describe('三个末端预置样式', () => {
     })
   })
 
+  /** 验证图标底板与图标图元的尺寸、边框、背景与颜色配置。 */
   it('图标底板 34×34、图标 26×26，底色是写死的那一处而不是节点色派生', () => {
     const style = styleOf('bath-terminal')
     const plate = boxOf(style, 'icon')
@@ -211,6 +266,7 @@ describe('三个末端预置样式', () => {
     expect(glyph.color).toBe(ACCENT)
   })
 
+  /** 验证三个末端样式除图标外共享完全相同的图元树结构。 */
   it('三枚图标逐值，且三棵图元树除图标外逐字相同', () => {
     const sprites = TWIN_2D_TERMINAL_STYLES.map(
       (style) => icoOf(style, 'glyph').src,
@@ -220,6 +276,10 @@ describe('三个末端预置样式', () => {
       { kind: 'sprite', id: 'ico-term-radiator' },
       { kind: 'sprite', id: 'ico-term-ac' },
     ])
+    /**
+     * 将样式图元树序列化并归一化图标标识。
+     * @param style 目标节点样式
+     */
     const shapeOf = (style: Twin2dNodeStyle): string =>
       JSON.stringify(style.prims).replace(/"ico-term-[a-z]+"/g, '"ico"')
     const first = shapeOf(styleOf('bath-terminal'))
@@ -227,6 +287,7 @@ describe('三个末端预置样式', () => {
     expect(shapeOf(styleOf('ac-terminal'))).toBe(first)
   })
 
+  /** 验证标题文本与主读数文本的数据来源与字体样式。 */
   it('标题走显示名、主读数走 primary 槽，两处字体逐值', () => {
     const style = styleOf('bath-terminal')
     const title = txtOf(style, 'label-natural')
@@ -260,6 +321,7 @@ describe('三个末端预置样式', () => {
     ])
   })
 
+  /** 验证悬停变体的根节点位移、缩放与层级补丁。 */
   it('hover 抬 3px 并放大到 1.025——不是方块的 1.04、也不是罐形的 1.02', () => {
     for (const style of TWIN_2D_TERMINAL_STYLES) {
       const hover = variantOf(style, 'hover')
@@ -270,6 +332,7 @@ describe('三个末端预置样式', () => {
     }
   })
 
+  /** 验证悬停变体对外壳描边、填充与阴影的补丁。 */
   it('hover 给外壳追加一层径向高光、换三重阴影', () => {
     const frame = patchOf(variantOf(styleOf('bath-terminal'), 'hover'), 'frame')
     expect(borderColorOf(frame)).toBe(
@@ -287,6 +350,7 @@ describe('三个末端预置样式', () => {
     expect(shadowsOf(frame).map((shadow) => shadow.y)).toEqual([0, 8, 0])
   })
 
+  /** 验证悬停变体对图标底板缩放、描边、背景与阴影的补丁。 */
   it('hover 把图标底板放大到 1.08 并换掉它的描边、底色与发光', () => {
     const icon = patchOf(variantOf(styleOf('bath-terminal'), 'hover'), 'icon')
     expect(icon.scale).toBe(1.08)
@@ -302,6 +366,7 @@ describe('三个末端预置样式', () => {
     expect(shadowsOf(icon).map((shadow) => shadow.blur)).toEqual([12])
   })
 
+  /** 验证选中变体将轮廓与外发光阴影应用到外壳图元而非根节点。 */
   it('选中出一圈 2px 实色加一层外发光，落在有圆角的外壳上而不是节点根', () => {
     const selected = variantOf(styleOf('heating-terminal'), 'selected')
     const frame = patchOf(selected, 'frame')
@@ -311,11 +376,10 @@ describe('三个末端预置样式', () => {
       ACCENT,
       mixTransparent(ACCENT, 45),
     ])
-    // ⚠ 节点根 `.t2-node` 没有 border-radius：这两条落到根上就是在圆角盒外画直角框，
-    //   取值一条都不差，只有形状不对，没有一处会报错
     expect(selected.rootPatch).toEqual({})
   })
 
+  /** 验证报警变体的触发条件、危险色描边与呼吸脉冲动画。 */
   it('报警转危险色、外壳呼吸、状态点脉冲', () => {
     const alarm = variantOf(styleOf('heating-terminal'), 'alarm')
     expect(alarm.when).toEqual({ kind: 'status', in: ['alarm'] })
@@ -330,6 +394,7 @@ describe('三个末端预置样式', () => {
     })
   })
 
+  /** 验证状态点在各可见状态与隐藏状态下的条件求值。 */
   it('状态点四档都画、`hidden` 档整枝不画', () => {
     const dot = boxOf(styleOf('ac-terminal'), 'status-dot')
     expect(dot.z).toBe(5)
@@ -347,6 +412,7 @@ describe('三个末端预置样式', () => {
     expect(evalCondition(when, ctxWith(null))).toBe(false)
   })
 
+  /** 验证末端样式四个槽位的键名、顺序、单位与主槽标记。 */
   it('四个槽位的键与顺序即 nodeValues 的行序，primary 只有一个，status 不带 enumMap', () => {
     for (const style of TWIN_2D_TERMINAL_STYLES) {
       expect(style.slots.map((slot) => slot.key)).toEqual([
@@ -376,6 +442,7 @@ describe('三个末端预置样式', () => {
     }
   })
 
+  /** 验证图元树中的所有槽位引用均对应已声明槽位。 */
   it('每处 slot 引用都落在自己声明的槽位里（零悬空槽）', () => {
     for (const style of TWIN_2D_TERMINAL_STYLES) {
       const keys = new Set(style.slots.map((slot) => slot.key))
@@ -385,6 +452,7 @@ describe('三个末端预置样式', () => {
     }
   })
 
+  /** 验证三个末端样式经归一化处理后保持不变。 */
   it('预置数据本身已经是归一化的结果：过一遍归一化逐字不变', () => {
     for (const style of TWIN_2D_TERMINAL_STYLES) {
       expect(normalizeNodeStyle(structuredClone(style))).toEqual(style)

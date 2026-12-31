@@ -1,7 +1,4 @@
-/**
- * @fileoverview 双轴保存的顺序不变量：元数据轴先行、布局轴用推进后的行版本；
- * 只脏一轴就只保存那一轴；任一步失败整体报败且后续不再跑。
- */
+/** @fileoverview 验证大屏双轴保存顺序、并发编辑快照隔离、卸载保护及元数据草稿状态管理。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { DashboardPayload, ModuleManifest } from '@dt/contracts'
@@ -15,6 +12,7 @@ import { saveDashboard } from '@/pages/DashboardEditor/scripts/editorSave'
 import { useEditorMeta } from '@/pages/DashboardEditor/scripts/useEditorMeta'
 import { defineComponent, h, nextTick, onUnmounted, ref } from 'vue'
 
+// 演示模块清单
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -25,6 +23,10 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造指定行版本的测试大屏载荷。
+ * @param rowVersion 期望的行版本号
+ */
 function payload(rowVersion: number): DashboardPayload {
   return {
     id: 'd1',
@@ -62,6 +64,10 @@ function payload(rowVersion: number): DashboardPayload {
   }
 }
 
+/**
+ * 构造带保存桩函数的双轴编辑器测试环境。
+ * @param rowVersion 初始行版本号
+ */
 function setup(rowVersion = 3) {
   const dashboard = ref<DashboardPayload | null>(payload(rowVersion))
   const editor = useDashboardEditor(() => MANIFEST)
@@ -94,11 +100,17 @@ function setup(rowVersion = 3) {
   return { dashboard, editor, meta, file, saveMeta, save, onFail }
 }
 
+/** 验证元数据轴与布局轴的保存顺序与短路行为。 */
 describe('双轴顺序', () => {
+  /** 验证布局保存期间的新增改动得以保留并支持撤销回已保存帧。 */
   it('布局保存期间添加模块，响应保留后续草稿且撤销可回到已保存帧', async () => {
     const deps = setup()
     deps.editor.apply((nodes) => setVisible(nodes, 'n1', false))
     const sent = deps.editor.nodes.value
+    /**
+     * 结束挂起的布局保存请求。
+     * @param value 模拟返回的大屏载荷
+     */
     let finish: (value: DashboardPayload) => void = () => undefined
     deps.save.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -119,6 +131,7 @@ describe('双轴顺序', () => {
     expect(deps.editor.isDirty.value).toBe(true)
   })
 
+  /** 验证两轴均脏时先保存元数据再以更新后的版本保存布局。 */
   it('两轴都脏：先元数据后布局，布局用推进后的行版本', async () => {
     const { editor, meta, file, saveMeta, save, onFail } = setup(3)
     meta.setField('name', '改名')
@@ -134,7 +147,6 @@ describe('双轴顺序', () => {
     expect(done).toBe(true)
     expect(saveMeta).toHaveBeenCalledTimes(1)
     expect(save).toHaveBeenCalledTimes(1)
-    // 元数据 PATCH 把 3 推到 4，布局轴必须带 4
     const layoutArgs: readonly unknown[] = save.mock.calls[0] ?? []
     expect(layoutArgs[0]).toMatchObject({ expectedVersion: 4 })
     expect(saveMeta.mock.invocationCallOrder[0]).toBeLessThan(
@@ -144,6 +156,7 @@ describe('双轴顺序', () => {
     expect(editor.isDirty.value).toBe(false)
   })
 
+  /** 验证仅元数据脏时跳过布局保存请求。 */
   it('只脏元数据：布局轴一次都不跑', async () => {
     const { editor, meta, file, saveMeta, save, onFail } = setup(3)
     meta.setField('description', '只是改描述')
@@ -160,7 +173,7 @@ describe('双轴顺序', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  // ⚠ 整树替换一律推进行版本：干净时按 ⌘S 也发一次，别处开着的编辑器下次保存平白 409
+  /** 验证两轴均未修改时不发送任何保存请求并返回成功。 */
   it('两轴都干净：一次请求都不发，照样报成功', async () => {
     const { editor, meta, file, saveMeta, save, onFail } = setup(3)
 
@@ -171,6 +184,7 @@ describe('双轴顺序', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  /** 验证元数据保存失败时中止后续布局保存并保留脏状态。 */
   it('元数据轴失败：整体报败，布局轴不跑', async () => {
     const { editor, meta, file, saveMeta, save, onFail } = setup(3)
     meta.setField('name', '改名')
@@ -187,7 +201,6 @@ describe('双轴顺序', () => {
     expect(done).toBe(false)
     expect(onFail).toHaveBeenCalledTimes(1)
     expect(save).not.toHaveBeenCalled()
-    // 草稿仍脏，用户没丢改动
     expect(meta.isDirty.value).toBe(true)
   })
 })
@@ -204,7 +217,12 @@ async function apiSetup() {
   return { editor, file, meta, onFail }
 }
 
+/** 创建可手动控制的模拟载荷 Promise。 */
 function deferred() {
+  /**
+   * 兑现挂起的载荷请求。
+   * @param value 模拟返回的大屏载荷
+   */
   let settle: (value: DashboardPayload) => void = () => undefined
   const promise = new Promise<DashboardPayload>((resolve) => {
     settle = resolve
@@ -214,12 +232,22 @@ function deferred() {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证页面卸载期间迟到响应的安全丢弃。 */
 describe('保存期间卸载', () => {
+  /** 验证元数据迟到结果不会写回已卸载页面或触发后续布局保存。 */
   it.each(['success', 'failure'])(
     '元数据迟到%s不回填卸载页也不发起布局轴',
     async (result) => {
       const deps = await apiSetup()
+      /**
+       * 兑现挂起的元数据请求。
+       * @param value 模拟返回的大屏载荷
+       */
       let finish: (value: DashboardPayload) => void = () => undefined
+      /**
+       * 拒绝挂起的元数据请求。
+       * @param error 模拟异常对象
+       */
       let fail: (error: Error) => void = () => undefined
       vi.spyOn(dashboardApi, 'updateDashboard').mockReturnValue(
         new Promise((resolve, reject) => {
@@ -232,6 +260,7 @@ describe('保存期间卸载', () => {
         .mockResolvedValue(payload(9))
       const host = mount(
         defineComponent({
+          /** 挂载时注册卸载清理函数。 */
           setup() {
             onUnmounted(deps.file.dispose)
             return () => h('div')
@@ -258,7 +287,9 @@ describe('保存期间卸载', () => {
   )
 })
 
+/** 验证保存快照隔离与并发交互下的状态一致性。 */
 describe('保存快照与实际 IO', () => {
+  /** 验证同屏重载期间阻止保存并在重载结束后使用新版本提交。 */
   it.each(['布局', '元数据'])(
     '同屏重载期间不提交%s，加载结束后使用新行版本保存',
     async (axis) => {
@@ -303,6 +334,7 @@ describe('保存快照与实际 IO', () => {
     },
   )
 
+  /** 验证切换大屏时旧保存回执不会污染新大屏数据。 */
   it('元数据保存期间换大屏，旧回执不覆盖新元数据也不向新大屏提交旧布局', async () => {
     const deps = await apiSetup()
     deps.meta.setField('name', 'A')
@@ -324,6 +356,7 @@ describe('保存快照与实际 IO', () => {
     expect(deps.editor.isDirty.value).toBe(false)
   })
 
+  /** 验证元数据请求期间的新增布局编辑不会混入本次保存且防重复提交。 */
   it('元数据请求期间的布局编辑不进入已点击的保存，重复保存不发新请求', async () => {
     const deps = await apiSetup()
     deps.meta.setField('name', '已提交名字')
@@ -360,6 +393,7 @@ describe('保存快照与实际 IO', () => {
     expect(deps.editor.isDirty.value).toBe(true)
   })
 
+  /** 验证仅保存元数据期间的新增布局编辑不会被顺带提交。 */
   it('只保存元数据期间新改布局，响应不顺带保存新布局', async () => {
     const deps = await apiSetup()
     deps.meta.setField('description', 'A')
@@ -374,6 +408,7 @@ describe('保存快照与实际 IO', () => {
     expect(deps.editor.isDirty.value).toBe(true)
   })
 
+  /** 验证保存响应返回前执行撤销时不会被旧响应覆盖。 */
   it('响应期间撤销已发送编辑，响应不覆盖撤销，重做回到已保存基准', async () => {
     const deps = await apiSetup()
     deps.editor.apply((nodes) => setVisible(nodes, 'n1', false))
@@ -390,6 +425,7 @@ describe('保存快照与实际 IO', () => {
     expect(deps.editor.isDirty.value).toBe(false)
   })
 
+  /** 验证保存失败或版本冲突后保留后续草稿且不自动重试。 */
   it.each([
     new BizError(
       dashboardApi.DASHBOARD_VERSION_CONFLICT_CODE,
@@ -401,6 +437,10 @@ describe('保存快照与实际 IO', () => {
   ])('失败及409保留请求后的草稿，不重试且仍可撤销重做：%s', async (failure) => {
     const deps = await apiSetup()
     deps.editor.apply((nodes) => setVisible(nodes, 'n1', false))
+    /**
+     * 拒绝挂起的布局保存请求。
+     * @param error 模拟异常对象
+     */
     let reject: (error: unknown) => void = () => undefined
     const replace = vi.spyOn(dashboardApi, 'replaceLayout').mockReturnValueOnce(
       new Promise((_resolve, fail) => {
@@ -425,9 +465,15 @@ describe('保存快照与实际 IO', () => {
   })
 })
 
+/** 验证元数据草稿基线推进、主题切换与分节编辑。 */
 describe('元数据草稿', () => {
+  /** 验证元数据保存回包保留请求期间新选择的主题。 */
   it('保存回包保留请求期间新选的主题，并推进已保存基线', async () => {
     const { editor, meta, file, saveMeta, onFail } = setup()
+    /**
+     * 兑现挂起的元数据保存请求。
+     * @param value 模拟返回的大屏载荷
+     */
     let finish: (value: DashboardPayload) => void = () => undefined
     const response = new Promise<DashboardPayload>((resolve) => {
       finish = resolve
@@ -448,8 +494,13 @@ describe('元数据草稿', () => {
     expect(meta.toPatch()).toBeNull()
   })
 
+  /** 验证保存期间改回原主题在回包后仍相对于新基线保持未保存。 */
   it('保存期间改回原主题，回包后相对于新基线仍然未保存', async () => {
     const { editor, meta, file, saveMeta, onFail } = setup()
+    /**
+     * 兑现挂起的元数据保存请求。
+     * @param value 模拟返回的大屏载荷
+     */
     let finish: (value: DashboardPayload) => void = () => undefined
     const response = new Promise<DashboardPayload>((resolve) => {
       finish = resolve
@@ -468,6 +519,7 @@ describe('元数据草稿', () => {
     expect(meta.toPatch()?.themeJson).toEqual({})
   })
 
+  /** 验证主题默认跟随系统且选择与恢复会正确更新脏状态。 */
   it('未设置主题时跟随系统，选择后写入主题袋并标记为未保存', () => {
     const { meta } = setup()
 
@@ -482,6 +534,7 @@ describe('元数据草稿', () => {
     expect(meta.isDirty.value).toBe(false)
   })
 
+  /** 验证修改或清除预设主题仅影响基础主题字段。 */
   it('切换或恢复跟随系统只改 __base，保留主题袋的其它字段', () => {
     const { meta } = setup()
     const saved = {
@@ -504,6 +557,7 @@ describe('元数据草稿', () => {
     expect(meta.toPatch()).toBeNull()
   })
 
+  /** 验证仅修改主题时走元数据保存并清除脏状态。 */
   it('只改主题时通过元数据轴保存，成功后清除脏状态并可重新打开', async () => {
     const { editor, meta, file, saveMeta, save, onFail } = setup()
     const saved = { ...payload(4), themeJson: { __base: 'light' } }
@@ -529,6 +583,7 @@ describe('元数据草稿', () => {
     expect(reopened.toPatch()).toBeNull()
   })
 
+  /** 验证重置与切换大屏会重播主题且空载荷下写入安全无操作。 */
   it('重置与切换大屏各自重播主题，未加载时写入安全无操作', async () => {
     const { meta, dashboard } = setup()
     meta.setTheme('light')
@@ -551,12 +606,12 @@ describe('元数据草稿', () => {
     expect(meta.toPatch()).toBeNull()
   })
 
+  /** 验证布局轴更新大屏载荷时保留尚未保存的元数据编辑。 */
   it('保存后布局轴换载荷不冲掉未保存的元数据编辑', async () => {
     const { dashboard, meta } = setup(3)
     meta.setField('name', '没保存的新名字')
     meta.setTheme('light')
 
-    // 布局轴保存推进行版本（id 不变）
     dashboard.value = payload(4)
     await Promise.resolve()
 
@@ -565,6 +620,7 @@ describe('元数据草稿', () => {
     expect(meta.isDirty.value).toBe(true)
   })
 
+  /** 验证分节配置支持整段替换与删除。 */
   it('setChromeSection 整段替换与删段', () => {
     const { meta } = setup(3)
     meta.setChromeSection('card', { bg: 'var(--surface-panel)' })

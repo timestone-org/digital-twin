@@ -1,14 +1,4 @@
-"""库公式展开：`@标识(实参)` 就地内联成引擎原生的节点。
-
-展开之后表达式档的调用**不复存在**，于是依赖抽取、环检测、拓扑排序、记号树与
-求值器一个字都不用知道公式库（docs/DATASET_DESIGN.md §5.1 第 4 步）。
-
-⚠ **替换的是 AST 子树，不是文本。** 把 `{整体}` 按文本换成 `1+3`，
-`{部分}/{整体}*100` 就成了 `1/1+3*100 = 301`，正确答案是 25——不报错，数还
-长得挺像样。
-⚠ **每处替换都 `deepcopy`**：同一个形参在体里出现两次会共用一个节点对象，
-之后任何一次树改写都同时改到另一处。
-"""
+"""提供库公式调用的展开与参数绑定功能。"""
 
 import ast
 import copy
@@ -31,35 +21,32 @@ from platform_server.apps.dataset.formula.tokens import (
 
 @dataclass
 class Expansion:
-    """一次解析期间共享的展开状态。"""
+    """维护单次解析期间共享的库公式展开状态。"""
 
     library: FormulaLibrary = EMPTY_LIBRARY
-    #: 调用方的占位空间，展开时会被就地扩充（库公式体里的跨表引用要并进来）
     placeholders: dict[str, str] = field(default_factory=dict[str, str])
-    #: 碰过的全部库公式标识，含嵌套
     used: set[str] = field(default_factory=set[str])
-    #: 剩余展开次数
     remaining: int = MAX_FX_EXPANSIONS
 
 
 def expand_macros(
     tree: ast.Expression, codes: dict[str, str], state: Expansion
 ) -> ast.Expression:
-    """把树上的库公式调用原地展开，返回展开后的树。
+    """展开表达式中的所有库公式调用。
 
-    Args: tree, codes（{占位函数名: 库公式标识}）, state。
+    Args: tree, codes, state。
     """
     tree.body = _Expander(codes, state, ()).visit(tree.body)
     return ast.fix_missing_locations(tree)
 
 
 class _Expander(ast.NodeTransformer):
-    """一层展开。`stack` 是正在展开的标识链，用来查环。"""
+    """递归展开表达式中的库公式调用。"""
 
     def __init__(
         self, codes: dict[str, str], state: Expansion, stack: tuple[str, ...]
     ) -> None:
-        """绑定这一层的占位表、共享状态与调用链。
+        """初始化展开器的占位映射、展开状态与调用链。
 
         Args: codes, state, stack。
         """
@@ -68,11 +55,10 @@ class _Expander(ast.NodeTransformer):
         self._stack = stack
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
-        """展开一处调用。
+        """展开单个调用节点中的库公式引用。
 
         Args: node。
         """
-        # 实参属于**调用方**：用调用方的调用链展开，嵌套调用才不会被误判成环
         node.args = [self.visit(arg) for arg in node.args]
         code = self._code_of(node)
         if code is None:
@@ -84,7 +70,7 @@ class _Expander(ast.NodeTransformer):
         return self._inline(entry, node.args)
 
     def _code_of(self, node: ast.Call) -> str | None:
-        """这处调用是不是库公式调用；不是则给 None。
+        """解析调用节点对应的库公式标识。
 
         Args: node。
         """
@@ -93,7 +79,7 @@ class _Expander(ast.NodeTransformer):
         return self._codes.get(node.func.id)
 
     def _guard(self, code: str) -> None:
-        """环、深度与展开次数三道闸。
+        """校验库公式调用的循环引用、嵌套深度与展开次数上限。
 
         Args: code。
         """
@@ -113,7 +99,7 @@ class _Expander(ast.NodeTransformer):
             )
 
     def _inline(self, entry: FxEntry, args: list[ast.expr]) -> ast.AST:
-        """解析公式体、绑上实参、再展开体里的嵌套调用。
+        """内联展开指定库公式及其嵌套调用。
 
         Args: entry, args。
         """
@@ -130,11 +116,10 @@ class _Expander(ast.NodeTransformer):
         args: list[ast.expr],
         body_placeholders: dict[str, str],
     ) -> dict[str, ast.expr]:
-        """公式体的占位符 → 要换上去的子树。
+        """构建库公式体占位符到实参表达式的绑定映射。
 
         Args: entry, args, body_placeholders。
         """
-        # 元数已在 `_check_call` 里对齐，故 strict 只是把这条前提写死
         declared = {
             param.name: arg
             for param, arg in zip(entry.params, args, strict=True)
@@ -145,7 +130,6 @@ class _Expander(ast.NodeTransformer):
             if given is not None:
                 binding[slot] = given
                 continue
-            # 体里的绝对引用（跨表列）：并进调用方的占位空间，换成它的占位名
             binding[slot] = ast.Name(
                 id=intern_ref(ref_key, self._state.placeholders),
                 ctx=ast.Load(),
@@ -154,17 +138,17 @@ class _Expander(ast.NodeTransformer):
 
 
 class _ParamSubstituter(ast.NodeTransformer):
-    """把公式体里的形参占位换成调用点的实参子树。"""
+    """替换库公式体中的形参占位符为实参副本。"""
 
     def __init__(self, binding: dict[str, ast.expr]) -> None:
-        """绑定这一次的替换表。
+        """初始化形参替换映射。
 
         Args: binding。
         """
         self._binding = binding
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
-        """占位符换成实参的**副本**。
+        """将命中的占位符节点替换为对应实参副本。
 
         Args: node。
         """
@@ -175,10 +159,8 @@ class _ParamSubstituter(ast.NodeTransformer):
 
 
 def _require_entry(code: str, library: FormulaLibrary) -> FxEntry:
-    """取库条目。
+    """按标识获取可用的库公式条目。
 
-    ⚠ 「没有」与「已停用」是两句不同的话：快照里连停用的一起装着，正是为了
-    说得出后一句——说成前一句会把人送去建一条已经存在的公式。
     Args: code, library。
     """
     entry = library.get(code)
@@ -196,7 +178,7 @@ def _require_entry(code: str, library: FormulaLibrary) -> FxEntry:
 def _check_call(
     entry: FxEntry, node: ast.Call, placeholders: dict[str, str]
 ) -> None:
-    """元数与列实参形态。
+    """校验库公式调用的参数数量与列参数形式。
 
     Args: entry, node, placeholders。
     """
@@ -222,7 +204,7 @@ def _check_call(
 def _parse_body(
     entry: FxEntry,
 ) -> tuple[ast.expr, dict[str, str], dict[str, str]]:
-    """解析一条库公式的体。
+    """解析库公式表达式体及其占位信息。
 
     Args: entry。
     """

@@ -1,8 +1,4 @@
-"""算子的显式登记清单。
-
-⚠ **不自动扫包**：自动扫包会让「装了一个包就多出几个算子」，而算子清单是要被
-契约测试逐条断言的（docs/MODELING_DESIGN.md §5.6）。加算子在这里加一行 import。
-"""
+"""集中导出建模算子及其契约、注册表与报告辅助接口。"""
 
 from platform_server.apps.modeling.operators.anomaly import (
     AnomalyDistance,
@@ -27,6 +23,7 @@ from platform_server.apps.modeling.operators.base import (
     OperatorError,
     OperatorSpec,
     PortSpec,
+    cached_model_json_schema,
 )
 from platform_server.apps.modeling.operators.bdm import BdmSource
 from platform_server.apps.modeling.operators.cleaning import (
@@ -67,6 +64,14 @@ from platform_server.apps.modeling.operators.frame import (
     Provenance,
 )
 from platform_server.apps.modeling.operators.grouping import GroupAggregate
+from platform_server.apps.modeling.operators.hvac_event_filter import (
+    HvacEventFilter,
+)
+from platform_server.apps.modeling.operators.hvac_source import (
+    HvacShutdownSource,
+    HvacStartupEvents,
+    HvacStartupSource,
+)
 from platform_server.apps.modeling.operators.join import LedgerJoin
 from platform_server.apps.modeling.operators.model import SplitDataset
 from platform_server.apps.modeling.operators.payloads import (
@@ -227,6 +232,10 @@ __all__ = [
     "Frame",
     "FrameColumn",
     "GroupAggregate",
+    "HvacEventFilter",
+    "HvacShutdownSource",
+    "HvacStartupEvents",
+    "HvacStartupSource",
     "KeyJoin",
     "LagFeature",
     "LedgerJoin",
@@ -277,6 +286,7 @@ __all__ = [
     "axis_block",
     "bins_block",
     "breakdown_block",
+    "cached_model_json_schema",
     "cells_block",
     "columns_block",
     "fits_block",

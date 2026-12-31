@@ -1,8 +1,6 @@
-"""整屏模板库：一份导出包一个模板，可实例化到任意项目。
+"""提供整屏模板库接口。
 
-读面走 `dashboard:view`；建、删与实例化都归 `dashboard:manage`——模板是跨项目
-共享的资产，改一张自己的屏与往全局模板墙上加一条不是同一类操作。建与实例化
-产生新资源，故两条都支持 `Idempotency-Key`。
+读需 `dashboard:view`，增删与实例化需 `dashboard:manage`。
 """
 
 import uuid
@@ -14,10 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_MANAGE,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
     WriteContext,
+    WriteGate,
     get_manage_context,
+    get_manage_gate,
     get_session,
     require,
 )
@@ -31,20 +34,22 @@ from platform_server.apps.dashboard.schemas.transfer import DashboardImportOut
 from platform_server.apps.dashboard.services import template_service
 from platform_server.settings import API_PREFIX
 
-TEMPLATES_URL = f"{API_PREFIX}/dashboard-templates"
+TEMPLATES_URL = f"{API_PREFIX}/dashboard-templates"  # 模板路由前缀
 
 router = APIRouter(prefix=TEMPLATES_URL, tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
+ManageCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
 
 
 def create_action(
     session: AsyncSession, payload: TemplateCreateIn
 ) -> Callable[[], Awaitable[TemplateOut]]:
-    """把这一次另存为包成一个动作，交给幂等闸只跑一遍。
+    """构造另存模板的延迟执行动作。
 
     Args: session, payload。
     """
@@ -57,7 +62,7 @@ def instantiate_action(
     template_id: uuid.UUID,
     payload: TemplateInstantiateIn,
 ) -> Callable[[], Awaitable[DashboardImportOut]]:
-    """把这一次实例化包成一个动作，交给幂等闸只跑一遍。
+    """构造模板实例化的延迟执行动作。
 
     Args: session, write, template_id, payload。
     """
@@ -80,7 +85,7 @@ async def list_templates(
     _viewer: ViewDep,
     category: str | None = None,
 ) -> ApiResponse[Page[TemplateSummaryOut]]:
-    """分页列出模板，可按分类过滤。列表项不带整包。
+    """分页列出模板摘要，可按分类过滤。
 
     Args: session, page, _viewer, category。
     """
@@ -101,9 +106,9 @@ async def create_template(
     payload: TemplateCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: ManageGateDep,
 ) -> ApiResponse[TemplateOut]:
-    """把一张大屏另存为模板。支持 `Idempotency-Key`。
+    """将指定大屏另存为模板，支持 `Idempotency-Key` 幂等控制。
 
     Args: payload, session, response, write。
     """
@@ -124,7 +129,7 @@ async def create_template(
 async def read_template(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[TemplateOut]:
-    """模板详情，带整包。
+    """获取指定模板的完整详情。
 
     Args: template_id, session, _viewer。
     """
@@ -139,11 +144,11 @@ async def read_template(
     summary="删除模板",
 )
 async def delete_template(
-    template_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    template_id: uuid.UUID, session: SessionDep, _manager: ManageCallerDep
 ) -> Response:
-    """删模板。按它建出来的大屏不受影响。
+    """删除指定模板（不影响已实例化的大屏）。
 
-    Args: template_id, session, _write。
+    Args: template_id, session, _manager。
     """
     await template_service.delete_template(session, template_id=template_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -162,12 +167,12 @@ async def instantiate_template(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[DashboardImportOut]:
-    """按模板在目标项目下建一张新大屏。支持 `Idempotency-Key`。
+    """按模板在目标项目下创建新大屏，支持 `Idempotency-Key` 幂等控制。
 
     Args: template_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="instantiate_dashboard_template",
+        endpoint=f"instantiate_dashboard_template:{template_id}",
         model=DashboardImportOut,
         action=instantiate_action(session, write, template_id, payload),
     )

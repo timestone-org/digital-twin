@@ -1,11 +1,11 @@
-"""组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
+"""服务依赖装配容器。"""
 
 import socket
 from dataclasses import dataclass
 
 from lib.auth import JwtCodec
 from lib.cache import Cache, PubSub
-from lib.db import Database, PoolProfile
+from lib.db import Database
 from realtime_hub.apps.channel.crud import (
     PublicGrantCrud,
     SubscriptionCrud,
@@ -13,7 +13,7 @@ from realtime_hub.apps.channel.crud import (
 )
 from realtime_hub.apps.channel.services import (
     AnonymousQuota,
-    CodeCatalog,
+    AuthClient,
     ConnectionRegistry,
     FanoutListener,
     PublicAccess,
@@ -24,14 +24,13 @@ from realtime_hub.apps.channel.services import (
     SessionService,
     SubscriptionJournal,
     TopicRegistry,
-    UserCodeSource,
 )
-from realtime_hub.settings import Settings
+from realtime_hub.settings import DB_SCHEMA, Settings
 
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程内的全部长生命周期对象。"""
+    """保存进程级长生命周期协作对象。"""
 
     settings: Settings
     database: Database
@@ -45,91 +44,52 @@ class Container:
     publisher: PublishService
     session: SessionService
     journal: SubscriptionJournal
-    # ⚠ 两份打 auth-server 的客户端各持一个连接池：装了就要关，否则退出时
-    # 留下两组还开着的 socket
-    user_codes: UserCodeSource
-    code_catalog: CodeCatalog
-    # 本副本的标识。⚠ 用主机名：容器重启后它不变，正好用来清自己残留的订阅行
+    auth_client: AuthClient
     replica: str
 
 
 def _build_database(settings: Settings) -> Database:
+    """按配置构造数据库连接管理器。
+
+    Args: settings。
+    """
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
-        ),
-        search_path=settings.postgres_schema,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
 
 
 def build_container(settings: Settings) -> Container:
-    """按配置装配容器。
+    """按配置装配服务容器。
 
     Args: settings。
     """
     database = _build_database(settings)
+    replica = settings.app_instance.strip() or socket.gethostname()
     topics = TopicCrud()
     journal = SubscriptionJournal(
         database=database,
         crud=SubscriptionCrud(),
-        replica=socket.gethostname(),
+        replica=replica,
     )
     connections = ConnectionRegistry()
-    catalog = CodeCatalog(
+    auth_client = AuthClient(
         base_url=settings.auth_base_url,
         service_key=settings.edge_service_key.get_secret_value(),
         timeout_s=settings.auth_timeout_s,
     )
-    registry = TopicRegistry(database=database, catalog=catalog, topics=topics)
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
-    parts = _Parts(
+    registry = TopicRegistry(
         database=database,
+        catalog=auth_client,
         topics=topics,
-        journal=journal,
         connections=connections,
-        registry=registry,
-        grants=PublicGrantRegistry(
-            database=database, grants=PublicGrantCrud(), topics=topics
-        ),
         pubsub=pubsub,
-        user_codes=UserCodeSource(
-            base_url=settings.auth_base_url,
-            service_key=settings.edge_service_key.get_secret_value(),
-            timeout_s=settings.auth_timeout_s,
-        ),
-        code_catalog=catalog,
+        fanout_channel=settings.fanout_channel,
     )
-    return _assemble(settings, parts)
-
-
-@dataclass(frozen=True)
-class _Parts:
-    """已经造好的协作对象。只为把装配拆成两段，本身不对外。"""
-
-    database: Database
-    topics: TopicCrud
-    journal: SubscriptionJournal
-    connections: ConnectionRegistry
-    registry: TopicRegistry
-    grants: PublicGrantRegistry
-    pubsub: PubSub
-    user_codes: UserCodeSource
-    code_catalog: CodeCatalog
-
-
-def _assemble(settings: Settings, parts: _Parts) -> Container:
-    """把协作对象拼成容器。装配顺序仍在 `build_container` 里。
-
-    Args: settings, parts。
-    """
-    database = parts.database
-    pubsub = parts.pubsub
-    connections = parts.connections
+    grants = PublicGrantRegistry(database=database, grants=PublicGrantCrud())
     return Container(
         settings=settings,
         database=database,
@@ -141,49 +101,61 @@ def _assemble(settings: Settings, parts: _Parts) -> Container:
             connections=connections,
             channel=settings.fanout_channel,
         ),
-        registry=parts.registry,
-        grants=parts.grants,
+        registry=registry,
+        grants=grants,
         sweeper=PublicConnectionSweeper(
             connections=connections,
-            grants=parts.grants,
+            grants=grants,
             interval_s=settings.public_recheck_interval_s,
         ),
         publisher=PublishService(
             database=database,
             pubsub=pubsub,
-            topics=parts.topics,
+            topics=topics,
             channel=settings.fanout_channel,
             max_items=settings.max_payload_items,
         ),
-        session=SessionService(_session_deps(settings, parts)),
-        journal=parts.journal,
-        user_codes=parts.user_codes,
-        code_catalog=parts.code_catalog,
-        replica=socket.gethostname(),
+        session=SessionService(
+            _session_deps(
+                settings,
+                auth_client=auth_client,
+                registry=registry,
+                connections=connections,
+                journal=journal,
+                grants=grants,
+            )
+        ),
+        journal=journal,
+        auth_client=auth_client,
+        replica=replica,
     )
 
 
-def _session_deps(settings: Settings, parts: _Parts) -> SessionDeps:
-    """会话逻辑的协作件。
+def _session_deps(
+    settings: Settings,
+    *,
+    auth_client: AuthClient,
+    registry: TopicRegistry,
+    connections: ConnectionRegistry,
+    journal: SubscriptionJournal,
+    grants: PublicGrantRegistry,
+) -> SessionDeps:
+    """构造会话服务所需的依赖集合。
 
-    Args: settings, parts。
+    Args: settings, auth_client, registry, connections, journal, grants。
     """
     return SessionDeps(
-        # ⚠ 只验不签：签发方是 auth-server，本服务拿不到也不需要签名密钥之外
-        # 的任何东西。signing_key 传同一枚是 JwtCodec 的形状要求
         codec=JwtCodec(
             signing_key=settings.jwt_secret.get_secret_value(),
             verification_keys=settings.verification_keys(),
             issuer=settings.jwt_issuer,
         ),
-        # ⚠ 权限码现查，不从令牌里读：签发方压根不往令牌里放它
-        codes=parts.user_codes,
-        registry=parts.registry,
-        connections=parts.connections,
-        journal=parts.journal,
-        # ⚠ 匿名授权查的是本服务的库，不回调业务服务（ADR-0021）
+        codes=auth_client,
+        registry=registry,
+        connections=connections,
+        journal=journal,
         public=PublicAccess(
-            grants=parts.grants,
+            grants=grants,
             quota=AnonymousQuota(
                 max_total=settings.public_max_connections,
                 max_per_ticket=settings.public_max_connections_per_ticket,

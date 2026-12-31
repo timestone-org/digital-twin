@@ -10,13 +10,14 @@ import type { FormField, FormOptions } from '../scripts/schemaForm'
 import ConfigForm from './ConfigForm.vue'
 import BdmSourceConfigForm from './BdmSourceConfigForm.vue'
 import EnergyRulesConfigForm from './EnergyRulesConfigForm.vue'
+import HvacSourceConfigForm from './HvacSourceConfigForm.vue'
 import ConfigDialogFooter from './ConfigDialogFooter.vue'
 
 const props = defineProps<{
   node: ModelingGraphNode | null
   operator: ModelingOperator | undefined
   fields: readonly FormField[]
-  options: FormOptions
+  options: FormOptions & { upstreamRoomId?: string | undefined }
   isReadonly: boolean
 }>()
 const emit = defineEmits<{
@@ -25,6 +26,18 @@ const emit = defineEmits<{
   reloadTables: []
   close: []
 }>()
+/**
+ * 判断算子编码是否属于暖通数据源配置类型。
+ * @param code 算子编码
+ */
+function isHvacSource(code: string | undefined): boolean {
+  return [
+    'hvac_startup_events',
+    'hvac_startup_filter',
+    'hvac_startup_source',
+    'hvac_shutdown_source',
+  ].includes(code ?? '')
+}
 const feedback = { status: ref<ConfigStatus>({ message: '', hasDraft: false }) }
 watch(
   () => props.node?.id,
@@ -32,6 +45,18 @@ watch(
     feedback.status.value = { message: '', hasDraft: false }
   },
 )
+/**
+ * 向外派发单个配置字段的变更。
+ * @param key 字段键名
+ * @param value 更新后的字段值
+ */
+function change(key: string, value: unknown): void {
+  emit('change', key, value)
+}
+/**
+ * 同步表单校验与草稿状态并在变化时向外派发。
+ * @param value 最新的配置状态
+ */
 function setStatus(value: ConfigStatus): void {
   if (JSON.stringify(feedback.status.value) === JSON.stringify(value)) return
   feedback.status.value = value
@@ -55,7 +80,7 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
         @status="setStatus"
       />
       <EnergyRulesConfigForm
@@ -66,7 +91,19 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
+        @status="setStatus"
+      />
+      <HvacSourceConfigForm
+        v-else-if="props.node && isHvacSource(props.operator?.code)"
+        :key="`hvac:${props.node.id}`"
+        :operator-code="props.operator?.code"
+        :upstream-room-id="props.options.upstreamRoomId"
+        :fields="props.fields"
+        :config="props.node.config"
+        :options="props.options"
+        :is-readonly="props.isReadonly"
+        @change="change"
         @status="setStatus"
       />
       <ConfigForm
@@ -77,7 +114,7 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
         @status="setStatus"
         @reload-tables="emit('reloadTables')"
       />
@@ -85,7 +122,7 @@ function setStatus(value: ConfigStatus): void {
         {{
           props.operator
             ? '此算子无需额外参数，连接上游数据后即可使用。'
-            : '当前系统没有此算子，请检查导入流水线所需的算子版本。'
+            : '当前环境中未找到此算子，请核对导入工作流所需的算子版本。'
         }}
       </DtNotice>
     </div>

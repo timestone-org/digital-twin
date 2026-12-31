@@ -1,4 +1,4 @@
-/** @fileoverview 开关状态编码匹配、配置往返与旧字段兼容。 */
+/** @fileoverview 开关状态编码匹配、配置归一化与往返兼容性测试。 */
 import { describe, expect, it } from 'vitest'
 
 import { normalizeTwinConfig } from '../src/normalize'
@@ -11,15 +11,19 @@ import {
   panelStateValuesConflict,
 } from '../src/panelState'
 
+/** 状态编码匹配规则测试。 */
 describe('状态编码', () => {
+  /** 验证状态类画法启用状态映射。 */
   it.each(['status', 'switch'] as const)('%s 使用状态映射', (kind) => {
     expect(panelKindUsesState(kind)).toBe(true)
   })
 
+  /** 验证状态灯画法不启用状态映射。 */
   it('旧状态灯继续使用阈值档', () => {
     expect(panelKindUsesState('dot')).toBe(false)
   })
 
+  /** 验证无效读数归类为未知状态。 */
   it.each([
     {},
     [],
@@ -36,6 +40,7 @@ describe('状态编码', () => {
     })
   })
 
+  /** 验证数字字符串标准化保留大整数精度。 */
   it('数字字符串去零但不损失大整数精度', () => {
     const config = normalizePanelState({
       onValue: '9007199254740992',
@@ -47,6 +52,7 @@ describe('状态编码', () => {
     expect(panelFieldState(undefined, '-0.000').state).toBe('off')
   })
 
+  /** 验证负数、小数及自定义文本编码匹配。 */
   it('支持负数、小数和设备自定义文本编码', () => {
     const numeric = normalizePanelState({ onValue: '-01.20', offValue: '0.5' })
     expect(panelFieldState(numeric, -1.2).state).toBe('on')
@@ -57,6 +63,7 @@ describe('状态编码', () => {
     expect(panelFieldState(textual, 'UNKNOWN').state).toBe('unknown')
   })
 
+  /** 验证冲突或空编码输出未知状态。 */
   it.each([
     ['1', 'true'],
     ['0', 'false'],
@@ -70,7 +77,9 @@ describe('状态编码', () => {
   })
 })
 
+/** 状态配置归一化与序列化测试。 */
 describe('配置与保存', () => {
+  /** 验证默认两态展开与显式列表保序行为。 */
   it('旧两态展开为独立可编辑项，显式列表保留其顺序', () => {
     const items = panelStateItems(undefined)
     expect(items).toEqual([
@@ -89,6 +98,7 @@ describe('配置与保存', () => {
     expect(panelFieldState(state, '-0.00').state).toBe('off')
   })
 
+  /** 验证状态条目独立归一化与唯一标识分配。 */
   it('条目独立归一化并生成稳定唯一身份，非法值保留待填提示', () => {
     const state = normalizePanelState({
       states: [
@@ -111,6 +121,7 @@ describe('配置与保存', () => {
     expect(normalizePanelState({ states: 'bad' })).toEqual(DEFAULT_PANEL_STATE)
   })
 
+  /** 验证多状态数量不受限且编码保持精确。 */
   it('状态数不沿用阈值档的数量上限，文本和大整数编码保持精确', () => {
     const state = normalizePanelState({
       states: [
@@ -136,6 +147,7 @@ describe('配置与保存', () => {
     expect(panelFieldState(state, '9007199254740992').state).toBe('unknown')
   })
 
+  /** 验证多状态独立匹配并支持序列化往返。 */
   it('多个状态独立匹配文案与配色，保存读回不丢失', () => {
     const config = normalizeTwinConfig({
       panels: [
@@ -185,6 +197,7 @@ describe('配置与保存', () => {
     expect(state?.states).toHaveLength(4)
   })
 
+  /** 验证显式状态列表优先于两态字段。 */
   it('显式状态列表优先于两态字段，不复活已删除的状态', () => {
     const state = normalizePanelState({
       onValue: '1',
@@ -199,6 +212,7 @@ describe('配置与保存', () => {
     expect(panelStateValuesConflict(empty)).toBe(true)
   })
 
+  /** 验证扩展状态项编码冲突或为空时输出未知状态。 */
   it.each(['1.00', 'true', ''])(
     '第三项编码 %s 重复或为空时不猜状态',
     (value) => {
@@ -214,6 +228,7 @@ describe('配置与保存', () => {
     },
   )
 
+  /** 验证默认状态配置与非法配色回落行为。 */
   it('缺省配置为开启/关闭，非法配色回落', () => {
     expect(normalizePanelState(undefined)).toEqual({
       onValue: '1',
@@ -229,6 +244,7 @@ describe('配置与保存', () => {
     ).toEqual(DEFAULT_PANEL_STATE)
   })
 
+  /** 验证布尔与有限数字编码的字符串归一化。 */
   it('布尔或有限数字编码保存为字符串，非法编码使用缺省', () => {
     expect(
       normalizePanelState({ onValue: true, offValue: false }),
@@ -242,6 +258,7 @@ describe('配置与保存', () => {
     ).toMatchObject({ onValue: '1', offValue: '0' })
   })
 
+  /** 验证不同画法间的状态配置隔离与序列化往返。 */
   it('旧画法不增加状态配置，新画法保留独立映射并能JSON往返', () => {
     const config = normalizeTwinConfig({
       panels: [
@@ -273,6 +290,7 @@ describe('配置与保存', () => {
     )
   })
 
+  /** 验证切换普通画法后保留已有状态配置。 */
   it('切换为普通画法后保存仍保留原先的状态配置', () => {
     const field = normalizeTwinConfig({
       panels: [

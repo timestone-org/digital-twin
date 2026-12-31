@@ -8,7 +8,16 @@ from llmcore.openai_embedding import OpenAiCompatEmbeddingAdapter
 
 
 async def _embed(indices: list[int]) -> list[list[float]]:
+    """按指定响应索引执行测试嵌入请求。
+
+    Args: indices。
+    """
+
     def respond(_request: httpx.Request) -> httpx.Response:
+        """返回带指定索引顺序的模拟向量响应。
+
+        Args: _request。
+        """
         return httpx.Response(
             200,
             json={
@@ -37,6 +46,7 @@ async def _embed(indices: list[int]) -> list[list[float]]:
 
 
 async def test_reordered_results_follow_the_input_index() -> None:
+    """验证乱序响应按索引对齐输入文本顺序。"""
     assert await _embed([1, 0]) == [[1.0, 0.0], [0.0, 1.0]]
 
 
@@ -46,5 +56,9 @@ async def test_reordered_results_follow_the_input_index() -> None:
 async def test_invalid_indices_reject_the_entire_batch(
     indices: list[int],
 ) -> None:
+    """验证重复、越界或负数索引会拒绝整批结果。
+
+    Args: indices。
+    """
     with pytest.raises(ValueError, match="索引"):
         await _embed(indices)

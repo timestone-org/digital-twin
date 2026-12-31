@@ -1,4 +1,4 @@
-/** @fileoverview 可视能源计量保持十进制文本，拒绝重复计量、不完整行与非法拓扑。 */
+/** @fileoverview 验证能源计量与流向拓扑的行校验、十进制保留以及规则参数映射检查。 */
 import { expect, it } from 'vitest'
 import {
   defaultEnergyRows,
@@ -15,16 +15,25 @@ import {
   textOf,
 } from '@/pages/Modeling/Canvas/scripts/energyRuleForm'
 
+/**
+ * 构造流向拓扑行对象列表。
+ * @param values 原始行数据列表
+ */
 function topology(values: Record<string, unknown>[]) {
   return values.map((value, index) =>
     energyRowOf(value, `row-${index}`, 'topology'),
   )
 }
+/**
+ * 构造计量配置行对象列表。
+ * @param values 原始行数据列表
+ */
 function meters(values: Record<string, unknown>[]) {
   return values.map((value, index) =>
     energyRowOf(value, `row-${index}`, 'meters'),
   )
 }
+// 示例能源流向连线行
 const edge = {
   source: '进线',
   target: '生产',
@@ -32,12 +41,14 @@ const edge = {
   unit: 'kWh',
   efficiency: '1',
 }
+// 示例能源计量配置行
 const meter = {
   category: '生产',
   column: '电量',
   unit: 'kWh',
   standard_coal_factor: '0.1229',
 }
+/** 验证默认行通过校验且十进制字符串原样输出。 */
 it('缺省计量与流向可执行，十进制文本原样输出', () => {
   expect(energyRowsError(meters(defaultEnergyRows('meters')), 'meters')).toBe(
     '',
@@ -51,6 +62,7 @@ it('缺省计量与流向可执行，十进制文本原样输出', () => {
   ])
   expect(energyPayload(topology([edge]), 'topology')).toEqual([edge])
 })
+/** 验证非法计量行返回对应的错误提示。 */
 it.each([
   [{}, '请完善'],
   [{ ...meter, category: 'a'.repeat(65) }, '过长'],
@@ -63,6 +75,7 @@ it.each([
 ])('非法计量行明确指出问题 %j', (value, message) => {
   expect(energyRowsError(meters([value]), 'meters')).toContain(message)
 })
+/** 验证重复列与超限计量行数被校验拒绝。 */
 it('重复列和过多计量行被拒绝', () => {
   expect(energyRowsError(meters([meter, meter]), 'meters')).toContain(
     '不能重复',
@@ -71,6 +84,7 @@ it('重复列和过多计量行被拒绝', () => {
     energyRowsError(meters(Array.from({ length: 33 }, () => meter)), 'meters'),
   ).toContain('32 行')
 })
+/** 验证流向拓扑拒绝自环、环路、混合单位、重复边与超限效率。 */
 it('能源流向拒绝自环、多节点环、混合单位和重复边', () => {
   expect(
     energyRowsError(topology([{ ...edge, target: '进线' }]), 'topology'),
@@ -100,6 +114,7 @@ it('能源流向拒绝自环、多节点环、混合单位和重复边', () => {
     energyRowsError(topology([{ ...edge, efficiency: '1.1' }]), 'topology'),
   ).toContain('不超过 1')
 })
+/** 验证各类能源规则仅暴露对应业务字段与参数。 */
 it('八类规则映射与参数仅选择当前业务所需内容', () => {
   expect(mappingFields('unit_consumption').map((field) => field.key)).toEqual([
     'energy',
@@ -141,6 +156,7 @@ it('八类规则映射与参数仅选择当前业务所需内容', () => {
     ).map((field) => field.key),
   ).toEqual(['temperature_min', 'decimal_places'])
 })
+/** 验证字段映射重复、空值与阈值倒置返回就地错误。 */
 it('业务映射重复与阈值倒置会显示就地错误', () => {
   expect(
     ruleConfigError(

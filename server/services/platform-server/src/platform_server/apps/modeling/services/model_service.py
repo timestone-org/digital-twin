@@ -1,22 +1,34 @@
-"""模型版本与绑定的读写。事务边界在这一层。"""
+"""提供模型版本与公式绑定的读写服务。"""
 
+import asyncio
+import sys
 import uuid
-from dataclasses import dataclass, field, replace
-from typing import Any, cast
+from dataclasses import dataclass, replace
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
+import numpy
+import sklearn
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_utils.compat import uuid7
 
+from lib.db import classify_db_error
 from lib.objectstore import ObjectStore
-from platform_server.apps.dataset.services import formula_usage
-from platform_server.apps.modeling.crud import management_queries as query_crud
-from platform_server.apps.modeling.crud import management_state as state_crud
+from platform_server.apps.dataset.services import (
+    formula_library,
+    formula_usage,
+)
+from platform_server.apps.hvac.services import has_workflow_version_bindings
 from platform_server.apps.modeling.crud import (
+    binding_crud,
     model_artifact_crud,
     model_version_crud,
     node_run_crud,
     pipeline_crud,
 )
+from platform_server.apps.modeling.crud import management_queries as query_crud
+from platform_server.apps.modeling.crud import management_state as state_crud
 from platform_server.apps.modeling.errors import (
     ModelVersionInUse,
     ModelVersionNotFound,
@@ -35,7 +47,6 @@ from platform_server.apps.modeling.schemas import (
     ModelBindingOut,
     ModelBindingUpdateIn,
     ModelBindingUsageOut,
-    ModelFormulaOut,
     ModelVersionCreateIn,
     ModelVersionOut,
     ModelVersionSummaryOut,
@@ -49,7 +60,7 @@ from platform_server.apps.modeling.services import (
     artifact_io,
     artifact_store,
     binding_service,
-    formula_registration,
+    model_folder,
     serving,
 )
 from platform_server.apps.modeling.services.artifact_store import (
@@ -57,6 +68,7 @@ from platform_server.apps.modeling.services.artifact_store import (
 )
 from platform_server.apps.modeling.services.entry_contract import NodeRecord
 from platform_server.apps.modeling.services.graph_walk import (
+    downstream_of,
     source_table_codes,
 )
 from platform_server.apps.modeling.services.jsonshape import (
@@ -73,16 +85,20 @@ from platform_server.apps.modeling.services.publish_service import (
     graph_of_run,
     inspect_run,
     model_artifact,
+    model_nodes_of,
     require_publishable_run,
     require_version,
 )
-from platform_server.apps.modeling.services.version_fingerprint import (
-    fingerprint,
-)
 from platform_server.settings import API_PREFIX
 
-# 模型版本冻结的评估指标来源
-PUBLISHED_METRIC_OPERATORS = frozenset(
+if TYPE_CHECKING:
+    from platform_server.apps.modeling.services.inference_pool import (
+        InferencePool,
+    )
+    from platform_server.apps.modeling.services.run_pool import NodePool
+
+FINGERPRINT_FORMAT_VERSION = "1.0"  # 训练指纹格式版本
+PUBLISHED_METRIC_OPERATORS = frozenset(  # 发布指标来源算子
     {
         "regression_metrics",
         "classification_metrics",
@@ -90,42 +106,18 @@ PUBLISHED_METRIC_OPERATORS = frozenset(
         "anomaly_model",
     }
 )
-
-
-async def publish_version(
-    session: AsyncSession,
-    *,
-    payload: ModelVersionCreateIn,
-    actor: Actor,
-    store: ObjectStore | None = None,
-) -> ModelVersionOut:
-    """把一次成功运行发布成一个不可变的版本。
-
-    ⚠ 不可服务的运行**照样发**，只是 `servable=false` 且带原因：能看指标、能
-    做对比，只是绑不上去。全拒的话，用户连「为什么不能上线」都看不到。
-    ⚠ 通道 B 的次序是**先搬字节、再落两行**：反过来的话库里会指着一个还不存在
-    的键。搬完却没落成产物行（撞上已有版本、或判为不可服务）的那份字节在提交后
-    删掉；落库本身失败回滚时那份字节没人清理。
-    Args: session, payload, actor, store。
-    """
-    existing = await model_version_crud.get_by_run(session, payload.run_id)
-    if existing is not None:
-        return await update_version_metadata(
-            session,
-            version_id=existing.id,
-            payload=ModelVersionUpdateIn(
-                name=payload.name, description=payload.description
-            ),
-        )
-    source = await load_version_source(session, payload.run_id)
-    prepared = await prepare_version(source, payload, actor, store)
-    return await save_prepared_version(
-        session, prepared, is_reusing_existing=True, store=store
-    )
+_HVAC_BINDING_FKS = frozenset(  # 空调预测绑定模型版本的外键约束名
+    {
+        "fk_hvac_workflow_bindings_version",
+        "fk_hvac_workflow_combos_version",
+    }
+)
 
 
 @dataclass(frozen=True)
 class RunSnapshot:
+    """记录发布模型版本所需的运行快照信息。"""
+
     id: uuid.UUID
     pipeline_id: uuid.UUID
     row_count: int | None
@@ -134,6 +126,8 @@ class RunSnapshot:
 
 @dataclass(frozen=True)
 class VersionSource:
+    """封装发布模型版本所需的运行、节点记录与图定义。"""
+
     run: RunSnapshot
     records: dict[str, NodeRecord]
     graph: PipelineGraph
@@ -141,14 +135,30 @@ class VersionSource:
 
 @dataclass(frozen=True)
 class PreparedVersion:
+    """封装已完成校验的待落库版本草稿与产物元信息。"""
+
     draft: "_Draft"
     artifact: dict[str, Any]
 
+    @property
+    def object_key(self) -> str:
+        """返回准备产物对应的对象键。"""
+        return as_text(self.artifact.get("object_key"))
+
 
 async def load_version_source(
-    session: AsyncSession, run_id: uuid.UUID
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    should_check_existing: bool = True,
 ) -> VersionSource:
-    run = await require_publishable_run(session, run_id)
+    """读取发布版本所需的运行快照与节点记录。
+
+    Args: session, run_id, should_check_existing。
+    """
+    run = await require_publishable_run(
+        session, run_id, should_check_existing=should_check_existing
+    )
     return VersionSource(
         run=RunSnapshot(
             run.id, run.pipeline_id, run.row_count, run.graph_snapshot
@@ -163,38 +173,52 @@ async def prepare_version(
     payload: ModelVersionCreateIn,
     actor: Actor,
     store: ObjectStore | None,
+    *,
+    inference: "InferencePool | None" = None,
+    pool: "NodePool | None" = None,
 ) -> PreparedVersion:
-    """准备产物；Args: source, payload, actor, store。"""
+    """准备版本产物并校验可服务性。
+
+    Args: source, payload, actor, store, inference, pool。
+    """
     version_id = uuid7()
-    binary = await _binary_of(store, source.graph, source.records, version_id)
-    draft = _Draft(
-        version_id=version_id,
-        version=0,
-        run=source.run,
-        payload=payload,
-        actor=actor,
-        verdict=_refused_if(
-            inspect_run(source.graph, source.records, binary.estimator),
-            binary.reason,
-        ),
-        metrics=_metrics_of(source.graph, source.records),
+    verdict, promoted = await _inspect_and_promote(
+        store,
+        source,
+        version_id,
+        executors=_InspectExecutors(inference=inference, pool=pool),
     )
-    return PreparedVersion(draft=draft, artifact=binary.meta)
+    try:
+        draft = _Draft(
+            version_id=version_id,
+            version=0,
+            run=source.run,
+            payload=payload,
+            actor=actor,
+            verdict=verdict,
+            metrics=published_metrics_of(source.graph, source.records),
+        )
+    except Exception:
+        await artifact_cleanup.discard(
+            store, as_text(promoted.get("object_key"))
+        )
+        raise
+    return PreparedVersion(draft=draft, artifact=promoted)
 
 
-async def save_prepared_version(
+async def save_prepared_row(
     session: AsyncSession,
     prepared: PreparedVersion,
     *,
     is_reusing_existing: bool = False,
     store: ObjectStore | None = None,
-) -> ModelVersionOut:
-    """落版本行与产物行；搬好却没用上的字节在提交后删掉。
+) -> ModelVersion:
+    """保存已准备的模型版本及产物记录并返回 ORM 版本对象。
 
     Args: session, prepared, is_reusing_existing, store。
     """
     draft = prepared.draft
-    unused = as_text(prepared.artifact.get("object_key"))
+    unused = prepared.object_key
     version = await model_version_crud.next_version(
         session, draft.run.pipeline_id
     )
@@ -203,8 +227,12 @@ async def save_prepared_version(
         existing = await model_version_crud.get_by_run(session, draft.run.id)
         if existing is not None:
             artifact_cleanup.discard_after_commit(session, store, unused)
-            return await get_version(session, existing.id)
-    await require_publishable_run(session, draft.run.id)
+            return existing
+    await require_publishable_run(
+        session,
+        draft.run.id,
+        should_check_existing=not is_reusing_existing,
+    )
     draft = replace(draft, version=version)
     row = model_version_crud.add(session, _version_row(draft))
     await session.flush()
@@ -215,12 +243,32 @@ async def save_prepared_version(
     else:
         artifact_cleanup.discard_after_commit(session, store, unused)
     await session.flush()
-    return await get_version(session, row.id)
+    return row
+
+
+async def save_prepared_version(
+    session: AsyncSession,
+    prepared: PreparedVersion,
+    *,
+    is_reusing_existing: bool = False,
+    store: ObjectStore | None = None,
+) -> ModelVersionOut:
+    """保存已准备的模型版本及产物记录，并清理未使用的对象。
+
+    Args: session, prepared, is_reusing_existing, store。
+    """
+    row = await save_prepared_row(
+        session,
+        prepared,
+        is_reusing_existing=is_reusing_existing,
+        store=store,
+    )
+    return await present_version(session, row)
 
 
 @dataclass(frozen=True)
 class _Draft:
-    """要落成一行版本的一整包。打成一包是因为形参上限是 5。"""
+    """封装创建模型版本记录所需的字段。"""
 
     version_id: uuid.UUID
     version: int
@@ -232,12 +280,7 @@ class _Draft:
 
 
 def _version_row(draft: _Draft) -> ModelVersion:
-    """一行不可变的模型版本。
-
-    ⚠ 版本 id 是**外面铸好的**：通道 B 的对象键按它拼，而字节要在这一行落库
-    之前就搬到位。
-    Args: draft。
-    """
+    """构造待落库的模型版本记录。Args: draft。"""
     verdict = draft.verdict
     if not verdict.target_key and verdict.task not in {
         "anomaly_detection",
@@ -275,12 +318,7 @@ def _version_row(draft: _Draft) -> ModelVersion:
 
 
 def _refused_if(verdict: Publishable, reason: str) -> Publishable:
-    """产物那一侧的理由**盖过**图那一侧的结论。
-
-    ⚠ 顺序不能反：字节取不回来时，图看上去仍然完全正常，`inspect_run` 会给出
-    一个「可上线」——而那个版本上线后每一格都是空的。
-    Args: verdict, reason。
-    """
+    """在存在拒绝原因时将发布结论转为不可服务。Args: verdict, reason。"""
     if not reason:
         return verdict
     return Publishable(
@@ -296,46 +334,118 @@ def _refused_if(verdict: Publishable, reason: str) -> Publishable:
 
 
 @dataclass(frozen=True)
-class _Binary:
-    """通道 B 那一份：搬好的产物元信息，加上已经加载回来的模型本体。"""
+class _InspectExecutors:
+    """封装二进制产物核验与发布试算所用的执行器。"""
 
-    meta: dict[str, Any] = field(default_factory=dict[str, Any])
-    estimator: object | None = None
-    #: 取不回来时那句人话；取得回来是空串
-    reason: str = ""
+    inference: "InferencePool | None" = None
+    pool: "NodePool | None" = None
 
 
-async def _binary_of(
-    store: ObjectStore | None,
-    graph: Any,
+def inspect_binary_run(
+    graph: PipelineGraph,
     records: dict[str, NodeRecord],
-    version_id: uuid.UUID,
-) -> _Binary:
-    """通道 B 的发布前置：读回来验一遍，再搬到版本自己的键下。
+    meta: dict[str, Any],
+    payload: bytes,
+) -> tuple[Publishable, bool]:
+    """核验二进制产物并评估对应运行的可服务性。
 
-    ⚠ 读回来这一趟不能省：光有一份产物元信息证明不了那些字节还在、还读得回来。
-    读不回来就当不可服务发布出去，理由写在版本上——那比「上线后每一格都空着」
-    强得多（D10）。
-    Args: store, graph, records, version_id。
+    Args: graph, records, meta, payload。
     """
-    meta = model_artifact(graph, records)
-    if not meta:
-        return _Binary()
-    if store is None:
-        return _Binary(reason="本部署没有配对象存储，二进制模型上不了线")
+    raw_version = meta.get("format_version")
+    format_version = (
+        raw_version
+        if isinstance(raw_version, int) and not isinstance(raw_version, bool)
+        else 0
+    )
     try:
-        estimator = await artifact_io.fetch(store, meta)
+        estimator = artifact_store.load(
+            payload,
+            digest=as_text(meta.get("digest")),
+            format_version=format_version,
+            runtime={
+                key: str(value)
+                for key, value in as_dict(meta.get("runtime")).items()
+            },
+        )
+    except ArtifactRejected as error:
+        return (
+            _refused_if(inspect_run(graph, records, None), str(error)),
+            False,
+        )
+    return inspect_run(graph, records, estimator), True
+
+
+async def _run_binary_inspection(
+    source: VersionSource,
+    meta: dict[str, Any],
+    payload: bytes,
+    executors: _InspectExecutors,
+) -> tuple[Publishable, bool]:
+    """执行二进制产物核验与发布试算。
+
+    Args: source, meta, payload, executors。
+    """
+    work = partial(
+        inspect_binary_run, source.graph, source.records, meta, payload
+    )
+    if executors.inference is not None:
+        return await executors.inference.calculate(work)
+    if executors.pool is not None:
+        return await executors.pool.run(work)
+    return await asyncio.to_thread(work)
+
+
+async def _inspect_and_promote(
+    store: ObjectStore | None,
+    source: VersionSource,
+    version_id: uuid.UUID,
+    *,
+    executors: _InspectExecutors,
+) -> tuple[Publishable, dict[str, Any]]:
+    """评估运行可服务性并校验及提升二进制产物。
+
+    Args: store, source, version_id, executors。
+    """
+    meta = model_artifact(source.graph, source.records)
+    if not meta:
+        return inspect_run(source.graph, source.records, None), {}
+    if store is None:
+        return (
+            _refused_if(
+                inspect_run(source.graph, source.records, None),
+                "本部署没有配对象存储，二进制模型上不了线",
+            ),
+            {},
+        )
+    try:
+        payload = await artifact_io.read_bytes(
+            store, as_text(meta.get("object_key"))
+        )
+    except ArtifactRejected as error:
+        return (
+            _refused_if(
+                inspect_run(source.graph, source.records, None), str(error)
+            ),
+            {},
+        )
+    verdict, is_valid = await _run_binary_inspection(
+        source, meta, payload, executors
+    )
+    if not is_valid:
+        return verdict, {}
+    try:
         promoted = await artifact_io.promote(
             store, meta, artifact_store.model_key(str(version_id))
         )
     except ArtifactRejected as error:
-        return _Binary(reason=str(error))
-    return _Binary(meta=promoted, estimator=estimator)
+        return _refused_if(verdict, str(error)), {}
+    return verdict, promoted
 
 
 def _artifact_row(
     version_id: uuid.UUID, meta: dict[str, Any]
 ) -> ModelingModelArtifact:
+    """构造待落库的模型产物元信息记录。Args: version_id, meta。"""
     return ModelingModelArtifact(
         model_version_id=version_id,
         object_key=as_text(meta.get("object_key")),
@@ -346,46 +456,41 @@ def _artifact_row(
     )
 
 
-async def register_formula(
-    session: AsyncSession, *, version_id: uuid.UUID, fx_code: str, actor: Actor
-) -> ModelFormulaOut:
-    """一键把一个版本注册成库公式并绑上。两件事在同一个事务里。
-
-    Args: session, version_id, fx_code, actor。
-    """
-    registered = await formula_registration.register_formula(
-        session, version_id=version_id, fx_code=fx_code, actor=actor
-    )
-    return ModelFormulaOut(
-        formula=registered.formula,
-        binding=to_binding_out(registered.binding, is_orphaned=False),
-    )
-
-
 async def update_version_metadata(
     session: AsyncSession,
     *,
     version_id: uuid.UUID,
     payload: ModelVersionUpdateIn,
+    loaded: ModelVersion | None = None,
 ) -> ModelVersionOut:
-    """修改版本名称与说明。Args: session, version_id, payload。"""
-    row = await require_version(session, version_id)
+    """修改版本名称、说明和文件夹。
+
+    Args: session, version_id, payload, loaded。
+    """
+    row = (
+        loaded
+        if loaded is not None
+        else await require_version(session, version_id)
+    )
     if payload.name is not None:
         row.name = payload.name
     if "description" in payload.model_fields_set:
         row.description = payload.description
+    if "folder_id" in payload.model_fields_set:
+        if payload.folder_id is not None:
+            await model_folder.require_folder(session, payload.folder_id)
+        row.folder_id = payload.folder_id
     await session.flush()
-    return await get_version(session, row.id)
+    return await present_version(session, row)
 
 
-async def get_version(
-    session: AsyncSession, version_id: uuid.UUID
+async def present_version(
+    session: AsyncSession, row: ModelVersion
 ) -> ModelVersionOut:
-    """版本详情。
+    """将已加载的模型版本记录组装为对外详情输出。
 
-    Args: session, version_id。
+    Args: session, row。
     """
-    row = await require_version(session, version_id)
     instances = await query_crud.instance_ids(session, [row.pipeline_id])
     deployments = await query_crud.deployment_counts(session, [row.id])
     return _to_version_out(row).model_copy(
@@ -401,22 +506,57 @@ async def get_version(
     )
 
 
-async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
-    """退役一个版本。还有绑定指着它时 409。
+async def get_version(
+    session: AsyncSession, version_id: uuid.UUID
+) -> ModelVersionOut:
+    """查询单个模型版本详情。Args: session, version_id。"""
+    return await present_version(
+        session, await require_version(session, version_id)
+    )
 
-    Args: session, version_id。
+
+async def retire_locked_pipeline_version(
+    session: AsyncSession, row: ModelVersion
+) -> None:
+    """在已锁工作流事务内退役未被引用且允许移除的模型版本。
+
+    Args: session, row。
     """
-    row = await require_version(session, version_id)
-    await pipeline_crud.lock(session, row.pipeline_id)
     await state_crud.lock_instance(session, row.pipeline_id)
-    locked = await state_crud.lock_version(session, row.id)
+    locked = await state_crud.lock_version(session, row.id, loaded=row)
     if locked is None:
         raise ModelVersionNotFound("模型版本不存在")
     if await state_crud.version_references(
         session, row.id
     ) or await state_crud.version_history_references(session, row.id):
         raise ModelVersionInUse("模型版本仍被部署、公式或切换历史引用")
+    if await has_workflow_version_bindings(session, [row.id]):
+        raise ModelVersionInUse("模型版本仍用于空调预测，请先解除绑定")
     await model_version_crud.delete(session, locked)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        if not _is_hvac_binding_fk_error(error):
+            raise
+        raise ModelVersionInUse(
+            "模型版本仍用于空调预测，请先解除绑定"
+        ) from error
+
+
+async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
+    """退役未被引用且允许移除的模型版本。Args: session, version_id。"""
+    row = await require_version(session, version_id)
+    await pipeline_crud.lock(session, row.pipeline_id)
+    await retire_locked_pipeline_version(session, row)
+
+
+def _is_hvac_binding_fk_error(error: IntegrityError) -> bool:
+    """判断完整性错误是否由空调预测绑定外键约束触发。Args: error。"""
+    classified = classify_db_error(error)
+    if classified.constraint_name in _HVAC_BINDING_FKS:
+        return True
+    detail = str(error.orig)
+    return any(name in detail for name in _HVAC_BINDING_FKS)
 
 
 async def retire_version_command(
@@ -424,7 +564,7 @@ async def retire_version_command(
     version_id: uuid.UUID,
     store: ObjectStore | None = None,
 ) -> CommandResourceOut:
-    """退役一个版本，提交后连它在对象存储里的字节一起删。
+    """退役指定模型版本并在提交后清理对应产物对象。
 
     Args: session, version_id, store。
     """
@@ -435,17 +575,12 @@ async def retire_version_command(
     return CommandResourceOut(id=version_id)
 
 
-async def bind(
-    session: AsyncSession, *, draft: binding_service.BindingDraft, actor: Actor
-) -> ModelBindingOut:
-    """建一条绑定。
+async def has_formula_binding(session: AsyncSession, fx_code: str) -> bool:
+    """判断指定公式标识是否存在模型公式绑定引用。
 
-    Args: session, draft, actor。
+    Args: session, fx_code。
     """
-    row = await binding_service.create_binding(
-        session, draft=draft, actor=actor
-    )
-    return to_binding_out(row, is_orphaned=False)
+    return await binding_crud.get_by_code(session, fx_code) is not None
 
 
 async def update_binding(
@@ -455,7 +590,7 @@ async def update_binding(
     payload: ModelBindingUpdateIn,
     actor: Actor,
 ) -> ModelBindingImpactOut:
-    """换版本 / 启停，回执带影响面。
+    """更新绑定版本或启停状态并返回影响面。
 
     Args: session, binding_id, payload, actor。
     """
@@ -466,18 +601,22 @@ async def update_binding(
     if version_id is not None:
         row = await binding_service.rebind(
             session,
-            binding_id=binding_id,
+            binding=row,
             version_id=version_id,
             actor=actor,
             is_remap_confirmed=is_remap_confirmed,
+            should_flush=is_enabled is None,
         )
     if is_enabled is not None:
         row = await binding_service.set_enabled(
-            session, binding_id=binding_id, is_enabled=is_enabled, actor=actor
+            session, binding=row, is_enabled=is_enabled, actor=actor
         )
-    usages = await formula_usage.find_usages(session, row.fx_code)
+    library = await formula_library.load_library(session)
+    usages = await formula_usage.find_usages(session, row.fx_code, library)
     return ModelBindingImpactOut(
-        **to_binding_out(row, is_orphaned=False).model_dump(),
+        **to_binding_out(
+            row, is_orphaned=row.fx_code not in library.entries
+        ).model_dump(),
         usages=[
             ModelBindingUsageOut(
                 table_code=item.table_code, column_key=item.column_key
@@ -490,10 +629,7 @@ async def update_binding(
 async def _records_of(
     session: AsyncSession, run_id: uuid.UUID
 ) -> dict[str, NodeRecord]:
-    """逐节点取回发布要用的三样东西。
-
-    Args: session, run_id。
-    """
+    """按节点读取发布所需的运行记录摘要。Args: session, run_id。"""
     rows = await node_run_crud.list_by_run(session, run_id)
     return {
         row.node_id: NodeRecord(
@@ -506,19 +642,16 @@ async def _records_of(
     }
 
 
-def _metrics_of(
+def published_metrics_of(
     graph: PipelineGraph, records: dict[str, NodeRecord]
 ) -> dict[str, Any]:
-    """发布时冻结的指标。找不到评估节点时给空字典，不编数。
-
-    ⚠ 判据必须连**算子**一起看：五个评估算子的输出端口都叫 `metrics`，只认端口
-    的话，一条同时挂了回归评估与残差分析的图会把残差五统计量冻成模型指标，取到
-    哪一个还取决于字典迭代顺序（docs/MODELING_RESULT_VIEW_DESIGN.md R-19）。
-    ⚠ 按图上的节点序走，不按记录字典序：同一次运行两次发布要冻出同一份指标。
-    Args: graph, records。
-    """
+    """提取发布时冻结的模型评估指标。Args: graph, records。"""
+    model_nodes = model_nodes_of(graph)
+    allowed = downstream_of(graph, model_nodes[0]) if model_nodes else None
     for node in graph.nodes:
         if node.operator not in PUBLISHED_METRIC_OPERATORS:
+            continue
+        if allowed is not None and node.id not in allowed:
             continue
         record = records.get(node.id)
         if record is None:
@@ -530,12 +663,27 @@ def _metrics_of(
     return {}
 
 
+def fingerprint(
+    row_count: int | None, table_codes: list[str]
+) -> dict[str, Any]:
+    """生成模型版本的训练数据与运行环境指纹。Args: row_count, table_codes。"""
+    return {
+        "format_version": FINGERPRINT_FORMAT_VERSION,
+        "python": sys.version.split()[0],
+        "numpy": numpy.__version__,
+        "sklearn": sklearn.__version__,
+        "rows": row_count,
+        "table_codes": sorted(table_codes),
+    }
+
+
 def _table_codes_of(run: Any) -> list[str]:
-    """这次运行用到的台账，与流水线的来源台账同一份口径。Args: run。"""
+    """提取运行所依赖的来源台账编码列表。Args: run。"""
     return list(source_table_codes(graph_of_run(run)))
 
 
 def to_version_summary(row: ModelVersion) -> ModelVersionSummaryOut:
+    """将模型版本记录转换为摘要输出。Args: row。"""
     return ModelVersionSummaryOut(
         id=row.id,
         pipeline_id=row.pipeline_id,
@@ -552,10 +700,12 @@ def to_version_summary(row: ModelVersion) -> ModelVersionSummaryOut:
         created_by_name=row.created_by_name,
         created_at=row.created_at,
         archived_at=row.archived_at,
+        folder_id=row.folder_id,
     )
 
 
 def _to_version_out(row: ModelVersion) -> ModelVersionOut:
+    """将模型版本记录转换为详情输出。Args: row。"""
     return ModelVersionOut(
         **to_version_summary(row).model_dump(),
         metrics={
@@ -572,6 +722,7 @@ def _to_version_out(row: ModelVersion) -> ModelVersionOut:
 
 
 def _as_number(value: Any) -> float | None:
+    """将数值型字段安全转换为浮点数。Args: value。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
@@ -580,6 +731,7 @@ def _as_number(value: Any) -> float | None:
 def to_binding_out(
     row: ModelingBinding, *, is_orphaned: bool
 ) -> ModelBindingOut:
+    """将模型绑定记录转换为对外输出。Args: row, is_orphaned。"""
     return ModelBindingOut(
         id=row.id,
         fx_code=row.fx_code,

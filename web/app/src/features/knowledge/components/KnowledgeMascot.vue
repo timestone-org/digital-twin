@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 知识库吉祥物场景，动效定义见全局 animations。 */
+/** @fileoverview 知识库吉祥物插画场景组件。 */
 import welcome from '@/assets/knowledge/welcome.png'
 import search from '@/assets/knowledge/search.png'
 import library from '@/assets/knowledge/library.png'
@@ -13,7 +13,7 @@ const props = withDefaults(
   { scene: 'welcome', compact: false, active: false },
 )
 
-const SCENES = { welcome, search, library }
+const SCENES = { welcome, search, library } // 场景插图资源映射
 </script>
 
 <template>

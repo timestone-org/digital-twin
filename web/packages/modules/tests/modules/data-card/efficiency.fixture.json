@@ -1,6 +1,6 @@
 {
   "gauge": {
-    "title": "能源银行效率",
+    "title": "能源系统效率",
     "items": [
       {
         "label": "系统热能 COP",

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 大屏节点的 manifest 跨字段校验汇总契约。
+ * @fileoverview 验证大屏节点模块配置与绑定的跨字段校验汇总契约。
  */
 import type {
   BindingPayload,
@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 
 import { moduleConfigIssues } from '@/features/dashboard/moduleConfigIssues'
 
+// 测试用仪表模块清单
 const MANIFEST: ModuleManifest = {
   type: 'gauge',
   displayName: '仪表',
@@ -29,6 +30,11 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用仪表节点。
+ * @param configJson 节点配置对象
+ * @param bindings 节点绑定列表
+ */
 function node(
   configJson: Record<string, unknown>,
   bindings: BindingPayload[] = [],
@@ -52,6 +58,7 @@ function node(
   }
 }
 
+// 测试用静态绑定样本
 const BINDING: BindingPayload = {
   id: 'b1',
   nodeId: 'n1',
@@ -66,6 +73,7 @@ const BINDING: BindingPayload = {
   updatedAt: '',
 }
 
+// 测试用非法时区历史绑定样本
 const INVALID_TIMEZONE_BINDING: BindingPayload = {
   ...BINDING,
   sourceKind: 'archive',
@@ -78,18 +86,22 @@ const INVALID_TIMEZONE_BINDING: BindingPayload = {
   },
 }
 
+/** 验证模块配置与绑定校验汇总行为。 */
 describe('模块配置校验', () => {
+  /** 验证校验前合入清单默认值并在错误中附带模块显示名。 */
   it('先铺清单缺省再校验，并带上节点显示名', () => {
     const issues = moduleConfigIssues([node({ max: -1 })], () => MANIFEST)
 
     expect(issues).toEqual(['仪表：上限必须大于下限'])
   })
 
+  /** 验证合法配置与未注册模块均不产生误报。 */
   it('未注册模块与合法配置不产生误报', () => {
     expect(moduleConfigIssues([node({ max: 10 })], () => MANIFEST)).toEqual([])
     expect(moduleConfigIssues([node({ max: -1 })], () => undefined)).toEqual([])
   })
 
+  /** 验证配置与绑定联合校验错误合并到同一结果列表。 */
   it('配置与绑定的联合错误进入同一份汇总', () => {
     expect(
       moduleConfigIssues(
@@ -99,6 +111,7 @@ describe('模块配置校验', () => {
     ).toEqual(['仪表：绑定时区必须与模块一致'])
   })
 
+  /** 验证无效的历史分桶时区会被拒绝并上报。 */
   it('所有模块都会拒绝无效的历史分桶时区', () => {
     expect(
       moduleConfigIssues(
@@ -108,6 +121,7 @@ describe('模块配置校验', () => {
     ).toEqual(['仪表：绑定 series[0].value 的分桶时区不是有效的 IANA 时区'])
   })
 
+  /** 验证包含前后空格的时区字符串被判为无效。 */
   it('时区前后空格不会被误判为运行时可用', () => {
     const spaced = {
       ...INVALID_TIMEZONE_BINDING,

@@ -1,4 +1,4 @@
-"""层级图配置、探针和容器失败路径。"""
+"""验证层级图服务配置校验、健康探针与容器守卫契约。"""
 
 import httpx
 import pytest
@@ -11,6 +11,10 @@ from hierarchy_server.settings import Settings
 
 
 def test_required_secret_has_no_fallback(settings):
+    """验证缺失必填签名密钥时配置校验失败。
+
+    Args: settings。
+    """
     values = settings.model_dump()
     values.pop("edge_signing_secret")
     with pytest.raises(ValidationError):
@@ -18,9 +22,14 @@ def test_required_secret_has_no_fallback(settings):
 
 
 async def test_health_never_reads_dependencies(settings, monkeypatch):
+    """验证存活探针不访问外部依赖且依赖未就绪时返回错误。
+
+    Args: settings, monkeypatch。
+    """
     app = build_app(settings)
 
     async def forbidden():
+        """阻止存活探针期间访问数据库。"""
         raise AssertionError("存活探针不得访问数据库")
 
     monkeypatch.setattr(app.state.container.database, "ping", forbidden)
@@ -34,9 +43,14 @@ async def test_health_never_reads_dependencies(settings, monkeypatch):
 
 
 async def test_startup_fails_when_storage_is_unavailable(settings, monkeypatch):
+    """验证存储不可用时依赖检查抛出未就绪错误。
+
+    Args: settings, monkeypatch。
+    """
     app = build_app(settings)
 
     async def unavailable():
+        """模拟存储连通性探测失败。"""
         return False
 
     monkeypatch.setattr(app.state.container.database, "ping", unavailable)
@@ -47,6 +61,10 @@ async def test_startup_fails_when_storage_is_unavailable(settings, monkeypatch):
 
 
 async def test_container_guard_and_internal_secret(settings):
+    """验证内部服务密钥读取与未装配容器保护错误。
+
+    Args: settings。
+    """
     app = build_app(settings)
     request = Request({"type": "http", "app": app})
     assert service_key(request) == "k" * 32

@@ -1,8 +1,4 @@
-"""工控网可达性自检：连不通就响亮失败（ARCHITECTURE §7）。
-
-⚠ 只做 TCP 层的探测，不认识任何协议：能不能握手是驱动的事，这里只回答
-「这台机器的网卡与路由能不能到那个地址」——那是部署前置条件，不是应用配置。
-"""
+"""提供数据源端点的 TCP 可达性探测能力。"""
 
 import asyncio
 import contextlib
@@ -11,26 +7,27 @@ from urllib.parse import urlparse
 
 from collectwire import PlanSource
 
-# 与 collector → PLC 连接的预算一致（runtime-resilience §3.1）
-PROBE_TIMEOUT_S = 5.0
+PROBE_TIMEOUT_S = 5.0  # 单次连通性探测超时秒数
 
 
 def endpoint_target(endpoint: str) -> tuple[str, int] | None:
-    """从端点串里取出 `(host, port)`；取不出给 None。
-
-    ⚠ 取不出**不等于不可达**：没写端口的端点（HTTP 轮询这类）本层探不了，
-    交给驱动自己去连并报错，别在这里猜一个默认端口。
+    """从端点字符串提取主机与端口，无法解析时返回 None。
 
     Args: endpoint。
     """
-    parsed = urlparse(endpoint)
-    if not parsed.hostname or parsed.port is None:
+    try:
+        parsed = urlparse(endpoint)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
         return None
-    return parsed.hostname, parsed.port
+    if not host or port is None:
+        return None
+    return host, port
 
 
 async def is_reachable(host: str, port: int, *, timeout_s: float) -> bool:
-    """能不能在预算内建起一条 TCP 连接。
+    """探测目标主机与端口在超时预算内是否可达。
 
     Args: host, port, timeout_s。
     """
@@ -51,7 +48,7 @@ async def is_reachable(host: str, port: int, *, timeout_s: float) -> bool:
 async def unreachable_codes(
     sources: Sequence[PlanSource], *, timeout_s: float = PROBE_TIMEOUT_S
 ) -> list[str]:
-    """并发探一遍全部数据源，返回连不通的那些的 `code`。
+    """并发探测全部数据源并返回不可达数据源编码列表。
 
     Args: sources, timeout_s。
     """

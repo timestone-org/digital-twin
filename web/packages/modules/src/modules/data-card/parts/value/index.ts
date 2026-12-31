@@ -1,7 +1,5 @@
 /**
- * @fileoverview 读数部件：这一格的主读数 + 单位。卡片上最常摆的那一件。
- * ⚠ 单位与小数位取**格级口径**，不在这里重配：同一格里三个部件读同一个值却显示成
- * 三种小数位，是用户第一眼就会当成 bug 的那种不一致（`CardCellFormat`）。
+ * @fileoverview 读数部件清单，用于在数据卡片中配置并展示数据格的主读数与单位。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -9,7 +7,7 @@ export default defineCardPart({
   kind: 'value',
   label: '读数',
   icon: 'ruler',
-  hint: '这一格的主读数加单位。要把它画成一条占比用「进度条」。',
+  hint: '显示数据格的主读数与单位。如需显示占比，请使用「进度条」。',
   slots: ['value'],
   fields: [
     {
@@ -21,7 +19,7 @@ export default defineCardPart({
       max: 200,
       step: 1,
       span: 'half',
-      help: '0 = 跟着格宽自适应。填正数即钉死一个字号，多格并排时字号才对得齐。',
+      help: '设为 0 时按数据格宽度自动调整字号。设置固定字号可使多列读数的字号保持一致。',
     },
     {
       key: 'color',
@@ -29,7 +27,7 @@ export default defineCardPart({
       type: 'color',
       default: 'var(--accent-primary)',
       span: 'half',
-      help: '只填 var(--…) 引用，填死色值换肤时不跟着走。',
+      help: '请使用 var(--…) 引用主题变量，以便颜色随主题切换。',
     },
     {
       key: 'font',
@@ -37,7 +35,7 @@ export default defineCardPart({
       type: 'enum',
       default: 'digit',
       span: 'half',
-      help: '数字字体是等宽的，读数逐帧跳动时列宽不抖。',
+      help: '使用等宽数字字体，使读数更新时的显示宽度保持稳定。',
       options: [
         { value: 'digit', label: '数字字体' },
         { value: 'sans', label: '正文字体' },
@@ -59,7 +57,7 @@ export default defineCardPart({
       type: 'boolean',
       default: true,
       span: 'half',
-      help: '单位取格级口径里的那一个；这里只管画不画。',
+      help: '单位沿用数据格的设置，此处仅控制是否显示单位。',
     },
     {
       key: 'unitSize',

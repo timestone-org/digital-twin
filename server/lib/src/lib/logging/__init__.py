@@ -1,4 +1,7 @@
-"""结构化日志。字段与级别判据见 docs/agents/observability.md §2。"""
+"""导出结构化日志与链路追踪接口。
+
+字段与级别判据见 docs/agents/observability.md §2。
+"""
 
 from lib.logging.context import (
     LogContext,

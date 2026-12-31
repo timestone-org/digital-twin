@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一条召回的引用卡：序号 + 出处行 + 命中词高亮的正文。
- *
- * ⚠ 出处（文档名 + 位置）必须在：指不出出处的召回，用户没法核对，也就判断
- * 不了这个库配得对不对。
+ * @fileoverview 检索命中引用卡：展示序号、文档出处与命中词高亮片段。
  */
 import { computed } from 'vue'
 import { DtTag } from '@dt/ui'
@@ -13,12 +10,26 @@ import { splitByQuery } from '../scripts/highlight'
 
 const props = defineProps<{
   hit: KnowledgeHit
-  /** 从 1 起的序号，与对话里的 [n] 引用同一套。 */
+  /** 从 1 开始的引用序号。 */
   ordinal: number
   query: string
 }>()
 
 const parts = computed(() => splitByQuery(props.hit.text, props.query))
+
+/** 去重后与位置信息不同的标题路径文本。 */
+const headingText = computed(() => {
+  const segments = props.hit.headingPath
+    .split(/\s*>\s*/)
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
+  const deduped: string[] = []
+  for (const seg of segments) {
+    if (deduped.at(-1) !== seg) deduped.push(seg)
+  }
+  const joined = deduped.join(' > ')
+  return joined === props.hit.where.trim() ? '' : joined
+})
 </script>
 
 <template>
@@ -39,9 +50,9 @@ const parts = computed(() => splitByQuery(props.hit.text, props.query))
           <span aria-hidden="true">·</span>
           <span>{{ props.hit.where }}</span>
         </template>
-        <template v-if="props.hit.headingPath !== ''">
+        <template v-if="headingText !== ''">
           <span aria-hidden="true">·</span>
-          <span class="text-text-disabled">{{ props.hit.headingPath }}</span>
+          <span class="text-text-disabled">{{ headingText }}</span>
         </template>
         <DtTag
           v-if="props.hit.why !== ''"

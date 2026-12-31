@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtSkeleton 的展示：块、多行文本、圆形，以及拼出一张卡片骨架。
- */
+/** @fileoverview 骨架屏组件的展示：块、多行文本、圆形及卡片骨架组合。 */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtCard, DtSkeleton } from '../src'
 
@@ -29,6 +27,7 @@ const meta = {
 } satisfies Meta<typeof DtSkeleton>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
@@ -43,7 +42,7 @@ export const 演练场: Story = {
   }),
 }
 
-/** 一块：高度与宽度由外层容器决定。 */
+/** 块状骨架，尺寸由外层容器决定。 */
 export const 块: Story = {
   render: (args) => ({
     components: { DtSkeleton },
@@ -58,7 +57,7 @@ export const 块: Story = {
   }),
 }
 
-/** 多行文本：末行短一截。行数非正或非有限值一律当 0。 */
+/** 多行文本骨架展示。 */
 export const 多行文本: Story = {
   render: (args) => ({
     components: { DtSkeleton },
@@ -74,7 +73,7 @@ export const 多行文本: Story = {
   }),
 }
 
-/** 圆形：头像、状态点。同样靠外层容器定尺寸。 */
+/** 圆形骨架，用于头像和状态点。 */
 export const 圆形: Story = {
   args: { circle: true },
   render: (args) => ({
@@ -90,7 +89,7 @@ export const 圆形: Story = {
   }),
 }
 
-/** 拼一张卡片的骨架：结构越贴近真实内容，加载完的跳动越小。 */
+/** 组合圆形与多行文本形成的卡片骨架。 */
 export const 卡片骨架: Story = {
   render: (args) => ({
     components: { DtCard, DtSkeleton },

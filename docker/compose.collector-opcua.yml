@@ -1,0 +1,12 @@
+# 手工配置的 OPC UA 证书以只读挂载替换自动签发卷。
+services:
+  collector-server:
+    environment:
+      COLLECT_OPCUA_PKI_DIR: /var/lib/collector/opcua-pki
+    volumes:
+      - type: bind
+        source: ${COLLECT_OPCUA_PKI_HOST_DIR:?请设置采集证书目录的绝对路径}
+        target: /var/lib/collector/opcua-pki
+        read_only: true
+        bind:
+          create_host_path: false

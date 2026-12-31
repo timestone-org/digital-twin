@@ -7,6 +7,8 @@ from typing import Protocol, cast
 import numpy as np
 
 from platform_server.apps.modeling.operators.reporting import (
+    NOTE_ALERT,
+    NOTE_HINT,
     BlockAt,
     ReportBlock,
     RowCounts,
@@ -23,16 +25,25 @@ from platform_server.apps.modeling.operators.unsupervised_native import (
     silhouette,
 )
 
-MIN_SILHOUETTE_CLUSTERS = 2
+MIN_SILHOUETTE_CLUSTERS = 2  # 计算轮廓系数所需的最少簇数
 
 
 class _MixtureStats(Protocol):
-    def aic(self, rows: Matrix) -> float: ...
-    def bic(self, rows: Matrix) -> float: ...
+    """提供信息准则评估接口的协议。"""
+
+    def aic(self, rows: Matrix) -> float:
+        """计算赤池信息准则。Args: rows。"""
+        ...
+
+    def bic(self, rows: Matrix) -> float:
+        """计算贝叶斯信息准则。Args: rows。"""
+        ...
 
 
 @dataclass(frozen=True)
 class ClusterSummary:
+    """单次批量聚类运行的结果摘要。"""
+
     labels: tuple[int, ...]
     features: int
     silhouette: float | None
@@ -50,6 +61,10 @@ def summary_of(
     estimator: object,
     warning_count: int,
 ) -> ClusterSummary:
+    """汇总聚类标签、质量指标与告警数量。
+
+    Args: config, rows, labels, estimator, warning_count。
+    """
     silhouette, sample_rows = _silhouette(config, rows, labels)
     mixture = cast(_MixtureStats, estimator)
     return ClusterSummary(
@@ -73,6 +88,7 @@ def summary_of(
 
 
 def _finite_number(value: object) -> float | None:
+    """将有限数值转换为浮点数，否则返回空。Args: value。"""
     if isinstance(value, (int, float, np.float64)) and np.isfinite(value):
         return float(value)
     return None
@@ -81,6 +97,7 @@ def _finite_number(value: object) -> float | None:
 def _silhouette(
     config: ClusteringConfig, rows: Matrix, labels: list[int]
 ) -> tuple[float | None, int]:
+    """计算非噪声样本的轮廓系数及采样行数。Args: config, rows, labels。"""
     seats = [seat for seat, label in enumerate(labels) if label != -1]
     if len(seats) > config.silhouette_rows:
         random = np.random.default_rng(config.random_state)
@@ -106,6 +123,7 @@ def _silhouette(
 
 
 def cluster_metrics(summary: ClusterSummary) -> dict[str, float | None]:
+    """生成聚类结果质量指标映射。Args: summary。"""
     labels = summary.labels
     return {
         "rows": float(len(labels)),
@@ -125,6 +143,7 @@ def cluster_metrics(summary: ClusterSummary) -> dict[str, float | None]:
 def cluster_report(
     summary: ClusterSummary, output: str
 ) -> tuple[ReportBlock, ...]:
+    """构建聚类分布与提示信息的报告块。Args: summary, output。"""
     count = len(summary.labels)
     items = [
         {"name": "噪声(-1)" if label == -1 else f"簇 {label}", "value": total}
@@ -140,20 +159,24 @@ def cluster_report(
         ),
         items,
     )
-    notes = [
+    hints = [
         "批量探索分析，不产出可发布的单行模型；跨运行的相同簇号不代表相同群体",
         f"标签保存在「{output}」；轮廓系数排除噪声，并在固定种子的最多{summary.silhouette_rows}行上计算",
     ]
+    alerts: list[str] = []
     if summary.silhouette is None:
-        notes.append("当前样本不足两簇、全部为噪声或指标无定义，轮廓系数留空")
+        alerts.append("当前样本不足两簇、全部为噪声或指标无定义，轮廓系数留空")
     if summary.warning_count:
-        notes.append(
+        alerts.append(
             "算法提示收敛或数据退化问题，请核对实际簇数并调整样本与参数"
         )
+    noted = annotated(distribution, NOTE_HINT, hints)
+    if alerts:
+        noted = annotated(noted, NOTE_ALERT, alerts)
     return (
         rows_block(
             BlockAt(zone="step", title="本批次聚类行数", port="frame"),
             RowCounts(before=count, after=count),
         ),
-        annotated(distribution, "alert", notes),
+        noted,
     )

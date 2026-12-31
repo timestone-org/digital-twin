@@ -10,6 +10,7 @@ const meta = {
 } satisfies Meta<typeof DtDisclosure>
 
 export default meta
+/** 折叠分区组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 默认折叠: Story = {

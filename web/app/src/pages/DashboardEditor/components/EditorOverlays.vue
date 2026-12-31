@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 编辑器的浮层：挑点弹窗、快捷键帮助、全屏预览、画布右键菜单，
- * 外加助手面板。只做转发；开关状态归页面持有。
- *
- * ⚠ 助手压在 dropdown 之上、modal 之下（`--z-assistant`）：它是常驻的工作面
- * 而不是弹窗，挑点弹窗这类业务浮层仍要能盖住它。
+ * @fileoverview 编辑器浮层集合容器，统一挂载点位选择器、快捷键帮助、全屏预览、画布右键菜单与助手面板。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
@@ -27,7 +23,7 @@ defineProps<{
   design: DesignSize
   getManifest: GetModuleManifest
   chromeJson: Record<string, unknown>
-  /** 正在编辑的这张屏；预览里的页签栏靠它认出「当前在哪一格」。 */
+  /** 当前编辑的大屏标识。 */
   dashboardId: string
   contextMenu: ContextMenuState | null
   ai: AiPanel
@@ -39,6 +35,8 @@ const emit = defineEmits<{
   'update:helpOpen': [open: boolean]
   'close-preview': []
   'menu-pick': [action: ContextMenuAction]
+  'menu-pick-overlap': [nodeId: string]
+  'menu-hover-node': [nodeId: string | null]
   'close-menu': []
 }>()
 </script>
@@ -66,13 +64,15 @@ const emit = defineEmits<{
   <CanvasContextMenu
     :menu="contextMenu"
     @pick="emit('menu-pick', $event)"
+    @pick-overlap="emit('menu-pick-overlap', $event)"
+    @hover-node="emit('menu-hover-node', $event)"
     @close="emit('close-menu')"
   />
 
   <AiDock
     :ai="ai"
     surface-label="大屏编辑器"
-    hint="助手改的是草稿，保存要你自己按。"
+    hint="助手仅修改草稿，请核对后手动保存。"
     :starters="[
       '把 1 号机组的温度绑到选中的数值卡上',
       '截一张当前画布，说说布局哪里能改',

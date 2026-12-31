@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 新增 / 修改路由规则。
- *
- * ⚠ 两处必须在界面上讲清楚，否则运维会照着错误的心智模型配：
- * ① 空权限码 = 「任意已登录用户」，不是匿名放行（匿名靠边缘的免认证 location）；
- * ② priority 越大越先判，且**首条命中即终局**——排低了等于没写，排高了会盖住别的规则。
+ * @fileoverview 路由规则新增与修改弹窗，支持配置匹配条件、优先级、启用状态及所需权限码。
  */
 import { computed, ref, watch } from 'vue'
 import type { HttpMethod, MatchMode, RouteRule } from '@dt/contracts'
@@ -16,6 +12,7 @@ import {
   DtModal,
   DtNotice,
   DtSelect,
+  DtSpinner,
 } from '@dt/ui'
 
 import { useFormDirty } from '@/composables/useFormDirty'
@@ -33,16 +30,18 @@ const emit = defineEmits<{
   saved: [message: string]
 }>()
 
+/** 路由规则表单编辑状态。 */
 interface RuleForm {
   path_pattern: string
   http_method: HttpMethod
   match_mode: MatchMode
-  /** 表单里是字符串，提交时才转数字——输入框中间态不该被强转成 NaN。 */
+  /** 规则优先级输入值。 */
   priority: string
   is_enabled: boolean
   description: string
 }
 
+// 新建路由规则的表单默认值
 const BLANK_FORM: RuleForm = {
   path_pattern: '/api/v1/',
   http_method: 'GET',
@@ -52,7 +51,10 @@ const BLANK_FORM: RuleForm = {
   description: '',
 }
 
-/** 打开时把目标规则铺进表单；新建时用默认值。 */
+/**
+ * 将路由规则转换为表单状态；为空时返回默认表单。
+ * @param rule 待编辑的路由规则
+ */
 function toForm(rule: RouteRule | null): RuleForm {
   if (rule === null) return { ...BLANK_FORM }
   return {
@@ -71,33 +73,29 @@ const selected = ref<Set<string>>(new Set())
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([form, selected], () => props.modelValue)
 
 const isEdit = computed(() => props.rule !== null)
 
 watch(
   () => props.modelValue,
-  async (open) => {
+  (open) => {
     if (!open) return
     error.value = null
     form.value = toForm(props.rule)
     selected.value = new Set(props.rule?.permission_codes ?? [])
-    await catalog.ensure()
-    error.value = catalog.error.value
+    void catalog.ensure()
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
-/** 优先级只收非负整数串；上限由服务端校验。 */
-const PRIORITY_PATTERN = /^\d+$/
+const PRIORITY_PATTERN = /^\d+$/ // 非负整数优先级格式校验
 
+/** 校验输入并提交路由规则保存请求。 */
 async function onSubmit(): Promise<void> {
-  // ⚠ 输入框是文本：不拦的话空串经 Number 变成 0（最后才判），乱写变成 NaN 发成 null
+  if (busy.value || !catalog.ready.value) return
   if (!PRIORITY_PATTERN.test(String(form.value.priority).trim())) {
-    error.value = '优先级要填非负整数'
+    error.value = '优先级必须为非负整数'
     return
   }
   busy.value = true
@@ -137,10 +135,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '修改规则' : '新增规则'"
     width="48rem"
-    description="改动即改变全系统鉴权矩阵，最长约 10 秒后各副本生效"
-    @update:model-value="emit('update:modelValue', $event)"
+    description="修改将影响系统访问权限，最长约需 10 秒在各服务副本生效。"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <div class="dt-form-grid">
       <DtInput
@@ -148,7 +151,7 @@ async function onSubmit(): Promise<void> {
         class="dt-form-grid__wide"
         label="路径模式"
         required
-        hint="以 / 开头；* 跨斜杠匹配，如 /api/v1/auth/users*"
+        hint="路径以 / 开头，* 可跨路径层级匹配，例如 /api/v1/auth/users*。"
       />
       <div class="dt-form-grid dt-form-grid__wide">
         <DtSelect
@@ -160,28 +163,33 @@ async function onSubmit(): Promise<void> {
           v-model="form.priority"
           label="优先级"
           type="text"
-          hint="0–999，越大越先判，首条命中即终局"
+          hint="取值范围为 0 至 999，数值越大越优先。仅使用首条匹配规则。"
         />
       </div>
       <DtSelect
         v-model="form.match_mode"
         label="判定模式"
         :options="[
-          { value: 'all', label: 'all —— 必须持有全部所选码' },
-          { value: 'any', label: 'any —— 持有任一即可' },
+          { value: 'all', label: '全部满足（all）' },
+          { value: 'any', label: '满足任一（any）' },
         ]"
       />
       <DtInput v-model="form.description" label="说明" />
-      <DtCheckbox v-model="form.is_enabled" label="启用这条规则" />
+      <DtCheckbox v-model="form.is_enabled" label="启用规则" />
 
       <div class="dt-form-grid__wide">
         <p class="m-0 mb-2 text-xs font-semibold text-text-secondary">
           需要的权限码
           <span class="font-normal text-text-disabled">
-            （一个都不选 = 任意已登录用户放行，并非匿名放行）
+            （未选择权限码时，所有已登录用户均可通过此规则，匿名用户仍无法访问。）
           </span>
         </p>
+        <DtNotice v-if="catalog.error.value" intent="danger">
+          {{ catalog.error.value }}
+        </DtNotice>
+        <DtSpinner v-else-if="!catalog.ready.value" label="读取权限目录" />
         <PermissionCodePicker
+          v-else
           v-model="selected"
           :groups="catalog.groups.value"
         />
@@ -194,11 +202,22 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>
-      <DtButton :loading="busy" @click="onSubmit">保存</DtButton>
+      <DtButton
+        :loading="busy"
+        :disabled="!catalog.ready.value"
+        @click="onSubmit"
+      >
+        保存
+      </DtButton>
     </template>
   </DtModal>
 </template>

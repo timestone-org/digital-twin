@@ -1,11 +1,5 @@
 /**
- * @fileoverview 守四套外观预设的数据面：id 集合、只写清单里有的顶层键、枚举取值都在
- * 该字段的选项里、每套都把观感键写全、内容键一个都不写，
- * 以及逐套那几个「照抄别套就会错」的取值。
- *
- * ⚠ 这几类错法点了按钮什么都不会发生，而 typecheck、lint、build 全绿：
- * 键写错就是「配了不生效」；少写一个键，上一套留在配置里的那个值原样残留，
- * 而点亮判定做的是子集比较、照样把按钮点亮。
+ * @fileoverview 验证数据表格预设配置的键完整性、内容边界与枚举取值契约。
  */
 import { styleKeysOf, type ConfigField } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -13,23 +7,31 @@ import { describe, expect, it } from 'vitest'
 import manifest from '../../../src/modules/data-table/manifest'
 import { DATA_TABLE_PRESETS } from '../../../src/modules/data-table/presets'
 
-const SCHEMA = manifest.configSchema
-const TOP_KEYS = new Set(SCHEMA.map((item) => item.key))
-const CONTENT_KEYS = manifest.contentKeys ?? []
-const SEMANTIC_PRESET_KEYS = ['maxRows'] as const
+const SCHEMA = manifest.configSchema // 表格配置清单
+const TOP_KEYS = new Set(SCHEMA.map((item) => item.key)) // 顶层合法配置键集合
+const CONTENT_KEYS = manifest.contentKeys ?? [] // 内容边界键列表
+const SEMANTIC_PRESET_KEYS = ['maxRows'] as const // 允许预设覆盖的语义键
+const STYLE_KEYS = styleKeysOf(manifest) // 每套预设需完整声明的外观键
 
-/** 每一套都该写全的观感键，唯一真源是清单的内容边界。 */
-const STYLE_KEYS = styleKeysOf(manifest)
-
+/**
+ * 提取枚举配置字段的选项值列表。
+ * @param target 目标配置字段定义
+ */
 function optionValues(target: ConfigField | undefined): unknown[] {
   return (target?.options ?? []).map((option) => option.value)
 }
 
+/**
+ * 按预设标识读取其配置对象。
+ * @param id 预设标识
+ */
 function configOf(id: string): Record<string, unknown> {
   return DATA_TABLE_PRESETS.find((preset) => preset.id === id)?.config ?? {}
 }
 
+/** 校验四套数据表格预设的结构、边界与取值。 */
 describe('数据表格的四套预设', () => {
+  /** 校验预设标识集合及排列顺序。 */
   it('id 集合恰是写死的这四个，顺序即面板上的排布', () => {
     expect(DATA_TABLE_PRESETS.map((preset) => preset.id)).toEqual([
       'dense-matrix',
@@ -39,6 +41,7 @@ describe('数据表格的四套预设', () => {
     ])
   })
 
+  /** 校验每套预设均具备标签与说明文案。 */
   it('每一套都有按钮文案与一句说明', () => {
     const bare = DATA_TABLE_PRESETS.filter(
       (preset) => preset.label === '' || (preset.hint ?? '') === '',
@@ -47,6 +50,7 @@ describe('数据表格的四套预设', () => {
     expect(bare).toEqual([])
   })
 
+  /** 校验预设仅包含清单中声明的顶层键。 */
   it('只写清单里有的顶层键', () => {
     const stray = DATA_TABLE_PRESETS.flatMap((preset) =>
       Object.keys(preset.config)
@@ -57,6 +61,7 @@ describe('数据表格的四套预设', () => {
     expect(stray).toEqual([])
   })
 
+  /** 校验预设仅覆盖允许的语义内容键。 */
   it('内容键仅允许明确的截行模板覆盖', () => {
     const semantic = new Set<string>(SEMANTIC_PRESET_KEYS)
     const leaked = DATA_TABLE_PRESETS.flatMap((preset) =>
@@ -75,6 +80,7 @@ describe('数据表格的四套预设', () => {
     ).toEqual([])
   })
 
+  /** 校验每套预设均完整声明全部外观键。 */
   it('每一套都把观感键写全，缺一个就会残留上一套的值', () => {
     const missing = DATA_TABLE_PRESETS.flatMap((preset) =>
       STYLE_KEYS.filter((key) => !(key in preset.config)).map(
@@ -86,6 +92,7 @@ describe('数据表格的四套预设', () => {
     expect(STYLE_KEYS.length).toBeGreaterThan(0)
   })
 
+  /** 校验预设中枚举取值均位于合法选项名单中。 */
   it('枚举取值都在该字段的选项名单里', () => {
     const stray = DATA_TABLE_PRESETS.flatMap((preset) =>
       Object.entries(preset.config)
@@ -101,6 +108,7 @@ describe('数据表格的四套预设', () => {
     expect(stray).toEqual([])
   })
 
+  /** 校验所有预设均未写死读数颜色。 */
   it('没有一套写死读数颜色，配色因此跟着主题走', () => {
     const painted = DATA_TABLE_PRESETS.filter(
       (preset) => preset.config.valueColor !== '',
@@ -109,6 +117,7 @@ describe('数据表格的四套预设', () => {
     expect(painted).toEqual([])
   })
 
+  /** 校验所有预设均显式关闭千分位格式。 */
   it('四套都显式关闭千分位，切换预设不会残留旧格式', () => {
     expect(DATA_TABLE_PRESETS.map((preset) => preset.config.grouping)).toEqual([
       false,
@@ -118,6 +127,7 @@ describe('数据表格的四套预设', () => {
     ])
   })
 
+  /** 校验仅前十行预设启用行数截断并在说明中提示。 */
   it('四套里只有前十行截行，且它的说明里写清了代价', () => {
     const capped = DATA_TABLE_PRESETS.filter(
       (preset) => preset.config.maxRows !== 0,
@@ -127,6 +137,7 @@ describe('数据表格的四套预设', () => {
     expect(capped[0]?.hint).toContain('不参与渲染')
   })
 
+  /** 校验大屏看板预设采用最大读数字号。 */
   it('大屏看板是四套里字号最大的一套', () => {
     const sizes = DATA_TABLE_PRESETS.map((preset) =>
       Number(preset.config.valueSize),
@@ -135,11 +146,13 @@ describe('数据表格的四套预设', () => {
     expect(Math.max(...sizes)).toBe(Number(configOf('wall-board').valueSize))
   })
 
+  /** 校验台账清单预设启用双向网格线并关闭斑马纹。 */
   it('台账清单靠线分格，因此关掉斑马纹', () => {
     expect(configOf('ledger').gridLines).toBe('both')
     expect(configOf('ledger').striped).toBe(false)
   })
 
+  /** 校验仅大屏看板预设关闭固定表头。 */
   it('行少的那一套不钉表头，其余三套都钉', () => {
     const loose = DATA_TABLE_PRESETS.filter(
       (preset) => preset.config.headerSticky === false,
@@ -148,6 +161,7 @@ describe('数据表格的四套预设', () => {
     expect(loose).toEqual(['wall-board'])
   })
 
+  /** 校验全部预设均默认显示表头。 */
   it('四套都留着表头：关掉之后没有一处写着这几列各是什么', () => {
     const hidden = DATA_TABLE_PRESETS.filter(
       (preset) => preset.config.showHeader !== true,

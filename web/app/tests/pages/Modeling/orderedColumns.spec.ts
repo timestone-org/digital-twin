@@ -1,4 +1,4 @@
-/** @fileoverview 有序列参数在真实配置窗口中可见、可调整，普通多选保持台账顺序。 */
+/** @fileoverview 验证有序列参数在配置窗口中的排序交互及普通多选的默认顺序。 */
 import type { ModelingGraphNode, ModelingOperator } from '@dt/contracts'
 import { DtCheckbox } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -7,11 +7,13 @@ import ColumnPicker from '@/pages/Modeling/Canvas/components/ColumnPicker.vue'
 import ConfigEditorDialog from '@/pages/Modeling/Canvas/components/ConfigEditorDialog.vue'
 import { fieldsOf } from '@/pages/Modeling/Canvas/scripts/schemaForm'
 
+// 示例可选列清单
 const columns = [
   { key: 'F1', name: '车间' },
   { key: 'F2', name: '设备' },
   { key: 'F3', name: '能耗' },
 ]
+// 有序列选择配置模式
 const schema = {
   properties: {
     columns: {
@@ -24,6 +26,7 @@ const schema = {
     },
   },
 }
+// 多列排序示例算子定义
 const operator: ModelingOperator = {
   code: 'sort_rows',
   name: '多列排序',
@@ -39,6 +42,10 @@ const operator: ModelingOperator = {
   outputs: [],
   config_schema: schema,
 }
+/**
+ * 构造包含指定选中列的排序节点。
+ * @param selected 已选中的列标识列表
+ */
 function node(selected: string[]): ModelingGraphNode {
   return {
     id: 'sort',
@@ -48,6 +55,11 @@ function node(selected: string[]): ModelingGraphNode {
     config: { columns: selected },
   }
 }
+/**
+ * 挂载参数配置弹窗组件。
+ * @param selected 初始已选列标识列表
+ * @param isReadonly 是否为只读模式
+ */
 function dialog(selected: string[], isReadonly = false) {
   return mount(ConfigEditorDialog, {
     props: {
@@ -66,6 +78,7 @@ function dialog(selected: string[], isReadonly = false) {
     global: { stubs: { Teleport: true } },
   })
 }
+/** 验证配置窗口展示已有列优先级并支持上下移调整顺序。 */
 it('配置窗口显示已存优先级，上下移动保存实际列顺序', async () => {
   const wrapper = dialog(['F3', 'F1', 'F2'])
   expect(
@@ -93,6 +106,7 @@ it('配置窗口显示已存优先级，上下移动保存实际列顺序', asyn
   ])
   wrapper.unmount()
 })
+/** 验证有序多选保留点击顺序且全选会按序追加未选项。 */
 it('有序选择保留点击先后，全选追加未选项', async () => {
   const wrapper = dialog(['F3'])
   wrapper.findAllComponents(DtCheckbox)[0]?.vm.$emit('update:modelValue', true)
@@ -109,6 +123,7 @@ it('有序选择保留点击先后，全选追加未选项', async () => {
   ])
   wrapper.unmount()
 })
+/** 验证只读模式下保留已有顺序并禁用全部编辑与排序操作。 */
 it('只读参数保留优先级且所有移动按钮禁用', async () => {
   const wrapper = dialog(['F3', '失联列'], true)
   expect(wrapper.text()).toContain('失联列')
@@ -121,6 +136,7 @@ it('只读参数保留优先级且所有移动按钮禁用', async () => {
   expect(wrapper.emitted('change')).toBeUndefined()
   wrapper.unmount()
 })
+/** 验证普通列多选维持台账顺序且不渲染排序按钮。 */
 it('普通列多选继续使用台账顺序且不显示排序操作', async () => {
   const wrapper = mount(ColumnPicker, {
     props: {

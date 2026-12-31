@@ -1,8 +1,5 @@
 /**
- * @fileoverview 素材库页上按一下就发生一件事的那几个动作：复制引用、下载原件、
- * 改名、删除，以及它们在详情面上的无参版本。
- *
- * 从 `useAssetsPage.ts` 分出来是为了把那个组合式压回 50 行的函数上限。
+ * @fileoverview 素材库页的通用素材动作集合：复制引用、下载原件、重命名、删除、重压与详情面绑定。
  */
 import { assetUrl } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
@@ -15,18 +12,19 @@ import type { AssetLibrary } from '@/features/assets/useAssetLibrary'
 import { copyText } from '@/utils/clipboard'
 import { downloadUrl } from '@/utils/downloadJson'
 
+/** 素材库页面的列表与详情操作集合。 */
 export interface AssetsActions {
+  detailError: Ref<string>
   copyRef: (row: Asset) => Promise<void>
   download: (row: Asset) => void
   rename: (name: string) => Promise<void>
   remove: (row: Asset) => Promise<void>
-  /** 详情面上的三个动作，落在当前正看的那一个上。 */
   copyDetail: () => void
   downloadDetail: () => void
   removeDetail: () => void
-  /** 报一句成功。上传那一段也用它，免得两处各拿一个 toast。 */
   announce: (message: string) => void
-  /** 重压请求在途。 */
+  isRenaming: Ref<boolean>
+  isRemoving: Ref<boolean>
   isRecompressing: Ref<boolean>
   recompressDetail: () => void
   replaced: (asset: Asset) => void
@@ -43,40 +41,38 @@ export function createAssetsActions(
 ): AssetsActions {
   const toast = useToast()
   const confirm = useConfirm()
+  const detailError = ref('')
+  const isRenaming = ref(false)
+  const isRemoving = ref(false)
   const isRecompressing = ref(false)
+  const detailActions = { library, detail, detailError, toast }
 
+  /**
+   * 复制指定素材的引用地址并提示结果。
+   * @param row 目标素材
+   */
   async function copyRef(row: Asset): Promise<void> {
     if (await copyText(row.ref)) toast.success('引用已复制')
-    else toast.error('复制失败，请手动选中')
+    else toast.error('复制失败，请手动选择并复制。')
   }
 
+  /**
+   * 触发指定素材的原件下载。
+   * @param row 目标素材
+   */
   function download(row: Asset): void {
     downloadUrl(assetUrl(ASSET_BASE_URL, row.kind, row.ref), row.name)
   }
 
-  async function rename(name: string): Promise<void> {
-    const target = detail.value
-    if (target === null) return
-    if (!(await library.rename(target.id, name))) return
-    // 详情面上的那份也要换掉：不换的话标题与元信息还停在旧名字上
-    detail.value = { ...target, name }
-    toast.success('已改名')
-  }
-
-  async function remove(row: Asset): Promise<void> {
-    if (!(await askToDelete(confirm, row))) return
-    await library.remove(row.id)
-    if (library.error.value !== '') return
-    // 删掉之后详情面必须跟着关：留着的话它显示的是一个已经不存在的素材
-    if (detail.value?.id === row.id) detail.value = null
-    toast.success('素材已删除')
-  }
+  /**
+   * 确认并删除指定素材。
+   * @param row 目标素材
+   */
+  const remove = (row: Asset): Promise<void> =>
+    removeOne(detailActions, confirm, isRemoving, row)
 
   /**
-   * 把一个按行的动作包成「作用在当前详情上」的无参回调。
-   * ⚠ 包一层而不是让模板写 `detail && act(detail)`：模板里的那种写法在
-   * `detail` 为 null 时求值成 null，看着像什么都没做，实际是**表达式的值**
-   * 被当成了事件处理器的返回值——真出问题时一句报错都没有。
+   * 将按行执行的动作封装为作用于当前详情项的无参回调。
    * @param act 按行的动作
    */
   function onDetail(act: (row: Asset) => unknown): () => void {
@@ -87,26 +83,108 @@ export function createAssetsActions(
   }
 
   return {
+    detailError,
     replaced: (asset) => acceptReplacement(library, detail, toast, asset),
     copyRef,
     download,
-    rename,
+    rename: (name) => renameDetail(detailActions, isRenaming, name),
     remove,
     copyDetail: onDetail(copyRef),
     downloadDetail: onDetail(download),
     removeDetail: onDetail(remove),
     announce: (message) => toast.success(message),
+    isRenaming,
+    isRemoving,
     isRecompressing,
     recompressDetail: onDetail((row) =>
-      recompressOne({ library, detail, toast, isRecompressing }, row),
+      recompressOne(detailActions, isRecompressing, row),
     ),
   }
 }
 
+/** 详情操作函数共享的依赖上下文。 */
+interface DetailActionDeps {
+  library: AssetLibrary
+  detail: Ref<Asset | null>
+  detailError: Ref<string>
+  toast: ReturnType<typeof useToast>
+}
+
 /**
- * 删素材的二次确认。
- * ⚠ 措辞里必须写清「不检查有没有人在用」：删除刻意不扫配置（引用可出现在任意
- * 嵌套层），引用它的大屏只会显示「取不到」，不会有任何一处报错。
+ * 仅当详情仍指向目标素材时更新详情错误提示。
+ * @param deps 详情状态依赖
+ * @param assetId 目标素材标识
+ * @param message 错误消息
+ */
+function setDetailError(
+  deps: DetailActionDeps,
+  assetId: string,
+  message: string,
+): void {
+  if (deps.detail.value?.id === assetId) deps.detailError.value = message
+}
+
+/**
+ * 修改当前详情的显示名。
+ * @param deps 详情状态
+ * @param isRenaming 改名请求是否在途
+ * @param name 新显示名
+ */
+async function renameDetail(
+  deps: DetailActionDeps,
+  isRenaming: Ref<boolean>,
+  name: string,
+): Promise<void> {
+  const target = deps.detail.value
+  if (target === null || isRenaming.value) return
+  isRenaming.value = true
+  setDetailError(deps, target.id, '')
+  try {
+    if (!(await deps.library.rename(target.id, name))) {
+      setDetailError(deps, target.id, deps.library.error.value)
+      return
+    }
+    if (deps.detail.value?.id === target.id) {
+      deps.detail.value = { ...deps.detail.value, name }
+    }
+    deps.toast.success('素材名称已更新')
+  } finally {
+    isRenaming.value = false
+  }
+}
+
+/**
+ * 确认删除指定素材。
+ * @param deps 详情状态
+ * @param confirm 确认框
+ * @param isRemoving 删除操作是否在进行中
+ * @param row 待删素材
+ */
+async function removeOne(
+  deps: DetailActionDeps,
+  confirm: ReturnType<typeof useConfirm>,
+  isRemoving: Ref<boolean>,
+  row: Asset,
+): Promise<void> {
+  if (isRemoving.value) return
+  isRemoving.value = true
+  try {
+    if (!(await askToDelete(confirm, row))) return
+    setDetailError(deps, row.id, '')
+    await deps.library.remove(row.id)
+    if (deps.library.error.value !== '') {
+      setDetailError(deps, row.id, deps.library.error.value)
+      return
+    }
+    if (deps.detail.value?.id === row.id) deps.detail.value = null
+    deps.toast.success('素材已删除')
+  } finally {
+    isRemoving.value = false
+  }
+}
+
+/**
+ * 弹出删除素材的二次确认提示。
  * @param confirm 确认框
  * @param row 要删的素材
  */
@@ -117,41 +195,47 @@ function askToDelete(
   return confirm.ask({
     title: '删除素材',
     message:
-      `「${row.name}」的字节会一并删掉，不可恢复。⚠ 删除不检查有没有人在用：` +
-      '正在引用它的大屏会显示「取不到」，而不会有任何一处报错。',
+      `「${row.name}」会永久删除。系统无法核实全部引用。` +
+      '删除后，引用该素材的大屏和孪生场景将无法加载此素材。',
     confirmText: '删除',
     danger: true,
   })
 }
 
-/** `recompressOne` 要的那几样。收成一包是因为逐个铺开会顶破「参数 ≤5」。 */
-interface RecompressDeps {
-  library: AssetLibrary
-  detail: Ref<Asset | null>
-  toast: ReturnType<typeof useToast>
-  isRecompressing: Ref<boolean>
-}
-
 /**
- * 把各档打回待压缩并重新排队。
- * ⚠ 在途时直接返回：连点两下会排两次队，而 worker 那边是幂等的、第二次纯属浪费。
- * @param deps 库状态、当前详情、提示与在途标志
+ * 请求将指定素材重新加入压缩队列。
+ * @param deps 详情状态
+ * @param isRecompressing 重压请求是否在途
  * @param row 要重压的素材
  */
-async function recompressOne(deps: RecompressDeps, row: Asset): Promise<void> {
-  if (deps.isRecompressing.value) return
-  deps.isRecompressing.value = true
+async function recompressOne(
+  deps: DetailActionDeps,
+  isRecompressing: Ref<boolean>,
+  row: Asset,
+): Promise<void> {
+  if (isRecompressing.value) return
+  isRecompressing.value = true
+  setDetailError(deps, row.id, '')
   try {
     const saved = await deps.library.recompress(row.id)
-    if (saved === null) return
-    deps.detail.value = saved
+    if (saved === null) {
+      setDetailError(deps, row.id, deps.library.error.value)
+      return
+    }
+    if (deps.detail.value?.id === row.id) deps.detail.value = saved
     deps.toast.success('已排进压缩队列，压好会自动出现')
   } finally {
-    deps.isRecompressing.value = false
+    isRecompressing.value = false
   }
 }
 
-/** 更新素材列表和当前详情，保留已有分页。 */
+/**
+ * 用替换后的素材记录更新列表与当前详情。
+ * @param library 素材库状态
+ * @param detail 当前详情引用
+ * @param toast 消息提示器
+ * @param asset 替换后的素材
+ */
 function acceptReplacement(
   library: AssetLibrary,
   detail: Ref<Asset | null>,

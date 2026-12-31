@@ -1,11 +1,4 @@
-/**
- * @fileoverview 卡片外观字段组的描述表：一条字段写清「摆哪种控件 + 注入哪个变量 +
- * 平台现值（= 留空时的表现）」。键出自 `@dt/contracts` 的 `CHROME_KEYS`，
- * 这里只描述渲染方式，逐条手写 markup 会把面板撑到没法核对。
- *
- * ⚠ 住在 `features/` 而不是某一页的 `scripts/`：大屏编辑器的右栏与卡片样式库
- * 那一页配的是同一批旋钮，各抄一份必漂成「一边能配、另一边配了不生效」。
- */
+/** @fileoverview 卡片外观配置字段的声明表与过滤工具，供属性面板与样式库共用。 */
 import {
   DASHBOARD_DIGIT_FONT_OPTIONS,
   isChromeKey,
@@ -22,9 +15,8 @@ import {
 } from '@dt/runtime'
 
 /**
- * 以类型化键遍历一只 chrome 袋子（含值为 undefined 的显式键，「平台默认」靠它删键）。
- * ⚠ 袋子落库时是自由 JSON：没登记进 `CHROME_KEYS` 的键在这里被过滤掉。
- * @param bag chrome 袋子
+ * 以受控键名遍历卡片外观配置对象（保留显式 undefined 键）。
+ * @param bag 外观配置对象
  */
 export function chromeEntries(bag: CardChrome): [ChromeKey, unknown][] {
   return Object.entries(bag).filter((entry): entry is [ChromeKey, unknown] =>
@@ -32,32 +24,28 @@ export function chromeEntries(bag: CardChrome): [ChromeKey, unknown][] {
   )
 }
 
-/** 一条可配字段。`pad3` 是唯一的 `number[3]`（标题内边距），三格数字并排。 */
+/** 单条可配置的卡片外观字段描述。 */
 export interface CardField {
   key: ChromeKey
   label: string
   kind: 'bool' | 'num' | 'enum' | 'color' | 'pad3'
-  /**
-   * 这个开关的平台默认是「开」（四角辉光、显示标题）。
-   * ⚠ 不给它就会把未设置画成关，用户看到的默认态与实际渲染相反。
-   */
+  /** 平台默认值为开启状态时置为 true。 */
   defaultOn?: boolean
-  /** 输入框占位符：一律写平台现值，作为「留空 = 此值」的可视提示。 */
+  /** 未设置时展示的平台默认值占位提示。 */
   placeholder?: string
   range?: DtNumberRange
   options?: readonly DtSelectOption[]
-  /** 一行说明。数值控件是半栏宽，超过八个字就折行，只写单位与最关键的一句。 */
+  /** 简短字段说明或单位。 */
   hint?: string
-  /** 成段解释，进标签旁的问号气泡，不占版面。 */
+  /** 详细帮助说明文本。 */
   help?: string
 }
 
-// 提示行开头的单位：px 或 秒，后面可再跟一句「，说明」
-const UNIT_HINT = /^(px|秒)(?:，(.+))?$/
+const UNIT_HINT = /^(px|秒)(?:，(.+))?$/ // 提示行单位前缀匹配规则
 
 /**
- * 数值控件的标签与提示行：单位并进标签（「圆角 (px)」），提示行只留单位之后的说明。
- * @param field 一条可配字段
+ * 将提示文本开头的单位并入字段标签，返回调整后的标签与剩余提示。
+ * @param field 外观字段描述
  */
 export function unitLabelled(field: CardField): {
   label: string
@@ -68,10 +56,7 @@ export function unitLabelled(field: CardField): {
   return { label: `${field.label} (${matched[1] ?? ''})`, hint: matched[2] }
 }
 
-/**
- * 边框样式的选项**从渲染侧的目录推导**，面板不另抄一份：抄一份就一定会漂成
- * 「面板能选、渲染静默回落」（DASHBOARD_DESIGN §5.3 ⑤）。
- */
+// 可选边框样式列表
 const BORDER_STYLE_OPTIONS: readonly DtSelectOption[] = [
   { value: '', label: '跟随平台默认' },
   ...CARD_BORDER_STYLE_OPTIONS.map((option) => ({
@@ -80,19 +65,46 @@ const BORDER_STYLE_OPTIONS: readonly DtSelectOption[] = [
   })),
 ]
 
-/** 常显块：一打开面板就在的九项，其余按分组收起。 */
+// 卡片表面与显示开关字段
 const COMMON_FIELDS: readonly CardField[] = [
   {
-    key: 'borderStyle',
-    label: '边框样式',
-    kind: 'enum',
-    options: BORDER_STYLE_OPTIONS,
+    key: 'bg',
+    label: '卡片背景',
+    kind: 'color',
+    help: '可选择颜色，或输入 CSS 颜色与主题变量。',
   },
-  { key: 'bg', label: '卡片背景', kind: 'color' },
-  { key: 'border', label: '边框色', kind: 'color' },
-  // 悬停边框色同时是「呼吸描边」的亮端色，留空则走主题
-  { key: 'borderHover', label: '悬停边框色', kind: 'color' },
-  { key: 'cornerColor', label: '角标色', kind: 'color' },
+  {
+    key: 'panelAngle',
+    label: '面板旋转',
+    kind: 'num',
+    range: { min: -6, max: 6, step: 0.5 },
+    hint: '°',
+    help: '绕中心旋转面板。两侧可设置相反角度，请为旋转后的边缘留出空间。',
+  },
+  {
+    key: 'panelSkewY',
+    label: '纵向斜切',
+    kind: 'num',
+    range: { min: -15, max: 15, step: 0.1 },
+    hint: '°',
+    help: '正值让右端下降、负值让右端上升。左右侧边保持竖直，可直接形成平行四边形。',
+  },
+  {
+    key: 'panelSkewX',
+    label: '横向斜切',
+    kind: 'num',
+    range: { min: -15, max: 15, step: 0.1 },
+    hint: '°',
+    help: '正值使底边向右错开，负值向左错开。',
+  },
+  {
+    key: 'panelYaw',
+    label: '侧向透视',
+    kind: 'num',
+    range: { min: -30, max: 30, step: 0.5 },
+    hint: '°',
+    help: '绕竖轴转动。正值让右边远离观众，负值让左边远离观众；与斜切组合可形成朝向中央的两翼。',
+  },
   {
     key: 'radius',
     label: '圆角',
@@ -101,12 +113,28 @@ const COMMON_FIELDS: readonly CardField[] = [
     range: { min: 0, max: 60 },
     hint: 'px',
   },
+  {
+    key: 'contentPadding',
+    label: '卡片内边距',
+    kind: 'num',
+    range: { min: 0, max: 80 },
+    hint: 'px',
+    help: '玻璃细边默认为 14px，其余边框默认为 0。模块自身的留白另行设置。',
+  },
+  {
+    key: 'backdropBlur',
+    label: '毛玻璃模糊',
+    kind: 'num',
+    placeholder: '0',
+    range: { min: 0, max: 40 },
+    hint: 'px，0=关',
+    help: '模糊卡片背后的大屏内容。配合半透明背景可形成磨砂效果。',
+  },
   { key: 'corners', label: '四角辉光', kind: 'bool', defaultOn: true },
   { key: 'showTitle', label: '显示标题', kind: 'bool', defaultOn: true },
-  { key: 'titleColor', label: '标题色', kind: 'color' },
 ]
 
-/** 枚举首项恒为空串：选它 = 删键 = 回到平台默认，这是「回到默认」唯一的表达。 */
+// 可选描边边数选项列表
 const BORDER_SIDE_OPTIONS: readonly DtSelectOption[] = [
   { value: '', label: '四边（默认）' },
   { value: 'top', label: '仅上边' },
@@ -115,15 +143,33 @@ const BORDER_SIDE_OPTIONS: readonly DtSelectOption[] = [
   { value: 'right', label: '仅右边' },
 ]
 
-/** 边框组：与边框样式正交的三个旋钮。 */
+// 边框描边与呼吸效果字段
 const BORDER_FIELDS: readonly CardField[] = [
+  {
+    key: 'borderStyle',
+    label: '边框样式',
+    kind: 'enum',
+    options: BORDER_STYLE_OPTIONS,
+  },
+  { key: 'border', label: '边框色', kind: 'color' },
+  {
+    key: 'borderHover',
+    label: '悬停边框色',
+    kind: 'color',
+    help: '鼠标悬停时的颜色。启用呼吸描边后，该颜色也用于描边亮度最高的时刻。',
+  },
+  {
+    key: 'cornerColor',
+    label: '角标色',
+    kind: 'color',
+    help: '同时影响角标与辉光、双线等边框的强调色。',
+  },
   {
     key: 'borderPulse',
     label: '呼吸描边',
     kind: 'bool',
-    help: '给任意边框样式叠一层明暗呼吸。「呼吸描边」这个边框样式本身已自带该效果，本开关是把它叠到辉光 / 虚线 / 角括号等其他样式上的通路。',
+    help: '为边框叠加明暗交替的动画，适用于辉光、虚线和角括号等样式。「呼吸描边」样式已包含此效果。',
   },
-  // 呼吸周期。上面的开关与「呼吸描边」样式两条路都读它，故不随开关隐藏
   {
     key: 'borderPulseDuration',
     label: '呼吸周期',
@@ -131,8 +177,8 @@ const BORDER_FIELDS: readonly CardField[] = [
     placeholder: '6',
     range: { min: 0.5, max: 60, step: 0.5 },
     hint: '秒',
+    help: '一次由暗变亮再变暗的时长。选择呼吸描边样式或打开呼吸描边开关后生效。',
   },
-  // 只保留某一条边。平台现值四边各 1px，页脚一类的横条常只留一条顶边线
   {
     key: 'borderSide',
     label: '描边边数',
@@ -141,7 +187,7 @@ const BORDER_FIELDS: readonly CardField[] = [
   },
 ]
 
-/** 四角组：角标形状与几何。 */
+// 四角角标形状与几何字段
 const CORNER_FIELDS: readonly CardField[] = [
   {
     key: 'cornerStyle',
@@ -160,7 +206,7 @@ const CORNER_FIELDS: readonly CardField[] = [
     placeholder: '10',
     range: { min: 0, max: 60 },
     hint: 'px',
-    help: '「角括号」边框的括号长度、「切角边框」的切角大小也读这一项——那两档的四角与角标是同一处装饰，分开配必然对不齐。',
+    help: '角标尺寸同时决定角括号的长度和切角的大小，使边框与角标对齐。',
   },
   {
     key: 'cornerGlow',
@@ -169,7 +215,7 @@ const CORNER_FIELDS: readonly CardField[] = [
     placeholder: '5',
     range: { min: 0, max: 40 },
     hint: 'px',
-    help: '「角括号」与「切角边框」两档不吃这一项：那两档的四角画在卡片自身上，加辉光描出来的是整张卡片的轮廓光。',
+    help: '「角括号」和「切角边框」不使用此设置。为这两种样式添加辉光时，光效沿整个卡片轮廓显示。',
   },
   {
     key: 'cornerOpacity',
@@ -179,8 +225,6 @@ const CORNER_FIELDS: readonly CardField[] = [
     range: { min: 0, max: 1, step: 0.1, precision: 2 },
     hint: '0–1',
   },
-  // 角标从框沿往里缩多少。⚠ 只收 0 及以上：一格是 overflow:hidden，负数会把角标连辉光
-  // 一起裁到框外，屏幕上一点痕迹都不剩
   {
     key: 'cornerOffset',
     label: '角标内缩',
@@ -191,8 +235,9 @@ const CORNER_FIELDS: readonly CardField[] = [
   },
 ]
 
-/** 标题条组：标题栏的几何 / 配色 / 脉动 / 右侧装饰带。 */
+// 标题栏样式与装饰带字段
 const TITLE_FIELDS: readonly CardField[] = [
+  { key: 'titleColor', label: '标题色', kind: 'color' },
   {
     key: 'titleAlign',
     label: '纵向对齐',
@@ -203,7 +248,6 @@ const TITLE_FIELDS: readonly CardField[] = [
     ],
   },
   { key: 'titlePadding', label: '标题内边距', kind: 'pad3' },
-  // 下限 1 而非 0：这个间距同时管「竖条 ↔ 文字」与「文字 ↔ 装饰带」，0 会让两侧都贴死
   {
     key: 'titleGap',
     label: '竖条与文字间距',
@@ -271,8 +315,12 @@ const TITLE_FIELDS: readonly CardField[] = [
     hint: 'px',
   },
   { key: 'titleBarColor', label: '竖条颜色', kind: 'color' },
-  // 脉动的另一端色必须独立成字段：有的主题主 / 辅色差极小、有的差异巨大
-  { key: 'titleBarColorAlt', label: '竖条脉动辅色', kind: 'color' },
+  {
+    key: 'titleBarColorAlt',
+    label: '竖条脉动辅色',
+    kind: 'color',
+    help: '启用标题脉动后，竖条颜色将在主色和辅色之间渐变。',
+  },
   {
     key: 'titlePulse',
     label: '标题脉动',
@@ -287,18 +335,18 @@ const TITLE_FIELDS: readonly CardField[] = [
     range: { min: 0.5, max: 60, step: 0.5 },
     hint: '秒',
   },
-  // 开启后标题文字从占满余量收成自然宽度，把右侧空间让给装饰带
   {
     key: 'titleRule',
     label: '右侧装饰带',
     kind: 'enum',
     options: [
-      { value: '', label: '无（默认）' },
+      { value: '', label: '跟随上级' },
+      { value: 'none', label: '无装饰带' },
       { value: 'line', label: '细线' },
       { value: 'hatch', label: '45° 斜纹' },
+      { value: 'ribbon', label: '切角横幅' },
     ],
   },
-  // 「细线」档不改带高（它只把斜纹层打成透明），故本项在两档下都按填写值生效
   {
     key: 'titleRuleHeight',
     label: '装饰带高度',
@@ -317,10 +365,7 @@ const TITLE_FIELDS: readonly CardField[] = [
   },
 ]
 
-/**
- * 文字组：整格的正文排版缺省，靠 CSS 继承往下走。
- * ⚠ 只是**缺省**：模块自己有字号 / 字色控件的（文本块），它填的值天然赢过这里。
- */
+// 正文排版默认字段
 const TEXT_FIELDS: readonly CardField[] = [
   {
     key: 'fontFamily',
@@ -358,21 +403,12 @@ const TEXT_FIELDS: readonly CardField[] = [
     key: 'textColor',
     label: '正文字色',
     kind: 'color',
-    help: '模块没有自己的颜色设置时用这个色；文本块这类有专属颜色控件的，以它自己的为准。',
+    help: '用于未单独设置颜色的模块。文本块等模块的独立颜色设置优先。',
   },
 ]
 
-/** 交互组：卡片框整体质感，全部模块共享。 */
+// 卡片交互效果字段
 const FX_FIELDS: readonly CardField[] = [
-  // 非 0 会新建合成层，整屏开启前请实测性能
-  {
-    key: 'backdropBlur',
-    label: '毛玻璃模糊',
-    kind: 'num',
-    placeholder: '0',
-    range: { min: 0, max: 40 },
-    hint: 'px，0=关',
-  },
   {
     key: 'hoverLift',
     label: '悬停上浮',
@@ -389,16 +425,16 @@ const FX_FIELDS: readonly CardField[] = [
   },
 ]
 
+/** 外观字段分组定义。 */
 export interface CardFieldGroup {
   id: string
   label: string
   fields: readonly CardField[]
 }
 
-/** 常显块的九项，不进分组。 */
-export const CARD_COMMON_FIELDS = COMMON_FIELDS
+export const CARD_COMMON_FIELDS = COMMON_FIELDS // 常显的卡片表面与显示开关
 
-/** 四个高级分组，默认收起，只留一行标题，不改变面板既有长度。 */
+// 外观字段的可折叠分组
 export const CARD_FIELD_GROUPS: readonly CardFieldGroup[] = [
   { id: 'border', label: '边框', fields: BORDER_FIELDS },
   { id: 'corner', label: '四角', fields: CORNER_FIELDS },
@@ -407,48 +443,68 @@ export const CARD_FIELD_GROUPS: readonly CardFieldGroup[] = [
   { id: 'fx', label: '交互', fields: FX_FIELDS },
 ]
 
-/** 无记录时默认只展开「边框」：呼吸描边是最常改的一项，其余高级字段常年收着。 */
-export const DEFAULT_OPEN_GROUP = 'border'
+export const DEFAULT_OPEN_GROUP = 'border' // 默认展开的外观字段分组
 
-/**
- * 模块级面板的适配输入。大屏级面板（页面缺省）不构造它：那里的键对整套 card
- * 模块都有效，一律全量摆出。
- */
+/** 模块级外观面板的适配上下文。 */
 export interface CardFieldContext {
   /** 选中模块的壳形态。 */
   chrome: ModuleChrome
-  /** 清单声明的壳不消费键（`unsupportedChromeKeys`）。 */
+  /** 清单声明不支持的外观键集合。 */
   unsupportedKeys: ReadonlySet<string>
-  /** `mergeCardChrome(画布缺省, 模块覆盖)` 的有效外观，开关类判定用它。 */
+  /** 合成后的有效外观配置。 */
   effective: CardChrome
 }
 
-/** 只挂 `.dt-module--card` 的框类键（chrome.scss）：裸渲染壳没有消费点。 */
+// 裸渲染壳不支持的框类外观键
 export const BARE_HIDDEN_KEYS: ReadonlySet<string> = new Set([
   'bg',
+  'contentPadding',
   'backdropBlur',
   'hoverLift',
   'hoverGlow',
 ])
 
+// 无边框样式下不生效的描边子项键
+const BORDER_DETAIL_KEYS: ReadonlySet<keyof CardChrome> = new Set([
+  'border',
+  'borderHover',
+  'cornerColor',
+  'borderPulse',
+  'borderPulseDuration',
+  'borderSide',
+])
+
 /**
- * 过滤出当前模块面板上可见的字段：清单声明不消费的键与裸渲染壳的框类键**隐藏**
- * （结构性不支持）；被开关关掉的键归 `cardGroupDisabledReason`（禁用 + 说明）。
- * @param fields 一组字段声明
- * @param context 模块级适配输入；undefined = 大屏级面板，不过滤
+ * 过滤出当前模块外观面板中可见的字段。
+ * @param fields 待过滤的字段列表
+ * @param context 模块级适配上下文
+ * @param effectiveBorderStyle 当前生效的边框样式
  */
 export function visibleCardFields(
   fields: readonly CardField[],
   context: CardFieldContext | undefined,
+  effectiveBorderStyle?: CardChrome['borderStyle'],
 ): readonly CardField[] {
-  if (context === undefined) return fields
+  const borderStyle = effectiveBorderStyle ?? context?.effective.borderStyle
+  const hideBorderDetails = borderStyle === 'none'
+  if (context === undefined && !hideBorderDetails) return fields
   return fields.filter((field) => {
+    if (hideBorderDetails && BORDER_DETAIL_KEYS.has(field.key)) return false
+    if (context === undefined) return true
     if (context.unsupportedKeys.has(field.key)) return false
+    if (
+      context.effective.borderStyle === 'glass' &&
+      (field.key === 'bg' || field.key === 'backdropBlur')
+    )
+      return true
     return !(context.chrome === 'bare' && BARE_HIDDEN_KEYS.has(field.key))
   })
 }
 
-/** 「角括号 / 切角」两档下角标键改喂边框画法，四角组不随 `corners` 开关死。 */
+/**
+ * 判断当前边框样式是否直接使用角标相关设置。
+ * @param effective 当前有效外观配置
+ */
 function isCornerFedByBorder(effective: CardChrome): boolean {
   const border = effective.borderStyle
   if (border == null || border === '') return false
@@ -457,10 +513,9 @@ function isCornerFedByBorder(effective: CardChrome): boolean {
 }
 
 /**
- * 这一组字段此刻被哪个开关整组关掉了；null = 没被关。
- * 判定按合成后的**有效**外观走：模块级留空 = 继承画布缺省。
- * @param groupId `CARD_FIELD_GROUPS` 里的组 id
- * @param context 模块级适配输入
+ * 返回指定字段分组当前被禁用的原因说明，可用时返回 null。
+ * @param groupId 外观字段分组标识
+ * @param context 模块级适配上下文
  */
 export function cardGroupDisabledReason(
   groupId: string,
@@ -468,7 +523,6 @@ export function cardGroupDisabledReason(
 ): string | null {
   const effective = context.effective
   if (groupId === 'corner') {
-    // 裸渲染壳只有配了边框样式才画描边浮层，四角跟着浮层走（bareBorderClasses）
     if (
       context.chrome === 'bare' &&
       bareBorderClasses(effective).length === 0
@@ -483,9 +537,6 @@ export function cardGroupDisabledReason(
       return '已被「四角辉光」开关关闭'
     }
   }
-  // ⚠ 开关自己被壳声明为不消费时不做联动禁用：容器的标题条走它自己的
-  // 「显示标题条」配置，页头页脚壳里干脆没有条，chrome 的 showTitle 对这几个
-  // 本来就落不到任何地方
   if (
     groupId === 'title' &&
     effective.showTitle === false &&
@@ -496,7 +547,6 @@ export function cardGroupDisabledReason(
   return null
 }
 
-/** 标题内边距的平台现值：标题栏的 padding 8px 12px 6px。 */
-export const TITLE_PAD_DEFAULT: readonly number[] = [8, 12, 6]
+export const TITLE_PAD_DEFAULT: readonly number[] = [8, 12, 6] // 标题内边距默认值
 
-export const TITLE_PAD_LABELS: readonly string[] = ['上', '左右', '下']
+export const TITLE_PAD_LABELS: readonly string[] = ['上', '左右', '下'] // 标题内边距各分量标签

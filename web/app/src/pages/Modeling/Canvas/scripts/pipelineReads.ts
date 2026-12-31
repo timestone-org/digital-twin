@@ -6,6 +6,7 @@ import * as modeling from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
+/** 创建流水线读取器所需的响应式状态与竞态控制依赖。 */
 export interface PipelineLoadDeps {
   pipeline: ShallowRef<ModelingPipeline | null>
   isSaving: Ref<boolean>
@@ -16,7 +17,10 @@ export interface PipelineLoadDeps {
   loading: RacedFetch
 }
 
-/** 开始加载即隔离上一资源的保存和校验回执。 */
+/**
+ * 创建带竞态保护的流水线读取函数。
+ * @param deps 流水线状态与请求控制依赖
+ */
 export function createPipelineLoader(deps: PipelineLoadDeps) {
   return async (pipelineId: string): Promise<ModelingPipeline | null> => {
     deps.advance()

@@ -1,4 +1,4 @@
-"""训练与规则版本共享流水线编号，并以真实行锁串行分配。"""
+"""验证训练与规则版本共享流水线编号时的并发串行分配契约。"""
 
 import asyncio
 import uuid
@@ -18,6 +18,7 @@ from unit.modeling_fakes import (
 
 from lib.db import Database, PoolProfile
 from lib.utils.ids import uuid7
+from lib.web import Page
 from platform_server.apps.modeling.crud import (
     deployment_crud,
     model_version_crud,
@@ -38,12 +39,17 @@ from platform_server.apps.modeling.schemas import (
     ModelDeploymentUpdateIn,
     ModelVersionCreateIn,
 )
+from platform_server.apps.modeling.schemas.management import VersionListQuery
 from platform_server.apps.modeling.services import (
     Actor,
     deployment_service,
-    model_service,
+    management_queries,
 )
 from platform_server.apps.modeling.services.run_executor import execute_graph
+from platform_server.apps.modeling.services.workflow_publication import (
+    PublicationContext,
+    VersionPublicationCommand,
+)
 from platform_server.settings import Settings
 
 pytestmark = pytest.mark.requires_postgres
@@ -52,6 +58,7 @@ pytestmark = pytest.mark.requires_postgres
 def _version_fields(
     pipeline_id: uuid.UUID, run_id: uuid.UUID
 ) -> dict[str, Any]:
+    """构造版本记录共用的基础字段。Args: pipeline_id, run_id。"""
     return {
         "id": uuid7(),
         "pipeline_id": pipeline_id,
@@ -70,6 +77,7 @@ def _version_fields(
 async def _seed_runs(
     database: Database, pipeline_id: uuid.UUID
 ) -> list[uuid.UUID]:
+    """写入测试流水线及其两条成功运行记录。Args: database, pipeline_id。"""
     runs = [uuid7(), uuid7()]
     async with database.session() as session:
         session.add(
@@ -95,6 +103,7 @@ async def _seed_runs(
 
 
 async def _competing_number(database: Database, pipeline_id: uuid.UUID) -> int:
+    """尝试在并发会话中申请下一个版本号。Args: database, pipeline_id。"""
     async with database.session() as session:
         await session.execute(text("SET LOCAL lock_timeout = '100ms'"))
         return await model_version_crud.next_version(session, pipeline_id)
@@ -103,6 +112,10 @@ async def _competing_number(database: Database, pipeline_id: uuid.UUID) -> int:
 async def _exercise_numbering(
     database: Database, pipeline_id: uuid.UUID
 ) -> int:
+    """依次分配训练与规则版本并验证编号连续且互斥。
+
+    Args: database, pipeline_id。
+    """
     runs = await _seed_runs(database, pipeline_id)
     async with database.session() as first:
         assert await model_version_crud.next_version(first, pipeline_id) == 1
@@ -135,6 +148,7 @@ async def _exercise_numbering(
 async def test_version_numbers_are_serialized_across_both_model_stores(
     settings: Settings, app_context: AppContext
 ) -> None:
+    """验证训练与规则版本共享流水线串行编号。Args: settings, app_context。"""
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline_id = uuid7()
@@ -162,6 +176,7 @@ async def test_version_numbers_are_serialized_across_both_model_stores(
 async def _seed_deployment(
     database: Database, pipeline_id: uuid.UUID
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """写入两个可切换版本与关联部署记录。Args: database, pipeline_id。"""
     runs = await _seed_runs(database, pipeline_id)
     async with database.session() as session:
         trained = ModelingModelVersion(
@@ -194,6 +209,7 @@ async def _seed_deployment(
 async def _blocked_deployment(
     database: Database, deployment_id: uuid.UUID
 ) -> None:
+    """验证并发更新部署时会被串行化阻塞。Args: database, deployment_id。"""
     async with database.session() as session:
         await session.execute(text("SET LOCAL lock_timeout = '100ms'"))
         await deployment_crud.get_for_update(session, deployment_id)
@@ -202,6 +218,10 @@ async def _blocked_deployment(
 async def _exercise_switching(
     database: Database, pipeline_id: uuid.UUID
 ) -> tuple[uuid.UUID | None, uuid.UUID | None, uuid.UUID]:
+    """验证并发切换部署版本时状态刷新且串行执行。
+
+    Args: database, pipeline_id。
+    """
     deployment_id, trained_id, newer_id = await _seed_deployment(
         database, pipeline_id
     )
@@ -235,6 +255,10 @@ async def _exercise_switching(
 
 
 async def _cleanup(database: Database, pipeline_id: uuid.UUID) -> None:
+    """清理测试创建的流水线及相关部署和版本记录。
+
+    Args: database, pipeline_id。
+    """
     async with database.session() as session:
         deployment = select(ModelingDeployment.id).where(
             ModelingDeployment.code == f"switch-{pipeline_id}"
@@ -270,12 +294,16 @@ async def _cleanup(database: Database, pipeline_id: uuid.UUID) -> None:
 async def test_switch_refreshes_cached_references_and_locks_deployment(
     settings: Settings, app_context: AppContext
 ) -> None:
+    """验证切换部署版本时刷新引用并保护并发更新。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(
         dsn=settings.dsn(),
         search_path="platform",
         profile=PoolProfile(
-            statement_timeout_ms=settings.postgres_statement_timeout_ms
+            statement_timeout_ms=settings.db_statement_timeout_ms
         ),
     )
     pipeline_id = uuid7()
@@ -285,7 +313,7 @@ async def test_switch_refreshes_cached_references_and_locks_deployment(
                 text("SELECT current_setting('statement_timeout')::interval")
             )
         assert deadline == timedelta(
-            milliseconds=settings.postgres_statement_timeout_ms
+            milliseconds=settings.db_statement_timeout_ms
         )
         model_id, rule_id, expected = await _exercise_switching(
             database, pipeline_id
@@ -299,16 +327,24 @@ async def test_switch_refreshes_cached_references_and_locks_deployment(
 async def test_concurrent_retirement_does_not_break_version_pagination(
     settings: Settings, app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证并发删除规则版本不影响分页查询结果。
+
+    Args: settings, app_context, monkeypatch。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline_id = uuid7()
     try:
         await _exercise_numbering(database, pipeline_id)
         async with database.session() as session:
-            original = session.scalars
+            original = session.scalar
             did_retire = False
 
-            async def scalars(statement: Any, *args: Any, **kwargs: Any) -> Any:
+            async def scalar(statement: Any, *args: Any, **kwargs: Any) -> Any:
+                """在总数查询时触发并发删除规则版本。
+
+                Args: statement, args, kwargs。
+                """
                 nonlocal did_retire
                 result = await original(statement, *args, **kwargs)
                 if not did_retire:
@@ -321,13 +357,14 @@ async def test_concurrent_retirement_does_not_break_version_pagination(
                         )
                 return result
 
-            monkeypatch.setattr(session, "scalars", scalars)
-            rows, total = await model_version_crud.page(
-                session, pipeline_id=pipeline_id, offset=0, limit=10
+            monkeypatch.setattr(session, "scalar", scalar)
+            listed = await management_queries.list_versions(
+                session, VersionListQuery(pipeline_id=pipeline_id, size=10)
             )
-            assert total == 2
-            assert len(rows) == 1
-            assert rows[0].task == "regression"
+            assert isinstance(listed, Page)
+            assert listed.total == 2
+            assert len(listed.items) == 1
+            assert listed.items[0].task == "regression"
     finally:
         await _cleanup(database, pipeline_id)
 
@@ -335,6 +372,7 @@ async def test_concurrent_retirement_does_not_break_version_pagination(
 async def _seed_trained_run(
     database: Database, pipeline_id: uuid.UUID
 ) -> uuid.UUID:
+    """写入包含节点运行结果的已完成训练记录。Args: database, pipeline_id。"""
     run_id = (await _seed_runs(database, pipeline_id))[0]
     graph = linear_graph()
     outcome = await execute_graph(
@@ -364,17 +402,24 @@ async def _seed_trained_run(
 
 
 async def _publish(database: Database, run_id: uuid.UUID) -> None:
+    """执行指定运行记录的模型版本发布流程。Args: database, run_id。"""
     async with database.session() as session:
-        await model_service.publish_version(
+        publication = VersionPublicationCommand(
             session,
-            payload=ModelVersionCreateIn(run_id=run_id, name="能源模型"),
-            actor=Actor(user_id="test", name="测试员"),
+            ModelVersionCreateIn(run_id=run_id, name="能源模型"),
+            PublicationContext(database, Actor("test", "测试员"), None),
         )
+        await publication.prepare()
+        await publication.execute()
 
 
 async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
     settings: Settings, app_context: AppContext
 ) -> None:
+    """验证并发发布同一训练结果时复用已冻结版本。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline_id = uuid7()
@@ -383,6 +428,7 @@ async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
     competing: asyncio.Task[None] | None = None
 
     def observe(**details: Any) -> None:
+        """监听并发发布等待流水线独占访问的时机。Args: details。"""
         statement = details["statement"]
         if "modeling_pipelines" in statement and "FOR UPDATE" in statement:
             reached_lock.set()
@@ -390,26 +436,30 @@ async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
     try:
         run_id = await _seed_trained_run(database, pipeline_id)
         async with database.session() as first:
+            publication = VersionPublicationCommand(
+                first,
+                ModelVersionCreateIn(run_id=run_id, name="首次发布"),
+                PublicationContext(database, Actor("test", "测试员"), None),
+            )
+            await publication.prepare()
             await first.execute(
                 select(ModelingPipeline.id)
                 .where(ModelingPipeline.id == pipeline_id)
                 .with_for_update()
             )
-            await model_service.publish_version(
-                first,
-                payload=ModelVersionCreateIn(run_id=run_id, name="首次发布"),
-                actor=Actor(user_id="test", name="测试员"),
-            )
+            await publication.execute()
             event.listen(engine, "before_cursor_execute", observe, named=True)
             competing = asyncio.create_task(_publish(database, run_id))
             await asyncio.wait_for(reached_lock.wait(), timeout=5)
         await asyncio.wait_for(competing, timeout=5)
         async with database.session() as session:
-            rows, total = await model_version_crud.page(
-                session, pipeline_id=pipeline_id, offset=0, limit=10
+            listed = await management_queries.list_versions(
+                session, VersionListQuery(pipeline_id=pipeline_id, size=10)
             )
-            assert total == 1
-            assert rows[0].version == 1
+            assert isinstance(listed, Page)
+            assert listed.total == 1
+            assert len(listed.items) == 1
+            assert listed.items[0].version == 1
     finally:
         if event.contains(engine, "before_cursor_execute", observe):
             event.remove(engine, "before_cursor_execute", observe)

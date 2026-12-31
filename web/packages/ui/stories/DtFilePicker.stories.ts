@@ -1,5 +1,5 @@
 /**
- * @fileoverview DtFilePicker 的展示：缺省触发按钮、自备触发区、限定类型与多选。
+ * @fileoverview 文件选取组件（DtFilePicker）的展示场景，涵盖缺省触发按钮、尺寸、类型与多选限制、自备触发区及禁用状态。
  */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
@@ -37,13 +37,19 @@ const meta = {
 } satisfies Meta<typeof DtFilePicker>
 
 export default meta
+/** 文件选取组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtFilePicker, DtTag },
+    /** 初始化演练场已选文件列表及选择回调。 */
     setup() {
       const picked = ref<string[]>([])
+      /**
+       * 记录已选文件的名称与大小列表。
+       * @param files 用户选中的文件列表
+       */
       function onSelect(files: File[]): void {
         picked.value = files.map((file) => `${file.name}（${file.size} B）`)
       }
@@ -84,8 +90,13 @@ export const 尺寸: Story = {
 export const 类型与多选: Story = {
   render: (args) => ({
     components: { DtFilePicker, DtNotice },
+    /** 初始化类型与多选示例的提示文案及选择回调。 */
     setup() {
       const message = ref('')
+      /**
+       * 更新已选文件数量与文件名提示。
+       * @param files 用户选中的文件列表
+       */
       function onSelect(files: File[]): void {
         message.value = `选了 ${files.length} 个：${files.map((f) => f.name).join('、')}`
       }
@@ -108,8 +119,13 @@ export const 类型与多选: Story = {
 export const 自备触发区: Story = {
   render: (args) => ({
     components: { DtFilePicker, DtNotice },
+    /** 初始化自备触发区示例的提示文案及选择回调。 */
     setup() {
       const message = ref('')
+      /**
+       * 更新已接收文件数量提示。
+       * @param files 用户选中的文件列表
+       */
       function onSelect(files: File[]): void {
         message.value = `已接收 ${files.length} 个文件`
       }

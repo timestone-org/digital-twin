@@ -23,17 +23,24 @@ from opcua_server.apps.instance.runtime.sessions import (
 if TYPE_CHECKING:
     from opcua_server.apps.instance.runtime.sessions import TrackedSession
 
-ACCOUNT: Final[str] = "machine-reader"
-PASSPHRASE: Final[str] = "local test credential"
+ACCOUNT: Final[str] = "machine-reader"  # 测试账号用户名
+PASSPHRASE: Final[str] = "local test credential"  # 测试账号口令
 
 
 class Registered:
+    """提供固定测试账号与证书校验的目录替身。"""
+
     def __init__(self, instance_id: UUID) -> None:
+        """保存绑定实例标识。Args: instance_id。"""
         self.instance_id = instance_id
 
     async def accepts_password(
         self, instance_id: UUID, username: str, password: str
     ) -> bool:
+        """校验账号密码是否匹配。
+
+        Args: instance_id, username, password。
+        """
         return (
             instance_id == self.instance_id
             and username == ACCOUNT
@@ -43,6 +50,7 @@ class Registered:
     async def trusted_subject(
         self, instance_id: UUID, certificate: bytes
     ) -> str | None:
+        """校验用户证书并返回受信任主题。Args: instance_id, certificate。"""
         return (
             "CN=Machine"
             if instance_id == self.instance_id and certificate == b"user-token"
@@ -53,6 +61,7 @@ class Registered:
 def fixture_session() -> (
     tuple[InstanceUserManager, TrackingInternalServer, TrackedSession]
 ):
+    """创建已装配用户管理器与测试会话的组合。"""
     instance_id = uuid4()
     manager = InstanceUserManager(instance_id, Registered(instance_id))
     server = TrackingInternalServer(SessionRegistry(), manager)
@@ -62,15 +71,18 @@ def fixture_session() -> (
 def account_token(
     password: bytes = PASSPHRASE.encode(),
 ) -> ua.UserNameIdentityToken:
+    """构造测试用账号身份令牌。Args: password。"""
     return ua.UserNameIdentityToken(UserName=ACCOUNT, Password=password)
 
 
 async def test_account_grant_is_single_use_on_its_session_and_task() -> None:
+    """验证账号授权仅在其会话与任务内单次有效。"""
     manager, server, session = fixture_session()
     other = server.create_session("other-local-test", external=True)
     identity = await manager.prepare(session, account_token())
 
     async def inspect_child_task() -> None:
+        """断言子任务无法读取父任务的会话授权。"""
         assert manager.identity_for(session) is None
         assert manager.get_user(server, ACCOUNT, PASSPHRASE) is None
 
@@ -94,6 +106,7 @@ async def test_account_grant_is_single_use_on_its_session_and_task() -> None:
 async def test_account_grant_is_bound_to_the_verified_input(
     username: str, password: str | None
 ) -> None:
+    """验证账号授权绑定到已核验的凭据输入。Args: username, password。"""
     manager, server, session = fixture_session()
     identity = await manager.prepare(session, account_token())
     with manager.grant(session, identity):
@@ -103,6 +116,7 @@ async def test_account_grant_is_bound_to_the_verified_input(
 async def test_explicit_anonymous_on_signed_channel_keeps_its_identity() -> (
     None
 ):
+    """验证签名通道上的显式匿名身份保持独立且受策略限制。"""
     manager, server, session = fixture_session()
     identity = await manager.prepare(session, ua.ExtensionObject())
     with manager.grant(session, identity):
@@ -121,6 +135,7 @@ async def test_explicit_anonymous_on_signed_channel_keeps_its_identity() -> (
 
 
 async def test_certificate_grant_is_bound_to_the_user_certificate() -> None:
+    """验证证书授权仅匹配已核验的用户证书字节。"""
     manager, server, session = fixture_session()
     token = ua.X509IdentityToken(CertificateData=b"user-token")
     identity = await manager.prepare(session, token)
@@ -145,6 +160,7 @@ async def test_certificate_grant_is_bound_to_the_user_certificate() -> None:
     ],
 )
 async def test_unverified_identity_creates_no_grant(token: object) -> None:
+    """验证未通过校验的身份令牌不会创建授权。Args: token。"""
     manager, server, session = fixture_session()
     with pytest.raises(ServiceError):
         await manager.prepare(session, token)
@@ -152,6 +168,7 @@ async def test_unverified_identity_creates_no_grant(token: object) -> None:
 
 
 async def test_invalid_token_encoding_returns_an_identity_error() -> None:
+    """验证编码非法的令牌返回身份无效错误。"""
     manager, _, session = fixture_session()
     with pytest.raises(ServiceError) as rejected:
         await manager.prepare(session, account_token(b"\xff"))
@@ -159,6 +176,7 @@ async def test_invalid_token_encoding_returns_an_identity_error() -> None:
 
 
 async def test_missing_directory_fails_closed_for_named_identities() -> None:
+    """验证缺失身份目录时具名身份默认拒绝访问。"""
     manager = InstanceUserManager()
     server = TrackingInternalServer(SessionRegistry(), manager)
     session = server.create_session("local-test", external=True)
@@ -172,6 +190,7 @@ async def test_missing_directory_fails_closed_for_named_identities() -> None:
 
 
 async def test_direct_activation_requires_its_own_verified_grant() -> None:
+    """验证未获授权直接激活会话会被拒绝。"""
     manager, _, session = fixture_session()
     assert manager.identity_for(session) is None
     with pytest.raises(ServiceError) as rejected:
@@ -196,10 +215,18 @@ async def test_direct_activation_requires_its_own_verified_grant() -> None:
 async def test_directory_failure_does_not_grant_a_session(
     failure: Exception, status: int
 ) -> None:
+    """验证目录校验异常不会授予会话并映射预期状态码。Args: failure, status。"""
+
     class Unavailable(Registered):
+        """始终抛出预设异常的身份目录替身。"""
+
         async def accepts_password(
             self, instance_id: UUID, username: str, password: str
         ) -> bool:
+            """核对入参后抛出预设故障。
+
+            Args: instance_id, username, password。
+            """
             assert instance_id == self.instance_id
             assert username == ACCOUNT
             assert password == PASSPHRASE
@@ -218,6 +245,7 @@ async def test_directory_failure_does_not_grant_a_session(
 
 
 async def test_unreadable_message_cannot_grant_an_identity() -> None:
+    """验证不可解析的激活消息无法授予会话身份。"""
     manager, _, session = fixture_session()
     with pytest.raises(ServiceError) as rejected:
         await identity_server._prepare(manager, session, Buffer(b""))
@@ -229,6 +257,7 @@ async def test_unreadable_message_cannot_grant_an_identity() -> None:
 async def test_existing_session_keeps_the_upstream_state_error(
     should_close: bool,
 ) -> None:
+    """验证已激活或已关闭会话保留上游状态错误码。Args: should_close。"""
     manager, _, session = fixture_session()
     if should_close:
         await session.close_session()
@@ -250,6 +279,7 @@ async def test_existing_session_keeps_the_upstream_state_error(
 async def test_session_display_name_stays_out_of_sdk_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """验证会话激活日志不泄露账号名与口令。Args: caplog。"""
     manager, server, session = fixture_session()
     token = account_token()
     identity = await manager.prepare(session, token)
@@ -281,8 +311,13 @@ async def test_session_display_name_stays_out_of_sdk_logs(
 async def test_upstream_user_proof_failure_does_not_register_a_session() -> (
     None
 ):
+    """验证上游用户签名验证失败时不会登记会话。"""
+
     class RejectingProof(TrackingInternalServer):
+        """模拟拒绝 X509 用户证明校验的内部服务替身。"""
+
         def verify_x509_token(self, *_args: object) -> bytes:
+            """始终抛出用户签名无效错误。Args: _args。"""
             raise ServiceError(ua.StatusCodes.BadUserSignatureInvalid)
 
     instance_id = uuid4()

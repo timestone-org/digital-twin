@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest'
 import { createCollectSurface } from '@/pages/Collect/scripts/aiSurface'
 
+/** 验证快照仅暴露配置与运行证据且拒绝写入调用。 */
 it('快照仅提供配置和最近运行证据，拒绝业务写入', async () => {
   const source = {
     id: 'source',

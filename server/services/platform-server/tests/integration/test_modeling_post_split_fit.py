@@ -25,9 +25,9 @@ from platform_server.apps.modeling.models import ModelingNodeRun
 
 pytestmark = pytest.mark.requires_postgres
 
-TABLE = "post-split-scales"
-TRAIN_COUNT = 90
-TEST_SHIFT = 40.0
+TABLE = "post-split-scales"  # 切分后缩放测试数据表编码
+TRAIN_COUNT = 90  # 训练集样本行数
+TEST_SHIFT = 40.0  # 测试段特征平移量
 
 
 def _paired_graph(mode: str) -> dict[str, Any]:
@@ -107,6 +107,10 @@ async def test_post_split_test_branch_reuses_the_training_fit(
     worker_sessions: MakerSessions,
     mode: str,
 ) -> None:
+    """验证切分后测试分支复用训练分支拟合参数。
+
+    Args: app_client, db_session, worker_sessions, mode。
+    """
     table = await _seed_ledger(app_client, db_session, TABLE)
     await _shift_test_segment(db_session, table)
     pipeline = await create_pipeline(
@@ -141,6 +145,10 @@ async def test_unmatched_test_fit_is_blocked_only_during_training(
     worker_sessions: MakerSessions,
     mode: str,
 ) -> None:
+    """验证无法配对的测试分支仅在训练期被阻断。
+
+    Args: app_client, db_session, worker_sessions, mode。
+    """
     table = await _seed_ledger(app_client, db_session, TABLE)
     await _shift_test_segment(db_session, table)
     pipeline = await create_pipeline(

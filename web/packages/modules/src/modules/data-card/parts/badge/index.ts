@@ -1,7 +1,5 @@
 /**
- * @fileoverview 状态徽标部件：读 `state` 槽，画成一个圆点加一段文案。
- * ⚠ 归一化与配色整件走 `shared/status.ts` + `StatusBadge.vue`，与列表族同一份——
- * 各认一套「1 是不是运行」的话，同一台设备在两个模块里会是两种颜色。
+ * @fileoverview 数据卡片状态徽标部件定义，根据 state 槽展示状态徽标。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -9,7 +7,7 @@ export default defineCardPart({
   kind: 'badge',
   label: '状态徽标',
   icon: 'activity',
-  hint: '按 `state` 槽画运行 / 待机 / 报警 / 离线。没接这一槽时画缺值占位并在悬停里说明原因（设计态显示「未知」），不隐藏——设备状态位空着本身就要看得见。',
+  hint: '根据 state 槽显示运行、待机、报警或离线状态。缺少读数时显示占位符，悬停可查看原因。编辑时显示「未知」。',
   slots: ['state'],
   fields: [
     {
@@ -31,7 +29,7 @@ export default defineCardPart({
       default: '',
       span: 'half',
       placeholder: '留空则按状态显示',
-      help: '填了就固定显示这段字，圆点仍随状态变色。',
+      help: '填写后固定显示指定文字，状态指示点仍按实际状态变色。',
     },
   ],
   component: () => import('./Badge.vue'),

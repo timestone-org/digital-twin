@@ -3,6 +3,7 @@ import { DtSelect } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import * as api from '@/api/modeling'
+import * as hvac from '@/api/hvac'
 import SharedConfigForm from '@/features/modeling-config/components/ConfigForm.vue'
 import InstanceNodeForm from '@/pages/Modeling/Instance/components/InstanceNodeForm.vue'
 import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
@@ -36,12 +37,23 @@ import {
 let catalog: CatalogEntry[] = []
 beforeAll(async () => {
   catalog = await freshCatalog()
+  const emptyDirectory = { page: 1, size: 200, total: 0, items: [] }
+  vi.spyOn(hvac, 'listRooms').mockResolvedValue(emptyDirectory)
+  vi.spyOn(hvac, 'listAcUnits').mockResolvedValue(emptyDirectory)
+  vi.spyOn(hvac, 'getStartupBatches').mockResolvedValue({
+    items: [],
+    current: null,
+    coverage: [],
+    expected_fingerprint: 'fp',
+    is_stale: false,
+    source_range: null,
+  })
   vi.spyOn(api, 'getModelingBdmCapabilities').mockResolvedValue({
     is_configured: true,
     timezone: 'Asia/Shanghai',
     minute_intervals: [1, 5, 15, 30],
-    max_identifiers: 10,
-    max_formula_identifiers: 8,
+    max_identifiers: 1000,
+    max_formula_identifiers: 1000,
     max_rows: 200000,
     load_timeout_s: 120,
   })
@@ -64,6 +76,7 @@ afterAll(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证固定值填充策略下仍可查看和修改全空列处理方式。 */
 it('固定值填缺失仍能查看和修改全空列策略，避免隐藏skip造成静默不填', async () => {
   const entry = catalog.find((item) => item.operator.code === 'fill_missing')
   if (!entry) throw new Error('缺少填缺失算子')
@@ -77,7 +90,7 @@ it('固定值填缺失仍能查看和修改全空列策略，避免隐藏skip造
   await flushPromises()
   const control = wrapper
     .findAllComponents(DtSelect)
-    .find((item) => item.props('label') === '整列全空时')
+    .find((item) => item.props('label') === '全空列处理方式')
   expect(control, 'constant + skip仍然影响执行，因此必须可见').toBeDefined()
   expect(control?.props('modelValue')).toBe('skip')
   control?.vm.$emit('update:modelValue', 'error')
@@ -86,6 +99,11 @@ it('固定值填缺失仍能查看和修改全空列策略，避免隐藏skip造
   wrapper.unmount()
 })
 
+/**
+ * 通过配置弹窗编辑并提交单个算子的种子参数。
+ *
+ * @param entry 算子目录项。
+ */
 async function configure(entry: CatalogEntry): Promise<ConfigSubmission> {
   const config = initialConfig(entry)
   const fields = fieldsOf(entry.operator.config_schema)
@@ -112,6 +130,12 @@ async function configure(entry: CatalogEntry): Promise<ConfigSubmission> {
     wrapper.unmount()
   }
 }
+/**
+ * 校验并渲染后端返回的各端口执行结果。
+ *
+ * @param entry 算子目录项。
+ * @param result 后端返回的算子执行结果。
+ */
 async function consume(
   entry: CatalogEntry,
   result: Awaited<ReturnType<typeof backendResults>>['results'][number],
@@ -152,13 +176,14 @@ async function consume(
     }
   }
 }
-it('54个算子的必填选择和默认值经真实Modal事件后能校验、执行、展示每路结果', async () => {
-  expect(catalog).toHaveLength(54)
+/** 验证全部算子的配置表单提交、后端执行与结果展示。 */
+it('59个算子的必填选择和默认值经真实Modal事件后能校验、执行、展示每路结果', async () => {
+  expect(catalog).toHaveLength(59)
   const submissions: ConfigSubmission[] = []
   for (const entry of catalog) submissions.push(await configure(entry))
   const checked = await backendResults(submissions)
   expect(checked.errors).toEqual([])
-  expect(checked.results).toHaveLength(54)
+  expect(checked.results).toHaveLength(59)
   for (const result of checked.results) {
     const entry = catalog.find((item) => item.operator.code === result.code)
     if (!entry) throw new Error(`缺少结果算子 ${result.code}`)
@@ -166,6 +191,7 @@ it('54个算子的必填选择和默认值经真实Modal事件后能校验、执
   }
 }, 60_000)
 
+/** 验证全部模型选项在弹窗与实例表单中均可切换并通过后端校验。 */
 it('49个模型选项在Modal和实例页均可切换，前后端接受同份schema初值', async () => {
   const submissions: ConfigSubmission[] = []
   for (const entry of catalog) {
@@ -211,6 +237,7 @@ it('49个模型选项在Modal和实例页均可切换，前后端接受同份sch
   expect((await backendResults(submissions)).errors).toEqual([])
 }, 60_000)
 
+/** 验证条件字段均存在可见分支且枚举选项通过后端校验。 */
 it('每个条件字段都存在可见分支，所有枚举选项分支回传后端可验证', async () => {
   const submissions: ConfigSubmission[] = []
   for (const entry of catalog) {
@@ -266,6 +293,7 @@ it('每个条件字段都存在可见分支，所有枚举选项分支回传后�
   expect((await backendResults(submissions)).errors).toEqual([])
 }, 60_000)
 
+/** 验证全部能源规则在配置弹窗中具备可用表单并通过校验。 */
 it('8种能源规则使用新鲜嵌套schema，在真实Modal中均有可用表单配置', async () => {
   const entry = catalog.find((item) => item.operator.code === 'energy_rules')
   if (!entry) throw new Error('缺少能源规则')
@@ -292,6 +320,7 @@ it('8种能源规则使用新鲜嵌套schema，在真实Modal中均有可用表�
   expect((await backendResults(submissions)).errors).toEqual([])
 }, 60_000)
 
+/** 验证能管来源类别与公式粒度配置可达且分钟间隔输出数值。 */
 it('能管三类来源和四种公式粒度的配置可达，分钟控件发出真实数值', async () => {
   const entry = catalog.find((item) => item.operator.code === 'bdm_source')
   if (!entry) throw new Error('缺少能管来源')

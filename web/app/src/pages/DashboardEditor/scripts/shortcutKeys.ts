@@ -1,14 +1,11 @@
 /**
- * @fileoverview 一次按键判定成哪个编辑器动作的纯函数层，无 Vue、无 DOM 监听。
- * 装载在 `useEditorShortcuts.ts`，帮助清单在 `shortcuts.ts`，三处的动作名同一套。
- * ⚠ 表单获焦时编辑类手势要让给浏览器（撤销键该撤销输入框自己的文本），
- * 但 ⌘S 与缩放仍然全局接管——保存不该因为焦点在输入框里而变成「另存网页」。
- * Esc 同理让位：表单里的 Esc 只该退出输入焦点，不清画布选中。
+ * @fileoverview 将键盘事件映射为编辑器快捷键动作，区分表单获焦时仍接管的全局手势与应让位给浏览器的编辑手势。
  */
 
-/** 方向键微调的三档：默认吸附步进 / Alt 1px 精调 / Shift 10 倍粗调。 */
+/** 方向键微调步长档位。 */
 export type NudgeStep = 'step' | 'fine' | 'coarse'
 
+/** 编辑器快捷键动作处理器集合。 */
 export interface EditorShortcutHandlers {
   save: () => void
   undo: () => void
@@ -21,21 +18,23 @@ export interface EditorShortcutHandlers {
   escape: () => void
   /** 方向键微调。 */
   nudge: (dx: number, dy: number, step: NudgeStep) => void
-  /** 层序：逐层挪与一步到顶 / 到底。 */
+  /** 逐层或一步调整层序。 */
   orderForward: () => void
   orderBackward: () => void
   orderFront: () => void
   orderBack: () => void
   zoomStep: (direction: 1 | -1) => void
-  /** ⌘0：回 100%。 */
+  /** 将画布缩放重置为 100%。 */
   zoomReset: () => void
-  /** ⌘⇧0：回适应窗口。 */
+  /** 将画布缩放调整为适应窗口。 */
   zoomFit: () => void
   help: () => void
 }
 
+/** 编辑器快捷键动作名称。 */
 export type ShortcutAction = keyof EditorShortcutHandlers
 
+// 方向键对应的单位偏移向量
 export const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -43,13 +42,16 @@ export const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 }
 
-/** 这次方向键微调走哪一档；Alt 与 Shift 同按时精调优先（更明确的意图）。 */
+/**
+ * 判定方向键微调的步长档位。
+ * @param event 键盘事件
+ */
 export function nudgeStepOf(event: KeyboardEvent): NudgeStep {
   if (event.altKey) return 'fine'
   return event.shiftKey ? 'coarse' : 'step'
 }
 
-/** ⌘/Ctrl + 键 的全局手势；'0' 另按 Shift 分叉，见 `globalActionOf`。 */
+// 表单获焦时仍接管的全局组合键映射
 const GLOBAL_COMMAND: Record<string, ShortcutAction> = {
   s: 'save',
   '+': 'zoomStep',
@@ -57,7 +59,7 @@ const GLOBAL_COMMAND: Record<string, ShortcutAction> = {
   '-': 'zoomStep',
 }
 
-/** ⌘/Ctrl + 键 的编辑类手势；'z' 另按 Shift 分叉，见 `commandEditActionOf`。 */
+// 编辑器编辑类组合键映射
 const EDIT_COMMAND: Record<string, ShortcutAction> = {
   z: 'undo',
   y: 'redo',
@@ -67,10 +69,7 @@ const EDIT_COMMAND: Record<string, ShortcutAction> = {
   a: 'selectAll',
 }
 
-/**
- * 层序键：⌘] 上移、⌘[ 下移，加 Shift 一步到顶 / 到底。
- * ⚠ 按住 Shift 后 `event.key` 变成 `}` 与 `{`，只认方括号会让加 Shift 的那两个失灵。
- */
+// 层序调整按键与方向映射
 const ORDER_KEYS: Record<string, 'up' | 'down'> = {
   ']': 'up',
   '}': 'up',
@@ -78,6 +77,11 @@ const ORDER_KEYS: Record<string, 'up' | 'down'> = {
   '{': 'down',
 }
 
+/**
+ * 将层序调整方向与置顶/置底标记映射为具体动作。
+ * @param direction 调整方向
+ * @param toEnd 是否直接移至顶层或底层
+ */
 function orderActionOf(
   direction: 'up' | 'down',
   toEnd: boolean,
@@ -86,7 +90,11 @@ function orderActionOf(
   return toEnd ? 'orderBack' : 'orderBackward'
 }
 
-/** 全局手势：表单获焦时也接管。 */
+/**
+ * 判定表单获焦时仍需全局接管的快捷键动作。
+ * @param event 键盘事件
+ * @param withCommand 是否按下主修饰键
+ */
 function globalActionOf(
   event: KeyboardEvent,
   withCommand: boolean,
@@ -96,7 +104,10 @@ function globalActionOf(
   return GLOBAL_COMMAND[event.key.toLowerCase()] ?? null
 }
 
-/** 按住修饰键的编辑类手势：层序键先认，再是编辑六件套。 */
+/**
+ * 判定带主修饰键的编辑类快捷键动作。
+ * @param event 键盘事件
+ */
 function commandEditActionOf(event: KeyboardEvent): ShortcutAction | null {
   const order = ORDER_KEYS[event.key]
   if (order !== undefined) return orderActionOf(order, event.shiftKey)
@@ -104,7 +115,11 @@ function commandEditActionOf(event: KeyboardEvent): ShortcutAction | null {
   return action === 'undo' && event.shiftKey ? 'redo' : action
 }
 
-/** 编辑类手势：表单获焦时让给浏览器。 */
+/**
+ * 判定未聚焦表单时的编辑类快捷键动作。
+ * @param event 键盘事件
+ * @param withCommand 是否按下主修饰键
+ */
 function editActionOf(
   event: KeyboardEvent,
   withCommand: boolean,
@@ -117,15 +132,14 @@ function editActionOf(
 }
 
 /**
- * 判定一次按键触发哪个动作；不触发给 null。
+ * 判定一次按键触发的快捷键动作，未命中时返回 null。
  * @param event 键盘事件
- * @param formFocused 焦点是否在表单类元素里
+ * @param formFocused 焦点是否位于表单类元素内
  */
 export function shortcutOf(
   event: KeyboardEvent,
   formFocused: boolean,
 ): ShortcutAction | null {
-  // 表单里的 Esc 不吃：由装载层把焦点收走（= 退出输入），选中与面板都不动
   if (event.key === 'Escape') return formFocused ? null : 'escape'
   const withCommand = event.metaKey || event.ctrlKey
   const global = globalActionOf(event, withCommand)

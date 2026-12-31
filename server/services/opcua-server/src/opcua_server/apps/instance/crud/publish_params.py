@@ -1,0 +1,51 @@
+"""提供值推送参数版本记录的读写能力。"""
+
+from typing import Any
+
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.db import acquire_tx_lock
+from opcua_server.apps.instance.models.publish_param_change import (
+    OpcuaPublishParamChange,
+)
+from opcua_server.settings import DB_SCHEMA
+
+_LOCK_KEY = "opcua:publish-params"  # 参数写入互斥锁键
+
+
+async def read_latest(
+    session: AsyncSession, *, should_lock: bool = False
+) -> tuple[int, dict[str, Any]]:
+    """读取最新参数版本号与覆盖配置，支持按需互斥锁定。
+
+    Args: session, should_lock。
+    """
+    if should_lock:
+        await acquire_tx_lock(session, _LOCK_KEY, schema=DB_SCHEMA)
+    stmt = (
+        select(
+            OpcuaPublishParamChange.revision,
+            OpcuaPublishParamChange.overrides,
+        )
+        .order_by(desc(OpcuaPublishParamChange.revision))
+        .limit(1)
+    )
+    row = (await session.execute(stmt)).first()
+    if row is None:
+        return 0, {}
+    revision, raw = row
+    return int(revision), dict(raw)
+
+
+async def append(
+    session: AsyncSession, overrides: dict[str, Any], actor_id: str
+) -> int:
+    """追加参数变更记录并返回新版本号。
+
+    Args: session, overrides, actor_id。
+    """
+    entry = OpcuaPublishParamChange(overrides=overrides, actor_id=actor_id)
+    session.add(entry)
+    await session.flush()
+    return entry.revision

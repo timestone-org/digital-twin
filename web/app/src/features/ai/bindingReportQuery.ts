@@ -1,8 +1,11 @@
 /** @fileoverview 绑定清单的筛选条件与有界读取窗口。 */
 
-const MAX_ROWS = 20
+const MAX_ROWS = 20 // 单次查询允许返回的最大行数
 
-/** 只读节点范围：空白与省略均表示当前工作面的全部节点。 */
+/**
+ * 读取可选的只读节点标识参数；空白或缺失表示全部节点。
+ * @param args 原始查询参数
+ */
 export function optionalReadNodeId(
   args: Readonly<Record<string, unknown>>,
 ): string | null {
@@ -12,6 +15,7 @@ export function optionalReadNodeId(
   return value.trim() === '' ? null : value
 }
 
+/** 绑定报告的筛选与分页查询参数。 */
 export interface BindingReportQuery {
   slotKey: string
   entityId: string
@@ -20,6 +24,10 @@ export interface BindingReportQuery {
   limit: number
 }
 
+/**
+ * 解析并校验绑定报告查询参数。
+ * @param args 原始查询参数
+ */
 export function bindingReportQuery(
   args: Readonly<Record<string, unknown>>,
 ): BindingReportQuery {
@@ -32,6 +40,11 @@ export function bindingReportQuery(
   }
 }
 
+/**
+ * 读取并去除首尾空白的可选字符串参数。
+ * @param args 原始参数对象
+ * @param key 参数名
+ */
 function textArg(args: Readonly<Record<string, unknown>>, key: string): string {
   const value = args[key]
   if (value === undefined || value === null) return ''
@@ -39,6 +52,13 @@ function textArg(args: Readonly<Record<string, unknown>>, key: string): string {
   return value.trim()
 }
 
+/**
+ * 读取并校验有界整数参数。
+ * @param args 原始参数对象
+ * @param key 参数名
+ * @param fallback 参数缺失时的默认值
+ * @param maximum 允许的最大值
+ */
 function integerArg(
   args: Readonly<Record<string, unknown>>,
   key: string,

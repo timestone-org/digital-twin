@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 代表树：缩进的规则清单，一层一级，读者要看的是「先按哪一列切、
- * 切在哪个值上」。
- *
- * ⚠ 递归自引用而不是嵌套三层 `v-for`：深度虽然限死在 3，但嵌套写法一层一个
- * `<ul>`，模板嵌套立刻顶到上限，而且改深度就得再抄一遍。
- */
+/** @fileoverview 代表树结构展示组件，以层级缩进列表呈现决策树的分裂条件与结论。 */
 import type { TreeBranch } from '../scripts/structureParts'
 
 defineProps<{ branches: readonly TreeBranch[] }>()
@@ -32,8 +26,6 @@ defineProps<{ branches: readonly TreeBranch[] }>()
   list-style: none;
   font-size: var(--ctl-hint-fs-sm);
 
-  // 子级往里缩一格，并沿着缩进画一条竖线：光靠缩进，三层之后哪一条挂在哪一条
-  // 下面就得靠数空格
   .dt-ml-tree {
     margin-left: 0.5rem;
     padding-left: 0.625rem;

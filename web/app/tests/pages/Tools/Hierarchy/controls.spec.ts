@@ -14,6 +14,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   useToast().clear()
 })
+/** 创建包含两个计量节点的层级图编辑测试上下文。 */
 function setup() {
   const parent = harness(useHierarchyDocument),
     editor = parent.state
@@ -22,11 +23,17 @@ function setup() {
   editor.add('meter', { x: 400, y: 300 })
   return { parent, editor }
 }
+/**
+ * 在组件内查找文本完全匹配的按钮。
+ * @param wrapper 已挂载的组件包装器。
+ * @param text 目标按钮文案。
+ */
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   const found = wrapper.findAll('button').find((node) => node.text() === text)
   if (!found) throw new Error(`没有按钮 ${text}`)
   return found
 }
+/** 验证画布缩放、定位、键盘、拖入与端口操作更新文档。 */
 it('画布缩放、定位、键盘、拖入与端口事件更新真实文档', async () => {
   const { parent, editor } = setup()
   const canvas = mount(Canvas, {
@@ -104,6 +111,7 @@ it('画布缩放、定位、键盘、拖入与端口事件更新真实文档', a
   canvas.unmount()
   parent.wrapper.unmount()
 })
+/** 验证工具栏节点添加、对齐、拖出与导出事件。 */
 it('工具栏保留两类节点、全部对齐、拖出和导出格式事件', async () => {
   const { parent, editor } = setup()
   editor.select(required(editor.document.value).nodes.map((node) => node.id))
@@ -134,6 +142,7 @@ it('工具栏保留两类节点、全部对齐、拖出和导出格式事件', a
   toolbar.unmount()
   parent.wrapper.unmount()
 })
+/** 验证属性面板编辑文本、顺序与图纸宽度后同步更新文档。 */
 it('属性面板的文本、顺序和图纸宽度全部接入文档', async () => {
   const { parent, editor } = setup()
   editor.select([required(editor.document.value?.nodes[0]).id])
@@ -182,6 +191,7 @@ it('属性面板的文本、顺序和图纸宽度全部接入文档', async () =
   parent.wrapper.unmount()
 })
 
+/** 验证通过键盘连接端口并选中连线后删除。 */
 it('键盘可连接端口并选中连接后删除', async () => {
   const { parent, editor } = setup()
   const canvas = mount(Canvas, { props: { editor, readonly: false } })

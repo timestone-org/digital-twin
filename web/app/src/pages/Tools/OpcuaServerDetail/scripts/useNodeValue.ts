@@ -1,15 +1,4 @@
-/**
- * @fileoverview 节点当前值的**取值源**。页面只认这个接口，不认它背后是轮询
- * 还是推送。
- *
- * 选中时读初值，重连时补读。WebSocket 只推变化，断线期间的读数保留陈旧标记。
- *
- * ⚠ 三件事必须在这里做掉，散到页面里必然漏：
- * 1. **卸载时退订**——不退的话，切走的页面仍在收消息并更新已经不在的状态。
- * 2. **防竞态**——切节点会立刻触发第二次取值，慢的那次后返回会覆盖快的那次，
- *    界面显示上一个节点的值且没有任何报错。
- * 3. **只认当前节点的推送**——一个主题推的是整台实例的值，按标识过滤。
- */
+/** @fileoverview 管理选中节点的当前值读取、实时更新订阅与陈旧状态。 */
 
 import {
   computed,
@@ -26,27 +15,33 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 
-/** 一台实例一个主题，与 opcua-server 的 `topic_of` 同形。 */
+/**
+ * 生成指定实例对应的实时更新主题名称。
+ * @param instanceId 实例标识
+ */
 export function topicOf(instanceId: string): string {
   return `opcua:${instanceId}`
 }
 
+/** 节点当前值订阅源的状态与刷新操作。 */
 export interface NodeValueSource {
   value: Ref<OpcuaNodeValue | null>
   error: Ref<string | null>
   loading: Ref<boolean>
   isStale: ComputedRef<boolean>
-  /** 立刻读一次。推送断了或要强制对齐时用。 */
+  /** 立即重新读取一次节点当前值。 */
   refresh: () => Promise<void>
 }
 
+/** 节点快照读取过程维护的响应式状态集合。 */
 type NodeReadState = Pick<NodeValueSource, 'value' | 'error' | 'loading'> & {
   needsRefresh: Ref<boolean>
 }
 
 /**
- * 从一批推送里挑出某个节点的新值；这批里没有它就返回 `undefined`。
- * ⚠ 逐层窄化：载荷来自另一个服务，形状真变了的时候页面只会静默显示错值。
+ * 从实时推送载荷中提取指定节点的新值。
+ * @param payload 推送载荷对象
+ * @param identifier 目标节点标识
  */
 function pickValue(
   payload: Record<string, unknown>,
@@ -63,10 +58,10 @@ function pickValue(
 }
 
 /**
- * 订阅一个节点的当前值。节点为 null 时不读也不订。
- * @param instanceId 实例 id
- * @param nodeId 选中的节点 id，可为 null
- * @param identifier 该节点的标识，推送按它过滤
+ * 订阅指定节点的当前值并在节点切换或重连时自动刷新。
+ * @param instanceId 实例标识引用
+ * @param nodeId 选中节点标识引用，可为 null
+ * @param identifier 选中节点的业务标识引用，可为 null
  */
 export function useNodeValue(
   instanceId: Ref<string>,
@@ -86,6 +81,7 @@ export function useNodeValue(
   )
 
   const state = { value, error, loading, needsRefresh }
+  /** 立即重新读取当前选中节点的快照值。 */
   const refresh = (): Promise<void> =>
     readSnapshot(instanceId.value, nodeId.value, state, raced)
   const stop = useLiveUpdates(channel, instanceId, identifier, value)
@@ -93,7 +89,6 @@ export function useNodeValue(
   watch(
     [instanceId, nodeId, identifier],
     () => {
-      // 换节点：先清旧值再读新的，否则新节点还没回来时显示的是上一个节点的值
       value.value = null
       error.value = null
       void refresh()
@@ -117,11 +112,11 @@ export function useNodeValue(
 }
 
 /**
- * 读选中节点的快照，并保留请求期间更新的推送值。
- * @param instance 实例 id
- * @param target 选中的节点 id
- * @param state 当前读数与读取状态
- * @param raced 管理请求的竞态防护
+ * 读取选中节点的快照值并同步读取状态。
+ * @param instance 实例标识
+ * @param target 选中节点标识，可为 null
+ * @param state 读数与加载状态对象
+ * @param raced 请求竞态控制器
  */
 async function readSnapshot(
   instance: string,
@@ -158,11 +153,11 @@ async function readSnapshot(
 }
 
 /**
- * 把该实例主题的推送叠加到 `value` 上；订阅的生死由调用方驱动。
- * @param channel 实时通道
- * @param instanceId 实例 id
- * @param identifier 当前节点的标识
- * @param value 要更新的取值
+ * 管理实例实时更新主题的订阅并将目标节点新值写入响应式引用。
+ * @param channel 实时通道实例
+ * @param instanceId 实例标识引用
+ * @param identifier 当前节点标识引用
+ * @param value 待更新的节点值引用
  */
 function useLiveUpdates(
   channel: ReturnType<typeof useRealtimeChannel>,
@@ -172,11 +167,13 @@ function useLiveUpdates(
 ): { resubscribe: () => void; unsubscribe: () => void } {
   let off: (() => void) | null = null
 
+  /** 取消当前实时主题订阅。 */
   function unsubscribe(): void {
     off?.()
     off = null
   }
 
+  /** 按当前实例与节点标识重新订阅实时更新。 */
   function resubscribe(): void {
     unsubscribe()
     const target = identifier.value
@@ -185,12 +182,8 @@ function useLiveUpdates(
     off = channel.subscribe(topicOf(instance), (payload) => {
       if (instanceId.value !== instance || identifier.value !== target) return
       const pushed = pickValue(payload, target)
-      // ⚠ undefined 表示这批里没有这个节点，不是「值变成了 undefined」。
-      // 不区分的话，别的节点一变化就会把当前显示的值抹掉。
       if (pushed === undefined) return
       const current = value.value
-      // ⚠ 只在已经读到过初值时才叠加：没有初值就没有数据类型等字段，
-      // 凭一条推送拼不出完整的 OpcuaNodeValue
       if (current === null) return
       value.value = { ...current, value: pushed }
     })

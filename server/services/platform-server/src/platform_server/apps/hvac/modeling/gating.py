@@ -1,27 +1,24 @@
-"""可服务性门控：按预测区间宽度分档，不设硬样本数门槛。
+"""按预测区间宽度划分预测可靠性档位。
 
-⚠ 硬门槛回答「这个组合我见过几次」，操作员问的是「这个数我能信几分」
-（AC_STARTUP_DESIGN §6.5）。区间宽度直接呈现，分档只是给人一个先验。
+口径见 AC_STARTUP_DESIGN §6.5。
 """
 
-# 分档阈值（分钟）。开机达标本身是几十分钟量级的事，区间窄于半小时可直接
-# 拿来排班；宽过一小时只能当方向看
-WIDTH_RELIABLE_MINUTES = 30.0
-WIDTH_INDICATIVE_MINUTES = 60.0
+WIDTH_RELIABLE_MINUTES = 30.0  # 可靠档区间宽度上限（分钟）
+WIDTH_INDICATIVE_MINUTES = 60.0  # 参考档区间宽度上限（分钟）
 
-RELIABILITY_RELIABLE = "reliable"
-RELIABILITY_INDICATIVE = "indicative"
-RELIABILITY_WEAK = "weak"
+RELIABILITY_RELIABLE = "reliable"  # 可靠档标识
+RELIABILITY_INDICATIVE = "indicative"  # 参考档标识
+RELIABILITY_WEAK = "weak"  # 较弱档标识
 
-RELIABILITIES: frozenset[str] = frozenset(
+RELIABILITIES: frozenset[str] = frozenset(  # 全部可靠性档位集合
     {RELIABILITY_RELIABLE, RELIABILITY_INDICATIVE, RELIABILITY_WEAK}
 )
 
 
 def reliability(interval_width_minutes: float) -> str:
-    """一次预测（或一组预测的平均）的可靠性分档。
+    """根据预测区间宽度判定可靠性档位。
 
-    Args: interval_width_minutes（p90 − p10）。
+    Args: interval_width_minutes。
     """
     if interval_width_minutes <= WIDTH_RELIABLE_MINUTES:
         return RELIABILITY_RELIABLE

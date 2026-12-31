@@ -5,65 +5,76 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
     OUTCOMES,
+    PREDICTION_SOURCES,
     sql_values,
 )
 
-_OUTCOME_VALUES = sql_values(OUTCOMES)
+_OUTCOME_VALUES = sql_values(OUTCOMES)  # 合法开机事件结果取值列表
+_PREDICTION_SOURCE_VALUES = sql_values(PREDICTION_SOURCES)  # 预测来源取值列表
 
 
 class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一次开机事件。
-
-    ⚠ **只存事实，不存特征**：特征工程的迭代频率远高于事件定义，混在一张表里
-    会让快的那个拖着慢的那个全量重算（docs/AC_STARTUP_DESIGN.md §4.2）。
-    """
+    """记录房间从全停到达标的一次开机事件及起始读数事实。"""
 
     __tablename__ = "hvac_ac_startup_episodes"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        # ⚠ 批次是派生数据且只保留最近三个，清理必须连同事件一起走；台账那条
-        # 「删除不级联」管的是人一台台录进去的数据，不管这里
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_startup_batches.id", ondelete="CASCADE"),
         nullable=False,
     )
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    started_at: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
+    running_set: Mapped[list[str]] = mapped_column(
+        portable_array(Text), nullable=False
     )
-    # 空调 serial 升序，等值比较才稳定
-    running_set: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     complied_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     outcome: Mapped[str] = mapped_column(Text, nullable=False)
-    # 起始帧上每台的原始读数：serial → 指标 → 值
     readings: Mapped[dict[str, dict[str, float | None]]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
-    # 起始前亲眼数到的全停分钟数（截断在回看上限）。⚠ NULL 只表示「这一行
-    # 是 LOGIC_VERSION < 2 抽的」，不表示全停时长为零
     idle_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 对应开机时刻生效模型的预测达标分钟数（历史事件可由当前模型补全）。
+    # ⚠ NULL 表示无法预测或尚未补全，0.0 表示预测即时达标，绝不写 -1
+    predicted_duration_minutes: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    predicted_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(), nullable=True
+    )
+    predicted_model_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(), nullable=True
+    )
+    prediction_source: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
@@ -75,9 +86,12 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"outcome IN ({_OUTCOME_VALUES})", name="outcome_known"
         ),
         CheckConstraint(
-            "cardinality(running_set) > 0", name="running_set_nonempty"
+            DialectSql(
+                postgresql="cardinality(running_set) > 0",
+                mysql="JSON_LENGTH(running_set) > 0",
+            ),
+            name="running_set_nonempty",
         ),
-        # 达标时刻与结果必须同进同退：只有达标了才是可用样本
         CheckConstraint(
             f"(outcome = '{OUTCOME_USABLE}') = (complied_at IS NOT NULL)",
             name="compliance_matches_outcome",
@@ -94,6 +108,25 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "idle_minutes IS NULL OR idle_minutes >= 0",
             name="idle_nonnegative",
         ),
-        # batch_id 的外键索引由上面的唯一约束以前缀列兼任，不再另建
+        CheckConstraint(
+            "predicted_duration_minutes IS NULL "
+            "OR predicted_duration_minutes >= 0",
+            name="predicted_nonnegative",
+        ),
+        CheckConstraint(
+            "prediction_source IS NULL "
+            f"OR prediction_source IN ({_PREDICTION_SOURCE_VALUES})",
+            name="pred_source_known",
+        ),
+        CheckConstraint(
+            "(predicted_duration_minutes IS NULL) "
+            "= (prediction_source IS NULL)",
+            name="pred_pair",
+        ),
+        CheckConstraint(
+            "predicted_duration_minutes IS NULL "
+            "OR predicted_model_version_id IS NOT NULL",
+            name="pred_version",
+        ),
         Index("ix_hvac_ac_startup_episodes_room_id", "room_id"),
     )

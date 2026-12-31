@@ -2,11 +2,13 @@
 import type { FormField } from './schemaForm'
 import { fieldsOf } from './schemaForm'
 
+/** 描述能源规则的业务展示信息。 */
 interface RulePresentation {
   hint: string
   columns: readonly (readonly [string, string])[]
   parameters: readonly string[]
 }
+// 各类能源规则的提示说明、列映射与参数键配置。
 const RULES: Readonly<Record<string, RulePresentation>> = {
   hvac_compliance: {
     hint: '按本次温湿度判断是否达标，不预测开机达标时长。',
@@ -83,6 +85,7 @@ const RULES: Readonly<Record<string, RulePresentation>> = {
     ],
   },
 }
+// 能源规则参数的中文显示标签映射。
 const PARAMETER_LABELS: Readonly<Record<string, string>> = {
   temperature_min: '温度下限（℃）',
   temperature_max: '温度上限（℃）',
@@ -104,11 +107,23 @@ const PARAMETER_LABELS: Readonly<Record<string, string>> = {
   decimal_places: '结果小数位数',
 }
 
+/**
+ * 将未知值安全规整为键值对象。
+ *
+ * @param value 待规整的输入值
+ */
 export function recordOf(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return {}
   return Object.fromEntries(Object.entries(value))
 }
+
+/**
+ * 将输入值转换为字符串，无法转换时返回回退文本。
+ *
+ * @param value 待转换的输入值
+ * @param fallback 无法转换时使用的默认文本
+ */
 export function textOf(value: unknown, fallback = ''): string {
   return typeof value === 'string'
     ? value
@@ -116,6 +131,12 @@ export function textOf(value: unknown, fallback = ''): string {
       ? String(value)
       : fallback
 }
+
+/**
+ * 获取指定能源规则类型的展示配置。
+ *
+ * @param kind 能源规则类型标识
+ */
 export function ruleOf(kind: string): RulePresentation {
   return (
     RULES[kind] ?? {
@@ -125,6 +146,12 @@ export function ruleOf(kind: string): RulePresentation {
     }
   )
 }
+
+/**
+ * 生成指定能源规则所需的列映射表单字段。
+ *
+ * @param kind 能源规则类型标识
+ */
 export function mappingFields(kind: string): FormField[] {
   return fieldsOf({
     properties: Object.fromEntries(
@@ -143,6 +170,13 @@ export function mappingFields(kind: string): FormField[] {
     ),
   })
 }
+
+/**
+ * 提取指定能源规则适用的参数表单字段。
+ *
+ * @param schema 算子配置 schema 定义
+ * @param kind 能源规则类型标识
+ */
 export function parameterFields(
   schema: Record<string, unknown>,
   kind: string,
@@ -157,6 +191,14 @@ export function parameterFields(
       label: PARAMETER_LABELS[field.key] ?? field.label,
     }))
 }
+
+/**
+ * 校验能源规则配置并返回首个错误提示，无误时返回空串。
+ *
+ * @param config 当前节点配置对象
+ * @param kind 能源规则类型标识
+ * @param schema 算子配置 schema 定义
+ */
 export function ruleConfigError(
   config: Record<string, unknown>,
   kind: string,
@@ -171,6 +213,11 @@ export function ruleConfigError(
     return '不同业务指标不能使用同一列'
   const parameters = recordOf(config['parameters'])
   const fields = parameterFields(schema, kind)
+  /**
+   * 读取指定参数的当前值或默认值。
+   *
+   * @param key 参数键名
+   */
   const valueOf = (key: string) =>
     parameters[key] ?? fields.find((field) => field.key === key)?.fallback
   for (const field of fields.filter((item) => item.key.endsWith('_min'))) {
@@ -188,7 +235,13 @@ export function ruleConfigError(
     : ''
 }
 
-/** 改一项能源规则参数；换了规则类型就一并清掉不再适用的列映射，一次写入。 */
+/**
+ * 更新一项能源规则配置，切换规则类型时重置列映射。
+ *
+ * @param config 原节点配置对象
+ * @param key 待更新的配置键名
+ * @param value 新的配置值
+ */
 export function changeEnergyConfig(
   config: Record<string, unknown>,
   key: string,

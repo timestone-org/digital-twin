@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSlider —— 滑块（v-model:number），底子是原生 `<input type=range>`。
- * 用原生件是为了白拿键盘操作与读屏语义，自己画一个必然两样都缺。
- */
+/** @fileoverview 数值滑块组件。 */
 import { computed, nextTick } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtNumberRange, DtSize } from '@dt/contracts'
@@ -11,15 +8,14 @@ import DtField from '../DtField/DtField.vue'
 
 defineOptions({ inheritAttrs: false })
 
-// class / style 归外壳、其余原生属性归里面的原生元素；混作一处的后果见 useHostAttrs
 const { hostClass, hostStyle, nativeAttrs } = useHostAttrs()
 
-const DEFAULT_BOUNDS = { min: 0, max: 100, step: 1 } as const
+const DEFAULT_BOUNDS = { min: 0, max: 100, step: 1 } as const // 默认数值范围与步长。
 
 const props = withDefaults(
   defineProps<{
     modelValue: number
-    /** 上下限与步长；缺省 0–100 步长 1。 */
+    /** 上下限与步长配置。 */
     range?: DtNumberRange | undefined
     label?: string | undefined
     hint?: string | undefined
@@ -47,7 +43,6 @@ const bounds = computed(() => ({
   step: props.range?.step ?? DEFAULT_BOUNDS.step,
 }))
 
-/** 填充比例。⚠ 非有限值算出的 NaN% 会让整条 linear-gradient 作废，轨道变全透明。 */
 const filledPercent = computed(() => {
   const { min, max } = bounds.value
   const value = props.modelValue
@@ -74,12 +69,14 @@ const trackStyle = computed(() => {
 
 const readout = computed(() => `${props.modelValue}${props.unit ?? ''}`)
 
+/**
+ * 处理滑块输入事件并同步受控值。
+ * @param event 输入事件
+ */
 function onInput(event: Event): void {
   if (props.disabled === true) return
   const el = event.target as HTMLInputElement
   emit('update:modelValue', Number(el.value))
-  // ⚠ 父组件夹住或拒绝这个值时不会重渲染，滑块会留在用户松手的位置——
-  // 轨道渐变与读出已经按 modelValue 画好了，只有拇指对不上。
   void nextTick(() => {
     const authoritative = String(props.modelValue)
     if (el.value !== authoritative) el.value = authoritative
@@ -128,7 +125,6 @@ function onInput(event: Event): void {
 <style scoped lang="scss">
 @use '../../styles/control' as ctl;
 
-// 轨道高度是滑块自己的一套：它不是有主轴高度的控件，套 32/40/48 会变成一条粗带
 $rails: (
   sm: 4px,
   md: 6px,
@@ -161,7 +157,6 @@ $thumb: 16px;
       box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.25);
     }
 
-    // ⚠ 两个引擎的拇指伪元素不能合并进一条选择器：任一个不认，整条规则一起作废
     &::-webkit-slider-thumb {
       appearance: none;
       width: $thumb;
@@ -184,7 +179,6 @@ $thumb: 16px;
     }
   }
 
-  // 读出用等宽数字：不定宽的话每跳一个数字，滑块就被推着左右动
   &__readout {
     min-width: 4ch;
     text-align: right;

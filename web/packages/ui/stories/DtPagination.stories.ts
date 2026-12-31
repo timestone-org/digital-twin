@@ -36,11 +36,13 @@ const meta = {
 } satisfies Meta<typeof DtPagination>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtPagination },
+    /** 初始化当前页码与每页条数状态。 */
     setup() {
       const page = ref(3)
       const size = ref(10)
@@ -89,6 +91,7 @@ export const 页码窗口: Story = {
 export const 每页条数: Story = {
   render: (args) => ({
     components: { DtPagination },
+    /** 初始化自定义每页条数状态。 */
     setup() {
       const size = ref(25)
       return { args, size }
@@ -148,6 +151,7 @@ export const 边界: Story = {
 export const 越界页码: Story = {
   render: (args) => ({
     components: { DtPagination },
+    /** 初始化越界页码示例状态。 */
     setup() {
       const page = ref(99)
       return { args, page }

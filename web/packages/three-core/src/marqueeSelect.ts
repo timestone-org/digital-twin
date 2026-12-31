@@ -1,10 +1,7 @@
-/**
- * @fileoverview 框选的几何：两点定矩形、把对象的包围盒投影到屏幕再判包含。
- * 不碰 DOM 也不碰事件——手势在 `editorScene` 里，这里只回答「框中了没有」。
- */
+/** @fileoverview 框选几何判定工具，负责计算屏幕矩形并筛选落在框内的具名模型节点。 */
 import * as THREE from 'three'
 
-/** 屏幕坐标下的一块矩形，`DOMRect` 的结构性子集。 */
+/** 屏幕坐标系下的矩形区域。 */
 export interface ScreenRect {
   left: number
   top: number
@@ -13,7 +10,7 @@ export interface ScreenRect {
 }
 
 /**
- * 两个端点定一个矩形；反着拖也要得到正的宽高。
+ * 由两个端点生成规范化的屏幕矩形。
  * @param ax 起点横坐标
  * @param ay 起点纵坐标
  * @param bx 终点横坐标
@@ -34,17 +31,11 @@ export function rectFromPoints(
 }
 
 /**
- * 对象的包围盒投影到屏幕后，整个落在框里吗。
- *
- * ⚠ 判「包含」而不是「相交」：相交的话框住画面一角就会把背后一大片远处的
- * 几何一起选中，而用户看到的只是自己框了一小块。
- * ⚠ 任何一个角落在视锥之外（`z` 出界）就整体不算：那说明对象横跨近裁面，
- * 投影坐标已经翻折，算出来的屏幕包围盒是错的。
- *
- * @param object 要判定的对象
- * @param rect 屏幕上的框
+ * 判断对象包围盒投影到屏幕后是否完整落在指定矩形内。
+ * @param object 待判定的场景对象
+ * @param rect 屏幕选择矩形
  * @param camera 当前相机
- * @param viewport 画布在屏幕上的位置与大小
+ * @param viewport 画布在屏幕上的位置与尺寸
  */
 export function projectedBoxInRect(
   object: THREE.Object3D,
@@ -67,7 +58,13 @@ export function projectedBoxInRect(
   return true
 }
 
-/** 一个角投影之后落在框里吗；投不出来或出了视锥都算不在。 */
+/**
+ * 判断单个顶点投影到屏幕后是否落在指定矩形内。
+ * @param point 待投影的世界坐标点
+ * @param rect 屏幕选择矩形
+ * @param camera 当前相机
+ * @param viewport 画布在屏幕上的位置与尺寸
+ */
 function cornerInRect(
   point: THREE.Vector3,
   rect: ScreenRect,
@@ -76,7 +73,6 @@ function cornerInRect(
 ): boolean {
   point.project(camera)
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false
-  // ⚠ 出了视锥就整体不算：那说明对象横跨近裁面，投影坐标已经翻折
   if (point.z < -1 || point.z > 1) return false
   const screenX = viewport.left + ((point.x + 1) / 2) * viewport.width
   const screenY = viewport.top + ((1 - point.y) / 2) * viewport.height
@@ -88,7 +84,7 @@ function cornerInRect(
   )
 }
 
-/** 包围盒的八个角，按三个轴各取 min / max。 */
+// 包围盒八个角点的极值组合
 const BOX_CORNERS: readonly (readonly [number, number, number])[] = [
   [0, 0, 0],
   [0, 0, 1],
@@ -101,10 +97,8 @@ const BOX_CORNERS: readonly (readonly [number, number, number])[] = [
 ]
 
 /**
- * 这个对象这一刻真的画在屏幕上吗——自己与每一层祖先都得可见。
- * ⚠ 与射线拾取同一条口径：看不见的东西不该被框中，否则用户框了一片空白
- * 却选出一堆已经隐藏的部件。
- * @param object 要判定的对象
+ * 判断对象及其全部祖先是否均为可见状态。
+ * @param object 待判定的场景对象
  */
 export function isRenderable(object: THREE.Object3D): boolean {
   for (let node: THREE.Object3D | null = object; node; node = node.parent) {
@@ -114,16 +108,11 @@ export function isRenderable(object: THREE.Object3D): boolean {
 }
 
 /**
- * 框中了哪些命名节点，去重后按字典序。
- *
- * ⚠ 只收**有名字**的节点：部件按节点名匹配几何，无名网格选中了也配不上部件。
- * 网格自己没名字时向上找最近的具名祖先——glTF 里一个部件常常是一个具名分组
- * 底下挂着一堆无名网格。
- *
- * @param root 模型根
- * @param rect 屏幕上的框
+ * 获取完整落在选择矩形内的具名节点名称列表，去重后按字典序排序。
+ * @param root 模型根对象
+ * @param rect 屏幕选择矩形
  * @param camera 当前相机
- * @param viewport 画布在屏幕上的位置与大小
+ * @param viewport 画布在屏幕上的位置与尺寸
  */
 export function nodeNamesInRect(
   root: THREE.Object3D,
@@ -142,7 +131,10 @@ export function nodeNamesInRect(
   return [...found].sort()
 }
 
-/** 自己或最近的具名祖先的名字；一路到根都没有就给空串。 */
+/**
+ * 查找对象自身或最近的非空命名祖先名称。
+ * @param object 起始场景对象
+ */
 function namedAncestorOf(object: THREE.Object3D): string {
   for (let node: THREE.Object3D | null = object; node; node = node.parent) {
     const name = node.name.trim()

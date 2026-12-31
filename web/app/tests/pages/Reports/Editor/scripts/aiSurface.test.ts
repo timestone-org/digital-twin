@@ -13,6 +13,7 @@ import {
   REPORT_TOOLS,
 } from '@/pages/Reports/Editor/scripts/aiSurface'
 
+/** 报告模板助手测试夹具接口。 */
 interface Harness {
   surface: ReturnType<typeof createReportSurface>
   draft: () => ReportBody
@@ -31,6 +32,11 @@ const previewResult: ReportPreview = {
   warnings: [],
 }
 
+/**
+ * 构造测试用工具调用对象。
+ * @param name 工具名称。
+ * @param arguments_ 工具参数对象。
+ */
 function tool(
   name: string,
   arguments_: Record<string, unknown> = {},
@@ -38,6 +44,10 @@ function tool(
   return { call_id: `call-${name}`, name, arguments: arguments_ }
 }
 
+/**
+ * 创建报告模板助手测试夹具。
+ * @param canEdit 是否允许修改草稿。
+ */
 function harness(canEdit = true): Harness {
   let draft: ReportBody = {
     name: '能源月报',
@@ -77,7 +87,9 @@ function harness(canEdit = true): Harness {
   return { surface, draft: () => draft, inserted, validate, preview, shown }
 }
 
+/** 验证报告模板 AI 工作面的读写、校验、试算与权限行为。 */
 describe('报告模板 AI 工作面', () => {
+  /** 验证长正文支持续读并在核对原文后替换已有段落。 */
   it('报告长正文可以续读，并用原文核对后修改已有段落', async () => {
     const got = harness()
     const text = '甲'.repeat(300) + '最后的条件'
@@ -121,6 +133,7 @@ describe('报告模板 AI 工作面', () => {
     ).rejects.toThrow(/变化/)
   })
 
+  /** 验证续读按完整字符计数且不会在窗口边界拆分多字节字符。 */
   it('续读按字符计数，窗口边界不会把单个字符拆开', async () => {
     const got = harness()
     got.draft().doc_json = {
@@ -149,6 +162,7 @@ describe('报告模板 AI 工作面', () => {
     })
   })
 
+  /** 验证包含混合文字格式的段落支持读取并拒绝覆盖原草稿。 */
   it('混合文字格式允许读取但保留原草稿', async () => {
     const got = harness()
     const document = {
@@ -182,6 +196,7 @@ describe('报告模板 AI 工作面', () => {
     expect(got.draft().doc_json).toEqual(document)
   })
 
+  /** 验证报告结构分页读取能够访问第 120 项之后的节点。 */
   it('报告结构可以读取第120项以后的内容', async () => {
     const got = harness()
     got.draft().doc_json = {
@@ -213,6 +228,7 @@ describe('报告模板 AI 工作面', () => {
       document: { has_more: false, items: [{ path: '119' }, { path: '120' }] },
     })
   })
+  /** 验证快照返回指标、页面设置与有界正文提纲。 */
   it('快照提供指标、页面设置和有界正文提纲', () => {
     const got = harness().surface.snapshot()
     expect(got['template_id']).toBe('report-1')
@@ -226,6 +242,7 @@ describe('报告模板 AI 工作面', () => {
     expect(REPORT_TOOLS).toContain('report.preview_draft')
   })
 
+  /** 验证正文提纲截断超限条数并仅保留紧凑的节点属性。 */
   it('正文提纲限制条数并只保留报告节点的紧凑属性', () => {
     const got = harness()
     const children: ReportDocument[] = Array.from(
@@ -247,6 +264,7 @@ describe('报告模板 AI 工作面', () => {
     expect(JSON.stringify(document)).not.toContain('k11')
   })
 
+  /** 验证可局部更新模板信息并按名称新增或覆盖指标。 */
   it('局部修改模板信息并按名称增改指标', async () => {
     const got = harness()
     await got.surface.run(
@@ -287,6 +305,7 @@ describe('报告模板 AI 工作面', () => {
     ])
   })
 
+  /** 验证缺少必要来源、表达式或聚合方式时拒绝写入指标。 */
   it('拒绝缺少真实来源或表达式的指标', async () => {
     const got = harness()
     await expect(
@@ -306,6 +325,7 @@ describe('报告模板 AI 工作面', () => {
     ).rejects.toThrow('agg')
   })
 
+  /** 验证支持全部合法指标模式与聚合档位，并拒绝非法参数值。 */
   it('支持全部指标枚举，并拒绝无效档位与窗口', async () => {
     const got = harness()
     for (const agg of [
@@ -376,6 +396,7 @@ describe('报告模板 AI 工作面', () => {
     ).rejects.toThrow('window')
   })
 
+  /** 验证可在当前光标处插入标题、指标引用、柱状图与数据表格节点。 */
   it('在当前光标插入普通正文和结构化数据节点', async () => {
     const got = harness()
     await got.surface.run(
@@ -421,6 +442,7 @@ describe('报告模板 AI 工作面', () => {
     )
   })
 
+  /** 验证支持插入段落、条件文本与折线图并拒绝未知内容类型。 */
   it('插入段落、条件文本与折线图，并拒绝未知内容类型', async () => {
     const got = harness()
     await got.surface.run(
@@ -449,6 +471,7 @@ describe('报告模板 AI 工作面', () => {
     ).rejects.toThrow('不认识')
   })
 
+  /** 验证页面设置工具仅覆盖调用中显式提供的字段。 */
   it('页面设置只覆盖给出的字段', async () => {
     const got = harness()
     await got.surface.run(
@@ -469,6 +492,7 @@ describe('报告模板 AI 工作面', () => {
     })
   })
 
+  /** 验证页面工具支持全部页面配置项并支持清除水印。 */
   it('页面工具覆盖全部设置并能清除水印', async () => {
     const got = harness()
     for (const size of ['A4', 'A3', 'Letter', 'Legal']) {
@@ -497,6 +521,7 @@ describe('报告模板 AI 工作面', () => {
     )
   })
 
+  /** 验证拒绝空名称、错误类型、越界数值及未知工具调用。 */
   it('拒绝空模板名、错误类型、越界数字和未知工具', async () => {
     const got = harness()
     for (const call of [
@@ -519,6 +544,7 @@ describe('报告模板 AI 工作面', () => {
     }
   })
 
+  /** 验证校验和试算工具使用当前草稿并将试算结果回显到页面。 */
   it('校验和试算读取当前草稿并把试算结果显示在页面', async () => {
     const got = harness()
     await got.surface.run(tool('report.validate_draft'))
@@ -528,6 +554,7 @@ describe('报告模板 AI 工作面', () => {
     expect(got.shown).toEqual([previewResult])
   })
 
+  /** 验证只读账号可以读取草稿与正文但不能执行修改操作。 */
   it('只读账号能读取草稿但不能修改', async () => {
     const got = harness(false)
     await expect(got.surface.run(tool('report.read_draft'))).resolves.toEqual(

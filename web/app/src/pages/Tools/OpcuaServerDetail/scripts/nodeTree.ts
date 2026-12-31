@@ -1,26 +1,17 @@
-/**
- * @fileoverview 把扁平节点列表折成树，并算出「当前该渲染哪几行」。纯函数，可整体单测。
- *
- * ⚠ 父节点不在本页数据里时（分页切断了父子），子节点**必须仍然出现**，
- * 挂到根上并标出来——静默丢掉整棵子树会让人以为节点没建成功。
- */
+/** @fileoverview 构建、搜索与展开 OPC UA 节点树并生成可见行列表。 */
 
 import type { OpcuaNode } from '@dt/contracts'
 
+/** 节点树中的单个层级节点。 */
 export interface NodeTreeItem {
   node: OpcuaNode
   depth: number
   children: NodeTreeItem[]
-  /** 父节点不在当前数据集里，这一支是被截断后挂到根上的。 */
+  /** 父节点不在当前数据集中，已挂至根层。 */
   isOrphan: boolean
 }
 
-/**
- * 摊平后的一行。渲染与键盘漫游都只认这个形状。
- *
- * ⚠ `setSize` / `posInSet` 不是可选的装饰：DOM 摊平之后，屏幕阅读器无法再
- * 从嵌套结构推断「本层共几项、这是第几项」，必须由这两个值显式给出。
- */
+/** 展开后用于展示与导航的单行树数据。 */
 export interface NodeTreeRow {
   node: OpcuaNode
   depth: number
@@ -29,16 +20,15 @@ export interface NodeTreeRow {
   isOrphan: boolean
   /** 同层兄弟的总数。 */
   setSize: number
-  /** 在同层兄弟里排第几，从 1 起。 */
+  /** 在同层兄弟中的序号，从 1 起。 */
   posInSet: number
 }
 
 /**
+ * 将扁平节点列表组装为带层级信息的节点树。
  * @param nodes 扁平节点数组
  */
 export function buildNodeTree(nodes: readonly OpcuaNode[]): NodeTreeItem[] {
-  // 一次建好，顺带留一份原序数组——不用再按 id 回查，也就没有「查不到」这种
-  // 逻辑上不可能、却要写一个测不到的分支去挡的情况
   const items = new Map<string, NodeTreeItem>()
   const ordered: NodeTreeItem[] = []
   for (const node of nodes) {
@@ -64,6 +54,11 @@ export function buildNodeTree(nodes: readonly OpcuaNode[]): NodeTreeItem[] {
     }
   }
 
+  /**
+   * 为节点及其子节点写入层级深度。
+   * @param list 当前层级的节点列表
+   * @param depth 当前层级深度
+   */
   const assignDepth = (list: NodeTreeItem[], depth: number): void => {
     for (const item of list) {
       item.depth = depth
@@ -75,13 +70,9 @@ export function buildNodeTree(nodes: readonly OpcuaNode[]): NodeTreeItem[] {
 }
 
 /**
- * 关键词是否命中这个节点。BrowseName、标识与完整 NodeId 都算。
- *
- * ⚠ 标识与 NodeId 也要参与匹配：现场排查时手里往往只有上位机组态里的
- * `ns=2;s=Line1.Temp`，按 BrowseName 是搜不到的。
- *
- * @param node 节点
- * @param keyword 已 trim 的关键词，空串视为全部命中
+ * 判断节点是否匹配搜索关键词。
+ * @param node 待匹配的节点
+ * @param keyword 搜索关键词，空串视为匹配
  */
 export function matchesKeyword(node: OpcuaNode, keyword: string): boolean {
   const needle = keyword.toLowerCase()
@@ -94,13 +85,9 @@ export function matchesKeyword(node: OpcuaNode, keyword: string): boolean {
 }
 
 /**
- * 按关键词裁剪整棵树。
- *
- * ⚠ 命中节点的**祖先必须保留**，否则搜出来的东西没有上下文，看不出它挂在
- * 哪个对象下——而地址空间里同名的 `Temperature` 常常有好几个。
- *
- * @param roots 完整树的根
- * @param keyword 关键词，空串原样返回
+ * 按关键词过滤节点树并保留命中节点的祖先路径。
+ * @param roots 完整树的根节点列表
+ * @param keyword 搜索关键词，空串返回原根节点列表
  */
 export function filterNodeTree(
   roots: readonly NodeTreeItem[],
@@ -109,6 +96,11 @@ export function filterNodeTree(
   const needle = keyword.trim()
   if (needle === '') return [...roots]
 
+  /**
+   * 筛选当前子树并返回需保留的节点副本。
+   * @param item 当前树节点
+   * @param depth 当前节点深度
+   */
   const keep = (item: NodeTreeItem, depth: number): NodeTreeItem | null => {
     const children: NodeTreeItem[] = []
     for (const child of item.children) {
@@ -130,11 +122,10 @@ export function filterNodeTree(
 }
 
 /**
- * 当前可见的行。折叠起来的分支整枝不产出。
- *
- * @param roots 树的根
- * @param expanded 已展开的节点 id
- * @param expandAll 忽略折叠状态全部展开（搜索时用：搜出来却看不见等于没搜）
+ * 生成当前展开状态下可见的扁平树行列表。
+ * @param roots 树的根节点列表
+ * @param expanded 已展开的节点标识集合
+ * @param expandAll 是否忽略折叠状态全部展开
  */
 export function visibleRows(
   roots: readonly NodeTreeItem[],
@@ -142,6 +133,10 @@ export function visibleRows(
   expandAll = false,
 ): NodeTreeRow[] {
   const out: NodeTreeRow[] = []
+  /**
+   * 收集当前层级及其已展开子层级的可见树行。
+   * @param list 当前层级的节点列表
+   */
   const walk = (list: readonly NodeTreeItem[]): void => {
     list.forEach((item, index) => {
       const hasChildren = item.children.length > 0
@@ -163,9 +158,16 @@ export function visibleRows(
   return out
 }
 
-/** 树里所有「有子节点」的 id——一键展开全部时用。 */
+/**
+ * 收集树中所有包含子节点的节点标识。
+ * @param roots 树的根节点列表
+ */
 export function expandableIds(roots: readonly NodeTreeItem[]): string[] {
   const out: string[] = []
+  /**
+   * 收集当前层级及其子树中拥有子节点的标识。
+   * @param list 当前层级的节点列表
+   */
   const walk = (list: readonly NodeTreeItem[]): void => {
     for (const item of list) {
       if (item.children.length > 0) {
@@ -178,12 +180,21 @@ export function expandableIds(roots: readonly NodeTreeItem[]): string[] {
   return out
 }
 
-/** 从根到该节点的全部祖先 id。选中深处的节点后要把这条路展开。 */
+/**
+ * 查找指定节点从根到父节点的全部祖先标识。
+ * @param roots 树的根节点列表
+ * @param nodeId 目标节点标识
+ */
 export function ancestorIds(
   roots: readonly NodeTreeItem[],
   nodeId: string,
 ): string[] {
   const path: string[] = []
+  /**
+   * 查找目标节点并记录沿途祖先标识。
+   * @param list 当前层级的节点列表
+   * @param trail 当前已遍历的祖先标识路径
+   */
   const walk = (list: readonly NodeTreeItem[], trail: string[]): boolean => {
     for (const item of list) {
       if (item.node.id === nodeId) {

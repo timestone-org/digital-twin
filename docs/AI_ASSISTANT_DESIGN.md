@@ -3,12 +3,14 @@
 助手是**技能驱动**的：常驻提示词里只有一份技能名录，正文与工具由模型按需拉取。
 它站在哪一页，就装哪一套技能；改画布的活不在服务端干，下发到浏览器执行。
 
-对应的代码单元是 `server/services/ai-assistant/`（端口 8006、schema `assistant`），
+助手是 `server/services/ai-server/` 的一个模块（API 默认端口 8009、schema `assistant`），
 前端在 `web/app/src/features/ai/` 与各页面的 `aiSurface.ts`。
 
-第二期（计划执行循环、子系统治理、跨模块工具矩阵与分期路线）见
-[AI_ASSISTANT_V2_PLAN](AI_ASSISTANT_V2_PLAN.md)；当前回合架构统一见
-[ADR-0023](adr/0023-助手改画布的工具在浏览器里执行.md)。
+回合推进、计划和上下文排序遵循 [ADR-0023](adr/0023-助手改画布的工具在浏览器里执行.md)。
+助手与知识库通过 `llmcore` 共用模型适配器、回合与工具协议、SSE 事件和技能解析。
+各模块维护自己的指令、业务工具、权限规则和会话存储。
+[ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md) ·
+[llmcore](../server/domain/llmcore/README.md)
 
 ---
 
@@ -24,7 +26,7 @@
 
 |            | 服务端工具                                           | 客户端工具                                                           |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
-| 在哪跑     | ai-assistant 进程内                                  | 用户的浏览器                                                         |
+| 在哪跑     | ai-server API 进程内                                  | 用户的浏览器                                                         |
 | 干什么     | 要密钥、要 IO、要处理大数据                          | 改画布、读页面此刻的样子                                             |
 | 例子       | `points.search` `modules.catalog` `formula.validate` | `dashboard.write_binding` `dashboard.add_module` `dashboard.capture` |
 | 失败意味着 | 我们这一侧坏了                                       | 这一页根本没实现它                                                   |
@@ -93,9 +95,10 @@ END——那一步没人执行；而那坨尖括号原样成了给用户的答�
 ⚠ 客户端工具的执行**服务端看不见**（它们在浏览器里跑，ADR-0023），所以那几步
 由前端就地记进同一条时间线。不记的话，一次绑二十个点在界面上是二十秒的空白。
 
-事件集是闭合的：`message.delta` / `step` / `client_tool.request` /
-`turn.done` / `error`。两侧的一致由
-`web/app/tests/contract/assistant-shapes.contract.spec.ts` 对着 `events.py` 锁死。
+SSE 事件包括 `message.delta`、`step`、`client_tool.request`、`turn.done`、
+`error`、`plan` 和 `context`。前端契约测试核对事件名与上下文事件的载荷字段。
+[事件定义](../server/domain/llmcore/src/llmcore/output/events.py) ·
+[契约测试](../web/app/tests/contract/assistant-shapes.contract.spec.ts)
 
 浏览器只在收到 `turn.done` 时认定回合完成；收到 `client_tool.request` 后结束流是正常待续。
 其余正常 EOF 均提示事件流中断，末帧 `error` 同样停止，不自动重发结果未知的操作。
@@ -165,7 +168,7 @@ END——那一步没人执行；而那坨尖括号原样成了给用户的答�
 循环重发。单次输入、系统规则或工具声明本身超过模型窗口时仍需缩小输入或调整配置。
 恢复调用的流式用量从压缩后的输入继续累计，已输出任何增量的请求不恢复重发。
 
-SSE 新增 `context` 事件，载荷为 `{used_tokens,max_tokens,percent,is_estimated,state,
+SSE 的 `context` 事件载荷为 `{used_tokens,max_tokens,percent,is_estimated,state,
 compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调用前后及
 压缩过程即时推送，百分比限制在 0–100，估算值由 `is_estimated` 明示。面板输入框
 上方通过 `DtProgress` 显示百分比与压缩次数，估算数带“约”；尚未取得当前模型预算
@@ -187,14 +190,27 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 ⚠ 助手自己用读取工具拿到的快照留在历史里、越往后越旧，所以状态块与常驻提示词都
 明说「以**最后**那一份为准」。
 
+### 1.3.2 画布快照与选中项
+
+`dashboard.read_canvas` 无参数。它返回当前工作面的快照，包括画布摘要与选中项。
+`selected_id` 保留单个选中项标识或 `null`，`selected_ids` 和 `selected` 分别保留选中项
+的标识数组与名片数组。服务端渲染仍接受旧客户端在 `selected` 中传入的单个名片对象。
+
+- 大屏画布的名片含画布节点的 `id`、`module_type`、`label`、位置、尺寸和绑定数。
+- 2D 孪生名片含 `kind`、`id` 和 `name`，`kind` 为 `node`、`edge` 或 `mark`。
+  多选时 `selected_id` 指向最后选中的对象。
+- 3D 孪生名片的 `kind` 为 `part`、`anchor`、`camera`、`panel`、`arrow` 或
+  `flow`，另带实体的复数集合名 `section` 与所在文件夹 `folder`。工作面通过
+  `selection_mode=single` 声明单选，单例配置节用 `selected_section` 表达。
+
 ---
 
 ### 1.4 先计划、后执行、边执行边核验（ADR-0023）
 
-多步任务先用 `plan.write`（服务端工具，TodoWrite 式**整份重写**）列出计划再动手，
+多步任务先用服务端工具 `plan.write` 写入完整计划，再按计划执行，
 每完成一项立刻更新。计划落在 `chat_sessions.plan_json`（api 角色无状态，放内存
 续跑就丢），每轮渲染进末尾的状态块（D 层）且**当前项单独点名**——那一句就是这一步的
-专属提示词。快照走第六个 SSE 事件 `plan`（整份下发），前端渲染成逐项打勾的清单。
+专属提示词。SSE 的 `plan` 事件下发完整快照，前端渲染成逐项打勾的清单。
 
 - `turn.done` 到达而计划未完时，**前端**代用户催一句「按计划继续」，最多 3 次
   （`turnRunner.MAX_PLAN_NUDGES`）；到顶显示尚未完成的项目及继续方式，再交还给人。催那句以「（自动继续）」开头
@@ -209,16 +225,30 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 的查询，任何工作面可用）；客户端工具按前端每轮自报的 `client_tools` 过滤——
 这一页没实现的，模型看不见。
 
+### 1.5 长期记忆与 MCP
+
+长期记忆由 `memory.remember` 显式写入，`memory.search` 按调用者身份检索。
+嵌入不可用时保留文本，回执说明写入内容当前是否可检索。
+[长期记忆决策](adr/0030-助手建长期记忆的知识块表.md)
+
+MCP 工具默认限于明确标记为只读的操作。写操作需要部署白名单、业务授权和
+用户明确确认，服务端凭一次性票据核对并执行。
+[MCP 决策](adr/0031-MCP工具只接HTTP传输且默认只读.md) ·
+[助手上下文](../server/services/ai-server/assistant/CONTEXT.md#mcp-写操作授权与确认)
+
 ## 2. 技能
 
-| 技能                     | 工作面                  | 干什么                                                     |
-| ------------------------ | ----------------------- | ---------------------------------------------------------- |
-| `dashboard-binding`      | 大屏编辑器 / 孪生编辑器 | 批量把数据槽绑到采集点位，可带参考文件（点表或文本资料）   |
-| `dashboard-compose`      | 大屏编辑器              | 摆模块、改配置与外观、对齐排版                             |
-| `dashboard-review`       | 大屏编辑器 / 孪生编辑器 | 截图看版面，给改进建议                                     |
-| `formula-author`         | 台账详情                | 写台账公式，验过、试算过再交给用户                         |
-| `report-template-author` | 报告模板编辑器          | 配置指标、正文数据节点与页面设置，并校验、试算             |
-| `twin-configure`         | 孪生编辑器              | 修改模型、部件、锚点、视点、信息牌、箭头、能量流与漫游配置 |
+内建对话技能见[技能目录](../server/services/ai-server/src/ai_assistant/apps/chat/skills/library/)。具体推荐由[页面映射](../server/services/ai-server/src/ai_assistant/apps/chat/skills/routes.json)和[工具集成](../server/services/ai-server/src/ai_assistant/apps/chat/skills/integrations.json)共同决定。
+
+| 页面 | 任务 |
+|---|---|
+| 大屏编辑器 | 模块组态、点位绑定、联动和画面审查 |
+| 3D 与 2D 孪生编辑器 | 对应文档的配置与绑定。3D 另有画面审查 |
+| 台账详情与报告模板 | 公式编写、报告模板配置与试算 |
+| 采集页面 | `collect-inspect` 协助检查点位 |
+| 多个工作面 | 按权限提供 `knowledge-qa` |
+
+分析建模的[工作流助手](adr/0067-工作流助手生成可校验的画布提案.md)使用独立的[技能包](../server/services/ai-server/src/ai_assistant/apps/workflow/skills/analysis-workflow/SKILL.md)与模型用途。
 
 技能是 `library/<name>/SKILL.md` 标准目录，YAML frontmatter 定义 name 与 description，
 正文按需加载，专项说明进入 references/。组合根读取本地目录和显式路径映射，不执行
@@ -270,6 +300,11 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 3. **参考文件（点表或纯文本）不落库、不进对象存储。** 存文件要连带一整套
    生命周期，而这份文件的用处只有一次——它是这一轮对话的参考资料，不是资产。
 
+用 `points.resolve` 核对已绑定的点位。入参 `node_keys` 会去掉空白和重复项，按首次出现
+的顺序最多查询 50 项。回执含 `points`、`unknown` 和 `note`。`points` 返回点位身份、
+名称、编码、单位、数据类型和所属数据源名称。无效或未查到的点位标识进入 `unknown`。
+请求超出上限时，`note` 提示将剩余标识分批查询。
+
 ---
 
 ## 4. 改配置：读得到才写得对
@@ -295,19 +330,45 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 ⚠ 删中间一项会让它之后每一行的绑定都改喂前一项——工具在返回里明说了这件事，
 技能正文也要求删完重读绑定。
 
-### 4.1 不接点位的那几种槽
+### 4.1 绑定来源
 
-`dashboard.write_binding` 的 `source_kind` 分 `opcua`（实时点位）与 `static`
-（常量）。助手**只写这两种**：`archive` / `dataset` 还要跟一份取数范围
-（时间窗、台账列身份），少给一格的绑定存得下去、永远取不到数——那与「台账里
-这一格确实是空」长得一模一样。
+`dashboard.write_binding` 默认写实时点位，使用 `source_kind=opcua` 与 `node_key`。
+常量使用 `source_kind=static` 与 `value`，`0`、`false` 和空字符串是有效值，
+`null` 会被拒绝。这两类来源适用于大屏和两个孪生工作面。
 
-⚠ 常量不许写 `null`：取数那一层把 null 读成「没配过」，画面上是「取不到」
-而不是空值，而助手会以为自己配好了。`0` / `false` / `''` 都是合法常量。
+大屏支持时序取数的槽还可使用 `archive` 加 `node_key`，或 `dataset` 加 `dataset_key`。
+两者均须提供 `range`，可选正数相对窗口 `last_window`，或成对的 UTC 毫秒
+`from_ms` 与 `to_ms`。归档另可设置聚合、分桶间隔和时区。
 
-⚠ 换来源时**沿用同一条绑定**（直接再写一次），不要先解绑再绑：绑定 id 是实时
-推送的关联键，解了再绑会断一次。这条口径两个工作面共用一份
-（`features/ai/bindingSource.ts`），各写一遍就一定会漂。
+换来源时直接写同一槽位，沿用绑定 id 与实时推送的关联。
+
+### 4.2 工作面绑定工具
+
+大屏、2D 孪生和 3D 孪生共用绑定、复制和取值工具名称。浏览器声明当前工作面支持
+的工具，并在相应草稿上执行。
+
+- `dashboard.save` 无参数，使用当前工作面的保存操作。大屏保存整屏，两个孪生子编辑器
+  保存回宿主大屏节点。成功返回 `{ok:true,saved_version,note}`，取不到行版本时返回
+  `saved_version=null`。首次调用前告知用户会保存整份草稿及其未保存修改。实时发布读取
+  已保存的绑定，新绑定仍需等到推送。保存失败或发生版本冲突时停止并报告。
+- `dashboard.copy_bindings` 在大屏使用 `from_node_id` / `to_node_id`，在同一孪生
+  使用 `from_entity_id` / `to_entity_id`。默认 `by_label` 匹配行标签，孪生使用实体内
+  字段或槽位的稳定标识。空标签、找不到匹配或匹配含糊时记入 `skipped`，只有显式指定
+  `by_index` 才按同槽内顺序对齐，空行也计入顺序。先使用 `dry_run=true` 预览并核对，
+  `dry_run=false` 时写入草稿，这是缺省行为，整批可一次撤销。只复制有绑定的源行。结果包含
+  `copied`、`skipped` 和 `is_dry_run`。`copied` 每项含 `from_field_key`、`to_field_key`、
+  `source_kind`、`node_key`、`matched_by` 和标记目标已有绑定的 `is_overwrite`。
+  `skipped` 每项含 `from_field_key` 和 `reason`。取数细节和变换随来源复制，
+  标题、单位和阈值沿用目标配置。
+- `dashboard.read_values` 读取与画布渲染相同的数据。传入 `node_id` 时限定目标，
+  省略、`null` 或空白时读取整屏或当前孪生。每行含 `field_key`、`entity`、
+  `node_key`、`source_kind`、`value`、`at`、`status` 与 `note`。点位质量用
+  `quality` 记录，`raw_value` 保留原值，`value` 反映显示变换。大屏时序槽有结果时
+  提供 `series`，包含点数、实际起止、截断方向与陈旧标记。
+  读数状态区分 `has_value`、`uncertain`、`waiting`、`empty`、`unavailable`
+  和 `unbound`。`waiting` 表示尚未取得样本或序列仍在加载，可有界复读。
+  `empty` 表示读取成功而结果为空。`is_stale=true` 标明陈旧或质量存疑，读数只用作历史线索。
+  读数分页和旧页兼容见 [工具结果的按需读取](#工具结果的按需读取)。
 
 ## 5. 正文渲染
 
@@ -327,7 +388,7 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 
 ## 6. 截图
 
-`dashboard.capture` 是客户端工具，用 `html-to-image` 出一张 1280 宽的 PNG。
+`dashboard.capture` 由大屏编辑器和 3D 孪生编辑器下发，用 `html-to-image` 生成一张 1280 宽的 PNG。
 
 - 图**不放在工具消息里**：OpenAI 兼容口径只认用户消息里的图片块，塞进工具消息
   多半被整条丢掉，表现是模型说「我没看到图」而调用明明成功。工具消息回一句
@@ -349,6 +410,17 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
   临时顶掉 WebGL canvas，截完恢复。某处快照失败（上下文丢了 / 画布被污染）
   就让那一块空白，不让整张截图失败；技能正文交代模型把残余空白读成
   「这一次截取失败」而不是「漏配了」。
+
+### 用户贴图和文件选择
+
+用户贴图随 `user_text` 通过 `POST /api/v1/assistant/sessions/{session_id}:advance`
+的 `user_images` 发送。每次最多 4 张，每张 Base64 data URI 最多 4,000,000 字符。
+服务端按解码后的内容识别 PNG、JPEG、WebP，并校正声明的媒体类型。SVG 由输入校验拒绝。
+图片参与当前回合的视觉调用，会话历史保留图片占位。
+
+`POST /api/v1/assistant/attachments:parse` 把表格和文本附件解析为有界文字。
+文件选择器的后缀清单来自 `GET /api/v1/assistant/capabilities` 的
+`attachment_suffixes`，由服务端解码器注册表生成。
 
 ---
 
@@ -392,7 +464,7 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 | 层     | 怎么关                                            | 效果                           |
 | ------ | ------------------------------------------------- | ------------------------------ |
 | 编译期 | `web/app/src/main.ts` 不调 `installAiAssistant()` | 适配器不注册，`aiPorts()` 恒空 |
-| 部署期 | 编排里不起 `ai-assistant`                         | 能力探测失败 → 入口不出现      |
+| 部署期 | 设置 `AI_ASSISTANT_ENABLED=false` | 能力探测失败 → 入口不出现      |
 | 账号   | 不给 `assistant:use`                              | `PermGuard` 挡住入口           |
 
 ⚠ 探测失败一律读成「这套部署没有助手」，不是「暂时故障」。
@@ -406,14 +478,17 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 ## 10. 模型接入
 
 代码里**不认任何厂商名**：端点、模型名、超时全从配置来（`config-and-secrets §6`）。
-默认指向阿里百炼的 OpenAI 兼容端点，换供应商是改一行配置。
+通过配置指定 OpenAI 兼容端点，更换供应商时更新这项配置。
 
 思考过程一类的开关在 OpenAI 兼容口径里没有标准字段、各家用自己的键，
 所以它是一格**透传的请求体**（`ASSISTANT_MODEL_EXTRA_BODY`，JSON 对象），
 而不是代码里的一条分支。逐字流式由 `ASSISTANT_MODEL_STREAM_ENABLED` 控制——留成配置
 只为一种场合：个别端点在带工具时不支持流式，那时表现是一条 400。
 
-调用外面包一层断路器。**哪一档失败该让它打开，是这一层最要紧的判断**：
+模型断路器按档位和用途独立计数。视觉端点故障只影响对应档位的视觉调用。
+使用环境变量配置时，视觉或嵌入端点若与对话端点不同，启动校验要求各自配置密钥。
+
+断路器区分下游故障和配置或输入错误。
 
 - 超时、连不上、限流、5xx = 「下游此刻不行」→ **打开**，短路能省下白等的时间。
 - 401 / 403 / 400 = 「我们自己配错了或发错了」→ **绝不打开**：断路器一开，
@@ -440,16 +515,16 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
   留 NULL 的话推进那一层退回按量计费，而面板显示的是能力端点报的默认——
   ⚠ 两边不一致时运行期一点迹象都没有，只有账单看得出来。默认落在**此刻
   真能用**的那一路上：订阅配了却没登录过时退按量。前端下拉显示的一律是
-  服务端回的那一行，不是它自己算的默认。
+  服务端回的那一行，不是它自己算的默认。能力端点同时返回部署设定的 `default_effort`，
+  建会话时只为支持推理档位的模型保存该缺省值。
 - 登录走**设备码**：页面给验证链接与用户码，人在任何设备上确认，浏览器轮询。
   轮询由浏览器驱动、服务端不起后台任务（api 角色无状态）。
-- **登录态归 platform**，与那一路供应商同属主（ADR-0041）：令牌整包加密进
+- **登录态归 AI 服务的模型目录模块**，与那一路供应商同属主（ADR-0041）：令牌整包加密进
   `platform.llm_provider_credentials`，一路一行，助手与知识库共用。本服务在每次
   造模型之前经内部面 `…/llm-credentials/{id}:token` 领一份短时令牌，**只领不刷**
   ——刷新是写操作，两个消费方各自去刷会互相把对方的令牌作废。
 - 登录那几条端点挂 `llm:manage`（读要 `llm:view`）：这一份凭据是整套部署共用的，
   换掉它等于替所有消费方换了说话的账号。
-- 每一路各有一份断路器：共用的话，订阅那一路挂掉会把按量那一路一起短路。
 - ⚠ 这条路走的是**未公开接口**，且是否允许这么用取决于账号与订阅条款；
   关掉它是在模型管理页把那一路停用。带图的那一轮**不走这一路**（只在按量那一路
   验过），带工具的那一轮要把工具名里的点号换成 `__`（那个端点只认
@@ -461,11 +536,9 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 
 ---
 
-## 11. 还没做的
+## 11. 停止与验收边界
 
-- 采集页的工作面（技能已声明适用，页面尚未登记 surface）。
-- 会话标题的自动摘要（现在留空，界面显示时刻）。
-- 用户按「停下」时那半个回合不落库：浏览器一撒手，生成器就在落库之前被掐了。
+- 停止回合后，已经执行的客户端调用仍可提交回执。未收到回执的调用保留未知状态，不能据此重发写入。详见[回执协议](../server/services/ai-server/assistant/CONTEXT.md#客户端实际回执停止回合仍记录)。
 - 真实模型的全面性能基线与部署验收：隔离环境已验证真实摘要压缩和浏览器
   流式用量，详见 [验收记录](validation/2026-11-02-assistant-real-runtime.md)；
   单次合成验收不代表生产容量或 SLA。
@@ -497,15 +570,26 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 三维孪生浏览器工具 `twin.list_folders` / `twin.list_entities` 同样每页最多
 20 条，分别支持实体节或文件夹过滤，并支持 keyword；实体详情仍按 id 单独读。
 
-三个画布工作面的 `dashboard.read_bindings` 接受 `slot_key`、`entity_id`、
-`keyword`，先过滤再按 `offset` / `limit` 读取；默认及上限均为 20 行。
-实体匹配支持实体本身与 `<实体 id>::<字段 key>`，关键词匹配名称、身份及槽键。
-数组与标量合用一个窗口，回执保留文档中的原始 `index` / `field_key`、槽总行数、
-空绑定及已有来源。顶层返回 `total`（筛选后的字段数）、`returned`、`has_more`
-与 `next_offset`；`is_truncated` 表示还有后续页，不表示本页字段被裁断。
-单页还按完整 JSON 的字符预算缩小，续读位置以实际返回行数推进；单条也超限时
-明确报错，不能返回残缺身份或伪称读完。读取期间修改了配置结构应从头重读。
-助手按设备逐个读取，保持筛选并沿 `next_offset` 读至目标末页，再核对及写入。
+`dashboard.read_bindings` 按 `node_id` 读取画布节点或当前孪生宿主。它返回
+`node_id`、`module_type`、`node_label`、槽声明 `slots` 和标量列表 `scalars`。
+槽声明含 `key`、`label`、`data_type`、`is_array`、`is_entity_pinned`、`is_required`、
+`row_count` 和当前页的数组行 `rows`。数组行保留文档中的 `index`、`field_key`、
+`entity` 与 `entity_id`，标量记录槽的 `key` 和 `label`。标量与数组合用一个窗口，
+空绑定仍保留位置。来源信息包括 `source_kind`、`node_key`、`static_value` 与 `detail`。
+
+绑定清单与分页读数共用 `slot_key`、`entity_id`、`keyword`、`offset` 和 `limit`。
+槽键精确匹配，实体匹配支持实体本身与 `<实体 id>::<字段 key>`，关键词匹配名称、
+身份及槽键。先过滤再分页，偏移从 0 开始，页大小默认及上限均为 20。回执含
+`total`、`offset`、`limit`、`returned`、`has_more`、`next_offset` 和 `is_truncated`，
+分页读数还返回当页的 `unbound_count`。`is_truncated` 表示还有后续页。单页按字符
+预算减少返回行数，续读沿用实际返回的 `next_offset`。单条超限时明确报错。
+读取期间修改配置结构后重新从第一页读取。
+
+`dashboard.read_values` 在浏览器报告 `capability.dashboard.read_values.v2` 或
+`dashboard.list_nodes` 时启用分页，服务端为省略的 `limit` 补 20。旧工作面仅接收
+读数范围参数 `node_id`，沿用最多 200 行及 `items`、`unbound_count`、
+`is_truncated` 的回执。旧回执省略 `raw_value` 和 `quality`，把 `uncertain` 映射为
+`has_value` 并保留陈旧标记。
 
 top-k 语义搜索应声明召回上限与非穷尽性质，必要时换词或缩小范围；不得虚构
 上游不支持的分页。外部 MCP 工具只能使用其声明的过滤和分页参数。总字符

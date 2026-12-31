@@ -3,7 +3,8 @@
 import argparse
 import asyncio
 import csv
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncGenerator, Iterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import datetime
 from itertools import islice
 from math import isfinite
@@ -12,14 +13,18 @@ from typing import TypedDict
 from uuid import UUID
 
 from collector_server.apps.collect.plan.client import PlanClient
-from collector_server.apps.collect.services import PointHistoryService
+from collector_server.apps.collect.services import (
+    PointHistoryService,
+    TdenginePointHistoryStore,
+)
 from collector_server.settings import Settings
 from collectwire import CollectPlan
 from lib.config import load_settings_or_exit
-from lib.db import Database, PoolProfile
+from lib.db import AsyncTdengineClient, Database
 from lib.logging import configure_logging, get_logger
 
 _logger = get_logger("collect.history_import")
+IMPORT_BATCH_ROWS = 5000  # 单批归档导入最大行数
 
 
 class ArchiveRow(TypedDict):
@@ -75,18 +80,42 @@ def rows_in_batches(
 
 
 def build_database(settings: Settings) -> Database:
-    """按采集服务权限连接归档库。Args: settings。"""
+    """按采集服务权限连接关系型归档库。Args: settings。"""
     return Database(
-        dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=1,
-            max_overflow=0,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
-        ),
-        search_path=settings.postgres_schema,
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(pool_size=1),
+        search_path=f"{settings.timeseries_schema},public",
     )
+
+
+@asynccontextmanager
+async def open_history_store(
+    settings: Settings,
+) -> AsyncGenerator[PointHistoryService | TdenginePointHistoryStore]:
+    """按配置的时序引擎打开并在结束时释放历史写入存储。Args: settings。"""
+    if settings.timeseries_engine == "tdengine":
+        client = AsyncTdengineClient(
+            dsn=settings.timeseries_dsn(),
+            profile=settings.timeseries_pool_profile(pool_size=1),
+        )
+        try:
+            yield TdenginePointHistoryStore(
+                client=client, batch_rows=IMPORT_BATCH_ROWS
+            )
+        finally:
+            await client.dispose()
+        return
+    if not settings.timeseries_adapter().has_sqlalchemy_engine:
+        raise RuntimeError(
+            f"不支持的时序数据库引擎：{settings.timeseries_engine}"
+        )
+    database = build_database(settings)
+    try:
+        yield PointHistoryService(
+            database=database, batch_rows=IMPORT_BATCH_ROWS
+        )
+    finally:
+        await database.dispose()
 
 
 async def run(path: Path, source_id: UUID, *, should_apply: bool) -> None:
@@ -131,9 +160,7 @@ async def import_history(
     )
     if not should_apply:
         return
-    database = build_database(settings)
-    try:
-        service = PointHistoryService(database=database, batch_rows=5000)
+    async with open_history_store(settings) as service:
         batches = rows_in_batches(path, source_id, service.batch_rows)
         written = 0
         empty_batch: list[ArchiveRow] = []
@@ -145,8 +172,6 @@ async def import_history(
             inserted=written,
             duplicate=size - written,
         )
-    finally:
-        await database.dispose()
 
 
 def inspect_file(path: Path, source_id: UUID) -> tuple[int, set[str]]:

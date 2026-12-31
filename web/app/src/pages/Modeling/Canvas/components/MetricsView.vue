@@ -2,18 +2,16 @@
 /**
  * @fileoverview 按评估算子身份派发指标、分类、回归、交叉验证和重要性结果。
  */
-import { DtNotice, DtTag } from '@dt/ui'
+import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
 
 import {
-  BAND_INTENTS,
-  bandHintOf,
-  bandOf,
+  metricHintOf,
   labelOf,
   metricSpaceOf,
   unitOf,
 } from '../scripts/metricBands'
-import { niceNumber } from '../scripts/numbers'
+import { metricNumber } from '../scripts/numbers'
 import type { MetricsPreview } from '../scripts/preview'
 
 import ClassificationMetricsView from './ClassificationMetricsView.vue'
@@ -27,23 +25,18 @@ const props = withDefaults(
     code?: string | undefined
     positiveLabel?: number | null | undefined
     classificationAverage?: string | undefined
-    /**
-     * 这一路还带回了讲解块。
-     *
-     * ⚠ 「没有产出任何指标」要 metrics 与 blocks **双空**才成立（规格 §4.3）：
-     * 重要性与基线分早已搬进块里，只看 metrics 的话，那句话会印在一整屏数的
-     * 正下方。
-     */
+    /** 是否同时存在可展示的结果块内容。 */
     hasBlocks?: boolean
   }>(),
   { hasBlocks: false, code: '', positiveLabel: null },
 )
 
+/** 评估指标展示视图类型。 */
 type MetricsShape =
   'folds' | 'importance' | 'classification' | 'regression' | 'plain'
 
-// 交叉验证的四个标量一起来一起走（`diagnostics._summary`），认一个就够
-const FOLD_KEY = 'score_mean'
+const FOLD_KEY = 'score_mean' // 交叉验证标识指标键名
+// 算子编码到视图类型的映射
 const SHAPES_BY_CODE: Readonly<Record<string, MetricsShape>> = {
   feature_importance: 'importance',
   cross_validate: 'folds',
@@ -54,14 +47,12 @@ const SHAPES_BY_CODE: Readonly<Record<string, MetricsShape>> = {
 
 const keys = computed(() => props.preview.metrics.map(([key]) => key))
 
-/** 键是指标名还是列名。列名那一档不查阈值表也不拼单位（规格 R-34）。 */
 const space = computed(() => {
   if (props.code === 'feature_importance') return 'column'
   if (props.code !== '') return 'metric'
   return metricSpaceOf(keys.value)
 })
 
-/** 四种「有没有东西可看」的判据都不成立时，这份摘要里没有可画的。 */
 const isBlank = computed(() => {
   const preview = props.preview
   return (
@@ -73,20 +64,8 @@ const isBlank = computed(() => {
   )
 })
 
-/**
- * 真的一个数都没有：摘要与块双空（规格 §4.3）。
- *
- * ⚠ 只看摘要的话，这句话会印在一整屏块里的数正下方——重要性与基线分早就搬进
- * 块里了，`metrics` 空着是常态。
- */
 const isSilent = computed(() => isBlank.value && !props.hasBlocks)
 
-/**
- * 这份摘要该画成哪一屏。
- *
- * ⚠ 折数那一档要排在分类前面：交叉验证在分类模型上跑出来的 `task` 也是
- * `classification`，按 task 先判会把四个标量画成一张空混淆矩阵。
- */
 const isPlainShape = computed(
   () => isBlank.value || props.code === 'clustering_analysis',
 )
@@ -104,12 +83,27 @@ const shape = computed<MetricsShape>(() => {
   return hasPlots || preview.task === 'regression' ? 'regression' : 'plain'
 })
 
-/** 指标卡只在键是指标名时摆：列名建的键摆成一排灰标签正是这次要治的病。 */
+// 聚类分析可选指标集合
+const OPTIONAL_CLUSTERING_METRICS = new Set([
+  'inertia',
+  'aic',
+  'bic',
+  'noise_rows',
+  'noise_ratio',
+])
+
 const cards = computed(() =>
   space.value === 'column'
     ? []
     : props.preview.metrics
-        .filter(([key]) => {
+        .filter(([key, value]) => {
+          if (
+            props.code === 'clustering_analysis' &&
+            value === null &&
+            OPTIONAL_CLUSTERING_METRICS.has(key)
+          ) {
+            return false
+          }
           const aggregate =
             props.classificationAverage &&
             props.classificationAverage !== 'binary'
@@ -126,9 +120,10 @@ const cards = computed(() =>
           key,
           label: labelOf(key),
           text:
-            value === null ? '无定义' : `${niceNumber(value)}${unitOf(key)}`,
-          intent: BAND_INTENTS[bandOf(key, value)],
-          hint: bandHintOf(key),
+            value === null
+              ? '无定义'
+              : `${metricNumber(key, value)}${unitOf(key)}`,
+          hint: metricHintOf(key),
         })),
 )
 </script>
@@ -138,12 +133,12 @@ const cards = computed(() =>
     <ul v-if="cards.length > 0" class="dt-ml-metrics__list">
       <li v-for="card in cards" :key="card.key" :title="card.hint">
         <span class="dt-ml-metrics__name">{{ card.label }}</span>
-        <DtTag :intent="card.intent" size="sm">{{ card.text }}</DtTag>
+        <span class="font-mono font-semibold tabular-nums text-text-title">{{
+          card.text
+        }}</span>
       </li>
     </ul>
-    <DtNotice v-if="isSilent" intent="warning">
-      这一步没有产出任何指标
-    </DtNotice>
+    <DtNotice v-if="isSilent" intent="warning"> 当前步骤暂无评估指标 </DtNotice>
     <ClassificationMetricsView
       v-if="shape === 'classification'"
       :preview="props.preview"

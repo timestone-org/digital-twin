@@ -1,7 +1,5 @@
 /**
- * @fileoverview 变体求值：七档条件的判定、按文档序挑出命中的变体，以及把它们的补丁
- * 浅合并进图元树。产出的是**补丁**不是新树——没被补丁碰到的图元返回原引用（§9.2）。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.5、§6.3、§9.2、§9.3。
+ * @fileoverview 变体求值工具，负责条件判定、筛选命中变体并将补丁浅合并到图元树。
  */
 import { isPresent } from './format'
 import { TWIN_2D_TXT_SRC_KINDS } from './kinds'
@@ -28,36 +26,22 @@ import type {
   Twin2dVecPrim,
 } from './typesPrim'
 
-/** 七档条件各自要读的那一份。 */
+/** 变体条件求值上下文。 */
 export interface Twin2dVariantCtx {
-  /**
-   * 当前打开的交互态。
-   * ⚠ `hover` 由节点根上一对 `@mouseenter` / `@mouseleave` 置的本地 ref 喂进来，
-   * 不是 CSS 伪类、也不装监听器：伪类进不了内联补丁，手装的监听器要自己清理，
-   * 全局命中测试在旋转过的盒上既慢又不准（§9.3）。
-   */
+  /** 当前激活的交互态集合。 */
   states: ReadonlySet<Twin2dState>
-  /** 已解析的节点状态；null = 这个节点不画状态。 */
+  /** 已解析的节点状态，null 表示无状态。 */
   status: Twin2dStatus | null
-  /**
-   * 节点上的自由标签，子类靠它（§6.3）。
-   * ⚠ 用 Map 不用普通对象：`constructor` 这类键在对象上会取到原型链上的东西。
-   */
+  /** 节点自定义标签映射。 */
   tags: ReadonlyMap<string, string>
-  /** 槽键到读数，与派生槽求值共用同一份。 */
+  /** 槽位键到实时读数的映射。 */
   slots: Twin2dSlotValues
-  /**
-   * 节点上那三个闭合字段的当下取值，`field` 一档读它。
-   * ⚠ 与 `tags` 分开两张表：合成一张的话用户自己写一条 `labelPos` tag 就能把
-   * 外置显示名挪到另一边，而那既不像配置生效也不像出错（§7.7 #56）。
-   */
+  /** 节点闭合字段取值映射。 */
   fields: ReadonlyMap<Twin2dNodeField, string>
 }
 
 /**
- * 节点上能进 `field` 条件的那三个字段。
- * ⚠ 三项都是**已归一化**的取值：`labelPos` 必是六档之一、`badgeShape` 必是三档之一，
- * 于是条件里的名单只要照抄档名就行，不必再想「用户填了别的怎么办」。
+ * 提取节点可供字段条件匹配的字段映射。
  * @param node 节点实例
  */
 export function nodeFields(
@@ -76,7 +60,7 @@ export interface Twin2dVariantResult {
   root: Twin2dRootPatch
 }
 
-/** 只比一个界的那六档 */
+// 单界数值比较操作符映射
 const COMPARATORS: Partial<
   Record<Twin2dThresholdOp, (value: number, bound: number) => boolean>
 > = {
@@ -88,18 +72,19 @@ const COMPARATORS: Partial<
   neq: (value, bound) => value !== bound,
 }
 
-/** 文本来源的四个 kind 名 */
+// 文本来源类型集合
 const TXT_SRC_KINDS: ReadonlySet<string> = new Set<string>(
   TWIN_2D_TXT_SRC_KINDS,
 )
 
+/** 槽位阈值条件类型。 */
 type SlotCondition = Extract<Twin2dCondition, { kind: 'slot' }>
 
-// ⚠ 阈值缺省与区间缺上界一律判不中，与 @dt/modules 的 `shared/thresholds` 同义：
-//   拿单值当区间比会让「10 到 20 报警」变成「≥10 就报警」
-// ⚠ 只认真正的有限数，`'60'` 这样的数字字符串一律不参与比较：这条链路上的值是实时
-//   点位读数，带引号的数字是脏数据不是笔误。认了的话它会让 `>40` 的变体命中，而墙上
-//   那一格显示的却是未经格式化的原样文本（`format.ts` 的 `isPresent` 是同一把尺）
+/**
+ * 判断槽位读数是否满足阈值条件。
+ * @param cond 槽位条件
+ * @param values 槽位读数映射
+ */
 function matchSlot(cond: SlotCondition, values: Twin2dSlotValues): boolean {
   const value = values.get(cond.slot)
   if (!isPresent(value) || cond.value === null) return false
@@ -113,23 +98,40 @@ function matchSlot(cond: SlotCondition, values: Twin2dSlotValues): boolean {
     : value < low || value > high
 }
 
-// ⚠ 显式 0 是有值：0 kWh 与「这个槽没绑上」是两回事，混成一档会让停机的设备
-//   与没接线的设备在墙上长得一样。数字与非空文本各算一档，判「有没有」用不着转数
+/**
+ * 判断原始槽位值是否存在有效数据。
+ * @param raw 原始槽位读数
+ */
 function hasSlotValue(raw: unknown): boolean {
   return isPresent(raw) || trimmedString(raw) !== ''
 }
 
+/**
+ * 判断给定槽位列表是否满足存在性条件。
+ * @param slots 目标槽位键列表
+ * @param mode 匹配模式
+ * @param values 槽位读数映射
+ */
 function matchHas(
   slots: readonly string[],
   mode: Twin2dHasMode,
   values: Twin2dSlotValues,
 ): boolean {
+  /**
+   * 检查单个槽位键是否有有效值。
+   * @param key 槽位键
+   */
   const present = (key: string): boolean => hasSlotValue(values.get(key))
   return mode === 'all' ? slots.every(present) : slots.some(present)
 }
 
-// ⚠ 取不到的字段按空串算：`present` 一档于是判「非空」，`in` 一档判「落在名单里」，
-//   两档都不必为「这个字段还没归一化」另开一个分支
+/**
+ * 判断节点闭合字段是否满足条件。
+ * @param field 字段名称
+ * @param test 判定方式
+ * @param wanted 允许值列表
+ * @param fields 节点字段映射
+ */
 function matchField(
   field: Twin2dNodeField,
   test: 'in' | 'present',
@@ -140,6 +142,12 @@ function matchField(
   return test === 'present' ? value !== '' : wanted.includes(value)
 }
 
+/**
+ * 判断节点自定义标签是否命中目标值列表。
+ * @param key 标签键
+ * @param wanted 允许值列表
+ * @param tags 节点标签映射
+ */
 function matchTag(
   key: string,
   wanted: readonly string[],
@@ -150,8 +158,8 @@ function matchTag(
 }
 
 /**
- * 一条变体条件成不成立。
- * @param cond 已归一化的条件
+ * 判断单条变体条件是否成立。
+ * @param cond 变体条件
  * @param ctx 求值上下文
  */
 export function evalCondition(
@@ -177,9 +185,8 @@ export function evalCondition(
 }
 
 /**
- * 命中的变体，**保持文档序**。
- * ⚠ 顺序就是覆盖顺序，重排即改渲染结果（§4.5）。
- * @param variants 该样式的变体表，取文档序
+ * 筛选当前上下文下命中的变体列表并保持文档顺序。
+ * @param variants 变体列表
  * @param ctx 求值上下文
  */
 export function activeVariants(
@@ -189,7 +196,7 @@ export function activeVariants(
   return variants.filter((variant) => evalCondition(variant.when, ctx))
 }
 
-/** 四种图元共有的可补丁键 */
+// 四种图元共有的可补丁键
 const BASE_KEYS = [
   'at',
   'size',
@@ -208,7 +215,7 @@ const BASE_KEYS = [
   'keepUpright',
 ] as const
 
-/** box 独有的可补丁键 */
+// 盒图元独有的可补丁键
 const BOX_KEYS = [
   'layout',
   'fills',
@@ -220,7 +227,7 @@ const BOX_KEYS = [
   'cursor',
 ] as const
 
-/** vec 独有的可补丁键 */
+// 矢量图元独有的可补丁键
 const VEC_KEYS = [
   'coord',
   'shape',
@@ -230,10 +237,10 @@ const VEC_KEYS = [
   'stretch',
 ] as const
 
-/** ico 独有的可补丁键（`src` 另判） */
+// 图标图元独有的可补丁键
 const ICO_KEYS = ['color'] as const
 
-/** txt 独有的可补丁键（`src` 另判） */
+// 文本图元独有的可补丁键
 const TXT_KEYS = [
   'font',
   'lineHeight',
@@ -246,7 +253,11 @@ const TXT_KEYS = [
   'outline',
 ] as const
 
-// 只搬这些键里显式给出的那几个：浅合并的全部含义就是「没列出的原样保留」
+/**
+ * 从补丁对象中提取指定键集合里已定义的字段。
+ * @param patch 图元补丁
+ * @param keys 允许提取的键列表
+ */
 function pickKeys<K extends keyof Twin2dPrimPatch>(
   patch: Twin2dPrimPatch,
   keys: readonly K[],
@@ -259,25 +270,39 @@ function pickKeys<K extends keyof Twin2dPrimPatch>(
   return picked
 }
 
-// ⚠ ico 与 txt 的来源两族 kind 名互不相交，所以只看 kind 名就分得开；
-//   补丁按图元 id 寻址，类型面上分不出寻的是哪一种图元
+/**
+ * 判断来源对象是否属于文本来源类型。
+ * @param src 图标或文本来源对象
+ */
 function isTxtSrc(src: Twin2dIcoSrc | Twin2dTxtSrc): src is Twin2dTxtSrc {
   return TXT_SRC_KINDS.has(src.kind)
 }
 
-// 喂错族的来源静默跳过：换了 kind 就等于换渲染分支，那是补丁不许做的事
+/**
+ * 提取适用于图标图元的来源补丁字段。
+ * @param patch 图元补丁
+ */
 function icoSrcPatch(patch: Twin2dPrimPatch): { src?: Twin2dIcoSrc } {
   const src = patch.src
   if (src === undefined || isTxtSrc(src)) return {}
   return { src }
 }
 
+/**
+ * 提取适用于文本图元的来源补丁字段。
+ * @param patch 图元补丁
+ */
 function txtSrcPatch(patch: Twin2dPrimPatch): { src?: Twin2dTxtSrc } {
   const src = patch.src
   if (src === undefined || !isTxtSrc(src)) return {}
   return { src }
 }
 
+/**
+ * 将补丁浅合并到盒图元上。
+ * @param prim 原盒图元
+ * @param patch 图元补丁
+ */
 function patchedBox(
   prim: Twin2dBoxPrim,
   patch: Twin2dPrimPatch,
@@ -289,6 +314,11 @@ function patchedBox(
   }
 }
 
+/**
+ * 将补丁浅合并到叶子图元上。
+ * @param prim 原叶子图元
+ * @param patch 图元补丁
+ */
 function patchedLeaf(
   prim: Twin2dVecPrim | Twin2dIcoPrim | Twin2dTxtPrim,
   patch: Twin2dPrimPatch,
@@ -314,8 +344,11 @@ function patchedLeaf(
   }
 }
 
-// ⚠ 只有真被改到的那一枝换引用：整树重建会让每一帧都换掉所有子组件的 props，
-//   hover 一个节点就重绘整张图（§9.2）
+/**
+ * 合并单个图元节点及其子树的补丁。
+ * @param prim 图元节点
+ * @param patches 按图元 id 索引的补丁表
+ */
 function patchedNode(
   prim: Twin2dPrim,
   patches: ReadonlyMap<string, Twin2dPrimPatch>,
@@ -329,6 +362,11 @@ function patchedNode(
   return children === prim.children ? self : { ...self, children }
 }
 
+/**
+ * 对图元列表应用补丁表。
+ * @param prims 图元列表
+ * @param patches 按图元 id 索引的补丁表
+ */
 function patchedTree(
   prims: readonly Twin2dPrim[],
   patches: ReadonlyMap<string, Twin2dPrimPatch>,
@@ -342,7 +380,10 @@ function patchedTree(
   return changed ? next : prims
 }
 
-// ⚠ 文档序在后的赢：反过来的表现是「配了两个变体，其中一个永远不生效」（§4.5）
+/**
+ * 按顺序合并多个命中变体的图元补丁映射。
+ * @param hits 命中的变体列表
+ */
 function mergedPatches(
   hits: readonly Twin2dVariant[],
 ): ReadonlyMap<string, Twin2dPrimPatch> {
@@ -356,6 +397,10 @@ function mergedPatches(
   return merged
 }
 
+/**
+ * 按顺序合并多个命中变体的节点根覆盖配置。
+ * @param hits 命中的变体列表
+ */
 function mergedRoot(hits: readonly Twin2dVariant[]): Twin2dRootPatch {
   let root: Twin2dRootPatch = {}
   for (const variant of hits) root = { ...root, ...variant.rootPatch }
@@ -363,10 +408,9 @@ function mergedRoot(hits: readonly Twin2dVariant[]): Twin2dRootPatch {
 }
 
 /**
- * 把命中变体的补丁浅合并进图元树，另出一份节点根覆盖。
- * ⚠ 补丁按图元 id 寻址、只覆盖列出的键；指向不存在的 id 静默跳过（诊断归 issues.ts）。
- * @param prims 已并过节点级 `patch` / `layers` 的图元树
- * @param variants 该样式的变体表，取文档序
+ * 应用所有命中的变体补丁并返回更新后的图元树与节点根覆盖。
+ * @param prims 初始图元树
+ * @param variants 变体列表
  * @param ctx 求值上下文
  */
 export function applyVariants(

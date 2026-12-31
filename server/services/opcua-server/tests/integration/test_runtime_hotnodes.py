@@ -1,9 +1,4 @@
-"""运行中增删节点与热改可写位：CONTEXT.md §6 的热生效档。
-
-⚠ 这一组的价值全在**真实客户端**上：只有让一条已建立的 `asyncua.Client`
-会话当场读到新节点、当场读不到已删节点，才算证明了「不重启也生效」。
-用管理面自己的读写去验证明不了任何事——那只是在问它自己。
-"""
+"""验证运行中增删节点与热改可写位对真实客户端会话的热生效契约。"""
 
 import asyncio
 import contextlib
@@ -37,20 +32,20 @@ from opcua_server.apps.instance.runtime.instance import (
 )
 from opcua_server.apps.instance.runtime.pki import PkiStore
 
-CONDITION_TIMEOUT_S = 5.0
-CONDITION_POLL_S = 0.02
+CONDITION_TIMEOUT_S = 5.0  # 条件等待超时时间
+CONDITION_POLL_S = 0.02  # 条件等待轮询间隔
 
-OPEN_PROFILE = SecurityProfile(
+OPEN_PROFILE = SecurityProfile(  # 开放匿名测试安全配置
     allow_anonymous=True, allow_insecure_transport=True
 )
 
-TEMPERATURE = NodeDefinition(
+TEMPERATURE = NodeDefinition(  # 可写温度测试节点
     identifier="plant.temperature",
     browse_name="Temperature",
     data_type="double",
     initial_value=20.5,
 )
-NAMEPLATE = NodeDefinition(
+NAMEPLATE = NodeDefinition(  # 只读铭牌测试节点
     identifier="plant.nameplate",
     browse_name="Nameplate",
     data_type="string",
@@ -60,14 +55,14 @@ NAMEPLATE = NodeDefinition(
 
 
 def _free_port() -> int:
-    """要一个当前空闲的端口。"""
+    """获取当前可用的回环监听端口。"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind((LOOPBACK, 0))
         return int(probe.getsockname()[1])
 
 
 async def _eventually(predicate: Callable[[], bool]) -> bool:
-    """等条件成立，最多等 CONDITION_TIMEOUT_S。
+    """轮询等待条件成立直到超时。
 
     Args: predicate。
     """
@@ -81,6 +76,10 @@ async def _eventually(predicate: Callable[[], bool]) -> bool:
 
 
 def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
+    """构造测试运行实例规格。
+
+    Args: port, nodes。
+    """
     return InstanceSpec(
         instance_id=uuid4(),
         name="plant-a",
@@ -94,12 +93,19 @@ def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
 
 @pytest.fixture
 def pki(tmp_path: Path) -> PkiStore:
+    """提供使用临时目录的证书存储。
+
+    Args: tmp_path。
+    """
     return PkiStore(tmp_path, valid_days=30)
 
 
 @pytest.fixture
 async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
-    """一台起好的实例，用完必停——否则端口会漏到后续用例。"""
+    """启动预置温度与铭牌节点的测试实例并在结束后停止。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE, NAMEPLATE)), pki=pki
     )
@@ -110,7 +116,7 @@ async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
         await running.stop()
 
 
-PRESSURE = NodeDefinition(
+PRESSURE = NodeDefinition(  # 运行期热增压力测试节点
     identifier="plant.pressure",
     browse_name="Pressure",
     data_type="int32",
@@ -119,7 +125,7 @@ PRESSURE = NodeDefinition(
 
 
 def _node_id(identifier: str) -> str:
-    """标识对应的完整 NodeId。
+    """构造自定义命名空间下的完整节点标识。
 
     Args: identifier。
     """
@@ -129,7 +135,10 @@ def _node_id(identifier: str) -> str:
 async def test_added_node_is_readable_by_a_real_client_without_restart(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 这条是「热生效」成立的唯一证据：不重启，真实客户端当场读到。"""
+    """验证热增节点无需重启即可被真实客户端读取。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as client:
         await instance.add_node(PRESSURE)
         node = client.get_node(_node_id(PRESSURE.identifier))
@@ -139,6 +148,10 @@ async def test_added_node_is_readable_by_a_real_client_without_restart(
 async def test_added_node_shows_up_in_browse_without_restart(
     instance: RunningInstance,
 ) -> None:
+    """验证热增节点无需重启即可在浏览结果中出现。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as client:
         await instance.add_node(PRESSURE)
         children = await client.nodes.objects.get_children()
@@ -149,7 +162,10 @@ async def test_added_node_shows_up_in_browse_without_restart(
 async def test_removed_node_is_gone_for_a_real_client_without_restart(
     instance: RunningInstance,
 ) -> None:
-    """删掉之后同一条会话上立刻读不到——不是等下次重启才生效。"""
+    """验证热删节点后同一客户端会话立即无法读取。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as client:
         node = client.get_node(_node_id(TEMPERATURE.identifier))
         assert await node.read_value() == pytest.approx(20.5)
@@ -161,7 +177,10 @@ async def test_removed_node_is_gone_for_a_real_client_without_restart(
 async def test_the_same_session_survives_a_structural_change(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 加点不该踢掉会话——这正是不走重启的理由。"""
+    """验证运行期增删节点不中断已有客户端会话。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as client:
         assert await _eventually(lambda: instance.registry.count() == 1)
         before = instance.sessions()[0].session_id
@@ -175,6 +194,10 @@ async def test_the_same_session_survives_a_structural_change(
 async def test_added_node_is_tracked_in_the_identifier_list(
     instance: RunningInstance,
 ) -> None:
+    """验证热增节点会出现在实例节点标识列表中。
+
+    Args: instance。
+    """
     await instance.add_node(PRESSURE)
     assert PRESSURE.identifier in instance.node_identifiers()
 
@@ -182,6 +205,10 @@ async def test_added_node_is_tracked_in_the_identifier_list(
 async def test_removed_node_leaves_no_trace_in_the_map(
     instance: RunningInstance,
 ) -> None:
+    """验证热删节点会从标识列表移除且不可再读取。
+
+    Args: instance。
+    """
     await instance.remove_node(TEMPERATURE.identifier)
     assert TEMPERATURE.identifier not in instance.node_identifiers()
     with pytest.raises(NodeNotFound):
@@ -191,6 +218,10 @@ async def test_removed_node_leaves_no_trace_in_the_map(
 async def test_added_node_accepts_writes_through_the_management_face(
     instance: RunningInstance,
 ) -> None:
+    """验证热增节点支持通过管理面写入并回读。
+
+    Args: instance。
+    """
     await instance.add_node(PRESSURE)
     assert await instance.write_value(PRESSURE.identifier, 7) == 7
     assert await instance.read_value(PRESSURE.identifier) == 7
@@ -199,7 +230,10 @@ async def test_added_node_accepts_writes_through_the_management_face(
 async def test_adding_a_duplicate_identifier_is_rejected(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 标识冲突只能报错——现场组态里写死了 NodeId，不能自动改名。"""
+    """验证热增重复节点标识时抛出冲突错误。
+
+    Args: instance。
+    """
     twin = NodeDefinition(
         identifier=TEMPERATURE.identifier,
         browse_name="Other",
@@ -212,6 +246,10 @@ async def test_adding_a_duplicate_identifier_is_rejected(
 async def test_a_rejected_duplicate_leaves_the_original_intact(
     instance: RunningInstance,
 ) -> None:
+    """验证重复热增被拒后原节点值保持不变。
+
+    Args: instance。
+    """
     twin = NodeDefinition(
         identifier=TEMPERATURE.identifier,
         browse_name="Other",
@@ -227,6 +265,10 @@ async def test_a_rejected_duplicate_leaves_the_original_intact(
 async def test_adding_a_node_with_an_out_of_range_initial_value_is_rejected(
     instance: RunningInstance,
 ) -> None:
+    """验证初值越界的热增节点被拒绝且不进入标识列表。
+
+    Args: instance。
+    """
     overflow = NodeDefinition(
         identifier="plant.overflow",
         browse_name="Overflow",
@@ -241,6 +283,10 @@ async def test_adding_a_node_with_an_out_of_range_initial_value_is_rejected(
 async def test_removing_an_unknown_node_is_rejected(
     instance: RunningInstance,
 ) -> None:
+    """验证热删未知节点时抛出未找到错误。
+
+    Args: instance。
+    """
     with pytest.raises(NodeNotFound):
         await instance.remove_node("nope")
 
@@ -248,6 +294,10 @@ async def test_removing_an_unknown_node_is_rejected(
 async def test_adding_a_node_to_a_stopped_instance_is_rejected(
     pki: PkiStore,
 ) -> None:
+    """验证向未运行实例热增节点被拒绝。
+
+    Args: pki。
+    """
     running = RunningInstance(_spec(_free_port(), nodes=()), pki=pki)
     with pytest.raises(InstanceNotRunning):
         await running.add_node(PRESSURE)
@@ -256,6 +306,10 @@ async def test_adding_a_node_to_a_stopped_instance_is_rejected(
 async def test_removing_a_node_from_a_stopped_instance_is_rejected(
     pki: PkiStore,
 ) -> None:
+    """验证从未运行实例热删节点被拒绝。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
     )
@@ -266,7 +320,10 @@ async def test_removing_a_node_from_a_stopped_instance_is_rejected(
 async def test_a_node_added_at_runtime_does_not_survive_a_restart(
     pki: PkiStore,
 ) -> None:
-    """运行中加的节点不落库，重启回到 spec——与不变式 2 同源。"""
+    """验证运行期热增节点不会在重启后保留。
+
+    Args: pki。
+    """
     spec = _spec(_free_port(), nodes=(TEMPERATURE,))
     running = RunningInstance(spec, pki=pki)
     await running.start()
@@ -282,7 +339,10 @@ async def test_a_node_added_at_runtime_does_not_survive_a_restart(
 async def test_concurrent_adds_are_serialised(
     instance: RunningInstance,
 ) -> None:
-    """并发加点不能互相盖掉——结构改动是串行化的。"""
+    """验证并发热增节点不会互相覆盖。
+
+    Args: instance。
+    """
     definitions = [
         NodeDefinition(
             identifier=f"plant.bulk{index}",
@@ -302,6 +362,10 @@ async def test_concurrent_adds_are_serialised(
 async def test_concurrent_add_and_remove_leave_a_consistent_map(
     instance: RunningInstance,
 ) -> None:
+    """验证并发热增与热删后节点标识集合保持一致。
+
+    Args: instance。
+    """
     await instance.add_node(PRESSURE)
     await asyncio.gather(
         instance.remove_node(PRESSURE.identifier),
@@ -320,12 +384,16 @@ async def test_concurrent_add_and_remove_leave_a_consistent_map(
 async def test_a_failed_delete_puts_the_node_back_in_the_map(
     instance: RunningInstance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """⚠ 地址空间删除失败时映射必须回滚。
+    """验证删除节点失败时保留原有节点映射与值。
 
-    否则管理面以为删了、上位机却还能读到——两边说法不一致，且没人会发现。
+    Args: instance, monkeypatch。
     """
 
     async def _refuse(_server: object, _node: object) -> None:
+        """模拟地址空间拒绝删除节点。
+
+        Args: _server, _node。
+        """
         raise NodeDeleteFailed("模拟地址空间拒绝删除")
 
     monkeypatch.setattr(
@@ -342,11 +410,9 @@ async def test_a_failed_delete_puts_the_node_back_in_the_map(
 async def test_a_vanished_node_surfaces_as_a_domain_error_on_write(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 查表与 await 之间被删掉时，抛的必须是本仓的异常。
+    """验证节点在写入期间消失时抛出领域未找到异常。
 
-    给写路径加结构锁能消掉这个窗口，但那会让上位机的常规写值排在结构改动
-    后面。选择在边界翻译：`UaStatusCodeError` 既没有本仓错误码，也会把
-    asyncua 的内部措辞带进响应 message（api-contract §4.2）。
+    Args: instance。
     """
     node = instance._nodes[TEMPERATURE.identifier]
     await delete_node(instance._require_running(), node)
@@ -357,6 +423,10 @@ async def test_a_vanished_node_surfaces_as_a_domain_error_on_write(
 async def test_a_vanished_node_surfaces_as_a_domain_error_on_read(
     instance: RunningInstance,
 ) -> None:
+    """验证节点在读取期间消失时抛出领域未找到异常。
+
+    Args: instance。
+    """
     node = instance._nodes[TEMPERATURE.identifier]
     await delete_node(instance._require_running(), node)
     with pytest.raises(NodeNotFound):
@@ -366,7 +436,10 @@ async def test_a_vanished_node_surfaces_as_a_domain_error_on_read(
 async def test_set_writable_off_is_enforced_for_the_management_write(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 热改后运行表里的定义必须跟着换，否则管理面写值还照旧口径放行。"""
+    """验证热改为只读后管理面写入被拒绝。
+
+    Args: instance。
+    """
     await instance.set_node_writable(TEMPERATURE.identifier, is_writable=False)
     with pytest.raises(NodeNotWritable):
         await instance.write_value(TEMPERATURE.identifier, 30.0)
@@ -375,7 +448,10 @@ async def test_set_writable_off_is_enforced_for_the_management_write(
 async def test_set_writable_on_an_object_node_is_a_no_op(
     instance: RunningInstance,
 ) -> None:
-    """object 节点没有值属性——热改必须安静跳过，不碰运行表。"""
+    """验证对对象节点热改可写位为空操作。
+
+    Args: instance。
+    """
     machine = NodeDefinition(
         identifier="plant.machine",
         browse_name="Machine",
@@ -390,6 +466,10 @@ async def test_set_writable_on_an_object_node_is_a_no_op(
 async def test_set_writable_on_frees_a_previously_read_only_node(
     instance: RunningInstance,
 ) -> None:
+    """验证将只读节点热改为可写后允许管理面写入。
+
+    Args: instance。
+    """
     await instance.set_node_writable(NAMEPLATE.identifier, is_writable=True)
     assert await instance.write_value(NAMEPLATE.identifier, "P-02") == "P-02"
 
@@ -397,6 +477,10 @@ async def test_set_writable_on_frees_a_previously_read_only_node(
 async def test_set_writable_on_an_unknown_identifier_is_rejected(
     instance: RunningInstance,
 ) -> None:
+    """验证热改未知节点可写位时抛出未找到错误。
+
+    Args: instance。
+    """
     with pytest.raises(NodeNotFound):
         await instance.set_node_writable("nope", is_writable=True)
 
@@ -404,6 +488,10 @@ async def test_set_writable_on_an_unknown_identifier_is_rejected(
 async def test_set_writable_on_a_stopped_instance_is_rejected(
     pki: PkiStore,
 ) -> None:
+    """验证对未运行实例热改节点可写位被拒绝。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
     )
@@ -416,9 +504,9 @@ async def test_set_writable_on_a_stopped_instance_is_rejected(
 async def test_a_parent_delete_failure_keeps_already_deleted_children_out(
     instance: RunningInstance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """⚠ 子节点已从地址空间删掉，回滚时不许再放回映射。
+    """验证父节点删除失败时已删子节点不回填至映射。
 
-    放回去之后重试会再删一次已删的子节点、必然失败，节点就永远删不掉。
+    Args: instance, monkeypatch。
     """
     folder = NodeDefinition(
         identifier="plant.folder", browse_name="Folder", node_class="object"
@@ -434,6 +522,10 @@ async def test_a_parent_delete_failure_keeps_already_deleted_children_out(
     await instance.add_node(child)
 
     async def _refuse_parent(server: Server, node: BuiltNode) -> None:
+        """放行子节点删除并模拟父节点删除失败。
+
+        Args: server, node。
+        """
         if node.definition.identifier == folder.identifier:
             raise NodeDeleteFailed("模拟父节点删除失败")
         await delete_node(server, node)

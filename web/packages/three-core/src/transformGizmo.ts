@@ -1,69 +1,54 @@
-/**
- * @fileoverview 编辑视口里的坐标轴手柄：选中锚点 / 信息牌 / 箭头之后直接在
- * 3D 里拖它们的位置，箭头还能拖朝向、信息牌能拖旋转。
- *
- * ⚠ 手柄附着的是一个**隐形替身**而不是实体本身：锚点与信息牌画出来的是 CSS2D
- * 标签（DOM，不在 3D 里占位），箭头是一整组网格，两者都不能直接被 attach。
- * ⚠ 拖动时必须关掉 OrbitControls：不关的话拖手柄会同时把镜头转走，
- * 手感是「越拖越跑偏」，而画面上看不出是两套控制在抢同一个指针。
- */
+/** @fileoverview 编辑视口坐标轴手柄管理，支持锚点、信息牌和箭头的平移与旋转交互。 */
 import type { Vec3 } from '@dt/twin-config'
 import * as THREE from 'three'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 
 import type { SceneCore } from './sceneCore'
 
-/** 手柄相对视口的大小；默认 1 在小视口里会糊住整个模型。 */
-const GIZMO_SIZE = 0.6
+const GIZMO_SIZE = 0.6 // 手柄相对视口的大小
 
-/** 箭头几何的本地轴，与 `arrowLayer` 那份必须一致。 */
-const ARROW_AXIS = new THREE.Vector3(0, 1, 0)
+const ARROW_AXIS = new THREE.Vector3(0, 1, 0) // 箭头几何默认本地轴向
 
-/** 能拖的三类实体。其余要么没有自己的位置，要么位置另有来源。 */
+/** 支持手柄编辑的实体类别。 */
 export type GizmoKind = 'anchors' | 'panels' | 'arrows'
 
-/** 手柄的两种模式；箭头转的是朝向向量，信息牌转的是欧拉角。 */
+/** 手柄编辑模式。 */
 export type GizmoMode = 'translate' | 'rotate'
 
-/** 手柄要摆到哪里、按什么姿态。 */
+/** 手柄附着目标的位置与姿态。 */
 export interface GizmoTarget {
   kind: GizmoKind
   id: string
   position: Vec3
-  /** 箭头的朝向；其余两类给 null。 */
+  /** 箭头朝向向量，其余类别为空。 */
   direction: Vec3 | null
-  /** 信息牌的欧拉角（度）；其余两类给 null。 */
+  /** 信息牌欧拉角（度），其余类别为空。 */
   rotation: Vec3 | null
 }
 
-/** 拖完一次之后回传的改动。 */
+/** 单次拖动产生的位置与姿态变更。 */
 export interface GizmoChange {
   kind: GizmoKind
   id: string
   position: Vec3
-  /** 只有箭头在 `rotate` 模式下会变。 */
+  /** 箭头旋转后的朝向向量。 */
   direction: Vec3 | null
-  /** 只有信息牌在 `rotate` 模式下会变；欧拉角，度。 */
+  /** 信息牌旋转后的欧拉角（度）。 */
   rotation: Vec3 | null
 }
 
+/** 坐标轴手柄初始化选项。 */
 export interface TransformGizmoOptions {
   core: SceneCore
-  /** 拖动过程中持续回传，宿主据此实时更新配置。 */
+  /** 拖动过程中的变更回调。 */
   onChange: (change: GizmoChange) => void
-  /**
-   * 松手了。
-   * ⚠ 宿主靠它把「一次拖动」合成一条撤销：`onChange` 是逐帧来的，
-   * 各记一条的话撤销一次只退回一帧，用户要按几十下才回得到原位。
-   */
+  /** 单次拖动结束回调。 */
   onDragEnd: () => void
-  /** 松手后轨道控制该不该开回来；缺省总是开。⚠ 游戏档必须保持关着。 */
+  /** 判定拖动结束后是否允许恢复轨道控制。 */
   orbitAllowed?: () => boolean
 }
 
-/**
- * 坐标轴手柄。宿主在选中变化时 `attach`/`detach`，卸载时 `dispose`。
- */
+/** 场景坐标轴手柄控制器，负责附着、分离、交互同步与资源释放。 */
 export class TransformGizmo {
   private readonly core: SceneCore
   private readonly onChange: (change: GizmoChange) => void
@@ -71,13 +56,15 @@ export class TransformGizmo {
   private readonly orbitAllowed: () => boolean
   private readonly controls: TransformControls
   private readonly helper: THREE.Object3D
-  /** 手柄真正附着的隐形替身。 */
   private readonly proxy = new THREE.Object3D()
   private target: GizmoTarget | null = null
-  /** 程序在摆替身，这一段里的 `objectChange` 不算用户拖的。 */
   private applying = false
   private dragging = false
 
+  /**
+   * 创建坐标轴手柄实例并挂载到场景。
+   * @param options 场景核心及交互回调配置
+   */
   constructor(options: TransformGizmoOptions) {
     this.core = options.core
     this.onChange = options.onChange
@@ -100,23 +87,22 @@ export class TransformGizmo {
     this.core.scene.add(this.helper)
   }
 
-  /** 手柄这一刻画出来了没有；宿主与测试据此断言。 */
+  /** 获取手柄当前是否可见。 */
   get isShown(): boolean {
     return this.helper.visible
   }
 
-  /** 用户正拖着手柄——这期间不该重建图层，否则替身会被摆回去。 */
+  /** 获取用户当前是否正在拖动。 */
   get isDragging(): boolean {
     return this.dragging
   }
 
   /**
-   * 把手柄挂到一个实体上。
-   * @param target 实体的位置与姿态；null = 收起手柄
-   * @param mode 平移还是旋转；旋转只对箭头与信息牌有意义
+   * 将手柄附着到目标实体并设置操作模式。
+   * @param target 目标实体信息，为空时收起手柄
+   * @param mode 手柄操作模式
    */
   attach(target: GizmoTarget | null, mode: GizmoMode = 'translate'): void {
-    // ⚠ 拖的过程中不许重挂：那会把替身摆回拖动前的位置，手感是「拖一下弹回去」
     if (this.dragging) return
     if (target === null) return this.detach()
 
@@ -125,7 +111,6 @@ export class TransformGizmo {
     this.proxy.position.set(...target.position)
     this.proxy.quaternion.copy(orientationOf(target))
     this.proxy.visible = true
-    // 旋转在本地系才符合直觉：世界系下转一个已经斜着的箭头，三个环与它对不上
     this.controls.setMode(mode)
     this.controls.setSpace(mode === 'rotate' ? 'local' : 'world')
     this.controls.attach(this.proxy)
@@ -133,6 +118,7 @@ export class TransformGizmo {
     this.applying = false
   }
 
+  /** 分离并隐藏手柄。 */
   detach(): void {
     this.controls.detach()
     this.helper.visible = false
@@ -140,6 +126,7 @@ export class TransformGizmo {
     this.target = null
   }
 
+  /** 移除事件监听并释放手柄资源。 */
   dispose(): void {
     this.controls.removeEventListener(
       'dragging-changed',
@@ -151,14 +138,18 @@ export class TransformGizmo {
     this.controls.dispose()
   }
 
+  /**
+   * 处理拖动状态切换并同步轨道控制开关。
+   * @param event 拖动状态变更事件
+   */
   private readonly onDraggingChanged = (event: { value: unknown }): void => {
     const wasDragging = this.dragging
     this.dragging = event.value === true
-    // ⚠ 拖手柄时关掉轨道控制：两套控制抢同一个指针，表现是「越拖越跑偏」
     this.core.controls.enabled = !this.dragging && this.orbitAllowed()
     if (wasDragging && !this.dragging) this.onDragEnd()
   }
 
+  /** 处理手柄变换事件并回传实体变更。 */
   private readonly onObjectChange = (): void => {
     const target = this.target
     if (this.applying || target === null) return
@@ -177,7 +168,10 @@ export class TransformGizmo {
   }
 }
 
-/** 实体姿态 → 四元数：箭头按朝向向量，信息牌按欧拉角，锚点用单位四元数。 */
+/**
+ * 计算实体目标姿态对应的四元数。
+ * @param target 实体姿态描述
+ */
 function orientationOf(target: GizmoTarget): THREE.Quaternion {
   if (target.direction !== null) return directionQuaternion(target.direction)
   if (target.rotation !== null) {
@@ -186,27 +180,34 @@ function orientationOf(target: GizmoTarget): THREE.Quaternion {
   return new THREE.Quaternion()
 }
 
-/** 朝向向量 → 四元数；零向量当没配，用单位四元数。 */
+/**
+ * 将朝向向量转换为四元数。
+ * @param direction 目标朝向向量
+ */
 function directionQuaternion(direction: Vec3): THREE.Quaternion {
   const quaternion = new THREE.Quaternion()
   const target = new THREE.Vector3(...direction)
   if (target.lengthSq() === 0) return quaternion
   target.normalize()
-  // ⚠ 与 +Y 完全相反时叉积是零向量，`setFromUnitVectors` 会给出一个不确定的
-  // 旋转；这一支与 `arrowLayer` 的同名处理必须一致，否则手柄与箭头指向不同
   if (target.dot(ARROW_AXIS) < -0.9999) {
     return quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
   }
   return quaternion.setFromUnitVectors(ARROW_AXIS, target)
 }
 
-/** 四元数 → 朝向向量，取回箭头的本地轴被转到了哪。 */
+/**
+ * 从四元数提取箭头朝向向量。
+ * @param quaternion 当前姿态四元数
+ */
 function axisOf(quaternion: THREE.Quaternion): Vec3 {
   const axis = ARROW_AXIS.clone().applyQuaternion(quaternion).normalize()
   return [axis.x, axis.y, axis.z]
 }
 
-/** 欧拉角（度）→ three 的欧拉对象；序固定 XYZ，与 `panelLayer` 那份必须一致。 */
+/**
+ * 将角度制欧拉角转换为弧度制欧拉对象。
+ * @param rotation 角度制欧拉角
+ */
 function eulerOf(rotation: Vec3): THREE.Euler {
   return new THREE.Euler(
     THREE.MathUtils.degToRad(rotation[0]),
@@ -216,7 +217,10 @@ function eulerOf(rotation: Vec3): THREE.Euler {
   )
 }
 
-/** 四元数 → 欧拉角（度），取回信息牌被转到的姿态。 */
+/**
+ * 从四元数提取角度制欧拉角。
+ * @param quaternion 当前姿态四元数
+ */
 function eulerDegreesOf(quaternion: THREE.Quaternion): Vec3 {
   const euler = new THREE.Euler().setFromQuaternion(quaternion, 'XYZ')
   return [

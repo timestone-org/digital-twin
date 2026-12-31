@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：面板上那个「用哪一路模型」的下拉。
- *
- * 守三条：只接了一路时整个不渲染（一个只有一项的下拉纯属占地方）、
- * 配了却没登录的那一路要**摆出来但选不了**（整个藏掉的话，部署方会以为配置
- * 没生效）、换路时把档位清掉（各路的档位取值不通用）。
+ * @fileoverview 模型选择下拉组件测试：验证单模型隐藏、未就绪选项禁用、档位下拉显隐、切换模型清空档位及禁用态控制。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -13,6 +9,10 @@ import { DtSelect } from '@dt/ui'
 
 import AiModelPicker from '@/components/ai/AiModelPicker.vue'
 
+/**
+ * 构造测试用模型配置项。
+ * @param overrides 需要覆盖的字段
+ */
 function profile(
   overrides: Partial<AssistantModelProfile> = {},
 ): AssistantModelProfile {
@@ -27,6 +27,7 @@ function profile(
   }
 }
 
+// 测试用订阅模型配置
 const CODEX = profile({
   id: 'codex',
   label: '订阅账号',
@@ -35,24 +36,31 @@ const CODEX = profile({
   efforts: ['low', 'medium', 'high'],
 })
 
+/**
+ * 挂载模型选择组件。
+ * @param models 可选模型配置列表
+ * @param profileId 当前选中的模型标识
+ */
 function picker(models: AssistantModelProfile[], profileId = 'default') {
   return mount(AiModelPicker, {
     props: { models, choice: { profile: profileId, effort: '' } },
   })
 }
 
+/** 验证模型选择下拉的显隐、选项状态与切换行为。 */
 describe('模型下拉', () => {
+  /** 验证仅有一路模型时不渲染选择器。 */
   it('只接了一路时整个不渲染', () => {
     expect(picker([profile()]).find('.ai-model').exists()).toBe(false)
   })
 
+  /** 验证存在多路模型时渲染选择器。 */
   it('接了两路时摆出来', () => {
     expect(picker([profile(), CODEX]).find('.ai-model').exists()).toBe(true)
   })
 
+  /** 验证未就绪模型展示在列表中但不可选择。 */
   it('没登录的那一路摆着但选不了', () => {
-    // 整个藏掉的话，部署方配好了却在界面上找不到它，会以为配置没生效；
-    // 摆成可选的话，点下去收到的是一条「模型暂时不可用」
     const wrapper = picker([profile(), { ...CODEX, is_ready: false }])
     const select = wrapper.findAllComponents(DtSelect)[0]
     const options: readonly DtSelectOption[] = select?.props('options') ?? []
@@ -61,6 +69,7 @@ describe('模型下拉', () => {
     expect(codex?.label).toContain('未登录')
   })
 
+  /** 验证选中包含档位的模型时额外展示档位选择器。 */
   it('选中带档位的那一路时多出一个档位下拉', () => {
     const one = picker([profile(), CODEX], 'default')
     expect(one.findAllComponents(DtSelect)).toHaveLength(1)
@@ -68,8 +77,8 @@ describe('模型下拉', () => {
     expect(two.findAllComponents(DtSelect)).toHaveLength(2)
   })
 
+  /** 验证切换模型时清空原有档位选择。 */
   it('换路时把档位一起清掉', async () => {
-    // 各路的档位取值不通用，带过去的那个多半不认识
     const wrapper = picker([profile(), CODEX], 'codex')
     const select = wrapper.findAllComponents(DtSelect)[0]
     select?.vm.$emit('update:modelValue', 'default')
@@ -79,6 +88,7 @@ describe('模型下拉', () => {
     ])
   })
 
+  /** 验证禁用状态下两个下拉均不可操作且忽略切换事件。 */
   it('禁用时两种下拉都不可操作，过期的下拉事件也不切换', async () => {
     const wrapper = picker([profile(), CODEX], 'codex')
     await wrapper.setProps({ disabled: true })

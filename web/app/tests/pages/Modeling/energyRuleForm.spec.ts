@@ -1,4 +1,4 @@
-/** @fileoverview 能源规则按业务展示可视配置，并保护未完成的列表草稿。 */
+/** @fileoverview 能源规则配置弹窗的字段显隐、类型切换、草稿校验与只读约束验证。 */
 import { DtButton, DtInput, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import ConfigEditorDialog from '@/pages/Modeling/Canvas/components/ConfigEditorD
 import { changeEnergyConfig } from '@/pages/Modeling/Canvas/scripts/energyRuleForm'
 import { fieldsOf } from '@/pages/Modeling/Canvas/scripts/schemaForm'
 
+// 能源规则节点配置 Schema 夹具
 const schema = {
   properties: {
     kind: {
@@ -74,6 +75,11 @@ const schema = {
     },
   },
 }
+/**
+ * 挂载能源规则配置弹窗。
+ * @param kind 初始规则类型
+ * @param isReadonly 是否处于只读模式
+ */
 function dialog(kind = 'hvac_compliance', isReadonly = false) {
   return mount(ConfigEditorDialog, {
     props: {
@@ -116,6 +122,7 @@ function dialog(kind = 'hvac_compliance', isReadonly = false) {
     global: { stubs: { Teleport: true } },
   })
 }
+/** 验证空调规则仅展示相关映射与阈值，并提供固定完成操作与草稿说明。 */
 it('空调规则只显示相关映射与阈值，窗口有固定完成操作和草稿说明', () => {
   const wrapper = dialog()
   expect(wrapper.find('textarea').exists()).toBe(false)
@@ -126,6 +133,7 @@ it('空调规则只显示相关映射与阈值，窗口有固定完成操作和�
   expect(wrapper.text()).toContain('保存流水线')
   wrapper.unmount()
 })
+/** 验证切换规则类型时发出单一变更事件。 */
 it('切换规则清除不适用的业务列映射', async () => {
   const wrapper = dialog()
   const select = wrapper
@@ -133,10 +141,10 @@ it('切换规则清除不适用的业务列映射', async () => {
     .find((item) => item.props('label') === '规则类型')
   select?.vm.$emit('update:modelValue', 'unit_consumption')
   await wrapper.vm.$nextTick()
-  // ⚠ 一次写入：拆成两次 commit 的话，撤销一下会落到「旧类型 + 列映射已清空」
   expect(wrapper.emitted('change')).toEqual([['kind', 'unit_consumption']])
   wrapper.unmount()
 })
+/** 验证规则类型变更时清空列映射，同类型保持不变。 */
 it('换规则类型时一并清掉列映射，同类型不动', () => {
   const config = { kind: 'hvac_compliance', fields: { temp: 't1' } }
   expect(changeEnergyConfig(config, 'kind', 'energy_aggregation')).toEqual({
@@ -145,6 +153,7 @@ it('换规则类型时一并清掉列映射，同类型不动', () => {
   })
   expect(changeEnergyConfig(config, 'kind', 'hvac_compliance')).toEqual(config)
 })
+/** 验证分类计量支持行内编辑并保留折标系数精度及未完成草稿状态。 */
 it('分类计量提供可编辑行，折标系数保持十进制文本，未完成行不覆盖配置', async () => {
   const wrapper = dialog('energy_aggregation')
   expect(wrapper.find('textarea').exists()).toBe(false)
@@ -168,6 +177,7 @@ it('分类计量提供可编辑行，折标系数保持十进制文本，未完�
   })
   wrapper.unmount()
 })
+/** 验证能源流向配置在来源与去向相同时给出校验提示且不提交变更。 */
 it('能源流向提供来源、去向与计量列，循环会就地提示', async () => {
   const wrapper = dialog('energy_trace')
   const source = wrapper
@@ -179,6 +189,7 @@ it('能源流向提供来源、去向与计量列，循环会就地提示', asyn
   expect(wrapper.emitted('change')).toBeUndefined()
   wrapper.unmount()
 })
+/** 验证只读规则禁用编辑、新增与恢复配置操作。 */
 it('只读规则不允许修改、添加和恢复配置', () => {
   const wrapper = dialog('energy_aggregation', true)
   expect(

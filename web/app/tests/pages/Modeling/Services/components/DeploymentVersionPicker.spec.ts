@@ -13,12 +13,18 @@ import {
 } from '@/testing/modelingTemplateFixtures'
 
 const wrappers: VueWrapper[] = []
+/**
+ * 构造单页模型版本列表响应。
+ * @param items 当前页版本条目
+ * @param total 符合条件的总条目数
+ */
 function page(
   items: ModelingVersionSummary[],
   total = items.length,
 ): Page<ModelingVersionSummary> {
   return { items, page: 1, size: 20, total }
 }
+/** 挂载部署版本选择器并记录实例以便清理。 */
 function open() {
   const wrapper = mount(DeploymentVersionPicker, {
     props: {
@@ -43,6 +49,7 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   vi.restoreAllMocks()
 })
+/** 验证初始打开仅读取当前固定版本与第一页可选版本并禁用本地搜索。 */
 it('打开只读取固定版本和第一页，不自动扫完目录且禁用本地搜索', async () => {
   const wrapper = open()
   await flushPromises()
@@ -72,6 +79,7 @@ it('打开只读取固定版本和第一页，不自动扫完目录且禁用本�
   )
 })
 
+/** 验证触发后端检索时回到首页且保留未出现在结果页中的固定版本标签。 */
 it('后端检索从第一页开始，当前固定版本不在结果页仍保留标签', async () => {
   const remote = { ...versionSummary, id: 'remote', name: '服务端按算法命中' }
   vi.mocked(modeling.listModelingVersions).mockResolvedValue(page([remote], 41))
@@ -117,6 +125,7 @@ it('后端检索从第一页开始，当前固定版本不在结果页仍保留�
   ).toBe('128')
 })
 
+/** 验证翻页时保留已选中的新版本选项标签。 */
 it('切换后端结果页也保留已选新版本，不把未在本页当成不存在', async () => {
   const first = { ...versionSummary, id: 'picked', name: '已选模型' }
   vi.mocked(modeling.listModelingVersions)
@@ -141,6 +150,7 @@ it('切换后端结果页也保留已选新版本，不把未在本页当成不�
   expect(wrapper.emitted('update:modelValue')).toEqual([['picked']])
 })
 
+/** 验证连续检索时取消旧请求并丢弃迟到返回结果。 */
 it('快速检索取消旧请求并丢弃迟到选项', async () => {
   let signal: AbortSignal | undefined
   let finish: ((result: Page<ModelingVersionSummary>) => void) | undefined
@@ -181,6 +191,7 @@ it('快速检索取消旧请求并丢弃迟到选项', async () => {
   )
 })
 
+/** 验证当前固定版本读取失败时展示错误并支持重试。 */
 it('当前固定版本读取失败保留错误并可显式重试，不扫描未知工作流', async () => {
   vi.mocked(modeling.getModelingVersion).mockRejectedValueOnce(
     new Error('offline'),
@@ -195,6 +206,7 @@ it('当前固定版本读取失败保留错误并可显式重试，不扫描未�
   expect(modeling.listModelingVersions).toHaveBeenCalledOnce()
 })
 
+/** 验证切换部署时取消旧固定版本请求并避免迟到上下文污染新工作流。 */
 it('切换部署时取消旧固定版本读取，迟到上下文不能串入新工作流', async () => {
   let signal: AbortSignal | undefined
   let finish: ((value: typeof version) => void) | undefined

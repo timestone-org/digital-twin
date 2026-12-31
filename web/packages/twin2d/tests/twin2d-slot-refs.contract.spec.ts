@@ -1,14 +1,5 @@
 /**
- * @fileoverview 契约：整个预置库里的**每一处引用都指得到东西**——槽键指得到槽位、
- * sprite id 指得到内置图标、渐变 id 指得到本图元里的渐变、补丁的键指得到图元。
- *
- * ⚠ 四类悬空在渲染层是同一种表现：**什么都没发生**。槽键写错 → 那一格永远是占位符；
- * sprite id 写错 → 那一枚永远空白；渐变 id 写错 → 那一块不上色；补丁键写错 → 变体
- * 命中了但外观纹丝不动。四处全都零报错，只有这一条扫得出来。
- * ⚠ 扫描器自带自检（最后一个 describe）：断言它确实遍历到了东西、且把「已知集合抽空」
- * 时会整片报违例。少了自检，哪天汇总函数改名它就静默空转——本仓踩过这个坑。
- * ⚠ 槽键那一类直接用发货那份遍历器 `twin2dSlotRefs`，这里不再抄第二份：抄了的话，
- * 「哪些地方能写槽键」在发货侧多扫或少扫一处，这里照样扫得干干净净。
+ * @fileoverview 验证内置预置库中槽位键、内置图标、局部渐变与变体补丁键引用均有效且无悬空契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -30,10 +21,10 @@ import type { Twin2dSlotScope } from '../src/slotRefs'
 import type { Twin2dNodeStyle } from '../src/types'
 import type { Twin2dPrim, Twin2dPrimPatch } from '../src/typesPrim'
 
-/** 四类引用。 */
+/** 待校验的引用类别。 */
 type RefKind = 'slot' | 'sprite' | 'gradient' | 'patch-key'
 
-/** 一处引用：指向什么、在哪儿、以及它本该落进的那个集合。 */
+/** 单处引用记录及其允许取值集合。 */
 interface Ref {
   kind: RefKind
   value: string
@@ -41,17 +32,27 @@ interface Ref {
   allowed: ReadonlySet<string>
 }
 
-/** 一份要扫的东西：一个槽引用作用域，加上给人看的名字。 */
+/** 扫描目标及其槽位引用作用域。 */
 interface Subject {
   label: string
   scope: Twin2dSlotScope
 }
 
-/** 深度优先摊平图元树，box 连它自己带上。 */
+/**
+ * 深度优先展开图元树为线性数组。
+ * @param prims 待展开的图元列表
+ */
 function flatten(prims: readonly Twin2dPrim[]): Twin2dPrim[] {
   return twin2dWalkPrims(prims, '').map((site) => site.prim)
 }
 
+/**
+ * 批量构造引用校验记录。
+ * @param kind 引用类别
+ * @param values 引用值列表
+ * @param where 引用所在位置说明
+ * @param allowed 允许的目标值集合
+ */
 function refsOf(
   kind: RefKind,
   values: readonly string[],
@@ -61,12 +62,19 @@ function refsOf(
   return values.map((value) => ({ kind, value, where, allowed }))
 }
 
-/** 一枚图元引到的 sprite id。 */
+/**
+ * 提取图元自身引用的内置图标标识。
+ * @param prim 目标图元
+ */
 function primSprites(prim: Twin2dPrim): string[] {
   return prim.kind === 'ico' && prim.src.kind === 'sprite' ? [prim.src.id] : []
 }
 
-/** 一枚 `vec` 的填充引到的局部渐变，允许集合就是它自己那份 `gradients`。 */
+/**
+ * 提取矢量图元填充引用的局部渐变标识记录。
+ * @param prim 目标图元
+ * @param where 引用所在位置说明
+ */
 function primGradientRef(prim: Twin2dPrim, where: string): Ref[] {
   if (prim.kind !== 'vec' || prim.fill.kind !== 'gradient') return []
   const allowed = new Set(prim.gradients.map((one) => one.id))
@@ -74,8 +82,8 @@ function primGradientRef(prim: Twin2dPrim, where: string): Ref[] {
 }
 
 /**
- * 槽键那一类：整套「哪儿能写槽键」的遍历用发货那一份，允许集合是本作用域的槽位。
- * @param subject 要扫的作用域
+ * 收集扫描目标中的全部槽位键引用记录。
+ * @param subject 扫描目标
  */
 function slotRefsOf(subject: Subject): Ref[] {
   const allowed = new Set(subject.scope.slots.map((slot) => slot.key))
@@ -87,7 +95,11 @@ function slotRefsOf(subject: Subject): Ref[] {
   }))
 }
 
-/** 图元树上的另外两类引用：sprite id 与局部渐变。 */
+/**
+ * 收集图元树中的图标与局部渐变引用记录。
+ * @param subject 扫描目标
+ * @param sprites 允许的内置图标标识集合
+ */
 function treeRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
   return flatten(subject.scope.prims).flatMap((prim) => {
     const where = `${subject.label} 图元 ${prim.id}`
@@ -98,13 +110,21 @@ function treeRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
   })
 }
 
-/** 一条补丁换上去的 sprite id（`src` 两族共用一个键）。 */
+/**
+ * 提取图元补丁引用的内置图标标识。
+ * @param patch 图元补丁对象
+ */
 function patchSprites(patch: Twin2dPrimPatch): string[] {
   const src = patch.src
   return src !== undefined && src.kind === 'sprite' ? [src.id] : []
 }
 
-/** 补丁把填充换成渐变时，允许集合取补丁自己那份 `gradients`（没给就是原图元那份）。 */
+/**
+ * 提取图元补丁引用的局部渐变标识记录。
+ * @param patch 图元补丁对象
+ * @param prim 目标原图元
+ * @param where 引用所在位置说明
+ */
 function patchGradientRef(
   patch: Twin2dPrimPatch,
   prim: Twin2dPrim | undefined,
@@ -117,7 +137,12 @@ function patchGradientRef(
   return refsOf('gradient', [fill.id], where, allowed)
 }
 
-/** 一张「图元 id → 补丁」表上的另外三类引用，键本身也是一处引用。 */
+/**
+ * 收集补丁表中的补丁键、图标与渐变引用记录。
+ * @param table 图元标识到补丁对象的映射
+ * @param subject 扫描目标
+ * @param sprites 允许的内置图标标识集合
+ */
 function patchTableRefs(
   table: Readonly<Record<string, Twin2dPrimPatch>>,
   subject: Subject,
@@ -137,7 +162,11 @@ function patchTableRefs(
   })
 }
 
-/** 变体上的另外三类引用：那张补丁表。 */
+/**
+ * 收集扫描目标全部变体补丁表中的引用记录。
+ * @param subject 扫描目标
+ * @param sprites 允许的内置图标标识集合
+ */
 function variantRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
   return subject.scope.variants.flatMap((variant) =>
     patchTableRefs(variant.patch, subject, sprites),
@@ -145,9 +174,9 @@ function variantRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
 }
 
 /**
- * 一份东西上的全部引用。
- * @param subject 要扫的作用域
- * @param sprites 已知的 sprite id 集合（自检时故意传空集）
+ * 收集单个扫描目标的全部四类引用记录。
+ * @param subject 扫描目标
+ * @param sprites 允许的内置图标标识集合
  */
 function collectRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
   return [
@@ -157,27 +186,29 @@ function collectRefs(subject: Subject, sprites: ReadonlySet<string>): Ref[] {
   ]
 }
 
-/** 指不到东西的那些引用。 */
+/**
+ * 过滤出目标值不在允许集合内的悬空引用描述。
+ * @param refs 待检查的引用记录列表
+ */
 function danglingIn(refs: readonly Ref[]): string[] {
   return refs
     .filter((ref) => !ref.allowed.has(ref.value))
     .map((ref) => `${ref.where}: ${ref.kind} → ${ref.value}`)
 }
 
-const KNOWN_SPRITES: ReadonlySet<string> = new Set<string>(TWIN_2D_SPRITE_IDS)
+const KNOWN_SPRITES: ReadonlySet<string> = new Set<string>(TWIN_2D_SPRITE_IDS) // 已知内置图标标识集合
 
+/**
+ * 将节点样式包装为扫描目标对象。
+ * @param style 节点样式定义
+ */
 function subjectOfStyle(style: Twin2dNodeStyle): Subject {
   return { label: `样式 ${style.id}`, scope: twin2dStyleScope(style) }
 }
 
-/**
- * 预置库里的 19 个节点样式：11 种节点类型 + 8 枚电路符号。
- * ⚠ 取的是发货用的那份汇总，而不是就地按族再拼一次：拼第二份的话，汇总面哪天漏掉
- * 一整族，这里照样扫得干干净净——漏掉的那一族一处引用都不会有人查。
- */
-const NODE_STYLES: readonly Twin2dNodeStyle[] = TWIN_2D_BUILTIN_NODE_STYLES
+const NODE_STYLES: readonly Twin2dNodeStyle[] = TWIN_2D_BUILTIN_NODE_STYLES // 内置节点样式清单
 
-/** 4 枚传感器药丸各自成一份：一枚药丸只该引它自己那一条读数槽。 */
+// 内置传感器药丸对应的扫描目标列表
 const SENSOR_SUBJECTS: readonly Subject[] = TWIN_2D_SENSOR_DEFS.map(
   (def): Subject => {
     const pillId = `${twin2dSensorIdPrefix(def)}-pill`
@@ -196,54 +227,69 @@ const SENSOR_SUBJECTS: readonly Subject[] = TWIN_2D_SENSOR_DEFS.map(
   },
 )
 
+// 全部待扫描对象清单
 const SUBJECTS: readonly Subject[] = [
   ...NODE_STYLES.map(subjectOfStyle),
   ...SENSOR_SUBJECTS,
 ]
 
+// 全量引用记录汇总
 const ALL_REFS: readonly Ref[] = SUBJECTS.flatMap((subject) =>
   collectRefs(subject, KNOWN_SPRITES),
 )
 
+/**
+ * 统计全量引用中指定类别的条目数量。
+ * @param kind 引用类别
+ */
 function countOf(kind: RefKind): number {
   return ALL_REFS.filter((ref) => ref.kind === kind).length
 }
 
+/** 验证预置库全部对象均不存在悬空引用。 */
 describe('预置库零悬空', () => {
+  /** 验证单个扫描对象的全部引用均有效。 */
   it.each(SUBJECTS)('$label 的每一处引用都指得到东西', (subject) => {
     expect(danglingIn(collectRefs(subject, KNOWN_SPRITES))).toEqual([])
   })
 
+  /** 验证所有槽键引用均指向作用域内声明的槽位。 */
   it('槽键：`txt` 来源、显示条件、变体条件与派生算式引到的都在本样式的 slots 里', () => {
     expect(danglingIn(ALL_REFS.filter((ref) => ref.kind === 'slot'))).toEqual(
       [],
     )
   })
 
+  /** 验证所有图标引用均属于内置图标标识集合。 */
   it('sprite id：图元与变体补丁换上去的都在 TWIN_2D_SPRITE_IDS 里', () => {
     expect(danglingIn(ALL_REFS.filter((ref) => ref.kind === 'sprite'))).toEqual(
       [],
     )
   })
 
+  /** 验证所有局部渐变引用均定义在所属图元内。 */
   it('渐变 id：`vec` 的填充引到的都在本图元的 gradients 里', () => {
     expect(
       danglingIn(ALL_REFS.filter((ref) => ref.kind === 'gradient')),
     ).toEqual([])
   })
 
+  /** 验证所有变体补丁键均指向真实存在的图元标识。 */
   it('补丁的键都指向真实存在的图元 id', () => {
     expect(
       danglingIn(ALL_REFS.filter((ref) => ref.kind === 'patch-key')),
     ).toEqual([])
   })
 
+  /** 验证四类引用汇总无任何悬空项。 */
   it('四类合起来一条悬空都没有', () => {
     expect(danglingIn(ALL_REFS)).toEqual([])
   })
 })
 
+/** 验证预置连线样式集合的标识与结构边界。 */
 describe('预置连线', () => {
+  /** 验证五条预置连线样式的标识列表。 */
   it('5 条预置连线样式的 id 就是那五种能流', () => {
     expect(TWIN_2D_EDGE_PRESETS.map((edge) => edge.id)).toEqual([
       'waste-heat',
@@ -254,8 +300,7 @@ describe('预置连线', () => {
     ])
   })
 
-  // 连线样式没有图元树、没有槽位、没有变体：它引不到任何东西，所以上面四类
-  // 一条都轮不到它。列在这儿是为了「扫了整个预置库」这句话有据可查
+  /** 验证预置连线样式不包含图元树、槽位或变体字段。 */
   it('连线样式一处槽键/图标/渐变引用都没有，四类检查与它无关', () => {
     const fields = TWIN_2D_EDGE_PRESETS.map((edge) => Object.keys(edge).sort())
     const first = fields[0] ?? []
@@ -267,7 +312,9 @@ describe('预置连线', () => {
   })
 })
 
+/** 验证引用扫描器自身的覆盖面与违例检出能力。 */
 describe('扫描器自检', () => {
+  /** 验证扫描对象列表完整覆盖全部内置节点样式与传感器药丸。 */
   it('确实遍历到了 19 个节点样式 + 4 枚传感器，一个都没漏', () => {
     expect(NODE_STYLES.map((style) => style.id)).toEqual([
       'waste-heat-source',
@@ -293,6 +340,7 @@ describe('扫描器自检', () => {
     expect(SUBJECTS.length).toBe(23)
   })
 
+  /** 验证主要引用类别均采集到有效引用条目。 */
   it('三类引用各自都数出了不止一处——空转的扫描器也会「零悬空」', () => {
     expect(countOf('slot')).toBeGreaterThan(0)
     expect(countOf('sprite')).toBeGreaterThan(0)
@@ -300,6 +348,7 @@ describe('扫描器自检', () => {
     expect(ALL_REFS.length).toBeGreaterThan(0)
   })
 
+  /** 验证清空已知图标集合后所有图标引用均被检出为悬空。 */
   it('把已知 sprite 集合抽空，sprite 那一类整片报违例', () => {
     const empty: ReadonlySet<string> = new Set<string>()
     const refs = SUBJECTS.flatMap((subject) => collectRefs(subject, empty))
@@ -309,8 +358,7 @@ describe('扫描器自检', () => {
     expect(danglingIn(sprites).length).toBe(sprites.length)
   })
 
-  // 改键而不是清空：清空会连派生槽自己一起摘掉，于是「槽键引用」的条数也跟着变少，
-  // 那就分不清是「全报了违例」还是「压根没扫到」
+  /** 验证重命名全部槽位键后所有槽键引用均被检出为悬空。 */
   it('把槽位的键整体改名，槽键那一类整片报违例', () => {
     const stripped = SUBJECTS.map((subject) => ({
       ...subject,
@@ -331,6 +379,7 @@ describe('扫描器自检', () => {
     expect(danglingIn(slots).length).toBe(slots.length)
   })
 
+  /** 验证构造包含四类悬空引用的样本时扫描器逐条报告全部违例。 */
   it('喂一份四类全悬空的假样式，四条违例一条不少地报出来', () => {
     const bad: Subject = {
       label: '假样式',

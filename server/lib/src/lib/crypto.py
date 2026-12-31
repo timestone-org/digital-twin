@@ -1,9 +1,4 @@
-"""对称加解密：把要落库的密文串加解出来。
-
-⚠ 解不开时给 `None` 而不是抛。密钥轮换过、或者库里那一行是更早的占位符，
-都会走到这条路上，而调用方要能按「这一份用不了」继续活下去——抛出去的话，
-一行解不开的旧数据会让整条读路径 500。
-"""
+"""提供对称加解密能力，用于敏感文本的持久化与还原。"""
 
 import base64
 import hashlib
@@ -14,18 +9,16 @@ from lib.logging import get_logger
 
 _logger = get_logger("lib.crypto")
 
-# 密钥串的最短长度。⚠ 派生出来的 Fernet 密钥恒为 32 字节，所以短口令不会
-# 在任何地方报错——它只是把熵降到能被穷举
-MIN_SECRET_CHARS = 32
+MIN_SECRET_CHARS = 32  # 密钥最小字符长度
 
 
 class SecretCipher:
-    """一把对称加解密器。进程内构造一次，随依赖注入传给读写两侧。"""
+    """基于配置密钥提供对称加解密能力的工具类。"""
 
     def __init__(self, secret: str, *, label: str) -> None:
-        """由配置里的密钥串派生 Fernet 密钥。
+        """初始化对称加解密器。
 
-        Args: secret（≥32 字符）, label（解不开时记进日志的用途名）。
+        Args: secret, label（用途标识）。
         """
         if len(secret) < MIN_SECRET_CHARS:
             raise ValueError(f"密钥串至少 {MIN_SECRET_CHARS} 个字符")
@@ -34,14 +27,14 @@ class SecretCipher:
         self._label = label
 
     def encrypt(self, plaintext: str) -> str:
-        """明文 → 密文。
+        """将明文加密为密文字符串。
 
         Args: plaintext。
         """
         return self._fernet.encrypt(plaintext.encode("utf-8")).decode("ascii")
 
     def decrypt(self, token: str) -> str | None:
-        """密文 → 明文；解不开给 `None` 并响亮记日志。
+        """将密文还原为明文，无法解密时返回 None。
 
         Args: token。
         """

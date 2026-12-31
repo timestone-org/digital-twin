@@ -1,9 +1,5 @@
 /**
- * @fileoverview 图标部件：画这一格自己配的图标，没配时回落到部件上配的那一个。
- *
- * ⚠ 图标是**格的配置**（同 `label`）：部件是卡片级的，图标若只配在部件上，
- * 一整张卡片十个格会画同一个图标。部件上那个是**回落**，用于「整卡同一个图标」
- * 这种场合，不是主来源。
+ * @fileoverview 数据卡片图标部件定义，展示数据格图标及默认回落配置。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -11,7 +7,7 @@ export default defineCardPart({
   kind: 'icon',
   label: '图标',
   icon: 'image',
-  hint: '画这一格配的图标（素材库）。格上没配时用这里的回落图标；两处都没有则整件不画。',
+  hint: '优先显示数据格指定的素材图标。未指定时显示默认图标，均未设置时不显示图标。',
   slots: [],
   fields: [
     {
@@ -20,7 +16,7 @@ export default defineCardPart({
       type: 'image',
       default: '',
       span: 'full',
-      help: '格上没配图标时画它。整卡用同一个图标时只配这里即可。',
+      help: '数据格未指定图标时使用此图标。所有数据格可共用同一默认图标。',
     },
     {
       key: 'size',

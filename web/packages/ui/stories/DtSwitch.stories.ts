@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtSwitch 的展示：三档尺寸、开关两态、禁用与无可见标签的写法。
- */
+/** @fileoverview 开关组件的展示：三档尺寸、开关状态、禁用及无可见标签用法。 */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -31,11 +29,13 @@ const meta = {
 } satisfies Meta<typeof DtSwitch>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtSwitch },
+    /** 初始化演练场开关状态。 */
     setup() {
       const on = ref(true)
       return { args, on }
@@ -49,7 +49,7 @@ export const 演练场: Story = {
   }),
 }
 
-/** 三档尺寸，与同档的输入控件同高。 */
+/** 三档尺寸展示。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtSwitch },
@@ -68,7 +68,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 四种组合：开 / 关 × 可用 / 禁用。 */
+/** 开、关与禁用四种状态组合。 */
 export const 状态: Story = {
   render: (args) => ({
     components: { DtSwitch },
@@ -84,10 +84,11 @@ export const 状态: Story = {
   }),
 }
 
-/** 无可见标签：标签由左侧文字承担时，开关自己要带 `aria-label`。 */
+/** 左侧文字作为标签时的无可见标签开关用法。 */
 export const 无可见标签: Story = {
   render: (args) => ({
     components: { DtSwitch },
+    /** 初始化列表各行的开关状态。 */
     setup() {
       const rows = ref([
         { id: 'ch-01', name: '通道 01 · 温度', on: true },

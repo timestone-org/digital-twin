@@ -1,21 +1,25 @@
-"""建模模板发布与完整配置 Schema。"""
+"""建模模板管理与完整配置 Schema。"""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from platform_server.apps.modeling.api.canvas_format import (
+    canvas_ok,
+    negotiate_canvas,
+)
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.configuration_deps import (
     ConfigurationWriteContext,
+    get_manage_actor,
     get_template_write,
 )
 from platform_server.apps.modeling.deps import (
-    WriteGate,
-    get_pipeline_import_context,
+    get_durable_manage_context,
     get_session,
     require,
 )
@@ -29,6 +33,9 @@ from platform_server.apps.modeling.schemas.template import (
     ModelingWorkflowCreateIn,
 )
 from platform_server.apps.modeling.services import template_service
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
+)
 from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.task_replay import (
     TaskCommand,
@@ -37,13 +44,20 @@ from platform_server.apps.modeling.services.task_replay import (
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
-    prefix=f"{API_PREFIX}/modeling-templates", tags=["modeling-template"]
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-templates",
+    tags=["modeling-template"],
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-ManageDep = Annotated[ConfigurationWriteContext, Depends(get_template_write)]
-WorkflowDep = Annotated[WriteGate, Depends(get_pipeline_import_context)]
+TemplateWriteDep = Annotated[
+    ConfigurationWriteContext, Depends(get_template_write)
+]
+ManageActorDep = Annotated[Actor, Depends(get_manage_actor)]
+WorkflowDep = Annotated[
+    DurableModelingGate, Depends(get_durable_manage_context)
+]
 
 
 @router.get(
@@ -54,6 +68,7 @@ WorkflowDep = Annotated[WriteGate, Depends(get_pipeline_import_context)]
 async def list_templates(
     session: SessionDep, page: PageDep, _viewer: ViewDep, q: SearchText = None
 ) -> ApiResponse[Page[ModelingTemplateOut]]:
+    """分页列出建模模板。Args: session, page, _viewer, q。"""
     return ok(await template_service.list_templates(session, q, page))
 
 
@@ -67,8 +82,9 @@ async def create_template(
     payload: ModelingTemplateCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: TemplateWriteDep,
 ) -> ApiResponse[ModelingTemplateOut]:
+    """发布新的建模模板。Args: payload, session, response, write。"""
     command = TaskCommand(
         endpoint="modeling.create_template",
         model=ModelingTemplateOut,
@@ -91,6 +107,7 @@ async def create_template(
 async def get_template(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingTemplateOut]:
+    """查询指定建模模板详情。Args: template_id, session, _viewer。"""
     return ok(await template_service.get_template(session, template_id))
 
 
@@ -102,22 +119,24 @@ async def get_template(
 async def create_workflow(
     template_id: uuid.UUID,
     payload: ModelingWorkflowCreateIn,
-    session: SessionDep,
     response: Response,
     write: WorkflowDep,
 ) -> ApiResponse[PipelineOut]:
-    actor = Actor(str(write.caller.user_id), write.caller.username)
+    """基于模板创建新的工作流。
+
+    Args: template_id, payload, response, write。
+    """
     result = await write.run_once(
         endpoint=f"modeling.create_workflow_from_template.{template_id}",
         model=PipelineOut,
         action=lambda: template_service.create_workflow(
-            session, template_id, payload, actor
+            write.session, template_id, payload, write.actor
         ),
     )
     response.headers["Location"] = (
         f"{API_PREFIX}/modeling-pipelines/{result.id}"
     )
-    return ok(result)
+    return canvas_ok(result)
 
 
 @router.get(
@@ -128,6 +147,7 @@ async def create_workflow(
 async def get_configuration(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingConfigurationOut]:
+    """获取建模模板的配置与模式定义。Args: template_id, session, _viewer。"""
     return ok(await template_service.get_configuration(session, template_id))
 
 
@@ -140,10 +160,24 @@ async def update_template(
     template_id: uuid.UUID,
     payload: ModelingTemplateUpdateIn,
     session: SessionDep,
-    write: ManageDep,
+    actor: ManageActorDep,
 ) -> ApiResponse[ModelingTemplateOut]:
+    """启停或更新指定建模模板。Args: template_id, payload, session, actor。"""
     return ok(
         await template_service.update_template(
-            session, template_id, payload, write.actor
+            session, template_id, payload, actor
         )
     )
+
+
+@router.delete(
+    "/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "工作流模板仍被历史模型实例引用"}},
+    summary="删除工作流模板",
+)
+async def delete_template(
+    template_id: uuid.UUID, session: SessionDep, actor: ManageActorDep
+) -> None:
+    """删除指定工作流模板。Args: template_id, session, actor。"""
+    await template_service.delete_template(session, template_id, actor)

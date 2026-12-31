@@ -1,3 +1,4 @@
+/** @fileoverview 布局组件与导航工具的统一导出入口。 */
 export { default as AppNavGroupFlyout } from './AppNavGroupFlyout.vue'
 export { default as AppNavGroupTree } from './AppNavGroupTree.vue'
 export { default as AppNavRail } from './AppNavRail.vue'
@@ -5,6 +6,7 @@ export { default as AppShell } from './AppShell.vue'
 export { default as AppTabNav } from './AppTabNav.vue'
 export type { AppTabItem } from './AppTabNav.vue'
 export { default as AppTopbar } from './AppTopbar.vue'
+export { default as PageWarning } from './PageWarning.vue'
 export { default as ThemeOption } from './ThemeOption.vue'
 export { default as ThemeSwitcher } from './ThemeSwitcher.vue'
 export { NAV_ITEMS, navPermissionCodes } from './navItems'

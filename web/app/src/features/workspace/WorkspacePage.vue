@@ -1,11 +1,10 @@
 <script setup lang="ts">
-/** @fileoverview 为每个页签隔离路由注入，编辑器离开时停用、关闭时销毁。 */
+/** @fileoverview 为每个工作页签提供独立路由上下文，并按缓存配置控制页面存活。 */
 import { computed, provide, shallowReactive, watch } from 'vue'
 import { routeLocationKey, RouterView } from 'vue-router'
 import { WORKSPACE_PAGE_KEY, type WorkspaceTab } from './context'
 
 const props = defineProps<{ tab: WorkspaceTab; active: boolean }>()
-// ⚠ useRoute 必须读本页签快照，否则后台编辑器会跟随另一页的参数重载草稿。
 const snapshot = computed(() => props.tab.route)
 const route = shallowReactive({ ...snapshot.value })
 watch(
@@ -15,10 +14,12 @@ watch(
 )
 provide(routeLocationKey, route)
 provide(WORKSPACE_PAGE_KEY, {
+  /** 返回当前页签标识。 */
   get key() {
     return props.tab.key
   },
   active: computed(() => props.active),
+  /** 返回当前页签是否启用状态保留。 */
   get cached() {
     return props.tab.cached
   },

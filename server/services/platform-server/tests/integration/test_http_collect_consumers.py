@@ -79,6 +79,7 @@ pytestmark = pytest.mark.requires_postgres
 async def http_points(
     app_context: AppContext, archive: ArchiveWriter
 ) -> AsyncIterator[HttpPoints]:
+    """提供测试用 HTTP 点位及归档环境。Args: app_context, archive。"""
     async with build_http_points(app_context, archive) as points:
         yield points
 
@@ -86,6 +87,7 @@ async def http_points(
 async def _bind_http_points(
     context: AppContext, points: HttpPoints
 ) -> uuid.UUID:
+    """创建大屏节点并绑定 HTTP 点位的实时与历史来源。Args: context, points。"""
     dashboard_id, node_id = await make_twin_node(context.client)
     validation = ValidationContext(
         catalog=load_module_catalog(),
@@ -121,6 +123,10 @@ def _publisher(
     realtime: FakeRealtime,
     source_id: uuid.UUID,
 ) -> DashboardPublisher:
+    """构造用于验证推送结果的发布器实例。
+
+    Args: context, dashboard_id, snapshots, realtime, source_id。
+    """
     return DashboardPublisher(
         plans=DatabasePlanSource(database=SessionDatabase(context.session)),
         viewers=SubscriptionViewers(
@@ -162,6 +168,10 @@ async def test_http_point_uses_the_existing_dashboard_snapshot_publisher(
     redis_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 HTTP 点位可复用大屏快照发布流程。
+
+    Args: app_context, http_points, redis_url, monkeypatch。
+    """
     dashboard_id = await _bind_http_points(app_context, http_points)
     plans = DatabasePlanSource(database=SessionDatabase(app_context.session))
     lookup = await load_one(plans, dashboard_id)
@@ -206,6 +216,10 @@ async def test_http_point_uses_the_existing_dashboard_snapshot_publisher(
 async def test_http_point_history_is_read_by_the_shared_archive_provider(
     http_points: HttpPoints, history_source: ReadOnlyHistorySource
 ) -> None:
+    """验证 HTTP 点位历史数据可通过共享历史查询读取。
+
+    Args: http_points, history_source。
+    """
     await http_points.archive.write(
         "temperature",
         [
@@ -232,6 +246,10 @@ async def test_http_point_history_is_read_by_the_shared_archive_provider(
 async def _http_ledger(
     context: AppContext, points: HttpPoints, dirty: DatasetDirtyLog
 ) -> tuple[str, str]:
+    """创建聚合台账并执行采集写入，返回台账标识与编码。
+
+    Args: context, points, dirty。
+    """
     table = await aggregate_table(context.client, code="http_measurements")
     await create_column(
         context.client,
@@ -258,6 +276,7 @@ async def _http_ledger(
 
 
 async def _report_value(context: AppContext, table_code: str) -> str:
+    """创建并预览报告模板，返回指标取值。Args: context, table_code。"""
     report = await context.client.post(
         "/api/v1/platform/report-templates",
         json={
@@ -287,6 +306,10 @@ async def _report_value(context: AppContext, table_code: str) -> str:
 async def test_http_archive_reaches_ledger_report_and_modeling(
     app_context: AppContext, http_points: HttpPoints, dirty: DatasetDirtyLog
 ) -> None:
+    """验证 HTTP 点位归档数据可贯通台账、报告与建模分析。
+
+    Args: app_context, http_points, dirty。
+    """
     table_id, table_code = await _http_ledger(app_context, http_points, dirty)
     rows = await rows_of(app_context.client, table_id)
     assert rows[0]["values"]["mean_temperature"] == 26.5

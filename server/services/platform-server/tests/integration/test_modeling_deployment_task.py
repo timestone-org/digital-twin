@@ -25,6 +25,10 @@ async def _seed_version(
     task: ModelTask,
     number: int = 1,
 ) -> ModelVersion:
+    """为指定工作流写入可服务模型或规则版本。
+
+    Args: session, pipeline, task, number。
+    """
     run = ModelingRun(
         pipeline_id=pipeline.id,
         status="succeeded",
@@ -72,6 +76,10 @@ async def _seed_version(
 async def test_deployment_outputs_identify_the_pinned_model_task(
     app_client: httpx.AsyncClient, db_session: AsyncSession, task: ModelTask
 ) -> None:
+    """验证部署列表、详情与签名返回固定版本的任务类型。
+
+    Args: app_client, db_session, task。
+    """
     pipeline = ModelingPipeline(
         code=f"task-{uuid7()}", name="任务类型", graph_json={}
     )

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 空间配置页的取数：车间列表，以及选中车间下的房间与空调。
- *
- * ⚠ 房间与空调必须**一起换**：选中车间变了却还留着上一个车间的数据，界面会
- * 把别的车间的机器画进这个车间的房间里，而看上去毫无异样。
- * ⚠ 取不全要明说：空间配置页上少画一台空调，人是看不出来的。
- */
+/** @fileoverview 空间配置页数据加载与车间切换状态管理。 */
 
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { AcUnit, Room, Workshop } from '@dt/contracts'
@@ -15,9 +9,9 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
 import { describePartial, groupByRoom, type BoardPages } from './boardData'
 
-/** 一次取满的上限，与后端分页上限同值。 */
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 单次拉取的最大条数
 
+/** 空间总览内部可变状态集合。 */
 interface BoardState {
   workshops: Ref<Workshop[]>
   rooms: Ref<Room[]>
@@ -30,6 +24,7 @@ interface BoardState {
   raced: RacedFetch
 }
 
+/** 空间配置页对外暴露的状态与操作集合。 */
 export interface SpaceBoard {
   workshops: Ref<Workshop[]>
   rooms: Ref<Room[]>
@@ -37,9 +32,9 @@ export interface SpaceBoard {
   workshopId: Ref<string>
   loading: Ref<boolean>
   error: Ref<string | null>
-  /** 车间列表取不到的那一句；只由车间取数写，取房间不会把它冲掉。 */
+  /** 车间列表加载错误信息。 */
   workshopsError: Ref<string | null>
-  /** 有一类没取全时的说明，`null` 表示都取全了。 */
+  /** 数据未取全时的提示信息。 */
   partialHint: Ref<string | null>
   unitsByRoom: ComputedRef<Map<string, AcUnit[]>>
   loadWorkshops: () => Promise<void>
@@ -47,6 +42,7 @@ export interface SpaceBoard {
   select: (nextWorkshopId: string) => Promise<void>
 }
 
+/** 创建空间配置页数据状态与操作控制器。 */
 export function useSpaceBoard(): SpaceBoard {
   const state: BoardState = {
     workshops: ref<Workshop[]>([]),
@@ -76,22 +72,28 @@ export function useSpaceBoard(): SpaceBoard {
   }
 }
 
+/**
+ * 加载车间列表并维护当前选中车间。
+ * @param state 空间总览状态
+ */
 async function loadWorkshops(state: BoardState): Promise<void> {
   try {
     const page = await hvac.listWorkshops({ size: PAGE_SIZE })
     state.workshops.value = page.items
     state.workshopsError.value = null
-    // 选中的车间被别人删掉后落回第一个，而不是留着一个空白右栏
     if (!page.items.some((item) => item.id === state.workshopId.value)) {
       state.workshopId.value = page.items[0]?.id ?? ''
     }
   } catch (caught) {
-    // ⚠ 不写 error：那一格由右栏的房间取数持有，下一次取房间就会把它清掉
     state.workshopsError.value = describeError(caught)
     state.workshops.value = []
   }
 }
 
+/**
+ * 加载当前选中车间下的房间与空调数据。
+ * @param state 空间总览状态
+ */
 async function loadBoard(state: BoardState): Promise<void> {
   const target = state.workshopId.value
   if (target === '') {
@@ -119,16 +121,24 @@ async function loadBoard(state: BoardState): Promise<void> {
   })
 }
 
+/**
+ * 切换当前选中车间并重新加载看板数据。
+ * @param state 空间总览状态
+ * @param next 目标车间 ID
+ */
 async function select(state: BoardState, next: string): Promise<void> {
   if (next === state.workshopId.value) return
   state.workshopId.value = next
-  // 先清空再取：慢网络下留着旧数据，人会以为新车间里就是这些机器
   state.rooms.value = []
   state.units.value = []
   state.partialHint.value = null
   await loadBoard(state)
 }
 
+/**
+ * 获取指定车间下的房间与空调分页数据。
+ * @param workshopId 车间 ID
+ */
 async function fetchBoard(workshopId: string): Promise<BoardPages> {
   const [rooms, units] = await Promise.all([
     hvac.listRooms({ workshop_id: workshopId, size: PAGE_SIZE }),

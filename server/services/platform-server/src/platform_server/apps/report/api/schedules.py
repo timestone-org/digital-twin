@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.report.catalog import REPORT_VIEW
+from platform_server.apps.report.catalog import REPORT_SCHEDULE, REPORT_VIEW
 from platform_server.apps.report.deps import schedule_gate
 from platform_server.apps.report.schemas.jobs import (
     ScheduleCreateIn,
@@ -25,6 +25,7 @@ router = APIRouter(
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(REPORT_VIEW))]
+ScheduleCallerDep = Annotated[CallerContext, Depends(require(REPORT_SCHEDULE))]
 ScheduleDep = Annotated[WriteGate, Depends(schedule_gate)]
 
 
@@ -32,6 +33,7 @@ ScheduleDep = Annotated[WriteGate, Depends(schedule_gate)]
 async def list_schedules(
     session: SessionDep, page: PageDep, _viewer: ViewDep
 ) -> ApiResponse[Page[ScheduleOut]]:
+    """分页查询报告定时规则。Args: session, page, _viewer。"""
     return ok(await schedule_service.list_schedules(session, page))
 
 
@@ -42,6 +44,7 @@ async def create_schedule(
     gate: ScheduleDep,
     response: Response,
 ) -> ApiResponse[ScheduleOut]:
+    """新建报告定时规则。Args: payload, session, gate, response。"""
     result = await gate.run_once(
         endpoint="report-schedules:create",
         model=ScheduleOut,
@@ -58,20 +61,22 @@ async def update_schedule(
     schedule_id: uuid.UUID,
     payload: ScheduleUpdateIn,
     session: SessionDep,
-    gate: ScheduleDep,
+    caller: ScheduleCallerDep,
 ) -> ApiResponse[ScheduleOut]:
+    """更新报告定时规则。Args: schedule_id, payload, session, caller。"""
     return ok(
         await schedule_service.update_schedule(
-            session, schedule_id, payload, str(gate.caller.user_id)
+            session, schedule_id, payload, str(caller.user_id)
         )
     )
 
 
 @router.delete("/{schedule_id}", status_code=204)
 async def delete_schedule(
-    schedule_id: uuid.UUID, session: SessionDep, gate: ScheduleDep
+    schedule_id: uuid.UUID, session: SessionDep, caller: ScheduleCallerDep
 ) -> Response:
+    """删除报告定时规则。Args: schedule_id, session, caller。"""
     await schedule_service.delete_schedule(
-        session, schedule_id, str(gate.caller.user_id)
+        session, schedule_id, str(caller.user_id)
     )
     return Response(status_code=204)

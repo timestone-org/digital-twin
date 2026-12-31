@@ -1,11 +1,4 @@
-"""对象存储的对外形状：协议、值对象与错误。
-
-实现见 `s3.py`，替身见 `lib.testing`。
-
-⚠ 接口一律 async：底下的 SDK 是同步阻塞的，只要有一处忘了挪进线程就会卡住整个
-事件循环，而现象是「偶尔所有请求一起变慢」，归因极难。把 async 定在协议上之后，
-同步实现不可能被直接 await（code-style-python §5.3）。
-"""
+"""定义对象存储的异步操作协议、值对象与错误类型。"""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,28 +6,28 @@ from typing import Protocol
 
 
 class ObjectStoreError(RuntimeError):
-    """对象存储操作失败；永久或不确定的故障不可重试。"""
+    """表示对象存储操作失败的基类异常。"""
 
     is_retryable: bool = False
 
 
 class ObjectStoreUnavailable(ObjectStoreError):
-    """对象存储读取暂时失败，重新读取有意义。"""
+    """表示对象存储读取暂时失败、可重试的异常。"""
 
     is_retryable = True
 
 
 class ObjectNotFound(ObjectStoreError):
-    """要读的键不存在。"""
+    """表示目标对象键不存在的异常。"""
 
 
 class ObjectChanged(ObjectStoreError):
-    """对象版本不再符合调用条件。"""
+    """表示对象版本不再符合条件要求的异常。"""
 
 
 @dataclass(frozen=True)
 class ObjectStat:
-    """一个对象的元信息。"""
+    """描述对象的元信息。"""
 
     key: str
     size_bytes: int
@@ -44,12 +37,7 @@ class ObjectStat:
 
 @dataclass(frozen=True)
 class PresignedPost:
-    """浏览器直传用的一次性表单凭证。
-
-    ⚠ `fields` 必须原样按序写进 multipart 表单，且**文件字段必须排在最后**：
-    S3 的 POST 语义是「文件之后的字段一律忽略」，把 key 或签名排到文件后面，
-    服务端读到的就是一份缺字段的表单，报出来的是含糊的 403。
-    """
+    """表示直传场景使用的一次性表单凭证。"""
 
     url: str
     fields: dict[str, str]
@@ -59,49 +47,52 @@ class PresignedPost:
 
 @dataclass(frozen=True)
 class UploadLimits:
-    """直传的大小闸。签进 policy，由存储端强制，不靠前端自觉。"""
+    """定义直传上传的文件大小约束范围。"""
 
     min_bytes: int
     max_bytes: int
 
 
 class ObjectStore(Protocol):
-    """字节面的全部操作。键的形状由调用方决定，本层不认识任何业务概念。"""
+    """定义对象存储异步字节操作的统一协议。"""
 
     async def put_bytes(
         self, key: str, data: bytes, *, content_type: str
     ) -> None:
-        """写一个对象，已存在即覆盖。"""
+        """写入对象内容，已存在时覆盖。Args: key, data, content_type。"""
         ...
 
     async def put_if_absent(
         self, key: str, data: bytes, *, content_type: str
     ) -> bool:
-        """仅在键不存在时写入，返回本次是否创建对象。"""
+        """仅在键不存在时写入对象。Args: key, data, content_type。"""
         ...
 
     async def get_bytes(self, key: str) -> bytes:
-        """读一个对象；不存在抛 `ObjectNotFound`。"""
+        """读取对象全部字节内容。Args: key。"""
         ...
 
     async def read_prefix(
         self, key: str, *, max_bytes: int, expected_etag: str
     ) -> bytes:
-        """按对象版本读取有界前缀。"""
+        """按指定版本读取对象的有界前缀。
+
+        Args: key, max_bytes, expected_etag。
+        """
         ...
 
     async def download_to(self, key: str, path: Path) -> None:
-        """把对象流式写进本地文件，不整份过内存；不存在抛 `ObjectNotFound`。"""
+        """将对象流式下载至本地文件路径。Args: key, path。"""
         ...
 
     async def upload_from(
         self, key: str, path: Path, *, content_type: str
     ) -> None:
-        """把本地文件流式写成一个对象，已存在即覆盖。"""
+        """将本地文件流式上传为对象。Args: key, path, content_type。"""
         ...
 
     async def stat(self, key: str) -> ObjectStat | None:
-        """取元信息；不存在给 None。"""
+        """查询对象元信息，不存在时返回 None。Args: key。"""
         ...
 
     async def copy(
@@ -111,23 +102,29 @@ class ObjectStore(Protocol):
         *,
         expected_etag: str | None = None,
     ) -> None:
-        """服务端内复制，可核对源对象版本。"""
+        """在存储端复制对象，可校验源对象版本。
+
+        Args: source_key, target_key, expected_etag。
+        """
         ...
 
     async def delete(self, key: str) -> None:
-        """删一个对象。删不存在的键不是错误。"""
+        """删除指定对象，键不存在时忽略。Args: key。"""
         ...
 
     async def delete_prefix(self, prefix: str) -> int:
-        """删掉整个前缀，返回删掉的对象数。"""
+        """删除指定前缀下的全部对象并返回数量。Args: prefix。"""
         ...
 
     async def list_prefix(self, prefix: str) -> list[str]:
-        """列出前缀下的全部键，按字典序。"""
+        """按字典序列出指定前缀下的全部对象键。Args: prefix。"""
         ...
 
     async def presign_post(
         self, key: str, *, content_type: str, limits: UploadLimits, ttl_s: int
     ) -> PresignedPost:
-        """签发一次直传凭证；条件把键、类型与大小都钉死。"""
+        """签发限定键、内容类型与大小范围的直传凭证。
+
+        Args: key, content_type, limits, ttl_s。
+        """
         ...

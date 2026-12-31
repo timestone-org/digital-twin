@@ -45,10 +45,13 @@ from platform_server.settings import Settings
 
 
 class RecoverableStream(InMemoryStream):
+    """可模拟队列暂不可用并记录投递追踪标识的测试流。"""
+
     is_unavailable: bool = False
     attempted_traceparent: str | None = None
 
     async def publish(self, stream: str, fields: Mapping[str, str]) -> str:
+        """记录追踪标识并在可用时投递消息。Args: stream, fields。"""
         self.attempted_traceparent = fields.get("traceparent")
         if self.is_unavailable:
             raise DependencyUnavailable("queue unavailable")
@@ -58,6 +61,10 @@ class RecoverableStream(InMemoryStream):
 async def enable(
     client: httpx.AsyncClient, code: str = "scheduled"
 ) -> tuple[str, datetime]:
+    """创建流水线并启用定时计划，返回流水线标识与首次触发时间。
+
+    Args: client, code。
+    """
     pipeline = await create_pipeline(client, code, linear_graph("energy-data"))
     now = datetime.now(UTC)
     response = await client.put(
@@ -75,6 +82,10 @@ async def enable(
 
 
 def scheduler(context: AppContext, stream: InMemoryStream) -> ModelingScheduler:
+    """构造绑定测试会话与消息流的调度器实例。
+
+    Args: context, stream。
+    """
     return ModelingScheduler(
         ScheduleWorkerOptions(
             context.sessions,
@@ -89,6 +100,10 @@ def scheduler(context: AppContext, stream: InMemoryStream) -> ModelingScheduler:
 async def test_schedule_defaults_revision_timezone_and_permissions(
     app_client, sign: SignHeaders
 ):
+    """验证定时计划默认值、时区换算、版本冲突与权限控制。
+
+    Args: app_client, sign。
+    """
     pipeline = await create_pipeline(
         app_client, "schedule-config", linear_graph("energy-data")
     )
@@ -122,6 +137,10 @@ async def test_schedule_defaults_revision_timezone_and_permissions(
 async def test_same_tick_creates_one_run_and_keeps_actor_and_trace(
     app_context: AppContext,
 ):
+    """验证同一触发时刻仅创建一次运行并保留操作者与追踪标识。
+
+    Args: app_context。
+    """
     identity, due = await enable(app_context.client)
     stream = InMemoryStream()
     worker = scheduler(app_context, stream)
@@ -157,6 +176,10 @@ async def test_same_tick_creates_one_run_and_keeps_actor_and_trace(
 async def test_inflight_skips_missed_periods_and_disable_stops_future_runs(
     app_context: AppContext,
 ):
+    """验证运行中跳过过期周期，停用后不再安排后续运行。
+
+    Args: app_context。
+    """
     identity, due = await enable(app_context.client)
     stream = InMemoryStream()
     worker = scheduler(app_context, stream)
@@ -183,6 +206,10 @@ async def test_inflight_skips_missed_periods_and_disable_stops_future_runs(
 async def test_queue_failure_keeps_pending_identity_for_later_dispatch(
     app_context: AppContext,
 ):
+    """验证队列故障时保留待投递运行并在恢复后补发。
+
+    Args: app_context。
+    """
     identity, due = await enable(app_context.client)
     stream = RecoverableStream()
     stream.is_unavailable = True
@@ -206,6 +233,10 @@ async def test_manual_training_queue_failure_is_recovered_with_original_trace(
     app_context: AppContext,
     should_cancel: bool,
 ):
+    """验证手动训练投递失败后按原追踪标识恢复投递。
+
+    Args: app_context, should_cancel。
+    """
     pipeline = await create_pipeline(
         app_context.client, "manual-recovery", linear_graph("energy-data")
     )
@@ -241,6 +272,7 @@ async def test_manual_training_queue_failure_is_recovered_with_original_trace(
 async def test_deleted_workflow_removes_schedule_before_trigger(
     app_context: AppContext,
 ):
+    """验证删除工作流后定时计划不会再触发运行。Args: app_context。"""
     identity, due = await enable(app_context.client)
     response = await app_context.client.delete(f"{PIPELINES}/{identity}")
     assert response.status_code == 204
@@ -252,6 +284,10 @@ async def test_deleted_workflow_removes_schedule_before_trigger(
 async def test_successful_training_exposes_failed_automatic_publication(
     app_context: AppContext,
 ):
+    """验证训练成功但自动发布失败时计划接口暴露发布错误。
+
+    Args: app_context。
+    """
     identity, due = await enable(app_context.client)
     await scheduler(app_context, InMemoryStream()).tick(due)
     url = f"{PIPELINES}/{identity}/schedule"
@@ -269,6 +305,10 @@ async def test_successful_training_exposes_failed_automatic_publication(
 async def test_invalid_graph_is_visible_and_advances_schedule(
     app_context: AppContext,
 ):
+    """验证无效图导致触发失败时错误信息可见且计划继续推进。
+
+    Args: app_context。
+    """
     graph = linear_graph("energy-data")
     graph["edges"][0]["from_node"] = "missing"
     pipeline = await create_pipeline(
@@ -296,6 +336,10 @@ async def test_invalid_graph_is_visible_and_advances_schedule(
 
 
 async def test_two_worker_replicas_claim_one_occurrence(settings: Settings):
+    """验证多副本并发调度对同一周期仅认领并创建一个运行。
+
+    Args: settings。
+    """
     database = Database(dsn=settings.dsn(), search_path="platform")
     identity = uuid.uuid4()
     caller = CallerContext(
@@ -337,6 +381,10 @@ async def test_two_worker_replicas_claim_one_occurrence(settings: Settings):
 async def _seed_concurrent(
     database: Database, caller: CallerContext, due: datetime
 ) -> uuid.UUID:
+    """写入并发调度测试用流水线与已到期计划。
+
+    Args: database, caller, due。
+    """
     async with database.session() as session:
         created = await create_stored_pipeline(
             session,

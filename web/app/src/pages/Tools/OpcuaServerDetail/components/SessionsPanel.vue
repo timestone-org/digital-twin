@@ -1,18 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 在线上位机会话。
- *
- * ⚠ 契约里**没有令牌类型**字段（匿名 / 用户名 / 证书），所以这里不展示它——
- * 编一个显示出来比不显示更糟。要展示得先扩 opcua-server 的 SessionOut。
- * ⚠ 会话数会变，所以这一页也轮询；卸载必须清掉定时器。
- *
- * 列表用 `DtDataView` 而不是裸 `DtTable`：与系统管理各页同一套工具条、
- * 空态与表格/卡片切换，两处长得不一样才是需要解释的那个。
- */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+/** @fileoverview 定时展示当前实例的在线上位机会话列表。 */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type { DtDataColumn, OpcuaInstance, OpcuaSession } from '@dt/contracts'
 import { DtDataView, DtNotice } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import * as opcua from '@/api/opcua'
 import { describeError } from '@/composables/useAsyncList'
@@ -22,8 +14,9 @@ import { formatTimestampMs } from '@/utils/datetime'
 
 const props = defineProps<{ instance: OpcuaInstance }>()
 
-const SESSION_POLL_MS = 5000
+const SESSION_POLL_MS = 5000 // 会话列表轮询间隔毫秒数
 
+// 在线会话表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'peer', label: '对端地址', card: 'title' },
   { key: 'username', label: '用户名', card: 'meta' },
@@ -38,7 +31,23 @@ const view = useViewMode('tools-opcua-sessions')
 const raced = useRacedFetch()
 let timer: ReturnType<typeof setInterval> | null = null
 
+/** 停止在线会话轮询定时器。 */
+function stopPolling(): void {
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+
+/** 启动在线会话定时轮询。 */
+function startPolling(): void {
+  stopPolling()
+  timer = setInterval(() => void load(), SESSION_POLL_MS)
+}
+
+/** 加载当前实例的在线会话列表。 */
 async function load(): Promise<void> {
+  if (!props.instance.is_running) return
   loading.value = true
   await raced.run(() => opcua.listSessions(props.instance.id), {
     ok: (result) => {
@@ -46,7 +55,6 @@ async function load(): Promise<void> {
       error.value = null
       now.value = Date.now()
     },
-    // ⚠ 已有数据时一次失败不清表：留着上一份、标明是哪一刻的，空表比陈旧数据更误导
     fail: (caught) => {
       error.value = describeError(caught)
     },
@@ -54,7 +62,10 @@ async function load(): Promise<void> {
   })
 }
 
-/** 连接时长。不足一分钟按秒显示，否则按分钟。 */
+/**
+ * 将连接起始时间格式化为持续时长文本。
+ * @param connectedAt 会话建立时间字符串
+ */
 function since(connectedAt: string): string {
   const started = Date.parse(connectedAt)
   if (Number.isNaN(started)) return '—'
@@ -65,22 +76,30 @@ function since(connectedAt: string): string {
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`
 }
 
-/** 上一份成功数据的时刻，失败时告诉人表里是哪一刻的。 */
 const fetchedAt = computed(() => formatTimestampMs(now.value))
 
 const rows = computed(() =>
   sessions.value.map((session) => ({ id: session.session_id, ...session })),
 )
 
-onMounted(() => {
-  void load()
-  timer = setInterval(() => void load(), SESSION_POLL_MS)
-})
+watch(
+  () => [props.instance.id, props.instance.is_running] as const,
+  ([, running]) => {
+    stopPolling()
+    raced.cancel()
+    sessions.value = []
+    error.value = null
+    loading.value = false
+    if (!running) return
+    void load()
+    startPolling()
+  },
+  { immediate: true },
+)
 
-// ⚠ 一个都不许漏：这一页在运维屏上会一直开着
 onBeforeUnmount(() => {
-  if (timer !== null) clearInterval(timer)
-  timer = null
+  stopPolling()
+  raced.cancel()
 })
 </script>
 
@@ -94,13 +113,11 @@ onBeforeUnmount(() => {
       实例未运行，不会有任何上位机会话。
     </DtNotice>
 
-    <DtNotice
+    <PageWarning
       v-if="error !== null && rows.length > 0"
-      intent="warning"
-      icon="alert-triangle"
-    >
-      刷新失败，下面是 {{ fetchedAt }} 的数据：{{ error }}
-    </DtNotice>
+      title="会话列表未更新"
+      :message="`刷新失败，当前显示的是 ${fetchedAt} 的数据。${error}`"
+    />
 
     <DtDataView
       v-model:view="view"
@@ -109,10 +126,15 @@ onBeforeUnmount(() => {
       :rows="rows"
       :loading="loading && rows.length === 0"
       :error="rows.length === 0 ? error : null"
-      :layout="{ minWidth: '40rem', cardColumns: 3, cardMinWidth: '18rem' }"
+      :layout="{
+        fixedLayout: true,
+        minWidth: '40rem',
+        cardColumns: 3,
+        cardMinWidth: '18rem',
+      }"
       :empty="{
         title: '当前没有上位机连接',
-        hint: '上位机连上后会出现在这里',
+        hint: '上位机连接成功后，将在此显示会话信息。',
       }"
       @retry="load()"
     >

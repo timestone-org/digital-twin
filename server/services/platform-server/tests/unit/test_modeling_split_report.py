@@ -1,10 +1,4 @@
-"""切分的结果面：比例账、两段时间跨度、目标列分布、每列空值率两侧对比。
-
-⚠ 这一组反复验的是「测试段是不是真的在训练段之后」——界面上今天只有两张表，
-这个最要紧的问题一个字都没有（docs/MODELING_RESULT_VIEW_DESIGN.md §5-16）。
-⚠ 两路的出处一字不差（`select_rows` 不动 provenance），所以那句话必须由后端
-明说，否则用户会以为两个端口取的是两段数据。
-"""
+"""数据集切分结果报告的比例、时间跨度与分布对比测试。"""
 
 from typing import Any
 
@@ -29,16 +23,14 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import START_MS, STEP_MS, hints_of
 
-TARGET = "能耗"
-FEATURE = "温度"
-SPARSE = "湿度"
-EVENLY_SPARSE = "风速"
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
-# 十行按 5% 切：向下取整是 0，夹到 1 行，于是实到 10%
-TEN_ROWS = 10
-TINY_RATIO = 0.05
+TARGET = "能耗"  # 目标列名称
+FEATURE = "温度"  # 特征列名称
+SPARSE = "湿度"  # 单侧稀疏列名称
+EVENLY_SPARSE = "风速"  # 双侧均匀稀疏列名称
+WIDE_COLUMNS = 60  # 压测帧列数
+YEAR_ROWS = 366 * 24  # 压测帧行数
+TEN_ROWS = 10  # 示例帧行数
+TINY_RATIO = 0.05  # 小比例测试切分值
 
 
 def frame_of(
@@ -239,10 +231,7 @@ def test_the_target_histogram_puts_both_sides_on_one_axis() -> None:
 
 
 def test_the_null_ratios_rank_the_column_only_one_side_has() -> None:
-    """两侧差得最远的列排最前：那正是「上线后整列是空」的来源。
-
-    ⚠ 两侧一样空的列排在后面：它到处都缺，不是切分切出来的问题。
-    """
+    """验证空值率对比优先排列两侧差异最大的列。"""
     blocks = blocks_of(
         frame_of(
             {

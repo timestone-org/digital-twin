@@ -1,10 +1,5 @@
 /**
- * @fileoverview 编辑器里一条连线的落点算术：两端解析成画布坐标、拼出完整折线，
- * 拐点的增删与吸网格，以及端点拖到节点上时落在哪个端口或哪个周长参数上。
- *
- * ⚠ 两端解析与 `edgeView.ts` 的 `endOf` 逐条同序（`t` > `portId` > 朝向对方中心）：
- * 漂了的表现是把手浮在离线几个像素的地方，而线本身画得好好的。
- * ⚠ 折线一律经 `edgePath` 产出，不在这里另拼一条：把手落在哪与线画在哪必须同源。
+ * @fileoverview 连线落点与拐点纯计算工具，提供端点解析、折线生成、拐点增删改及端点吸附落点判定。
  */
 import {
   applyNodeTransform,
@@ -40,21 +35,13 @@ import { nodeWorldBox } from './entityBoxes'
 import { snapPoint } from './snapping'
 import type { Twin2dSnapOptions } from './snapping'
 
-/** 端点吸端口的半径（屏幕像素），按当前倍率折算成设计像素后再用。 */
-export const TWIN_2D_DROP_SNAP_PX = 10
+export const TWIN_2D_DROP_SNAP_PX = 10 // 端点吸附端口的屏幕像素半径
 
-/**
- * 两端都跟随缺省时的走线档。
- * ⚠ 与 `edgeView.ts` 的 `FALLBACK_ROUTE` 是同一档的两处落点（那边服务渲染、这边
- * 服务把手），改了要两处一起改，否则把手按正交摆而线按别的档画。
- */
-const FALLBACK_ROUTE: Twin2dRouteKind = 'orthogonal'
+const FALLBACK_ROUTE: Twin2dRouteKind = 'orthogonal' // 默认兜底走线模式
 
-/** 钉周长参数时保留的精度：千分之一圈。 */
-const PERIM_T_SCALE = 1000
+const PERIM_T_SCALE = 1000 // 周长参数取整缩放因子
 
-/** 编辑器恒按正向画：反向只是运行态的数据，文档里的形状不跟着变。 */
-const NOT_REVERSED = false
+const NOT_REVERSED = false // 编辑器默认正向绘制标识
 
 /** 折线上离查询点最近的那一处。 */
 export interface Twin2dPolylineHit {
@@ -81,9 +68,8 @@ interface NodePair {
 }
 
 /**
- * 一端所在节点的世界盒。⚠ 盒本身只有 `entityBoxes` 一份，别在这里另算：与 `edgeView`
- * 同源的那份交换宽高的口径，编辑器侧只该有一处。
- * @param pair 节点与它的样式
+ * 计算节点实例在世界坐标系中的包围盒。
+ * @param pair 节点与样式配对
  */
 function worldBoxOf(pair: NodePair): Box {
   return nodeWorldBox(pair.node, pair.style)
@@ -98,13 +84,12 @@ function portsOf(pair: NodePair): Twin2dPort[] {
 }
 
 /**
- * 端口那一端：有引脚符号时从引脚**外端**起算，与渲染件同一处落点。
- * @param pair 节点与它的样式
- * @param portId 端口 id
+ * 计算连线端口端点的世界落点与朝向，含引脚外端偏移。
+ * @param pair 节点与对应样式
+ * @param portId 端口标识
  */
 function portEnd(pair: NodePair, portId: string): Twin2dEdgeEnd | null {
   const pos = portWorldPos(pair.node, pair.style, portId)
-  // 端口寻不到就退回上一级优先级（朝向对方中心），与渲染件同一条口径
   if (pos === null) return null
   const side = portWorldSide(pair.node, pair.style, portId)
   const marker = portsOf(pair).find((port) => port.id === portId)?.marker
@@ -117,15 +102,11 @@ function portEnd(pair: NodePair, portId: string): Twin2dEdgeEnd | null {
 }
 
 /**
- * 一端解析成落点与出线方向，优先级 `t` > `portId` > 朝向对方中心。
- * ⚠ 周长参数是**节点自己那只未变换的盒**上的：先取点再过位姿，直接在世界盒上取点
- * 会让转过 90° 的节点上的端点跑到相邻那条边去。
- * ⚠ 两档周长落点都要投到样式声明的外缘上，与渲染件同一口径：不投的话椭圆、胶囊外缘上
- * 的把手停在外接矩形的角上。
- * @param end 端点
+ * 解析连线单端的落点坐标与出线方向。
+ * @param end 端点定义
  * @param node 节点实例
- * @param style 该节点用的样式
- * @param toward 对方的中心；前两级都落空时朝它出线
+ * @param style 节点样式
+ * @param toward 对端中心坐标
  */
 export function resolveEdgeEnd(
   end: Twin2dEndpoint,
@@ -227,13 +208,11 @@ function routeOf(edge: Twin2dEdge, style: Twin2dEdgeStyle): Twin2dRouteKind {
 }
 
 /**
- * 一条连线在画布上的完整折线（含两端）；挂不上时空表。
- * ⚠ 贝塞尔那一档的末点前面夹着一个**不在曲线上**的控制点（`edgePath` 拿它定箭头
- * 朝向），所以这串点只拿来取两端与插段，不能反过来当拐点表用。
+ * 计算连线在画布上的完整折线点序列。
  * @param edge 连线实例
- * @param nodes 全部节点
- * @param nodeStyles 全部节点样式（文档 ∪ 预置库）
- * @param edgeStyles 全部连线样式（文档 ∪ 预置库）
+ * @param nodes 全部节点列表
+ * @param nodeStyles 全部节点样式列表
+ * @param edgeStyles 全部连线样式列表
  */
 export function edgePolyline(
   edge: Twin2dEdge,
@@ -275,11 +254,9 @@ function projectOnSegment(a: Pt, b: Pt, at: Pt): { point: Pt; k: number } {
 }
 
 /**
- * 折线上离查询点最近的那一处；点不足两个时 null。
- * ⚠ 并列时取**靠前**的那一段：这就是「按弧长定段」——同样的距离下先走到的那一段
- * 才是用户看着的那一段（圆角折线的拐角内侧两段常常等距）。
+ * 计算折线上距离查询点最近的位置信息。
  * @param points 折线点序列
- * @param at 查询点
+ * @param at 查询点坐标
  */
 export function projectOnPolyline(
   points: readonly Pt[],
@@ -291,7 +268,6 @@ export function projectOnPolyline(
   for (let index = 0; index + 1 < points.length; index += 1) {
     const a = points[index]
     const b = points[index + 1]
-    // ⚠ 这一支按循环边界走不到，留着只为收住下标可空；别去为它编一条用例
     if (a === undefined || b === undefined) continue
     const span = Math.hypot(b.x - a.x, b.y - a.y)
     const hit = projectOnSegment(a, b, at)
@@ -311,8 +287,8 @@ export function projectOnPolyline(
 }
 
 /**
- * 插到第几个：越界一律夹进 [0, 现有条数]。
- * @param index 想插的位置
+ * 将拐点插入序号限制在有效范围 [0, count] 内。
+ * @param index 目标插入位置
  * @param count 现有拐点数
  */
 function insertIndexOf(index: number, count: number): number {
@@ -338,13 +314,10 @@ export function insertWaypoint(
 }
 
 /**
- * 双击线上一点：按弧长找最近的那一段，把拐点插进这一段里。
- * ⚠ 段序即拐点序，靠的是折线恒为 `[起点, ...拐点, 终点]`。自动走线的边还没有拐点，
- * 它的折线里夹着路由自己拼的拐角——这时插进去的第一个拐点会让整条改按折线走
- * （拐点非空时压过 `route`，§8），这是契约本身的取舍，不在这里把自动拐角偷偷固化。
- * @param waypoints 现有拐点
- * @param points 完整折线（含两端）
- * @param at 落点（设计坐标）
+ * 在折线最近分段中按吸附规则插入新拐点。
+ * @param waypoints 现有拐点列表
+ * @param points 完整折线点序列
+ * @param at 插入点设计坐标
  * @param options 吸附配置
  */
 export function insertWaypointOnPath(
@@ -389,12 +362,10 @@ export function moveWaypoint(
 }
 
 /**
- * 这个点算不算落在这个节点上（盒外再放宽 `slack`）。
- * ⚠ 先反变换再比盒：直接拿世界坐标比未变换的盒，转过 90° 的扁节点会有一大片
- * 「看着在里面、判定在外面」的区域。
- * @param pair 节点与它的样式
- * @param at 落点（设计坐标）
- * @param slack 盒外仍算命中的余量
+ * 判断查询点是否落在节点命中范围内。
+ * @param pair 节点与样式配对
+ * @param at 查询点设计坐标
+ * @param slack 命中边界外扩余量
  */
 function coversPoint(pair: NodePair, at: Pt, slack: number): boolean {
   const box = centerBoxOf(pair.node, pair.style.size)
@@ -416,7 +387,6 @@ function nearestPortId(pair: NodePair, at: Pt, threshold: number): string {
   let gap = Number.POSITIVE_INFINITY
   for (const port of portsOf(pair)) {
     const pos = portWorldPos(pair.node, pair.style, port.id)
-    // ⚠ 同上：端口就是从这张合并表里来的，这一支按构造走不到
     if (pos === null) continue
     const away = Math.hypot(at.x - pos.x, at.y - pos.y)
     if (away < gap) {
@@ -486,25 +456,18 @@ export function grabOutline(
 function endpointOn(pair: NodePair, at: Pt, threshold: number): Twin2dEndpoint {
   const portId = nearestPortId(pair, at, threshold)
   if (portId !== '') return { nodeId: pair.node.id, portId, t: null }
-  // ⚠ `t` 是未变换盒上的周长参数（与 `resolveEdgeEnd` 互逆）：不先反变换的话，
-  // 转过 90° 的节点上端点会落到相邻的那条边
   const local = invertNodeTransform(at, pair.node, pair.style.size)
   const t = outlineT(centerBoxOf(pair.node, pair.style.size), pair.style, local)
-  // 留三位小数：一圈千分之一远小于一个像素，原样落浮点尾巴只会让检查器读出一长串
   const rounded = Math.round(t * PERIM_T_SCALE) / PERIM_T_SCALE
   return { nodeId: pair.node.id, portId: '', t: rounded }
 }
 
 /**
- * 端点松手落在哪：吸到命中节点的最近端口或它的周长上；落在空白处时 null。
- * ⚠ null 的意思是「这一端不动」而不是「这一端没有归宿」：文档契约里的端点必须挂在
- * 一个真实节点上（`normalizeEndpoint` 见到空 nodeId 会把**整条线**丢掉），所以落在
- * 空白处只能保持原样，不能就地造一个自由端点——那条线会在下次读盘时静默消失。
- * ⚠ 倒序找节点：文档序即绘制序，后面的盖在前面的上头，命中要从最上面那个算起。
- * @param nodes 全部节点
- * @param styles 全部节点样式（文档 ∪ 预置库）
- * @param at 落点（设计坐标）
- * @param threshold 吸端口的半径（设计像素），同时当作盒外的命中余量
+ * 计算拖拽端点释放时命中的节点端口或轮廓参数。
+ * @param nodes 全部节点列表
+ * @param styles 全部节点样式列表
+ * @param at 释放点设计坐标
+ * @param threshold 吸附半径与命中外扩余量
  */
 export function dropEndpoint(
   nodes: readonly Twin2dNode[],

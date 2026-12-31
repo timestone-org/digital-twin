@@ -1,4 +1,4 @@
-/** @fileoverview 服务可用性与层级图页面离开保护。 */
+/** @fileoverview 层级图页面可用性检查、初始加载与离开保护。 */
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
@@ -6,14 +6,23 @@ import { useHierarchyCapabilitiesStore } from '@/stores/hierarchyCapabilities'
 import type { useConfirm } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { useHierarchyDocument } from './useHierarchyDocument'
+import { useHierarchyProjectAddress } from './useHierarchyProjectAddress'
 import type { useHierarchyProjects } from './useHierarchyProjects'
 import type { useHierarchySaving } from './useHierarchySaving'
 
+/** 项目管理组合式返回类型。 */
 type Projects = ReturnType<typeof useHierarchyProjects>
+/** 文档保存组合式返回类型。 */
 type Saving = ReturnType<typeof useHierarchySaving>
+/** 确认对话框组合式返回类型。 */
 type Confirm = ReturnType<typeof useConfirm>
 
-/** 装配可用性检查、初始项目读取及离开保护。 */
+/**
+ * 装配可用性检查、初始项目读取及离开保护。
+ * @param projects 层级图项目管理实例
+ * @param saving 层级图保存状态实例
+ * @param confirm 确认对话框实例
+ */
 export function useHierarchyPageLifecycle(
   projects: Projects,
   saving: Saving,
@@ -24,13 +33,19 @@ export function useHierarchyPageLifecycle(
   const available = ref(false)
   const checking = ref(true)
   const availabilityError = ref('')
+  const address = useHierarchyProjectAddress(
+    projects,
+    saving,
+    () => available.value,
+  )
   let alive = true
   onBeforeUnmount(() => {
     alive = false
     request.cancel()
   })
-  useLeaveGuard(saving, confirm, () => alive)
+  useLeaveGuard(saving, confirm, () => alive, address.requiresGuard)
 
+  /** 检查服务可用性并在就绪后加载初始项目。 */
   async function initialize(): Promise<void> {
     checking.value = true
     let ready = false
@@ -49,24 +64,54 @@ export function useHierarchyPageLifecycle(
         checking.value = false
       },
     })
-    if (!ready || !alive) return
-    await projects.refresh()
-    if (!alive) return
-    const first = projects.items.value[0]
-    if (first) await projects.open(first.id)
+    if (ready && alive) await loadInitialProject(projects, address, () => alive)
   }
 
   onMounted(() => {
     void initialize()
   })
-  return { available, checking, availabilityError, initialize }
+  return { available, checking, availabilityError, initialize, address }
 }
 
-/** 离开时优先保存，失败后保留草稿供用户选择。 */
+/**
+ * 根据地址参数或项目列表加载页面初始层级图项目。
+ * @param projects 层级图项目管理实例
+ * @param address 项目地址同步实例
+ * @param isAlive 判断组件是否仍处于挂载状态的函数
+ */
+async function loadInitialProject(
+  projects: Projects,
+  address: ReturnType<typeof useHierarchyProjectAddress>,
+  isAlive: () => boolean,
+): Promise<void> {
+  const list = projects.refresh()
+  if (address.projectId.value !== undefined) {
+    await Promise.all([list, address.restore()])
+    return
+  }
+  await list
+  if (
+    !isAlive() ||
+    address.projectId.value !== undefined ||
+    projects.loading.value
+  )
+    return
+  const first = projects.items.value[0]
+  if (first) await projects.open(first.id)
+}
+
+/**
+ * 注册页面离开前的未保存提示与自动保存保护。
+ * @param saving 层级图保存状态实例
+ * @param confirm 确认对话框实例
+ * @param isAlive 判断组件是否仍处于挂载状态的函数
+ * @param changed 判断路由切换是否需要触发保护的回调
+ */
 function useLeaveGuard(
   saving: Saving,
   confirm: Confirm,
   isAlive: () => boolean,
+  changed: NonNullable<Parameters<typeof useWorkspaceGuard>[1]>,
 ) {
   useUnsavedGuard(() => saving.dirty.value || saving.saving.value)
   useWorkspaceGuard(async () => {
@@ -85,10 +130,14 @@ function useLeaveGuard(
         danger: true,
       })
     }
-  })
+  }, changed)
 }
 
-/** 展示稿件应用与保存状态。 */
+/**
+ * 生成用于展示稿件应用与保存状态的文本。
+ * @param saving 层级图保存状态实例
+ * @param editor 层级图文档编辑器实例
+ */
 export function savingStatus(
   saving: ReturnType<typeof useHierarchySaving>,
   editor: ReturnType<typeof useHierarchyDocument>,

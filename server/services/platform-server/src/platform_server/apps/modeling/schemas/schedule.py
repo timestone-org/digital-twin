@@ -1,4 +1,4 @@
-"""定时重新训练的配置与运行水位。"""
+"""定义定时重训配置与运行水位的请求和响应契约。"""
 
 import uuid
 
@@ -12,7 +12,7 @@ from platform_server.apps.modeling.schemas.common import (
 
 
 class ModelingScheduleIn(InputModel):
-    """覆盖规则，修订号保护并发编辑。"""
+    """更新定时重训规则的请求契约，含并发修订校验。"""
 
     is_enabled: bool
     interval_minutes: int = Field(default=1440, ge=5, le=525600)
@@ -22,7 +22,7 @@ class ModelingScheduleIn(InputModel):
 
 
 class ModelingScheduleOut(OutputModel):
-    """工作流的下一次训练与最近触发结果。"""
+    """工作流定时重训配置及最近执行状态契约。"""
 
     pipeline_id: uuid.UUID
     is_enabled: bool = False

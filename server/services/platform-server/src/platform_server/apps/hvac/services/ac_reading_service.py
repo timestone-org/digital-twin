@@ -6,13 +6,16 @@
 import math
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from lib.errors import ValidationFailed
-from lib.utils.timeutils import format_rfc3339
+from lib.utils.timeutils import to_utc
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.hvac.datasets import (
     DATASET_RAW_MINUTE,
+    RAW_MINUTE_METRIC_KEY_SET,
+    RAW_MINUTE_METRIC_KEYS,
     SOURCE_TIME_COLUMN,
     metric_keys,
 )
@@ -38,20 +41,28 @@ from platform_server.apps.hvac.services.ac_source_reader import (
     AcSourceReader,
     SourceRow,
 )
+from platform_server.apps.hvac.services.ac_startup_frames import to_finite_float
 from platform_server.apps.hvac.services.sessions import Sessions
 
-# 表格一次最多看一个月，折线图一次最多看一年——不给一个能拉全表的入口
-MAX_SAMPLES_SPAN = timedelta(days=31)
-MAX_SERIES_SPAN = timedelta(days=366)
+MAX_SAMPLES_SPAN = timedelta(days=31)  # 表格查询最大时间跨度
+MAX_SERIES_SPAN = timedelta(days=366)  # 折线图最大时间跨度
 # 折线图的桶档位，向上取到最近的一档
 BUCKET_MINUTES = (1, 5, 10, 15, 30, 60, 120, 360, 720, 1440)
 # 一次最多画几条线：再多前端也读不出来，而每条线都是一列聚合
 MAX_SERIES_METRICS = 8
-# 游标里锚点的字段名
-CURSOR_TIME_FIELD = "ts"
-# ⚠ 锚点比上一页最后一行晚 1 秒：外库时间精度到分钟，加 1 秒即可严格前进
-# 且不会漏行；也正因为时刻无重复，游标不需要额外的去重序号
-CURSOR_STEP = timedelta(seconds=1)
+CURSOR_TIME_FIELD = "ts"  # 游标锚点时刻字段名
+CURSOR_SKIP_FIELD = "skip"  # 游标同刻跳过计数字段名
+_CURSOR_FIELDS = frozenset({CURSOR_TIME_FIELD, CURSOR_SKIP_FIELD})  # 游标键集合
+# 同一时刻允许跨越的最大重复行数上限，防异常游标放大 TOP 触发拒绝服务
+MAX_CURSOR_SKIP = 10_000
+
+
+@dataclass(frozen=True)
+class SampleCursor:
+    """一次原始数据翻页的锚点：起始时刻（UTC）与该时刻上已消费的行数。"""
+
+    ts: datetime
+    skip: int = 0
 
 
 async def list_source_objects(
@@ -70,8 +81,6 @@ async def list_source_objects(
             SourceObjectOut(
                 name=name,
                 caption=caption_for(name, captions),
-                # ⚠ 恒为 null：可绑定的都是视图，SQL Server 不为视图存行数
-                # 统计，真去数一次就是一次 190 万行的全扫描
                 row_count_hint=None,
             )
             for name in names
@@ -110,17 +119,19 @@ async def list_raw_samples(
     """
     source_object = await _source_object(sessions, ac_unit_id)
     ensure_window(window, max_span=MAX_SAMPLES_SPAN)
-    columns = metric_keys(require_dataset(DATASET_RAW_MINUTE))
+    columns = RAW_MINUTE_METRIC_KEYS
+    anchor = anchor_of(cursor.after, window)
+    if anchor.ts >= to_utc(window.end):
+        return CursorPage[RawSampleOut](items=[], next=None, has_more=False)
     rows = await reader.fetch_samples(
         source_object=source_object,
         columns=columns,
-        window=TimeWindow(
-            start=anchor_of(cursor.after, window), end=window.end
-        ),
-        # 多取一行判断还有没有下一页，省掉一次 count
-        row_limit=cursor.limit + 1,
+        window=TimeWindow(start=anchor.ts, end=window.end),
+        row_limit=cursor.limit + anchor.skip + 1,
     )
-    return to_cursor_page(rows, limit=cursor.limit, columns=columns)
+    return to_cursor_page(
+        rows, limit=cursor.limit, columns=columns, anchor=anchor
+    )
 
 
 async def list_raw_series(
@@ -151,19 +162,22 @@ async def list_raw_series(
         interval_minutes=bucket_minutes,
         metrics=list(metrics),
         points=[
-            SeriesPointOut.model_validate({"ts": row.ts, "values": row.values})
+            SeriesPointOut.model_validate(
+                {
+                    "ts": row.ts,
+                    "values": {
+                        name: to_finite_float(row.values.get(name))
+                        for name in metrics
+                    },
+                }
+            )
             for row in rows
         ],
     )
 
 
 def ensure_window(window: TimeWindow, *, max_span: timedelta) -> None:
-    """区间必须带时区、左闭右开且不超上限。
-
-    ⚠ naive 时间一律拒绝：把它当成 UTC 还是当成服务器本地时都只是猜，而猜错
-    的表现是「同一个请求在不同机器上取到不同的数据」，两边都不报错。
-    Args: window, max_span。
-    """
+    """校验时间区间带时区、左闭右开且不超过上限。Args: window, max_span。"""
     if window.start.tzinfo is None or window.end.tzinfo is None:
         raise TimeRangeInvalid("时间必须带时区，形如 2026-08-12T00:00:00Z")
     if window.start >= window.end:
@@ -189,11 +203,10 @@ def validated_metrics(raw: str) -> tuple[str, ...]:
 
     Args: raw。
     """
-    allowed = set(metric_keys(require_dataset(DATASET_RAW_MINUTE)))
     wanted = tuple(
         dict.fromkeys(item.strip() for item in raw.split(",") if item.strip())
     )
-    unknown = [key for key in wanted if key not in allowed]
+    unknown = [key for key in wanted if key not in RAW_MINUTE_METRIC_KEY_SET]
     if unknown:
         raise MetricUnknown(f"指标不在目录内：{'、'.join(sorted(unknown))}")
     if not wanted:
@@ -203,18 +216,22 @@ def validated_metrics(raw: str) -> tuple[str, ...]:
     return wanted
 
 
-def anchor_of(after: str | None, window: TimeWindow) -> datetime:
-    """首页从区间左端起算，翻页从上一页最后一行之后起算。
+def anchor_of(after: str | None, window: TimeWindow) -> SampleCursor:
+    """首页从区间左端起算，翻页从游标锚点与同刻已消费偏移起算。
 
     Args: after, window。
     """
+    window_start = to_utc(window.start)
     if after is None:
-        return window.start
-    return decode_anchor(after) + CURSOR_STEP
+        return SampleCursor(ts=window_start, skip=0)
+    decoded = decode_anchor(after)
+    if decoded.ts < window_start:
+        return SampleCursor(ts=window_start, skip=0)
+    return decoded
 
 
-def decode_anchor(raw: str) -> datetime:
-    """把游标解回锚点时刻；任何畸形输入都按游标不可解析拒绝。
+def decode_anchor(raw: str) -> SampleCursor:
+    """把游标解回锚点时刻与同刻偏移；畸形输入一律按游标不可解析拒绝。
 
     Args: raw。
     """
@@ -222,6 +239,8 @@ def decode_anchor(raw: str) -> datetime:
         payload = decode_cursor(raw)
     except ValidationFailed as error:
         raise _cursor_rejected() from error
+    if not set(payload) <= _CURSOR_FIELDS:
+        raise _cursor_rejected()
     moment = payload.get(CURSOR_TIME_FIELD)
     if moment is None:
         raise _cursor_rejected()
@@ -231,22 +250,40 @@ def decode_anchor(raw: str) -> datetime:
         raise _cursor_rejected() from error
     if parsed.tzinfo is None:
         raise _cursor_rejected()
-    return parsed
+    raw_skip = payload.get(CURSOR_SKIP_FIELD)
+    skip = 1 if raw_skip is None else _parse_skip(raw_skip)
+    return SampleCursor(ts=to_utc(parsed), skip=skip)
+
+
+def _parse_skip(raw: str) -> int:
+    """解析并校验游标里的同刻跳过计数。
+
+    Args: raw。
+    """
+    if not raw.isascii() or not raw.isdigit():
+        raise _cursor_rejected()
+    value = int(raw)
+    if value < 1 or value > MAX_CURSOR_SKIP or str(value) != raw:
+        raise _cursor_rejected()
+    return value
 
 
 def to_cursor_page(
-    rows: Sequence[SourceRow], *, limit: int, columns: Sequence[str]
+    rows: Sequence[SourceRow],
+    *,
+    limit: int,
+    columns: Sequence[str],
+    anchor: SampleCursor | None = None,
 ) -> CursorPage[RawSampleOut]:
-    """把取回的行切成一页，多出来的那一行只用于判断还有没有下一页。
+    """跳过同刻已消费行后切成一页，多出来的那一行只用于判断还有没有下一页。
 
-    Args: rows, limit, columns。
+    Args: rows, limit, columns, anchor。
     """
-    has_more = len(rows) > limit
-    visible = list(rows[:limit])
+    unseen = _skip_consumed(rows, anchor)
+    has_more = len(unseen) > limit
+    visible = unseen[:limit]
     next_cursor = (
-        encode_cursor({CURSOR_TIME_FIELD: format_rfc3339(visible[-1].ts)})
-        if has_more and visible
-        else None
+        _next_cursor(visible, anchor) if has_more and visible else None
     )
     return CursorPage[RawSampleOut](
         items=[to_sample(row, columns) for row in visible],
@@ -255,15 +292,63 @@ def to_cursor_page(
     )
 
 
+def _skip_consumed(
+    rows: Sequence[SourceRow], anchor: SampleCursor | None
+) -> list[SourceRow]:
+    """仅跳过与锚点时刻完全相同的已消费行，不误删更晚时刻的数据。
+
+    Args: rows, anchor。
+    """
+    if anchor is None or anchor.skip <= 0:
+        return list(rows)
+    skipped = 0
+    remaining: list[SourceRow] = []
+    for row in rows:
+        if to_utc(row.ts) == anchor.ts and skipped < anchor.skip:
+            skipped += 1
+            continue
+        remaining.append(row)
+    return remaining
+
+
+def _next_cursor(
+    visible: Sequence[SourceRow], anchor: SampleCursor | None
+) -> str:
+    """按本页末行时刻与同刻累计已消费行数构造下一页游标。
+
+    Args: visible, anchor。
+    """
+    last_ts = to_utc(visible[-1].ts)
+    trailing = 0
+    for row in reversed(visible):
+        if to_utc(row.ts) == last_ts:
+            trailing += 1
+        else:
+            break
+    if anchor is not None and anchor.ts == last_ts:
+        next_skip = anchor.skip + trailing
+    else:
+        next_skip = trailing
+    return encode_cursor(
+        {
+            CURSOR_TIME_FIELD: last_ts.isoformat(),
+            CURSOR_SKIP_FIELD: str(next_skip),
+        }
+    )
+
+
 def to_sample(row: SourceRow, columns: Sequence[str]) -> RawSampleOut:
-    """一行外库数据 → 一行表格。NULL 原样保持 null，不折成 0。
+    """一行外库数据 → 一行表格。NULL、布尔与非有限数统一保持 null，不折成 0。
 
     Args: row, columns。
     """
     payload: dict[str, object] = {"ts": row.ts}
-    payload.update({name: row.values.get(name) for name in columns})
+    payload.update(
+        {name: to_finite_float(row.values.get(name)) for name in columns}
+    )
     return RawSampleOut.model_validate(payload)
 
 
 def _cursor_rejected() -> CursorInvalid:
+    """构造统一的游标不可解析异常。"""
     return CursorInvalid("游标不可解析，请从上一页响应里原样带回")

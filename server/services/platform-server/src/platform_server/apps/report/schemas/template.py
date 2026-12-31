@@ -5,6 +5,10 @@ import uuid
 from pydantic import Field
 
 from platform_server.apps.report.schemas.api_source import ReportApiSource
+from platform_server.apps.report.schemas.collect_source import (
+    MAX_COLLECT_SOURCES,
+    ReportCollectSource,
+)
 from platform_server.apps.report.schemas.common import (
     Code,
     Granularity,
@@ -38,6 +42,10 @@ class TemplateBody(InputModel):
     api_sources: list[ReportApiSource] = Field(
         default_factory=list[ReportApiSource], max_length=10
     )
+    collect_sources: list[ReportCollectSource] = Field(
+        default_factory=list[ReportCollectSource],
+        max_length=MAX_COLLECT_SOURCES,
+    )
 
 
 class ReportTemplateCreateIn(TemplateBody):
@@ -49,7 +57,7 @@ class ReportTemplateCreateIn(TemplateBody):
 class TemplateUpdateIn(TemplateBody):
     """整份保存并校验读到的版本。"""
 
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1, le=2_147_483_647)
 
 
 class ReportTemplateSummaryOut(OutputModel):
@@ -74,4 +82,7 @@ class ReportTemplateOut(ReportTemplateSummaryOut):
     page_json: PageSettings
     api_sources: list[ReportApiSource] = Field(
         default_factory=list[ReportApiSource]
+    )
+    collect_sources: list[ReportCollectSource] = Field(
+        default_factory=list[ReportCollectSource]
     )

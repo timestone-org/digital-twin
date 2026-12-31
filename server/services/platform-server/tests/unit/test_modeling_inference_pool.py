@@ -19,6 +19,7 @@ def reject() -> PredictRequestInvalid:
 
 
 async def test_rejected_rows_do_not_recycle_a_healthy_worker() -> None:
+    """验证普通输入拒绝不会回收健康工作进程。"""
     pool = InferencePool()
     try:
         worker = await pool.calculate(os.getpid)
@@ -35,6 +36,10 @@ async def test_rejected_rows_do_not_recycle_a_healthy_worker() -> None:
 async def test_a_timed_out_computation_releases_its_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证推理任务超时后释放并发槽位并恢复可用。
+
+    Args: monkeypatch。
+    """
     pool = InferencePool()
     try:
         worker = await pool.calculate(os.getpid)
@@ -48,6 +53,7 @@ async def test_a_timed_out_computation_releases_its_slot(
 
 
 async def test_cancelling_a_waiter_keeps_the_running_worker() -> None:
+    """验证取消排队等待任务不影响正在运行的工作进程。"""
     pool = InferencePool()
     try:
         worker = await pool.calculate(os.getpid)

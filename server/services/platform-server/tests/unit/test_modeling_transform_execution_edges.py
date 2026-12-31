@@ -13,6 +13,7 @@ from platform_server.apps.modeling.operators import (
 
 
 def sparse_columns() -> Frame:
+    """构造含稀疏缺失列的测试数据帧。"""
     return Frame(
         columns=(
             FrameColumn(key="selected", name="选中列", dtype="number"),
@@ -25,6 +26,7 @@ def sparse_columns() -> Frame:
 
 
 def test_column_missing_filter_preserves_unselected_columns() -> None:
+    """验证按列缺失筛选保留未选中列及完整报告计数。"""
     source = sparse_columns()
     operator, _ = registry.build(
         "drop_missing",
@@ -47,6 +49,7 @@ def test_column_missing_filter_preserves_unselected_columns() -> None:
 
 
 def test_column_missing_filter_rejects_an_unknown_selection() -> None:
+    """验证按列缺失筛选拒绝不存在的目标列名。"""
     operator, _ = registry.build(
         "drop_missing", {"axis": "col", "subset": ["absent"]}
     )
@@ -55,6 +58,7 @@ def test_column_missing_filter_rejects_an_unknown_selection() -> None:
 
 
 def nonfinite_text() -> Frame:
+    """构造包含非有限数值文本与合法数字的测试数据帧。"""
     return Frame(
         columns=(FrameColumn(key="value", name="文本读数", dtype="string"),),
         rows=(("NaN",), ("Inf",), ("-inf",), ("1e9999",), ("2.5",)),
@@ -62,6 +66,7 @@ def nonfinite_text() -> Frame:
 
 
 def test_numeric_casts_treat_nonfinite_text_as_conversion_failure() -> None:
+    """验证数值强转容错模式将非有限文本视作转换失败置空。"""
     operator, _ = registry.build(
         "cast_type",
         {"columns": ["value"], "to": "number", "on_error": "coerce"},
@@ -76,6 +81,7 @@ def test_numeric_casts_treat_nonfinite_text_as_conversion_failure() -> None:
 
 
 def test_casting_nonfinite_text_can_fail_loudly() -> None:
+    """验证数值强转严格模式遇到非有限文本时显式报错。"""
     operator, _ = registry.build(
         "cast_type", {"columns": ["value"], "to": "number", "on_error": "error"}
     )
@@ -88,6 +94,10 @@ def test_casting_nonfinite_text_can_fail_loudly() -> None:
 def test_rolling_statistics_retain_the_measurement_unit(
     stat: str, column: str
 ) -> None:
+    """验证滚动统计派生列继承源列计量单位。
+
+    Args: stat, column。
+    """
     source = Frame(
         columns=(
             FrameColumn(key=column, name="能耗", dtype="number", unit="kWh"),

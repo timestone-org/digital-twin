@@ -1,11 +1,4 @@
-"""发起、读取与取消一次运行。
-
-⚠ 发起只做两件事：建运行行、**提交之后**把 run_id 投进队列，随即 202 返回一个
-`pending` 的运行。真正的执行在 worker 角色里（`run_dispatch` / `run_worker`），
-所以 API 副本重启不影响在跑的运行，训练的 CPU 也不与业务 API 抢核（D16）。
-⚠ 投递必须走 `lib.db.after_commit` 而不是 FastAPI 的 BackgroundTasks——后者在
-发响应时就地 await，排在会话提交**之前**，消费者会先于提交读到运行行还不存在。
-"""
+"""提供建模运行的发起、查询与取消服务。"""
 
 import uuid
 from dataclasses import dataclass, replace
@@ -17,6 +10,7 @@ from lib.db import after_commit
 from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.stream import StreamGroup, StreamLike
+from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.crud import (
     deployment_crud,
     node_run_crud,
@@ -27,12 +21,13 @@ from platform_server.apps.modeling.crud import management_queries as query_crud
 from platform_server.apps.modeling.errors import (
     GraphInvalid,
     NodeRunNotFound,
+    PipelineNotFound,
     RunAlreadyActive,
     RunNotCancellable,
     RunNotFound,
 )
 from platform_server.apps.modeling.models import ModelingRun
-from platform_server.apps.modeling.operators import registry
+from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
 from platform_server.apps.modeling.schemas import (
     NodeRunOut,
@@ -42,24 +37,24 @@ from platform_server.apps.modeling.schemas import (
 )
 from platform_server.apps.modeling.services import presenters, run_queue
 from platform_server.apps.modeling.services.graph_check import check_graph
+from platform_server.apps.modeling.services.graph_revision import frozen_graph
+from platform_server.apps.modeling.services.graph_walk import GraphAnalysis
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
-from platform_server.apps.modeling.services.pipeline_service import (
-    Actor,
-    require_pipeline,
-)
+from platform_server.apps.modeling.services.pipeline_service import Actor
 
 
 @dataclass(frozen=True)
 class RunContext:
-    """发起一次运行要的外部条件。"""
+    """封装发起一次运行所需的外部上下文。"""
 
     actor: Actor
     stream: StreamLike
     target: StreamGroup
     now: datetime
     can_publish: bool = False
+    can_read_hvac: bool = False
 
 
 async def start_run(
@@ -69,33 +64,36 @@ async def start_run(
     payload: RunStartIn,
     context: RunContext,
 ) -> RunOut:
-    """校验图 → 建运行行 → 提交后投队列。返回的是一个 `pending` 的运行。
+    """校验工作流图、创建待执行运行记录并安排任务投递。
 
-    ⚠ 图快照在建行那一刻冻结：之后流水线被改被删，这次运行依然复现得出当时的
-    拓扑与参数（D6）。
     Args: session, pipeline_id, payload, context。
     """
     if payload.should_auto_publish and not context.can_publish:
         raise PermissionDenied("训练并发布需要模型发布权限")
-    await pipeline_crud.lock(session, pipeline_id)
+    pipeline = await pipeline_crud.lock(session, pipeline_id)
+    if pipeline is None:
+        raise PipelineNotFound("流水线不存在")
     if await run_crud.pending_publication_of(session, pipeline_id):
         raise RunAlreadyActive("上次训练仍在保存或发布模型，请等待完成")
-    await require_active_instance(session, pipeline_id)
-    pipeline = await require_pipeline(session, pipeline_id)
-    graph = presenters.graph_of(pipeline.graph_json)
-    _require_valid(graph)
+    instance = await require_active_instance(session, pipeline_id)
+    graph = presenters.editable_graph(pipeline.graph_json)
+    require_canvas(graph.format_version)
+    analysis = GraphAnalysis(graph)
+    _require_valid(graph, analysis=analysis)
+    _require_source_access(graph, can_read_hvac=context.can_read_hvac)
     if any(node.operator == "energy_rules" for node in graph.nodes):
         context = replace(
             context, target=run_queue.rules_target(context.target)
         )
     deployments = await deployment_crud.for_pipeline(session, pipeline_id)
     deployed = deployments[0] if len(deployments) == 1 else None
+    frozen = frozen_graph(graph, analysis=analysis)
     run = await run_crud.add_active(
         session,
         ModelingRun(
             pipeline_id=pipeline.id,
             status="pending",
-            graph_snapshot=_snapshot_of(graph),
+            graph_snapshot=frozen.model_dump(mode="json"),
             trigger=payload.trigger,
             is_keeping_frames=payload.is_keeping_frames,
             auto_publish=payload.should_auto_publish,
@@ -109,39 +107,24 @@ async def start_run(
         ),
     )
     _enqueue_after_commit(session, run, context)
-    return await get_run(session, run.id)
-
-
-def _snapshot_of(graph: PipelineGraph) -> dict[str, object]:
-    """冻结校验后的实际生效参数；Args: graph。"""
-    nodes = [
-        node.model_copy(
-            update={
-                "config": registry.get(node.operator)
-                .CONFIG_MODEL.model_validate(node.config)
-                .model_dump(mode="json")
-            }
-        )
-        for node in graph.nodes
-    ]
-    return graph.model_copy(update={"nodes": nodes}).model_dump(mode="json")
+    return presenters.to_run_out(run, [], graph=frozen).model_copy(
+        update={
+            "instance_id": instance.id if instance is not None else None,
+            "published_version_id": None,
+        }
+    )
 
 
 def _enqueue_after_commit(
     session: AsyncSession, run: ModelingRun, context: RunContext
 ) -> None:
-    """排一次提交后的投递。
-
-    ⚠ 钩子失败只记日志、不回滚已落库的运行行：那一行的状态是 `pending`，
-    在途集合里占着位，由 `schedule_worker` 按 `dispatch_after` 补偿重投。
-    比起「响应 500 但运行行已经在库里」，这个方向更容易解释。
-    Args: session, run_id, context。
-    """
+    """登记事务提交后的运行任务投递动作。Args: session, run, context。"""
     message = run_queue.new_message(run.id)
     run.traceparent = message.traceparent
     run.dispatch_after = context.now + timedelta(seconds=60)
 
     async def publish() -> None:
+        """向目标队列投递当前运行消息。"""
         await run_queue.publish_run(
             context.stream, target=context.target, message=message
         )
@@ -149,14 +132,18 @@ def _enqueue_after_commit(
     after_commit(session, publish)
 
 
-async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
-    """运行详情 + 节点状态清单。前端每秒轮询的就是它，**不带结果摘要**。
-
-    Args: session, run_id。
-    """
+async def get_run(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    graph: PipelineGraph | None = None,
+) -> RunOut:
+    """查询运行详情与各节点状态清单。Args: session, run_id, graph。"""
     run = await require_run(session, run_id)
     result = presenters.to_run_out(
-        run, await node_run_crud.list_by_run(session, run.id)
+        run,
+        await node_run_crud.list_by_run(session, run.id),
+        graph=graph,
     )
     instances = await query_crud.instance_ids(session, [run.pipeline_id])
     versions = await query_crud.published_versions(session, [run.id])
@@ -170,16 +157,54 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
     )
 
 
-async def get_node_run(
-    session: AsyncSession, *, run_id: uuid.UUID, node_id: str
-) -> NodeRunOut:
-    """单个节点的详情，含结果摘要。按节点懒加载。
+async def require_run_graph_access(
+    session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
+) -> tuple[ModelingRun, PipelineGraph]:
+    """按运行记录中的工作流来源校验数据访问权限并返回图定义。
 
-    ⚠ 取不到就 404 + 明说，**绝不静默返回空**：中间结果丢了却显示「没有详情」
-    的话，排查无从下手（§6.4）。
-    Args: session, run_id, node_id。
+    Args: session, run_id, can_read_hvac。
     """
-    await require_run(session, run_id)
+    run = await require_run(session, run_id)
+    graph = presenters.graph_of(run.graph_snapshot)
+    _require_source_access(graph, can_read_hvac=can_read_hvac)
+    return run, graph
+
+
+async def require_run_data_access(
+    session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
+) -> ModelingRun:
+    """按运行记录中的工作流来源校验数据访问权限。
+
+    Args: session, run_id, can_read_hvac。
+    """
+    run, _ = await require_run_graph_access(
+        session, run_id, can_read_hvac=can_read_hvac
+    )
+    return run
+
+
+def _require_source_access(
+    graph: PipelineGraph, *, can_read_hvac: bool
+) -> None:
+    """校验工作流中包含受控数据源时的访问权限。Args: graph, can_read_hvac。"""
+    if not can_read_hvac and any(
+        node.operator in HVAC_SOURCES for node in graph.nodes
+    ):
+        raise PermissionDenied("使用空调观测需要空调查看权限")
+
+
+async def get_node_run(
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID,
+    node_id: str,
+    can_read_hvac: bool = False,
+) -> NodeRunOut:
+    """查询单个节点运行详情及结果摘要。
+
+    Args: session, run_id, node_id, can_read_hvac。
+    """
+    await require_run_data_access(session, run_id, can_read_hvac=can_read_hvac)
     row = await node_run_crud.get_node(session, run_id=run_id, node_id=node_id)
     if row is None:
         raise NodeRunNotFound("这次运行里没有这个节点的记录")
@@ -187,12 +212,7 @@ async def get_node_run(
 
 
 async def cancel_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
-    """请求取消。置旗标并转 `cancelling`，终态在下一个节点边界落。
-
-    ⚠ 不直接写终态：那会出现一段「界面说已取消、子进程其实还在跑」的窗口
-    （§6.2）。
-    Args: session, run_id。
-    """
+    """请求取消指定运行并标记为取消中状态。Args: session, run_id。"""
     run = await run_crud.get_for_update(session, run_id)
     if run is None:
         raise RunNotFound("运行记录不存在")
@@ -205,22 +225,20 @@ async def cancel_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
 
 
 async def require_run(session: AsyncSession, run_id: uuid.UUID) -> ModelingRun:
-    """取运行记录，取不到即 404。
-
-    Args: session, run_id。
-    """
+    """读取指定运行记录，不存在时抛出未找到错误。Args: session, run_id。"""
     row = await run_crud.get(session, run_id)
     if row is None:
         raise RunNotFound("运行记录不存在")
     return row
 
 
-def _require_valid(graph: PipelineGraph) -> None:
-    """图不合法就带着逐条问题 400。
-
-    Args: graph。
-    """
-    issues = check_graph(graph)
+def _require_valid(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> None:
+    """校验工作流图有效性，不合法时抛出详细校验错误。Args: graph, analysis。"""
+    issues = check_graph(graph, analysis=analysis)
     if not issues:
         return
     raise GraphInvalid(

@@ -14,12 +14,10 @@ import {
 import type { TrialModel } from '../scripts/trialInput'
 
 const props = defineProps<{ deployment: ModelDeployment }>()
-/** 每调一次（成败都算）通知外面，调用量统计要跟着刷新。 */
 const emit = defineEmits<{ called: [] }>()
 const signature = ref<TrialModel | null>(null)
 const input = ref('')
 const result = ref('')
-// ⚠ 接口里告警的 row 从 0 数，而 400 的报错说「第 N 行」从 1 数；摆给人看统一从 1 数
 const warnings = ref<readonly OpenModelWarning[]>([])
 const error = ref('')
 const loading = ref(false)
@@ -32,6 +30,54 @@ const unavailable = computed(
 const parsed = computed(() =>
   parseTrialRows(input.value, props.deployment.max_rows_per_call),
 )
+const firstRow = computed<Record<string, boolean | number | string | null>>(
+  () => parsed.value.rows?.[0] ?? {},
+)
+
+/**
+ * 读取首行输入中指定字段的表单展示文本。
+ * @param key 输入字段键名
+ */
+function fieldDisplay(key: string): string {
+  const value = firstRow.value[key]
+  return value === null || value === undefined ? '' : String(value)
+}
+
+/**
+ * 更新首行试算输入中指定字段的值。
+ * @param key 输入字段键名
+ * @param dtype 字段数据类型
+ * @param raw 表单输入的原始字符串
+ */
+function updateRowField(key: string, dtype: string, raw: string): void {
+  const trimmed = raw.trim()
+  let value: boolean | number | string | null = trimmed === '' ? null : raw
+  if (trimmed !== '' && dtype === 'number') {
+    const num = Number(trimmed)
+    value = Number.isFinite(num) ? num : raw
+  } else if (trimmed !== '' && dtype === 'bool') {
+    const lower = trimmed.toLowerCase()
+    if (lower === 'true') value = true
+    else if (lower === 'false') value = false
+  }
+  const existing = parsed.value.rows ?? [{}]
+  const [head, ...rest] = existing
+  const nextHead = { ...(head ?? {}), [key]: value }
+  input.value = JSON.stringify({ rows: [nextHead, ...rest] }, null, 2)
+}
+
+/**
+ * 处理结构化试算表单字段的输入事件。
+ * @param key 输入字段键名
+ * @param dtype 字段数据类型
+ * @param event 原生输入事件
+ */
+function onFieldInput(key: string, dtype: string, event: Event): void {
+  const target = event.target
+  if (target instanceof HTMLInputElement) {
+    updateRowField(key, dtype, target.value)
+  }
+}
 const canRun = computed(
   () =>
     !unavailable.value &&
@@ -41,11 +87,13 @@ const canRun = computed(
     parsed.value.rows !== null,
 )
 
+/** 读取当前服务签名并生成示例输入。 */
 async function load(): Promise<void> {
   inference.cancel()
   signatureRead.cancel()
   signature.value = null
   result.value = ''
+  warnings.value = []
   error.value = ''
   input.value = ''
   running.value = false
@@ -71,6 +119,7 @@ async function load(): Promise<void> {
   )
 }
 
+/** 提交当前输入并展示试算结果与告警。 */
 async function run(): Promise<void> {
   const model = signature.value
   const rows = parsed.value.rows
@@ -148,6 +197,47 @@ onBeforeUnmount(() => {
         >每行还需提供 __ts__，格式为 UTC RFC3339 时间，例如
         2026-10-30T00:00:00Z。</DtNotice
       >
+      <div
+        v-if="signature.inputs.length > 0 || signature.requiresTimestamp"
+        class="grid grid-cols-1 gap-2 rounded-md border border-border-subtle bg-surface-raised p-3 sm:grid-cols-2"
+        aria-label="结构化试算填表"
+      >
+        <label
+          v-for="field in signature.inputs"
+          :key="`form:${field.key}`"
+          class="flex flex-col gap-1 text-caption text-text-secondary"
+        >
+          <span>
+            {{ field.label }}{{ field.unit ? ` (${field.unit})` : ''
+            }}{{ field.required ? ' *' : '' }}
+          </span>
+          <input
+            class="h-8 rounded border border-border-default bg-surface-base px-2 text-body text-text-primary"
+            :aria-label="`试算字段：${field.label}`"
+            :type="field.dtype === 'number' ? 'number' : 'text'"
+            :step="field.dtype === 'number' ? 'any' : undefined"
+            :placeholder="field.key"
+            :value="fieldDisplay(field.key)"
+            :disabled="running"
+            @input="onFieldInput(field.key, field.dtype, $event)"
+          />
+        </label>
+        <label
+          v-if="signature.requiresTimestamp"
+          class="flex flex-col gap-1 text-caption text-text-secondary"
+        >
+          <span>时间戳（__ts__）*</span>
+          <input
+            class="h-8 rounded border border-border-default bg-surface-base px-2 font-mono text-body text-text-primary"
+            aria-label="试算字段：时间戳"
+            type="text"
+            placeholder="2026-10-30T00:00:00Z"
+            :value="fieldDisplay('__ts__')"
+            :disabled="running"
+            @input="onFieldInput('__ts__', 'string', $event)"
+          />
+        </label>
+      </div>
       <DtTextarea
         v-model="input"
         label="试算输入 JSON"

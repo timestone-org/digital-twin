@@ -30,6 +30,10 @@ from unit.test_modeling_classification_curves import (
 def test_preview_p50_is_the_interpolated_median(
     values: tuple[float, ...], expected: float
 ) -> None:
+    """验证摘要中位数按插值规则计算。
+
+    Args: values, expected。
+    """
     frame = Frame(
         columns=(FrameColumn(key="能耗", name="能耗", dtype="number"),),
         rows=tuple((value,) for value in values),
@@ -39,6 +43,7 @@ def test_preview_p50_is_the_interpolated_median(
 
 
 def test_column_only_truncation_is_reported_as_preview_truncation() -> None:
+    """验证仅发生列截断时摘要仍正确标记为已截断。"""
     frame = Frame(
         columns=tuple(
             FrameColumn(key=f"c{seat}", name=f"列{seat}", dtype="number")
@@ -53,6 +58,7 @@ def test_column_only_truncation_is_reported_as_preview_truncation() -> None:
 
 
 def test_changing_the_positive_class_changes_probability_orientation() -> None:
+    """验证切换正类标签会相应翻转概率方向并保持指标一致。"""
     frame = scored(
         (
             (0.0, 0.0, 0.1),
@@ -70,6 +76,10 @@ def test_changing_the_positive_class_changes_probability_orientation() -> None:
 def test_a_single_class_evaluation_uses_the_model_probability_label(
     labels: tuple[float, float],
 ) -> None:
+    """验证单类别评估按概率列元数据确定正类方向。
+
+    Args: labels。
+    """
     columns = (
         FrameColumn(key="x", name="特征", dtype="number"),
         FrameColumn(key="y", name="类目", dtype="number", role="target"),
@@ -100,6 +110,7 @@ def test_a_single_class_evaluation_uses_the_model_probability_label(
 
 
 def test_a_single_class_without_probability_metadata_does_not_guess() -> None:
+    """验证缺少概率元数据的单类别数据不绘制校准与阈值图。"""
     frame = scored(((1.0, 1.0, 0.8),), has_class_metadata=False)
     blocks = ran(frame).report()
     titles = [block.title for block in blocks]
@@ -108,6 +119,7 @@ def test_a_single_class_without_probability_metadata_does_not_guess() -> None:
 
 
 def test_two_observed_classes_can_orient_a_legacy_probability_column() -> None:
+    """验证同时包含两类样本时可推断无元数据概率列方向。"""
     frame = scored(((0.0, 0.0, 0.1), (1.0, 1.0, 0.9)), has_class_metadata=False)
     assert stat_of(ran(frame, positive_label=0.0).report(), "auc") == 1.0
 
@@ -116,6 +128,10 @@ def test_two_observed_classes_can_orient_a_legacy_probability_column() -> None:
 def test_out_of_range_probabilities_are_not_drawn_as_valid_curves(
     probability: float,
 ) -> None:
+    """验证越界概率值不会输出校准曲线和 ROC 曲线。
+
+    Args: probability。
+    """
     frame = scored(((0.0, 0.0, probability), (1.0, 1.0, 0.9)))
     titles = [block.title for block in ran(frame).report()]
     assert "校准曲线" not in titles
@@ -123,6 +139,7 @@ def test_out_of_range_probabilities_are_not_drawn_as_valid_curves(
 
 
 def test_all_negative_predictions_have_a_matching_threshold_grid_tick() -> None:
+    """验证阈值网格包含对应的全判负类基准刻度。"""
     frame = scored(((0.0, 0.0, 0.1), (1.0, 0.0, 0.4)))
     grid = next(
         block for block in ran(frame).report() if block.title == "阈值网格"
@@ -147,6 +164,7 @@ def test_all_negative_predictions_have_a_matching_threshold_grid_tick() -> None:
 
 
 def test_the_all_negative_tick_is_kept_within_the_grid_budget() -> None:
+    """验证全判负类基准刻度在网格数量上限内被保留。"""
     rows = tuple(
         (float(seat % 2), 0.0, (seat + 1) / 201) for seat in range(200)
     )
@@ -169,6 +187,7 @@ def test_the_all_negative_tick_is_kept_within_the_grid_budget() -> None:
 
 
 def test_the_all_negative_tick_can_sit_above_probability_one() -> None:
+    """验证全判负类刻度可位于概率值 1.0 以上。"""
     frame = scored(((0.0, 1.0, 0.0), (1.0, 1.0, 0.0)))
     grid = next(
         block
@@ -186,6 +205,10 @@ def test_the_all_negative_tick_can_sit_above_probability_one() -> None:
 def test_lag_bounds_produce_a_field_validation_error(
     lag: int,
 ) -> None:
+    """验证滞后阶数越界时图校验报告对应节点错误。
+
+    Args: lag。
+    """
     graph = PipelineGraph(
         nodes=[
             GraphNode(

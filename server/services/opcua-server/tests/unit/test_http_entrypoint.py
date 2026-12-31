@@ -11,6 +11,7 @@ from opcua_server import __main__ as entry
 def test_http_entrypoint_passes_its_application_and_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 HTTP 入口向共享启动函数传递应用与配置。Args: monkeypatch。"""
     settings = Mock(app_role="api", is_worker=False)
     application = FastAPI()
     build = Mock(return_value=application)

@@ -1,23 +1,10 @@
-/**
- * @fileoverview 点位的 CSV 导入导出：模板、解析、校验与回写。
- *
- * 为什么是 CSV 而不是 xlsx：xlsx 要引一个几百 KB 的解析库，而现场拿到的点表
- * 十有八九是从组态软件导出的 CSV。带 BOM 的 UTF-8 CSV 在 Excel 里双击就能开、
- * 改完另存回 CSV，闭环是通的。
- *
- * ⚠ 三处「静默出错数」的坑，逐条都有对应的校验：
- * 1. **BOM**：Excel 存的 UTF-8 CSV 开头有一个 U+FEFF。不剥掉它，第一列表头
- *    就成了「U+FEFF + code」，整表被判为「缺少 code 列」，而肉眼看完全正常。
- * 2. **Excel 的科学计数**：`1E5` 这种寻址串被 Excel 存成 `100000`。这里不做
- *    还原（还原等于猜），但会把它当普通字符串原样上传——错的是导出那一步。
- * 3. **同名编码**：文件内重复与库里已存是两件事，提示必须分开——前者要用户
- *    改文件，后者默认更新非空字段，也可选择跳过。
- */
+/** @fileoverview 点位 CSV 导入导出、模板生成、表格矩阵解析与行级错误汇总。 */
 import type {
   CollectDataType,
   CollectPoint,
   CollectPointImportItemInput,
   CollectPointUpdateInput,
+  CollectProtocol,
 } from '@dt/contracts'
 import {
   COLLECT_DATA_TYPES,
@@ -26,10 +13,9 @@ import {
 } from '@dt/contracts'
 import { pointCodeProblem } from './pointCode'
 
-/** UTF-8 BOM。写出去让 Excel 认出编码，读进来先剥掉。 */
-const BOM = '\uFEFF'
+const BOM = '\uFEFF' // UTF-8 字节序标记
 
-/** 列名与它在界面上的叫法。顺序就是模板里的列序。 */
+// 导入导出统一列定义与模板列顺序
 export const CSV_COLUMNS = [
   { key: 'code', label: '点位编码', required: true },
   { key: 'name', label: '名称', required: false },
@@ -44,14 +30,15 @@ export const CSV_COLUMNS = [
   { key: 'archive_retention_days', label: '保留天数', required: false },
 ] as const
 
+/** CSV 列定义中的键名联合类型。 */
 type ColumnKey = (typeof CSV_COLUMNS)[number]['key']
 
-/** 改过名的旧表头，老模板导回来照样认。 */
+// 兼容的历史表头名称映射
 const LEGACY_HEADERS: readonly (readonly [string, ColumnKey])[] = [
   ['死区', 'deadband'],
 ]
 
-/** 表头允许写中文标签，也允许写英文字段名——两种都认。 */
+// 表头字段名与中文标签到列键的映射
 const HEADER_ALIASES = new Map<string, ColumnKey>([
   ...CSV_COLUMNS.flatMap((column) => [
     [column.key, column.key] as const,
@@ -60,7 +47,7 @@ const HEADER_ALIASES = new Map<string, ColumnKey>([
   ...LEGACY_HEADERS,
 ])
 
-/** 模板里的示例行。有一行样例，用户才知道寻址串长什么样。 */
+// 导入模板示例数据行
 const SAMPLE_ROWS: readonly string[][] = [
   [
     'outlet_temp',
@@ -90,29 +77,37 @@ const SAMPLE_ROWS: readonly string[][] = [
   ],
 ]
 
-/** 一行解析结果：要么是可提交的点位，要么是一条看得懂的错。 */
+/** 单行原始文本快照，用于预检预览与异常行导出。 */
+export interface RawPointRow {
+  readonly code: string
+  readonly name: string
+  readonly address: string
+  readonly dataType: string
+  readonly unit: string
+}
+
+/** 单行点位数据的解析结果。 */
 export interface ParsedRow {
-  /** 文件里的行号，从 1 开始且**不含表头**——报错要指得回去。 */
+  /** 文件中的行号。 */
   line: number
   item: CollectPointImportItemInput | null
   error: string | null
+  raw?: RawPointRow | undefined
 }
 
+/** 整份点位表格的解析结果。 */
 export interface ParseResult {
   rows: ParsedRow[]
-  /** 整表级别的错（缺列、空文件）。有它时 `rows` 一定是空的。 */
+  /** 整表级错误原因；存在时 rows 为空。 */
   fatal: string | null
 }
 
-/** 一个字段被写成的样子 → 布尔。认不出的一律当成没写。 */
-const TRUE_WORDS = new Set(['1', 'true', 'yes', '是', 'y', 'on'])
-const FALSE_WORDS = new Set(['0', 'false', 'no', '否', 'n', 'off'])
+const TRUE_WORDS = new Set(['1', 'true', 'yes', '是', 'y', 'on']) // 布尔真值文本集合
+const FALSE_WORDS = new Set(['0', 'false', 'no', '否', 'n', 'off']) // 布尔假值文本集合
 
 /**
- * 拆一行 CSV，认双引号包裹与 `""` 转义。
- * ⚠ 不用 `split(',')`：寻址串里带逗号是常事（`ns=2;s=A,B`），一刀切会把一列
- * 劈成两列，而多出来的那列会静默顶掉后面所有字段。
- * @param line 一行原文
+ * 将单行 CSV 文本拆分为单元格数组，支持引号转义。
+ * @param line 单行 CSV 原文
  */
 export function splitCsvLine(line: string): string[] {
   const cells: string[] = []
@@ -141,48 +136,108 @@ export function splitCsvLine(line: string): string[] {
   return cells
 }
 
-/**
- * ⚠ 名称这类自由文本可能直接来自设备的 BrowseName；以这些字符开头的格子，
- * Excel 打开时会当公式执行（CSV 注入）。导出时垫一个单引号，导入时剥掉。
- */
-const FORMULA_LEAD = /^[=+\-@\t\r]/
+const FORMULA_LEAD = /^[=+\-@\t\r]/ // 可能被表格软件解释为公式的开头字符
 
-/** 自由文本格子导出前的防公式处理。 */
+/**
+ * 对自由文本执行导出防公式注入转义。
+ * @param cell 原始单元格文本
+ */
 function guardText(cell: string): string {
   return FORMULA_LEAD.test(cell) ? `'${cell}` : cell
 }
 
-/** 剥掉导出时垫的那个单引号。 */
+/**
+ * 还原导出时添加的防公式前导引号。
+ * @param cell 待还原的单元格文本
+ */
 function unguardText(cell: string): string {
   return cell.startsWith("'") && FORMULA_LEAD.test(cell.slice(1))
     ? cell.slice(1)
     : cell
 }
 
-/** 把一格写成 CSV 安全的形式。 */
+/**
+ * 将单元格文本格式化为合法的 CSV 字段。
+ * @param cell 待编码的单元格文本
+ */
 function quote(cell: string): string {
   return /[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell
 }
 
-function toLines(text: string): string[] {
-  // ⚠ 先剥 BOM 再按行切：留着它，第一列表头永远匹配不上
+/**
+ * 将整份 CSV 文本解析为记录矩阵。
+ * @param text CSV 文件原文
+ */
+function parseCsvRecords(text: string): string[][] {
   const body = text.startsWith(BOM) ? text.slice(BOM.length) : text
-  return body
-    .split(/\r\n|\n|\r/)
-    .filter((line, index) => index === 0 || line.trim() !== '')
+  const records: string[][] = []
+  let cells: string[] = []
+  let cell = ''
+  let quoted = false
+  /** 结束当前行并将有效记录写入结果列表。 */
+  const flush = () => {
+    cells.push(cell)
+    if (records.length === 0 || cells.some((part) => part.trim() !== '')) {
+      records.push(cells)
+    }
+    cells = []
+    cell = ''
+  }
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index]
+    if (quoted) {
+      if (char !== '"') cell += char
+      else if (body[index + 1] === '"') {
+        cell += '"'
+        index += 1
+      } else quoted = false
+      continue
+    }
+    if (char === '"') quoted = true
+    else if (char === ',') {
+      cells.push(cell)
+      cell = ''
+    } else if (char === '\r' || char === '\n') {
+      if (char === '\r' && body[index + 1] === '\n') index += 1
+      flush()
+    } else cell += char
+  }
+  if (cells.length > 0 || cell !== '') flush()
+  return records
 }
 
 /**
- * 解析整份 CSV。
- * @param text 文件原文
+ * 解析整份 CSV 文件并校验表头与各行点位数据。
+ * @param text CSV 文件原文
  */
 export function parsePointCsv(text: string): ParseResult {
-  const lines = toLines(text)
-  const header = lines[0]
-  if (header === undefined || header.trim() === '') {
+  const records = parseCsvRecords(text)
+  const header = records[0]
+  if (header === undefined || header.every((cell) => cell.trim() === '')) {
     return { rows: [], fatal: '文件是空的' }
   }
-  const columns = splitCsvLine(header).map(
+  return parsePointMatrix(
+    header,
+    records.slice(1).map((cells, index) => ({
+      line: index + 1,
+      cells,
+    })),
+  )
+}
+
+/**
+ * 解析表头与数据行组成的二维单元格矩阵。
+ * @param headerCells 表头单元格列表
+ * @param bodyRows 带行号的数据行列表
+ */
+export function parsePointMatrix(
+  headerCells: readonly string[],
+  bodyRows: readonly { line: number; cells: readonly string[] }[],
+): ParseResult {
+  if (headerCells.every((cell) => cell.trim() === '')) {
+    return { rows: [], fatal: '文件是空的' }
+  }
+  const columns = headerCells.map(
     (cell) => HEADER_ALIASES.get(cell.trim()) ?? null,
   )
   const missing = CSV_COLUMNS.filter(
@@ -194,15 +249,21 @@ export function parsePointCsv(text: string): ParseResult {
       fatal: `表头缺少必填列：${missing.map((item) => item.label).join('、')}`,
     }
   }
-  const rows = lines
-    .slice(1)
-    .map((line, index) => parseRow(splitCsvLine(line), columns, index + 1))
+  const rows = bodyRows.map((entry) =>
+    parseRow(entry.cells, columns, entry.line),
+  )
   return {
     rows,
-    fatal: rows.length === 0 ? '文件里只有表头，没有数据行' : null,
+    fatal: rows.length === 0 ? '文件仅包含表头，未找到数据行' : null,
   }
 }
 
+/**
+ * 解析单行单元格为点位导入项或行级错误。
+ * @param cells 该行单元格列表
+ * @param columns 对应列键映射
+ * @param line 文件行号
+ */
 function parseRow(
   cells: readonly string[],
   columns: readonly (ColumnKey | null)[],
@@ -212,19 +273,34 @@ function parseRow(
   columns.forEach((key, index) => {
     if (key !== null) values.set(key, (cells[index] ?? '').trim())
   })
+  const raw: RawPointRow = {
+    code: values.get('code') ?? '',
+    name: text(values, 'name'),
+    address: values.get('address') ?? '',
+    dataType: values.get('data_type') ?? '',
+    unit: text(values, 'unit'),
+  }
   try {
-    return { line, item: buildItem(values), error: null }
+    return { line, item: buildItem(values), error: null, raw }
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : '这一行读不了'
-    return { line, item: null, error: message }
+    const message = caught instanceof Error ? caught.message : '当前行解析失败'
+    return { line, item: null, error: message, raw }
   }
 }
 
-/** 自由文本列的取值，剥掉导出时垫的防公式单引号。 */
+/**
+ * 读取并还原自由文本列的单元格取值。
+ * @param values 行字段值映射
+ * @param key 目标列键
+ */
 function text(values: Map<ColumnKey, string>, key: ColumnKey): string {
   return unguardText(values.get(key) ?? '')
 }
 
+/**
+ * 根据行字段值构造点位导入提交项。
+ * @param values 行字段值映射
+ */
 function buildItem(
   values: Map<ColumnKey, string>,
 ): CollectPointImportItemInput {
@@ -247,6 +323,10 @@ function buildItem(
   return item
 }
 
+/**
+ * 解析采样周期、死区、归档与保留天数等数值配置项。
+ * @param values 行字段值映射
+ */
 function readSettings(values: Map<ColumnKey, string>): CollectPointUpdateInput {
   return {
     sampling_interval_ms: positive(
@@ -269,6 +349,12 @@ function readSettings(values: Map<ColumnKey, string>): CollectPointUpdateInput {
   }
 }
 
+/**
+ * 读取必填列取值，为空时抛出校验错误。
+ * @param values 行字段值映射
+ * @param key 目标列键
+ * @param label 列中文标签
+ */
 function required(
   values: Map<ColumnKey, string>,
   key: ColumnKey,
@@ -279,25 +365,41 @@ function required(
   return cell
 }
 
+/**
+ * 解析数据类型文本，空值默认浮点型。
+ * @param cell 数据类型单元格文本
+ */
 function dataType(cell: string): CollectDataType {
   if (cell === '') return 'float'
   const found = COLLECT_DATA_TYPES.find((type) => type === cell.toLowerCase())
   if (found === undefined) {
     throw new Error(
-      `数据类型「${cell}」不认识，只能是 ${COLLECT_DATA_TYPES.join(' / ')}`,
+      `不支持数据类型「${cell}」。可选类型为 ${COLLECT_DATA_TYPES.join(' / ')}。`,
     )
   }
   return found
 }
 
+/**
+ * 解析布尔配置文本，空值时返回默认结果。
+ * @param cell 布尔单元格文本
+ * @param fallback 空值默认结果
+ */
 function bool(cell: string, fallback: boolean): boolean {
   if (cell === '') return fallback
   const word = cell.toLowerCase()
   if (TRUE_WORDS.has(word)) return true
   if (FALSE_WORDS.has(word)) return false
-  throw new Error(`「${cell}」看不出是不是，请写「是」或「否」`)
+  throw new Error(`「${cell}」不是有效的布尔值，请填写「是」或「否」。`)
 }
 
+/**
+ * 解析不小于下限的整数配置项。
+ * @param cell 数值单元格文本
+ * @param fallback 空值默认结果
+ * @param floor 允许的最小值
+ * @param label 字段中文标签
+ */
 function positive(
   cell: string,
   fallback: number,
@@ -307,11 +409,19 @@ function positive(
   if (cell === '') return fallback
   const value = Number(cell)
   if (!Number.isFinite(value) || value < floor) {
-    throw new Error(`${label}要是不小于 ${floor} 的数字，现在是「${cell}」`)
+    throw new Error(
+      `${label}必须为不小于 ${floor} 的数值，当前值为「${cell}」。`,
+    )
   }
   return Math.round(value)
 }
 
+/**
+ * 解析非负数值配置项。
+ * @param cell 数值单元格文本
+ * @param fallback 空值默认结果
+ * @param label 字段中文标签
+ */
 function nonNegative(cell: string, fallback: number, label: string): number {
   if (cell === '') return fallback
   const value = Number(cell)
@@ -321,6 +431,10 @@ function nonNegative(cell: string, fallback: number, label: string): number {
   return value
 }
 
+/**
+ * 解析保留天数正整数配置项，空值返回 null。
+ * @param cell 数值单元格文本
+ */
 function retention(cell: string): number | null {
   if (cell === '') return null
   const value = Number(cell)
@@ -330,7 +444,10 @@ function retention(cell: string): number | null {
   return Math.round(value)
 }
 
-/** 找出文件里自己撞了的编码。⚠ 与「库里已存」是两件事，提示分开给。 */
+/**
+ * 返回解析结果中在文件内重复出现的点位编码列表。
+ * @param rows 解析后的全部数据行
+ */
 export function duplicatedCodes(rows: readonly ParsedRow[]): string[] {
   const seen = new Set<string>()
   const duplicated = new Set<string>()
@@ -343,23 +460,47 @@ export function duplicatedCodes(rows: readonly ParsedRow[]): string[] {
   return [...duplicated].sort()
 }
 
+/**
+ * 将记录矩阵序列化为带 UTF-8 BOM 的 CSV 文本。
+ * @param rows 待导出的记录矩阵
+ */
 function csvOf(rows: readonly (readonly string[])[]): string {
   const body = rows.map((row) => row.map(quote).join(',')).join('\r\n')
-  // ⚠ BOM 不能省：没有它，Excel 按本地代码页解，中文表头全是乱码
   return `${BOM}${body}\r\n`
 }
 
-/** 批量导入用的模板：一行表头 + 两行样例。 */
-export function templateCsv(): string {
-  return csvOf([CSV_COLUMNS.map((column) => column.label), ...SAMPLE_ROWS])
+/**
+ * 生成指定协议的点位批量导入模板 CSV。
+ * @param protocol 目标采集协议
+ */
+export function templateCsv(protocol?: CollectProtocol): string {
+  const rows = SAMPLE_ROWS.map((row, index) => {
+    if (protocol === 'modbus_tcp') {
+      const fields = [...row]
+      fields[3] = index === 0 ? 'holding:0:float32' : 'coil:0:bool'
+      return fields
+    }
+    if (protocol === 's7') {
+      const fields = [...row]
+      fields[3] = index === 0 ? 'DB10:0:float32' : 'DB10:4.0:bool'
+      return fields
+    }
+    if (protocol === 'http') {
+      const fields = [...row]
+      fields[3] = index === 0 ? '/data/outlet_temp' : '/data/running'
+      return fields
+    }
+    return row
+  })
+  return csvOf([CSV_COLUMNS.map((column) => column.label), ...rows])
 }
 
 /**
- * 把现有点位导成同一套列的 CSV，改完能原样导回来。
- * @param points 要导出的点位
+ * 将单条点位展开为统一导出列序的单元格数组。
+ * @param point 待导出点位
  */
-export function pointsToCsv(points: readonly CollectPoint[]): string {
-  const rows = points.map((point) => [
+export function pointToExportCells(point: CollectPoint): string[] {
+  return [
     point.code,
     guardText(point.name),
     guardText(point.description ?? ''),
@@ -373,6 +514,38 @@ export function pointsToCsv(points: readonly CollectPoint[]): string {
     point.archive_retention_days === null
       ? ''
       : String(point.archive_retention_days),
-  ])
+  ]
+}
+
+/**
+ * 将点位列表导出为 CSV 文本。
+ * @param points 待导出点位列表
+ */
+export function pointsToCsv(points: readonly CollectPoint[]): string {
+  const rows = points.map(pointToExportCells)
   return csvOf([CSV_COLUMNS.map((column) => column.label), ...rows])
+}
+
+/**
+ * 将预检未通过的异常行导出为 CSV 文本。
+ * @param rows 异常行明细列表
+ */
+export function errorRowsToCsv(
+  rows: readonly {
+    line: number
+    code: string
+    name: string
+    address: string
+    error: string
+  }[],
+): string {
+  const header = ['行号', '点位编码', '名称', '寻址串', '问题说明']
+  const body = rows.map((row) => [
+    String(row.line),
+    row.code,
+    guardText(row.name),
+    row.address,
+    guardText(row.error),
+  ])
+  return csvOf([header, ...body])
 }

@@ -6,6 +6,10 @@ import type { DashboardExportPayload, ExportNodePayload } from '@dt/contracts'
 import { inspectImportInteractions } from '@/features/dashboard/importInteractions'
 
 const legacy = '0195d258-1d43-7a6c-806c-092dddc12e1e'
+/**
+ * 构造导出包中的测试节点。
+ * @param clientKey 节点稳定键
+ */
 function node(clientKey: string): ExportNodePayload {
   return {
     clientKey,
@@ -21,6 +25,11 @@ function node(clientKey: string): ExportNodePayload {
     bindings: [],
   }
 }
+/**
+ * 构造包含指定联动配置的大屏导出包。
+ * @param interactions 待检查的联动规则字段
+ * @param keys 导出包内的节点稳定键列表
+ */
 function pack(
   interactions: unknown,
   keys: string[] = ['source', 'display'],
@@ -38,7 +47,9 @@ function pack(
 }
 const source = { nodeId: { client_key: 'source' }, event: 'click' }
 const local = { client_key: 'display' }
+/** 验证本屏联动旧引用的汇总、显式标记校验与免手选规则。 */
 describe('本屏节点的导入对照', () => {
+  /** 验证汇总多条规则中的旧节点引用并保留跨屏目标和规则值。 */
   it('汇总多条规则与同一旧节点的各处使用，跨屏及规则值保留', () => {
     const p = pack([
       {
@@ -85,6 +96,7 @@ describe('本屏节点的导入对照', () => {
     expect(review.problems).toEqual([])
     expect(JSON.stringify(p)).toBe(retained)
   })
+  /** 验证旧 UUID 不会仅因文本相同而自动匹配节点稳定键。 */
   it.each([
     legacy,
     legacy.toUpperCase(),
@@ -97,6 +109,7 @@ describe('本屏节点的导入对照', () => {
     )
     expect(review.references.map((item) => item.value)).toEqual([id])
   })
+  /** 验证非法显式标记会被识别为阻止导入的问题。 */
   it('显式标记必须准确指向唯一包内节点，无法修正的标记阻止导入', () => {
     const p = pack(
       [
@@ -122,6 +135,7 @@ describe('本屏节点的导入对照', () => {
     ])
     expect(review.references).toEqual([])
   })
+  /** 验证无联动或引用完整时无需人工映射。 */
   it('没有联动、唯一稳定键和完好的新式标记都不要求手选', () => {
     const review = inspectImportInteractions(
       pack([
@@ -137,7 +151,9 @@ describe('本屏节点的导入对照', () => {
   })
 })
 
+/** 验证已知联动字段结构的合法性检查与未知扩展保留。 */
 describe('已知联动字段形状', () => {
+  /** 验证畸形联动字段结构会阻止导入提交。 */
   it.each([
     ['非数组规则表', { invalid: true }],
     ['规则不是对象', [null]],
@@ -161,6 +177,7 @@ describe('已知联动字段形状', () => {
       label,
     ).toBeGreaterThan(0)
   })
+  /** 验证未识别动作扩展原样保留并继续校验触发源引用。 */
   it('未识别的动作扩展原样保留，继续核对本屏触发源', () => {
     const review = inspectImportInteractions(
       pack([
@@ -179,6 +196,7 @@ describe('已知联动字段形状', () => {
   })
 })
 
+/** 验证联动映射状态仅输出当前待匹配且目标有效的旧引用。 */
 it('仅发送当前待匹配的旧引用，已直配、额外键、无效目标与更换之前的选择都不会发送', () => {
   const payload = ref(
     pack([

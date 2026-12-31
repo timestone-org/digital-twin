@@ -1,8 +1,4 @@
-"""上位机身份面：在线会话、实例凭据、信任证书。
-
-⚠ 凭据与证书都归 `opcua:manage`——它们决定谁能连上这台服务器。
-会话和服务器公钥证书归 `opcua:view`。
-"""
+"""提供实例会话、服务器证书、凭据与信任证书 HTTP 路由。"""
 
 import uuid
 from typing import Annotated
@@ -45,14 +41,14 @@ ManageDep = Annotated[CallerContext, Depends(require(PERM_MANAGE))]
 async def list_sessions(
     instance_id: uuid.UUID, container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[list[SessionOut]]:
-    """列出连上来的上位机。⚠ 实例没在跑时是空数组，不是错误。
+    """查询实例当前在线会话列表。
 
     Args: instance_id, container, _viewer。
     """
     return ok(await container.security.list_sessions(instance_id))
 
 
-_CERTIFICATE_TYPE = "application/pkix-cert"
+_CERTIFICATE_TYPE = "application/pkix-cert"  # 服务器证书响应媒体类型
 
 
 @router.get(
@@ -74,7 +70,7 @@ _CERTIFICATE_TYPE = "application/pkix-cert"
 async def read_server_certificate(
     instance_id: uuid.UUID, container: ContainerDep, _viewer: ViewDep
 ) -> Response:
-    """下载与登记指纹一致的 DER 证书。Args: instance_id, container, _viewer。"""
+    """下载当前公开服务器证书。Args: instance_id, container, _viewer。"""
     certificate = await container.security.download_server_certificate(
         instance_id
     )
@@ -97,7 +93,7 @@ async def read_server_certificate(
 async def list_credentials(
     instance_id: uuid.UUID, container: ContainerDep, _manager: ManageDep
 ) -> ApiResponse[list[CredentialOut]]:
-    """列出上位机账号。散列不出现在出参里。
+    """查询实例凭据列表。
 
     Args: instance_id, container, _manager。
     """
@@ -116,7 +112,7 @@ async def create_credential(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> ApiResponse[CredentialCreatedOut]:
-    """建上位机账号。⚠ 明文口令**只在这次响应里出现一次**，丢了只能重建。
+    """创建实例凭据。
 
     Args: instance_id, payload, container, _manager。
     """
@@ -135,7 +131,7 @@ async def delete_credential(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> Response:
-    """删上位机账号。
+    """删除指定实例凭据。
 
     Args: instance_id, credential_id, container, _manager。
     """
@@ -151,7 +147,7 @@ async def delete_credential(
 async def list_certificates(
     instance_id: uuid.UUID, container: ContainerDep, _manager: ManageDep
 ) -> ApiResponse[list[TrustedCertificateOut]]:
-    """列出被信任的客户端证书。
+    """查询实例信任证书列表。
 
     Args: instance_id, container, _manager。
     """
@@ -170,7 +166,7 @@ async def add_certificate(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> ApiResponse[TrustedCertificateOut]:
-    """按指纹登记客户端证书。⚠ 带私钥的输入一律拒绝。
+    """登记实例信任证书。
 
     Args: instance_id, payload, container, _manager。
     """
@@ -189,7 +185,7 @@ async def delete_certificate(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> Response:
-    """撤销一张信任证书。
+    """撤销指定信任证书。
 
     Args: instance_id, certificate_id, container, _manager。
     """

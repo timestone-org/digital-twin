@@ -6,6 +6,12 @@ import type { LimitRow } from '../scripts/acLimitForm'
 const props = defineProps<{ rows: readonly LimitRow[]; season: string }>()
 const emit = defineEmits<{ 'update:rows': [value: LimitRow[]] }>()
 
+/**
+ * 更新指定指标的上下限输入值。
+ * @param metric 指标标识
+ * @param side 待更新的边界侧
+ * @param value 新的输入值
+ */
 function update(metric: string, side: 'lower' | 'upper', value: string): void {
   emit(
     'update:rows',
@@ -20,14 +26,15 @@ function update(metric: string, side: 'lower' | 'upper', value: string): void {
   <div
     v-for="row in rows"
     :key="row.metric"
-    class="flex flex-wrap items-end gap-2"
+    class="grid grid-cols-[minmax(8rem,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-end gap-3"
   >
-    <span class="w-32 shrink-0 pb-2 text-xs text-text-primary"
+    <span
+      class="flex min-h-8 items-center text-xs font-medium text-text-primary"
       >{{ row.name }}（{{ row.unit }}）</span
     >
     <DtInput
       :model-value="row.lower"
-      class="w-24"
+      class="min-w-0"
       size="sm"
       inputmode="decimal"
       label="下限"
@@ -35,10 +42,9 @@ function update(metric: string, side: 'lower' | 'upper', value: string): void {
       placeholder="不限"
       @update:model-value="update(row.metric, 'lower', $event)"
     />
-    <span class="pb-2 text-text-disabled">～</span>
     <DtInput
       :model-value="row.upper"
-      class="w-24"
+      class="min-w-0"
       size="sm"
       inputmode="decimal"
       label="上限"

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview ⑥ 区：这一路数据是从哪儿、哪一段时间来的，以及全量结果的下载入口。
- *
- * ⚠ 触顶时**请求区间与实际区间并排两行**：`provenance.since` 存的是请求起点，
- * 触顶时实际起点比它晚得多（结果展示规格 §1.3 D-7），只印一行是假的。
+ * @fileoverview 数据来源与时间范围栏，并提供全量结果下载入口。
  */
 import { computed } from 'vue'
 
@@ -16,10 +13,8 @@ const props = defineProps<{
   tableCodes: readonly string[]
   since: string | null
   until: string | null
-  /** 实际取到的起止；null = 后端没记，那时只印请求区间。 */
   actualSince: string | null
   actualUntil: string | null
-  /** 仅为已保留全量的端口提供下载目标。 */
   downloadTarget: ModelingFrameTarget | null
 }>()
 
@@ -27,7 +22,11 @@ const source = computed(() =>
   props.tableCodes.length === 0 ? '' : `台账 ${props.tableCodes.join('、')}`,
 )
 
-/** 两个区间的写法必须一致，否则并排两行会被读成两种口径。 */
+/**
+ * 将起止时间格式化为统一的区间文本。
+ * @param since 起始时间
+ * @param until 结束时间
+ */
 function span(since: string | null, until: string | null): string {
   return `${formatDateTime(since, '最早')} ~ ${formatDateTime(until, '此刻')}`
 }

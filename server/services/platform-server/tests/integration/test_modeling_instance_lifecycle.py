@@ -11,8 +11,8 @@ from integration.modeling_helpers import data_of, drive_run
 from integration.test_modeling_api import _seed_ledger
 from integration.test_modeling_templates import INSTANCES, make_instance
 
-VERSIONS = "/api/v1/platform/modeling-model-versions"
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署接口路径
 
 
 async def test_template_instance_trains_and_deploys(
@@ -21,6 +21,10 @@ async def test_template_instance_trains_and_deploys(
     worker_sessions: MakerSessions,
     sign: SignHeaders,
 ) -> None:
+    """验证模板实例完成训练、发布、部署并支持在线预测。
+
+    Args: app_client, db_session, worker_sessions, sign。
+    """
     await _seed_ledger(app_client, db_session, "energy-data")
     instance = await make_instance(app_client)
     caller = sign(("modeling:view", "modeling:run", "modeling:publish"))
@@ -64,7 +68,7 @@ async def test_template_instance_trains_and_deploys(
 async def configure(
     client: httpx.AsyncClient, instance_id: str, caller: dict[str, str]
 ) -> None:
-    """通过第三方权限保存完整参数；Args: client, instance_id, caller。"""
+    """保存实例的完整配置参数。Args: client, instance_id, caller。"""
     url = f"{INSTANCES}/{instance_id}/configuration"
     configuration = data_of(await client.get(url, headers=caller))[
         "configuration"

@@ -11,6 +11,7 @@ from platform_server.apps.collect.schemas.source import (
 
 
 def test_http_reader_alias_and_writer_are_both_complete() -> None:
+    """验证 HTTP 协议在读写类型别名与输出模型枚举中均已开放。"""
     assert get_args(ReadableProtocol) == get_args(Protocol)
     created = SourceCreateIn.model_validate(
         {

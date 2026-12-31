@@ -1,9 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 选中车间的房间总览：每个房间一个容器，容器里是它的空调。
- * ⚠ 空房间也画框：房间是空调互相影响的边界，一个还没装机的房间同样是现场的
- * 一个事实，只列有空调的房间会让人以为它不存在。
- */
+/** @fileoverview 选中车间的房间总览看板，展示各房间及其所属空调。 */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { AcUnit, Room } from '@dt/contracts'
 import { DtPageState } from '@dt/ui'
 
@@ -25,6 +22,37 @@ const emit = defineEmits<{
   retry: []
 }>()
 
+const grid = ref<HTMLElement | null>(null)
+const columnCount = ref(1)
+
+const stopWatchingGrid = watch(grid, (host, _, onCleanup) => {
+  if (!host) return
+  /** 根据容器当前网格列模板更新看板列数。 */
+  const measure = (): void => {
+    const tracks = getComputedStyle(host).gridTemplateColumns
+    if (tracks.endsWith('px')) columnCount.value = tracks.split(' ').length
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(host)
+  onCleanup(() => observer.disconnect())
+})
+onBeforeUnmount(stopWatchingGrid)
+
+const columns = computed(() => {
+  const groups: { id: string; rooms: Room[] }[] = []
+  for (const [position, room] of props.rooms.entries()) {
+    const group = groups[position % columnCount.value]
+    if (group) group.rooms.push(room)
+    else groups.push({ id: room.id, rooms: [room] })
+  }
+  return groups
+})
+
+/**
+ * 获取指定房间下的空调列表。
+ * @param room 目标房间
+ */
 function unitsOf(room: Room): readonly AcUnit[] {
   return props.unitsByRoom.get(room.id) ?? []
 }
@@ -36,26 +64,31 @@ function unitsOf(room: Room): readonly AcUnit[] {
       :loading="props.isLoading"
       :error="props.error"
       :empty="props.rooms.length === 0"
-      empty-title="这个车间还没有房间"
-      empty-hint="房间是空调互相影响的边界，先把它分出来。"
+      empty-title="当前车间暂无房间"
+      empty-hint="请先创建房间，再将空调分配至相应房间。"
       @retry="emit('retry')"
     >
-      <!-- items-start：房间卡按自己的内容定高。拉伸的话，空房间会被同排那张
-           塞满空调的卡撑出一大截死白 -->
       <div
-        class="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] items-start gap-3"
+        ref="grid"
+        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] items-start gap-3"
       >
-        <RoomGroup
-          v-for="room in props.rooms"
-          :key="room.id"
-          :room="room"
-          :units="unitsOf(room)"
-          :selected-ids="props.selectedIds"
-          :is-selectable="props.isSelectable"
-          @toggle="emit('toggle', $event)"
-          @rename="emit('rename', $event)"
-          @remove="emit('remove', $event)"
-        />
+        <div
+          v-for="column in columns"
+          :key="column.id"
+          class="flex min-w-0 flex-col gap-3"
+        >
+          <RoomGroup
+            v-for="room in column.rooms"
+            :key="room.id"
+            :room="room"
+            :units="unitsOf(room)"
+            :selected-ids="props.selectedIds"
+            :is-selectable="props.isSelectable"
+            @toggle="emit('toggle', $event)"
+            @rename="emit('rename', $event)"
+            @remove="emit('remove', $event)"
+          />
+        </div>
       </div>
     </DtPageState>
   </div>

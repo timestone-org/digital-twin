@@ -1,6 +1,5 @@
 /**
- * @fileoverview 契约：Esc 优先链的页面段——帮助 → 预览 → 挑点面板 → 清选中，
- * 每一下只消费链上最前面的那一层；以及导出 JSON 落盘的必须是线形整包。
+ * @fileoverview 验证编辑器辅助功能的 Escape 优先级、浮层打开时快捷键挂起、导出 JSON 格式与助手保存工具衔接。
  */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -26,11 +25,6 @@ import {
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
 import { createEditorActions } from '@/pages/DashboardEditor/scripts/editorActions'
 import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArrange'
-import {
-  readDraft,
-  writeDraft,
-} from '@/pages/DashboardEditor/scripts/editorDraft'
-import { captureThumbnail } from '@/pages/DashboardEditor/scripts/editorThumbnail'
 import { activeSurface } from '@/features/ai/surfaces'
 import {
   useEditorExtras,
@@ -39,10 +33,7 @@ import {
 
 vi.mock('@/api/dashboardTransfer', () => ({ exportDashboard: vi.fn() }))
 vi.mock('@/utils/downloadJson', () => ({ downloadJson: vi.fn() }))
-vi.mock('@/pages/DashboardEditor/scripts/editorThumbnail', () => ({
-  captureThumbnail: vi.fn(() => Promise.resolve(true)),
-}))
-
+// 演示模块清单样例
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -53,6 +44,10 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用大屏节点数据。
+ * @param id 节点标识
+ */
 function node(id: string): DashboardNodePayload {
   return {
     id,
@@ -73,24 +68,32 @@ function node(id: string): DashboardNodePayload {
   }
 }
 
+/** 编辑器辅助功能测试环境聚合对象。 */
 interface Harness {
   editor: DashboardEditor
   extras: EditorExtras
   consumePicker: ReturnType<typeof vi.fn>
+  removeSelected: ReturnType<typeof vi.fn>
   save: ReturnType<typeof vi.fn>
   wrapper: ReturnType<typeof mount>
 }
 
+/**
+ * 挂载宿主组件并初始化编辑器辅助功能测试环境。
+ * @param pickerConsumes 挑点面板消费 Escape 按键的回调
+ * @param dashboard 可选的大屏初始数据
+ */
 function setup(
   pickerConsumes: () => boolean,
   dashboard: DashboardPayload | null = null,
-  isMetaDirty: () => boolean = () => false,
 ): Harness {
   let editor!: DashboardEditor
   let extras!: EditorExtras
   const consumePicker = vi.fn(pickerConsumes)
+  const removeSelected = vi.fn()
   const save = vi.fn(() => Promise.resolve({ isSaved: true, message: null }))
   const host = defineComponent({
+    /** 初始化宿主组件并装配编辑器辅助功能。 */
     setup() {
       editor = useDashboardEditor(() => MANIFEST)
       editor.reset([node('a')])
@@ -124,10 +127,9 @@ function setup(
         zoom: ref<CanvasZoom>(1),
         fitScale: () => 1,
         openSubEditor: vi.fn(),
-        removeSelected: vi.fn(),
+        removeSelected,
         consumePicker,
         save,
-        isMetaDirty,
         confirm: { ask: vi.fn(() => Promise.resolve(false)) },
         chrome: {
           card: computed(() => ({})),
@@ -146,20 +148,22 @@ function setup(
     },
   })
   const wrapper = mount(host)
-  return { editor, extras, consumePicker, save, wrapper }
+  return { editor, extras, consumePicker, removeSelected, save, wrapper }
 }
 
+/** 派发窗口 Escape 键盘事件。 */
 function pressEscape(): void {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 }
 
 afterEach(() => {
   localStorage.clear()
-  vi.mocked(captureThumbnail).mockClear()
   vi.restoreAllMocks()
 })
 
+/** 验证 Escape 键在浮层、挑点与选中清理间的消费顺序。 */
 describe('Esc 优先链的页面段', () => {
+  /** 验证预览打开时 Escape 优先关闭预览。 */
   it('预览开着先关预览：挑点与选中都不动', () => {
     const ctx = setup(() => true)
     ctx.editor.select('a')
@@ -173,6 +177,7 @@ describe('Esc 优先链的页面段', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证预览关闭后挑点消费 Escape 且不清除选中。 */
   it('预览关了才轮到挑点面板，被消费掉就不清选中', () => {
     const ctx = setup(() => true)
     ctx.editor.select('a')
@@ -184,6 +189,7 @@ describe('Esc 优先链的页面段', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证无人消费 Escape 时清除当前选中。 */
   it('链上没人消费时才清选中', () => {
     const ctx = setup(() => false)
     ctx.editor.select('a')
@@ -194,6 +200,7 @@ describe('Esc 优先链的页面段', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证帮助弹窗优先于预览消费 Escape。 */
   it('帮助弹窗压过预览：帮助开着那一下只关帮助', () => {
     const ctx = setup(() => true)
     ctx.extras.helpOpen.value = true
@@ -205,8 +212,36 @@ describe('Esc 优先链的页面段', () => {
     expect(ctx.extras.previewOpen.value).toBe(true)
     ctx.wrapper.unmount()
   })
+
+  /** 验证预览与导出浮层激活期间暂停画布快捷键。 */
+  it('预览与导出浮层打开时挂起画布快捷键，不误删不挪动也不触发保存', () => {
+    const ctx = setup(() => false)
+    ctx.editor.select('a')
+    ctx.extras.previewOpen.value = true
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 's', ctrlKey: true }),
+    )
+
+    expect(ctx.removeSelected).not.toHaveBeenCalled()
+    expect(ctx.save).not.toHaveBeenCalled()
+    expect(ctx.editor.nodes.value[0]?.x).toBe(0)
+
+    pressEscape()
+    expect(ctx.extras.previewOpen.value).toBe(false)
+
+    ctx.extras.exportOpen.value = true
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+    expect(ctx.removeSelected).not.toHaveBeenCalled()
+    pressEscape()
+    expect(ctx.extras.exportOpen.value).toBe(false)
+    ctx.wrapper.unmount()
+  })
 })
 
+// 导出测试用大屏元数据
 const DASHBOARD: DashboardPayload = {
   id: 'd1',
   projectId: 'p1',
@@ -224,6 +259,7 @@ const DASHBOARD: DashboardPayload = {
   nodes: [],
 }
 
+// 导出接口返回的线形整包样例
 const EXPORT_PAYLOAD: DashboardExportPayload = {
   schemaVersion: 2,
   name: '演示屏',
@@ -249,68 +285,9 @@ const EXPORT_PAYLOAD: DashboardExportPayload = {
   ],
 }
 
-describe('主题草稿保存', () => {
-  function storeThemeDraft(): void {
-    writeDraft(DASHBOARD.id, DASHBOARD.updatedAt, DASHBOARD.nodes, {
-      name: DASHBOARD.name,
-      description: DASHBOARD.description,
-      designWidth: DASHBOARD.designWidth,
-      designHeight: DASHBOARD.designHeight,
-      themeJson: { __base: 'emerald' },
-      chromeJson: {},
-    })
-  }
-
-  it('仅修改主题保存失败时保留本地草稿，并不生成未保存主题的缩略图', async () => {
-    const ctx = setup(() => false, DASHBOARD)
-    storeThemeDraft()
-    ctx.save.mockResolvedValue({ isSaved: false, message: null })
-    expect(ctx.editor.isDirty.value).toBe(false)
-
-    const outcome = await ctx.extras.saveWithThumbnail()
-
-    expect(outcome.isSaved).toBe(false)
-    expect(
-      readDraft(DASHBOARD.id, DASHBOARD.updatedAt)?.meta?.themeJson,
-    ).toEqual({
-      __base: 'emerald',
-    })
-    expect(captureThumbnail).not.toHaveBeenCalled()
-    ctx.wrapper.unmount()
-  })
-
-  it('主题保存成功后清除本地草稿并刷新缩略图', async () => {
-    const ctx = setup(() => false, DASHBOARD)
-    storeThemeDraft()
-
-    const outcome = await ctx.extras.saveWithThumbnail()
-
-    expect(outcome.isSaved).toBe(true)
-    expect(readDraft(DASHBOARD.id, DASHBOARD.updatedAt)).toBeNull()
-    expect(captureThumbnail).toHaveBeenCalledWith(DASHBOARD.id, null)
-    ctx.wrapper.unmount()
-  })
-
-  it('保存期间又修改主题时保留新草稿，不生成旧主题的缩略图', async () => {
-    const ctx = setup(
-      () => false,
-      DASHBOARD,
-      () => true,
-    )
-    storeThemeDraft()
-
-    const outcome = await ctx.extras.saveWithThumbnail()
-
-    expect(outcome.isSaved).toBe(true)
-    expect(
-      readDraft(DASHBOARD.id, DASHBOARD.updatedAt)?.meta?.themeJson,
-    ).toEqual({ __base: 'emerald' })
-    expect(captureThumbnail).not.toHaveBeenCalled()
-    ctx.wrapper.unmount()
-  })
-})
-
+/** 验证导出 JSON 生成可被导入解析器还原的数据包。 */
 describe('导出 JSON', () => {
+  /** 验证导出流程输出符合导入契约的线形数据包。 */
   it('落盘的是线形整包：导入端的 parseExportPackage 能原样读回', async () => {
     const ctx = setup(() => true, DASHBOARD)
     vi.mocked(exportDashboard).mockResolvedValue(EXPORT_PAYLOAD)
@@ -333,7 +310,9 @@ describe('导出 JSON', () => {
   })
 })
 
+/** 验证助手保存工具复用页面保存入口。 */
 describe('助手的保存工具', () => {
+  /** 验证触发助手保存工具调用页面保存回调。 */
   it('接的是页面那条保存路径，不是另写的一套', async () => {
     const ctx = setup(() => true, DASHBOARD)
 
@@ -343,11 +322,11 @@ describe('助手的保存工具', () => {
       arguments: {},
     })
 
-    // 另起一条的话，助手保存完的那张屏不清草稿也不换缩略图，两处都看不出
     expect(ctx.save).toHaveBeenCalledTimes(1)
     ctx.wrapper.unmount()
   })
 
+  /** 验证当前页面暴露保存工具声明。 */
   it('这一页确实把保存工具亮出来了——没亮的话模型压根不会去存', () => {
     const ctx = setup(() => true, DASHBOARD)
     expect(activeSurface()?.tools).toContain('dashboard.save')

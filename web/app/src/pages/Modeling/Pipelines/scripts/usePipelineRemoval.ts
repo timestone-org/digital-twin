@@ -1,40 +1,29 @@
-/** @fileoverview 工作流删除的确认、页面写锁与卸载后回执抑制。 */
+/** @fileoverview 工作流确认删除及列表刷新。 */
 import type { ModelingPipelineSummary } from '@dt/contracts'
-import { useConfirm, useToast } from '@dt/ui'
-import { onBeforeUnmount } from 'vue'
+import { useToast } from '@dt/ui'
 import type { Ref } from 'vue'
 import { deleteModelingPipeline } from '@/api/modeling'
-import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace } from '@/features/workspace/context'
+import { useModelingDeletion } from '../../scripts/useModelingDeletion'
 
-function removalAsk(name: string) {
-  return {
-    title: `删除「${name}」？`,
-    message:
-      '将删除此工作流和训练记录；存在模板、模型或部署引用时需要先处理引用。已绑定公式和当前发布模型受到保护。',
-    confirmText: '删除',
-    danger: true,
-  }
-}
-
+/**
+ * 创建带保存锁与工作区标签清理的工作流删除操作。
+ * @param isSaving 与外层共享的保存中状态引用
+ * @param onDone 删除完成后的刷新回调
+ */
 export function usePipelineRemoval(isSaving: Ref<boolean>, onDone: () => void) {
   const toast = useToast()
-  const confirm = useConfirm()
-  let isDisposed = false
-  onBeforeUnmount(() => {
-    isDisposed = true
-  })
+  const workspace = useWorkspace()
+  const remove = useModelingDeletion('pipeline', deleteModelingPipeline)
   return async (row: ModelingPipelineSummary): Promise<void> => {
-    if (isSaving.value || isDisposed) return
+    if (isSaving.value) return
     isSaving.value = true
     try {
-      if (!(await confirm.ask(removalAsk(row.name))) || isDisposed) return
-      await deleteModelingPipeline(row.id)
-      if (!isDisposed) {
-        toast.success('已删除')
+      if (await remove(row.id, `删除「${row.name}」？`)) {
+        workspace?.evict((tab) => tab.route.params['pipelineId'] === row.id)
+        toast.success('工作流已删除')
         onDone()
       }
-    } catch (caught) {
-      if (!isDisposed) toast.error(describeError(caught))
     } finally {
       isSaving.value = false
     }

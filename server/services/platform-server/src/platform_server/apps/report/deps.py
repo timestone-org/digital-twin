@@ -28,28 +28,50 @@ from platform_server.deps import (
 
 
 @dataclass(frozen=True)
-class ReportManageGate(WriteGate):
-    """报告管理上下文与外部端口。"""
+class ImportContext:
+    """报告 Word 导入上下文。"""
 
     store: ObjectStore
-    stream: StreamLike
-    timezone: str
+    render: RenderContext
 
 
-def manage_gate(
+def manage_write_gate(
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require(REPORT_MANAGE))],
+    key: Annotated[str | None, Depends(get_idempotency_key)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> WriteGate:
+    """构建报告管理幂等写操作依赖上下文。
+
+    Args: container, caller, key, session。
+    """
+    return WriteGate(
+        idempotency=container.idempotency,
+        idempotency_key=key,
+        caller=caller,
+        receipt_session=session,
+    )
+
+
+def import_context(
     container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require(REPORT_MANAGE))],
     key: Annotated[str | None, Depends(get_idempotency_key)],
     store: Annotated[ObjectStore, Depends(get_object_store)],
     stream: Annotated[StreamLike, Depends(get_stream)],
-) -> ReportManageGate:
-    return ReportManageGate(
-        idempotency=container.idempotency,
-        idempotency_key=key,
-        caller=caller,
+) -> ImportContext:
+    """构建报告 Word 导入依赖上下文。
+
+    Args: container, caller, key, store, stream。
+    """
+    return ImportContext(
         store=store,
-        stream=stream,
-        timezone=container.settings.dataset_bucket_timezone,
+        render=RenderContext(
+            actor=str(caller.user_id),
+            stream=stream,
+            timezone=container.settings.dataset_bucket_timezone,
+            idempotency_key=key,
+        ),
     )
 
 
@@ -59,6 +81,7 @@ def schedule_gate(
     key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteGate:
+    """构建报告定时调度依赖上下文。Args: container, caller, key, session。"""
     return WriteGate(
         idempotency=container.idempotency,
         idempotency_key=key,
@@ -73,6 +96,7 @@ def render_context(
     key: Annotated[str | None, Depends(get_idempotency_key)],
     stream: Annotated[StreamLike, Depends(get_stream)],
 ) -> RenderContext:
+    """构建报告生成调用上下文。Args: container, caller, key, stream。"""
     return RenderContext(
         actor=str(caller.user_id),
         stream=stream,

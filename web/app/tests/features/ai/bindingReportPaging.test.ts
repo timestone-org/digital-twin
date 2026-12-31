@@ -9,6 +9,10 @@ import {
 import { bindingReportQuery } from '@/features/ai/bindingReportQuery'
 import { createBinding } from '@/features/dashboard/editorDoc'
 
+/**
+ * 构造指定数量的绑定行输入样例。
+ * @param count 生成的绑定行数量
+ */
 function rows(count: number): BindingRowInput[] {
   return Array.from({ length: count }, (_, index) => ({
     slotKey: 'partFieldValues',
@@ -19,6 +23,12 @@ function rows(count: number): BindingRowInput[] {
   }))
 }
 
+/**
+ * 按查询参数读取绑定报告。
+ * @param input 绑定行输入列表
+ * @param args 查询参数对象
+ * @param bindings 已有绑定视图列表
+ */
 function read(
   input: readonly BindingRowInput[],
   args: Record<string, unknown> = {},
@@ -34,7 +44,9 @@ function read(
   })
 }
 
+/** 绑定清单分页与筛选行为测试。 */
 describe('绑定清单续读', () => {
+  /** 验证跨多页完整读取且无丢行或重复。 */
   it('跨过150行继续读到末尾，没有丢行、重复或重编号', () => {
     const input = rows(163)
     const seen: number[] = []
@@ -68,6 +80,7 @@ describe('绑定清单续读', () => {
     )
   })
 
+  /** 验证先筛选再分页并保留已绑定与未绑定状态。 */
   it('先筛设备和槽位再分页，保留已绑来源及未绑定的空字段', () => {
     const input = [
       {
@@ -117,6 +130,7 @@ describe('绑定清单续读', () => {
     expect(report.next_offset).toBeNull()
   })
 
+  /** 验证关键词对名称、槽键与实体身份进行忽略大小写匹配。 */
   it.each([' 温度1 ', 'PARTFIELDVALUES[1]', 'CHILLER-1::F1'])(
     '关键词匹配名称、槽键或身份且忽略大小写：%s',
     (keyword) => {
@@ -126,11 +140,13 @@ describe('绑定清单续读', () => {
     },
   )
 
+  /** 验证实体身份过滤遵守精确边界。 */
   it('完整字段身份只匹配该字段，设备身份边界不匹配相似前缀', () => {
     expect(read(rows(3), { entity_id: 'chiller-1::f2' }).total).toBe(1)
     expect(read(rows(3), { entity_id: 'chiller' }).total).toBe(0)
   })
 
+  /** 验证空结果或越界偏移不返回下一页游标。 */
   it.each([
     { slot_key: 'missing' },
     { keyword: '不存在' },
@@ -147,6 +163,7 @@ describe('绑定清单续读', () => {
     expect(report.slots.flatMap((slot) => slot.rows)).toEqual([])
   })
 
+  /** 验证空输入返回空报告。 */
   it('空场景不伪造字段', () => {
     expect(read([])).toMatchObject({
       total: 0,
@@ -157,6 +174,7 @@ describe('绑定清单续读', () => {
     })
   })
 
+  /** 验证长静态值按整行缩减回执并保持续读完整。 */
   it('长值按整行缩小回执，用实际返回行数续读且值保持完整', () => {
     const input = rows(20)
     const value = '精确常量'.repeat(400)
@@ -176,6 +194,7 @@ describe('绑定清单续读', () => {
     expect(next.slots[0]?.rows[0]?.index).toBe(first.returned)
   })
 
+  /** 验证单条超预算字段显式抛错。 */
   it('单条超预算明确报错，不返回残缺值或无法推进的续读位置', () => {
     const binding = {
       ...createBinding('n1', 'partFieldValues[0].value'),
@@ -185,7 +204,9 @@ describe('绑定清单续读', () => {
   })
 })
 
+/** 绑定清单查询参数校验测试。 */
 describe('绑定清单参数', () => {
+  /** 验证空筛选值等价于不筛选。 */
   it.each([undefined, null, '', '  '])('空筛选读取全部实体：%s', (value) => {
     expect(
       read(rows(3), { entity_id: value, keyword: value, slot_key: value })
@@ -193,6 +214,7 @@ describe('绑定清单参数', () => {
     ).toBe(3)
   })
 
+  /** 验证非法筛选值或分页窗口会抛出校验错误。 */
   it.each([
     { offset: -1 },
     { offset: 0.5 },

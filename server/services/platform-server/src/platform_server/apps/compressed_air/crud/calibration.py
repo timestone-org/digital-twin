@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import text
 
 from lib.db import Database
-from platform_server.apps.collect.services import ReadOnlyHistorySource
+from platform_server.apps.collect.services import history_service
 from platform_server.apps.compressed_air.config import (
     CompressedAirConfig,
     MachinePoints,
@@ -16,7 +16,7 @@ from platform_server.apps.compressed_air.models import Curves, Knot
 from platform_server.settings import DB_SCHEMA
 from timeseries import HISTORY_SCHEMA, HISTORY_TABLE, split_node_key
 
-# SQL 唯一拼入的内容是项目归档表常量，各点位、时窗和阈值均参数化。
+# 归档点位稳态工况标定查询语句
 _ANCHORS = f"""WITH samples AS (
     SELECT date_trunc('minute', ts) AS minute,
         source_id, point_code,
@@ -67,8 +67,9 @@ HAVING count(*) >= :minimum_samples
 ORDER BY band
 LIMIT :band_limit"""  # noqa: S608
 
-MAX_BANDS = 32
+MAX_BANDS = 32  # 单台机组最大标定分档数
 
+# 实测标定台账稳态工况查询语句
 _DATASET_ANCHORS = f"""WITH observed AS (
     SELECT DISTINCT ON (date_trunc('minute', ts))
         date_trunc('minute', ts) AS minute, values_json
@@ -122,7 +123,7 @@ ORDER BY number, band"""  # noqa: S608
 
 
 async def load_curves(
-    history: ReadOnlyHistorySource, config: CompressedAirConfig
+    history: history_service.HistorySource, config: CompressedAirConfig
 ) -> Curves:
     """按最近归档重算四台的可用曲线。Args: history, config。"""
     common = _calibration_window(config)

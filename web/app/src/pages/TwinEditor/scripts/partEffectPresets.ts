@@ -1,11 +1,13 @@
 /** @fileoverview 部件状态效果的常用外观预设；触发条件由用户独立配置。 */
 import type { TwinPartEffect } from '@dt/twin-config'
 
+/** 部件状态效果的外观字段集合。 */
 type EffectAppearance = Pick<
   TwinPartEffect,
   'pattern' | 'color' | 'blend' | 'glow' | 'periodMs'
 >
 
+// 常用部件状态效果外观预设列表
 export const PART_EFFECT_PRESETS = [
   {
     id: 'running',
@@ -46,7 +48,11 @@ export const PART_EFFECT_PRESETS = [
   appearance: EffectAppearance
 }[]
 
-/** 应用外观预设，保留开关、触发方式和比较条件。 */
+/**
+ * 应用指定的外观预设，保留开关、触发方式与比较条件。
+ * @param effect 当前部件状态效果配置
+ * @param presetId 目标预设标识
+ */
 export function applyPartEffectPreset(
   effect: TwinPartEffect,
   presetId: string,

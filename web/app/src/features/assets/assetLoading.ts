@@ -1,10 +1,5 @@
 /**
- * @fileoverview 素材列表的分页加载：带竞态防护，按位移一页页往下取。
- *
- * ⚠ 竞态防护是必须的：类型可以被快速连点、搜索框可以一个字一个字敲，慢的那次
- * 后返回会把新条件的列表覆盖成旧条件的，而没有任何一处报错——看起来只是
- * 「点了图标却出模型」「搜索框里是 A 而列表是 B」。
- * ⚠ 服务端不回总数，所以「还有没有下一页」只能由「这一页是否取满」推断。
+ * @fileoverview 素材列表分页加载逻辑，提供类型目录按需加载与防竞态列表查询。
  */
 import type { AssetKind } from '@dt/contracts'
 import type { Ref } from 'vue'
@@ -13,30 +8,47 @@ import type { Asset, AssetKindSpec } from '@/api/assets'
 import { listAssetKinds, listAssets } from '@/api/assets'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 一页多少条。⚠ 与服务端 `DEFAULT_PAGE_SIZE` 同值，取满才说明还有下一页。 */
-export const PAGE_SIZE = 50
+export const PAGE_SIZE = 50 // 追加加载模式每页条数
 
-/** 重来一次还是接着往下取。 */
-export type LoadMode = 'reset' | 'append'
+export const DEFAULT_PAGED_SIZE = 20 // 分页器模式默认每页条数
 
-/** 几个 ref 收成一包，好让加载那一段搬到模块层去写。 */
+/** 列表分页策略。 */
+export type PaginationMode = 'append' | 'page'
+
+/** 列表加载操作模式。 */
+export type LoadMode = 'reset' | 'append' | 'page'
+
+/** 列表加载失败信息及重试参数。 */
+export interface AssetListFailure {
+  mode: LoadMode
+  message: string
+  page?: number | undefined
+}
+
+/** 素材库列表与分页共享状态。 */
 export interface LibraryState {
   assets: Ref<readonly Asset[]>
   kinds: Ref<readonly AssetKindSpec[]>
   isLoading: Ref<boolean>
+  listFailure: Ref<AssetListFailure | null>
   error: Ref<string>
   activeKind: Ref<AssetKind | null>
-  /** 名字关键词；空串 = 不筛。⚠ 与 kind 一起构成「这一页是哪一页」。 */
+  /** 名称筛选关键词，空字符串表示不过滤。 */
   keyword: Ref<string>
   hasMore: Ref<boolean>
-  /** 已从服务端取到的条数。⚠ 不用 `assets.length`：本地的上传与删除会改它。 */
+  /** 已从服务端加载的条数偏移。 */
   loaded: Ref<number>
+  /** 当前页码（1 起），仅分页模式生效。 */
+  page: Ref<number>
+  /** 每页条数，仅分页模式可调整。 */
+  size: Ref<number>
+  paginationMode: PaginationMode
 }
 
 /**
- * 把异常收敛成一句能给用户看的话。
- * @param error 抓到的东西
- * @param fallback 认不出时说什么
+ * 将未知异常转换为可供展示的错误消息。
+ * @param error 捕获的异常对象
+ * @param fallback 默认兜底消息
  */
 export function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== ''
@@ -45,9 +57,9 @@ export function messageOf(error: unknown, fallback: string): string {
 }
 
 /**
- * 类型目录只取一次：它是代码里的常量表，不会在一次会话里变。
+ * 确保素材类型目录已加载。
  * @param state 素材库状态
- * @param signal 当前加载失效时取消写回
+ * @param signal 取消信号
  */
 async function ensureKinds(
   state: LibraryState,
@@ -59,18 +71,15 @@ async function ensureKinds(
     if (!signal.aborted) state.kinds.value = kinds
   } catch (caught) {
     if (!signal.aborted) {
-      state.error.value = messageOf(caught, '素材类型取不到')
+      state.error.value = messageOf(caught, '素材类型加载失败')
     }
   }
 }
 
 /**
- * 追加时按 id 去重。
- * ⚠ 上传会把新素材插在最前，而服务端那边它同样排在第一条——按位移取下一页
- * 时边界上那条会被再带回来一次。重复的 key 会让整段列表错位，而现象
- * （某一行的删除按钮删掉了别的行）与原因隔得极远。
- * @param current 已经在列表里的
- * @param rows 刚取回来的一页
+ * 将新加载的素材行按标识去重并追加到现有列表后。
+ * @param current 当前已加载列表
+ * @param rows 新加载的一页数据
  */
 function appended(
   current: readonly Asset[],
@@ -81,34 +90,93 @@ function appended(
 }
 
 /**
- * 造一个带竞态防护的加载器：每次领一个号，只有最后一次的结果算数。
+ * 计算本次列表请求的页码、条数上限与偏移量。
+ * @param state 素材库状态
+ * @param mode 列表加载模式
+ * @param targetPage 分页模式目标页码
+ */
+function resolveRequestRange(
+  state: LibraryState,
+  mode: LoadMode,
+  targetPage?: number,
+): { nextPage: number; limit: number; offset: number } {
+  if (state.paginationMode === 'page') {
+    const nextPage =
+      mode === 'reset'
+        ? 1
+        : Math.max(1, Math.trunc(targetPage ?? state.page.value))
+    const pageSize = state.size.value
+    return {
+      nextPage,
+      limit: pageSize + 1,
+      offset: (nextPage - 1) * pageSize,
+    }
+  }
+  return {
+    nextPage: 1,
+    limit: PAGE_SIZE,
+    offset: mode === 'append' ? state.loaded.value : 0,
+  }
+}
+
+/**
+ * 将加载结果写回素材库状态。
+ * @param state 素材库状态
+ * @param mode 列表加载模式
+ * @param range 本次请求对应的页码与偏移量
+ * @param rows 服务端返回的素材行
+ */
+function applyLoadedRows(
+  state: LibraryState,
+  mode: LoadMode,
+  range: { nextPage: number; offset: number },
+  rows: readonly Asset[],
+): void {
+  if (state.paginationMode === 'page') {
+    const pageSize = state.size.value
+    const hasNext = rows.length > pageSize
+    const slice = hasNext ? rows.slice(0, pageSize) : rows
+    state.assets.value = slice
+    state.page.value = range.nextPage
+    state.loaded.value = range.offset + slice.length
+    state.hasMore.value = hasNext
+    return
+  }
+  state.assets.value =
+    mode === 'append' ? appended(state.assets.value, rows) : rows
+  state.loaded.value = range.offset + rows.length
+  state.hasMore.value = rows.length === PAGE_SIZE
+}
+
+/**
+ * 创建具备竞态防护的素材列表加载器。
  * @param state 素材库状态
  */
 export function createLoader(
   state: LibraryState,
-): (kind: AssetKind, mode: LoadMode) => Promise<void> {
+): (kind: AssetKind, mode: LoadMode, targetPage?: number) => Promise<void> {
   const raced = useRacedFetch()
-  return async (kind, mode) => {
+  return async (kind, mode, targetPage) => {
     state.activeKind.value = kind
     state.isLoading.value = true
+    state.listFailure.value = null
     state.error.value = ''
-    const offset = mode === 'append' ? state.loaded.value : 0
+    const range = resolveRequestRange(state, mode, targetPage)
     const q = state.keyword.value
     await raced.run(
       async (signal) => {
         await ensureKinds(state, signal)
         if (signal.aborted) return []
-        return listAssets(kind, { limit: PAGE_SIZE, offset, q })
+        return listAssets(kind, { limit: range.limit, offset: range.offset, q })
       },
       {
-        ok: (rows) => {
-          state.assets.value =
-            mode === 'append' ? appended(state.assets.value, rows) : rows
-          state.loaded.value = offset + rows.length
-          state.hasMore.value = rows.length === PAGE_SIZE
-        },
+        ok: (rows) => applyLoadedRows(state, mode, range, rows),
         fail: (caught) => {
-          state.error.value = messageOf(caught, '素材列表取不到')
+          state.listFailure.value = {
+            mode,
+            ...(mode === 'page' ? { page: range.nextPage } : {}),
+            message: messageOf(caught, '素材列表加载失败'),
+          }
         },
         settled: () => (state.isLoading.value = false),
       },

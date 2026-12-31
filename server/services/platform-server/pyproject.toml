@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "业务平台：空调台账与车间房间空间配置。"
 requires-python = ">=3.12"
 dependencies = [
-    "lib[auth,db,mssql,redis,s3,web]",
+    "lib[auth,db,mssql,redis,s3,tdengine,web]",
     "timeseries",
     # 计划、命令信封、快照键与运行态列名的唯一真源，与 collector 共用（ADR-0017）
     "collectwire",
@@ -22,11 +22,6 @@ dependencies = [
     # 上却会在第一次读外库时炸 `ZoneInfoNotFoundError: 'Asia/Shanghai'`。
     "tzdata>=2025.2",
     "cryptography>=43",
-    # 订阅账号那一路的设备码登录（ADR-0041）。⚠ 只借它的**协议常量**——
-    # client_id、几个端点地址与 scope；抄一份字面量进来的话，上游改地址时我们
-    # 静默失效，而现象是「登录页转圈转到超时」。设备码那两跳的线形不借它的，
-    # 见 `apps/llm_providers/services/oauth_client.py` 文件头列的四处差异
-    "langchain-openai>=1.6",
     "matplotlib>=3.10",
     "lightgbm>=4.7.0",
     "catboost>=1.2.10",

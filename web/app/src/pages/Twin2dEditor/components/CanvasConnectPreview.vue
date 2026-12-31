@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 从端口或设备轮廓拉出的连线预览：一条跟着指针走的虚线，松手落到别的节点
- * 上才抛一条新连线的两端。
- *
- * ⚠ 预览期间一个字都不往文档里写：拉到一半松在空白处的那一手要能整个丢掉，而写进去
- * 再删就等于往撤销栈里塞两格空动作。
- * ⚠ 预览画的是直线，落定之后才按走线档重画：预览期间跟着走线档跑，指针每越过一次
- * 拐点整条线就跳一下，看着像画布在抖。
+ * @fileoverview 从端口或设备轮廓拖出的连线预览层，跟踪指针并抛出新连线的起止端点。
  */
 import { portWorldPos } from '@dt/twin2d'
 import type {
@@ -30,15 +24,15 @@ import type {
 } from '../scripts/useCanvasPointer'
 import { canvasViewBox, screenToDesignPx } from '../scripts/viewportOps'
 
-/** 落点圆点的半径（屏幕像素） */
-const DOT_PX = 4
+const DOT_PX = 4 // 落点圆点的屏幕半径
 
-/** 一个节点实例与它的样式。 */
+/** 节点实例与其样式的配对。 */
 interface NodePair {
   node: Twin2dNode
   style: Twin2dNodeStyle
 }
 
+/** 连线拖拽的起手信息。 */
 interface LinkGrab {
   nodeId: string
   portId: string
@@ -48,36 +42,36 @@ interface LinkGrab {
 
 const props = defineProps<{
   canvas: Twin2dCanvas
-  /** 从哪里起手；换一个 `event` 对象即起一次新手势，null = 没在拉线。 */
+  /** 起手位置信息，为空时表示当前未在拉线。 */
   source: LinkGrab | null
   nodes: readonly Twin2dNode[]
   nodeStyles: readonly Twin2dNodeStyle[]
-  /** 当前视口倍率。 */
+  /** 当前视口缩放倍率。 */
   scale: number
-  /** 起一次手势；画布的指针总线出这两支，本组件不另装监听。 */
+  /** 启动一次画布手势。 */
   startGesture: (spec: Twin2dGestureSpec) => boolean
   cancelGesture: () => void
 }>()
 
 const emit = defineEmits<{
-  /** 松手落到一个节点上：这条新连线的两端，造边与落库归调用方。 */
+  /** 松手落到目标节点时抛出新连线两端。 */
   connect: [from: Twin2dEndpoint, to: Twin2dEndpoint]
-  /** 这一手收场了（连上或丢弃都发），调用方借它把 `source` 清空。 */
+  /** 当前拉线手势结束时通知上层清理起手状态。 */
   done: []
 }>()
 
-/** 起手那一端；手势期间捕获着，不再回头读 `source`。 */
+/** 当前手势起手端点。 */
 const from = shallowRef<Twin2dEndpoint | null>(null)
-/** 起手端点在画布上的落点。 */
+/** 起手端点在画布设计坐标系中的位置。 */
 const origin = shallowRef<Pt | null>(null)
-/** 指针当前落点（设计坐标）。 */
+/** 指针当前所在的设计坐标位置。 */
 const tip = shallowRef<Pt | null>(null)
-/** 当前会连到哪；null = 落在空白处，松手即丢弃。 */
+/** 当前吸附到的目标端点。 */
 const target = shallowRef<Twin2dEndpoint | null>(null)
 
-/** 正在飞的那一手是不是本组件起的。 */
+/** 当前是否存在本组件发起的进行中手势。 */
 let live = false
-/** 已经按哪一个 pointerdown 起过手；同一个不再起第二次。 */
+/** 最近一次已启动手势的起手事件。 */
 let started: PointerEvent | null = null
 
 const viewBox = computed(() => canvasViewBox(props.canvas))
@@ -89,8 +83,8 @@ const dropThreshold = computed(() =>
 )
 
 /**
- * 节点与样式配对；任一寻不到时 null。
- * @param nodeId 节点 id
+ * 查找指定节点及其对应样式。
+ * @param nodeId 节点 ID
  */
 function pairOf(nodeId: string): NodePair | null {
   const node = props.nodes.find((item) => item.id === nodeId)
@@ -100,11 +94,9 @@ function pairOf(nodeId: string): NodePair | null {
 }
 
 /**
- * 起手端点在画布上的落点；端口寻不到时 null。
- * ⚠ 走 `resolveEdgeEnd` 而不是直接拿端口坐标：带引脚符号的端口，线是从引脚**外端**
- * 起画的，拿端口坐标画预览会让虚线从引脚中段横穿出去，而落定之后又跳回外端。
- * @param pair 节点与它的样式
- * @param end 端点
+ * 计算起手端点在画布设计坐标系中的位置。
+ * @param pair 节点与样式配对
+ * @param end 起手端点
  */
 function sourcePoint(pair: NodePair, end: Twin2dEndpoint): Pt | null {
   if (
@@ -112,12 +104,11 @@ function sourcePoint(pair: NodePair, end: Twin2dEndpoint): Pt | null {
     portWorldPos(pair.node, pair.style, end.portId) === null
   )
     return null
-  // 端口解析得出，所以第三级的「朝向对方中心」用不上，给节点自己的原点即可
   const toward: Pt = { x: pair.node.x, y: pair.node.y }
   return resolveEdgeEnd(end, pair.node, pair.style, toward).point
 }
 
-/** 清掉本地状态；不发任何事件。 */
+/** 清空本地预览状态。 */
 function clearGesture(): void {
   from.value = null
   origin.value = null
@@ -126,9 +117,8 @@ function clearGesture(): void {
 }
 
 /**
- * 收场：撤掉的那一档与落在空白处的那一档都整个丢弃，其余落一条新连线。
- * ⚠ 头一行的短路不能省：卸载补收场之后总线还会再回调一次，少了它 `done` 会发两次。
- * @param end 怎么收的场
+ * 结束当前拉线手势并按结果抛出连线或完成事件。
+ * @param end 手势结束方式
  */
 function finish(end: Twin2dGestureEnd): void {
   if (!live) return
@@ -143,8 +133,8 @@ function finish(end: Twin2dGestureEnd): void {
 }
 
 /**
- * 每一帧：记下落点，并算出松手会连到哪。
- * @param at 这一帧的落点（设计坐标）
+ * 更新当前指针落点并计算目标吸附端点。
+ * @param at 指针当前设计坐标
  */
 function track(at: Pt): void {
   tip.value = at
@@ -154,15 +144,14 @@ function track(at: Pt): void {
     at,
     dropThreshold.value,
   )
-  // ⚠ 不许落回起手的那个节点：两端会解析到同一只盒上，画出来是一个点
   const own = from.value?.nodeId ?? ''
   target.value = drop === null || drop.nodeId === own ? null : drop
 }
 
 /**
- * 起一次拉线。
- * @param end 按下的端点
- * @param event 起手的那一下 pointerdown
+ * 从指定端点启动一次拉线预览手势。
+ * @param end 起手端点
+ * @param event 起手指针事件
  */
 function begin(end: Twin2dEndpoint, event: PointerEvent): void {
   const pair = pairOf(end.nodeId)
@@ -181,14 +170,13 @@ function begin(end: Twin2dEndpoint, event: PointerEvent): void {
     onMove: (frame) => track(frame.to),
     onEnd: (_frame, end) => finish(end),
   })
-  // 舞台还没挂上时手势起不来，这一手当没发生过
   if (!live) {
     clearGesture()
     emit('done')
   }
 }
 
-/** 虚线的落点：吸上了就画到吸附点上，没吸上就跟着指针。 */
+/** 预览虚线终点坐标。 */
 const tipPoint = computed<Pt | null>(() => {
   const drop = target.value
   const at = origin.value
@@ -199,8 +187,6 @@ const tipPoint = computed<Pt | null>(() => {
     : resolveEdgeEnd(drop, pair.node, pair.style, at).point
 })
 
-// ⚠ 认的是「换了一个 event 对象」而不是「source 非空」：调用方忘了清空时，
-// 任何一次重渲染都会再起一次手势，表现是松手之后线还黏在指针上
 watch(
   () => props.source,
   (next) => {
@@ -213,7 +199,6 @@ watch(
   },
 )
 
-// ⚠ 拉到一半被卸载也按「落定」收：够得着目标就连上，够不着才丢
 onBeforeUnmount(() => {
   if (!live) return
   finish('interrupted')
@@ -255,14 +240,12 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   overflow: visible;
-  // 预览只是画给人看的，指针要能一路落到底下的节点上
   pointer-events: none;
 }
 
 .dt-connect__line {
   stroke: var(--accent-primary);
   stroke-dasharray: 6 4;
-  // ⚠ 线宽不跟着缩放走：缩小时预览会细到看不见，而它正是这一手唯一的反馈
   vector-effect: non-scaling-stroke;
   stroke-width: 1.5;
 }

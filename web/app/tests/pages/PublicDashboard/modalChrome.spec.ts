@@ -1,12 +1,8 @@
-/**
- * @fileoverview 契约：公开态的联动弹窗同样吃大屏级卡片外观缺省——
- * 弹窗与主舞台是同一份合成值，不透传就是「屏上一个样、弹窗一个样」。
- */
+/** @fileoverview 公开大屏联动弹窗继承大屏级卡片外观默认配置的验证。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { __resetConfigControls, __resetModules } from '@dt/modules'
-import { __resetProviders } from '@dt/datasources'
 import { NodeModal, NodeTree } from '@dt/runtime'
 import type { PublicDashboardPayload } from '@dt/contracts'
 
@@ -38,8 +34,9 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   closeRealtimeChannel: vi.fn(),
 }))
 
-const CARD = { titleColor: '#123456' }
+const CARD = { titleColor: '#123456' } // 测试用大屏卡片外观缺省配置
 
+// 包含点击开窗联动规则的公开大屏载荷
 const PAYLOAD: PublicDashboardPayload = {
   name: '公开屏',
   description: null,
@@ -103,11 +100,12 @@ vi.mock('@/api/dashboardShare', () => ({
 beforeEach(() => {
   __resetModules()
   __resetConfigControls()
-  __resetProviders()
   __resetDashboardBootstrap()
 })
 
+/** 验证公开态弹窗继承大屏级外观缺省配置。 */
 describe('公开态弹窗吃大屏级外观缺省', () => {
+  /** 验证弹窗与主节点树收到一致的卡片外观配置。 */
   it('NodeModal 拿到的 cardChrome 与主 NodeTree 是同一份合成值', async () => {
     getPublicDashboard.mockResolvedValue(PAYLOAD)
     const wrapper = mount(PublicDashboard)

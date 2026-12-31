@@ -31,8 +31,8 @@ from platform_server.apps.modeling.models.operator_audit import (
 )
 from platform_server.apps.modeling.services.task_replay import TaskReceipt
 
-_OBJECT = TypeAdapter(dict[str, JsonValue])
-_OBJECTS = TypeAdapter(list[dict[str, JsonValue]])
+_OBJECT = TypeAdapter(dict[str, JsonValue])  # JSON 对象响应校验器。
+_OBJECTS = TypeAdapter(list[dict[str, JsonValue]])  # JSON 对象列表校验器。
 
 
 def data_of(response: httpx.Response) -> dict[str, JsonValue]:
@@ -55,6 +55,7 @@ def _identity(payload: dict[str, JsonValue], key: str = "id") -> str:
 
 
 def _remove_cached_task(context: AppContext, resource_id: str) -> None:
+    """从幂等缓存结果中移除模型类型字段。Args: context, resource_id。"""
     cache = context.idempotency.cache
     assert isinstance(cache, InMemoryCache)
     results = [
@@ -77,6 +78,10 @@ async def _remove_durable_task(
     *,
     should_remove_urls: bool = False,
 ) -> None:
+    """从持久化命令回执中移除模型类型及可选地址字段。
+
+    Args: context, response, should_remove_urls。
+    """
     identity = uuid.UUID(response.headers["Modeling-Command-Id"])
     row = await context.session.get(ModelingCommand, identity)
     assert row is not None
@@ -93,6 +98,10 @@ async def _remove_durable_task(
 async def _version(
     session: AsyncSession, pipeline_id: str, task: str, version: int
 ) -> str:
+    """写入指定任务类型与版本号的模型或规则版本记录。
+
+    Args: session, pipeline_id, task, version。
+    """
     run_id = uuid7()
     session.add(
         ModelingRun(
@@ -131,6 +140,10 @@ async def _version(
 async def test_old_template_receipt_keeps_first_metadata(
     app_context: AppContext,
 ) -> None:
+    """验证缺少任务字段的旧模板幂等回执仍返回首次元数据。
+
+    Args: app_context。
+    """
     client = app_context.client
     source = await make_template(client)
     payload = {"pipeline_id": source["pipeline_id"], "name": "冻结模板回执"}
@@ -153,6 +166,10 @@ async def test_old_template_receipt_keeps_first_metadata(
 async def test_old_instance_receipt_keeps_first_revision_and_name(
     app_context: AppContext,
 ) -> None:
+    """验证缺少任务字段的旧实例幂等回执仍返回首次版本与名称。
+
+    Args: app_context。
+    """
     client = app_context.client
     template = await make_template(client)
     payload = {
@@ -188,7 +205,6 @@ async def _seed_legacy_switch(
     session: AsyncSession, deployment_id: str, replacement: str
 ) -> None:
     """还原既有跨任务指针。Args: session, deployment_id, replacement。"""
-    # 存量部署可以已有跨任务的版本指针，当前写入口不会再创建这种状态。
     historical = await session.get(ModelingDeployment, uuid.UUID(deployment_id))
     assert historical is not None
     historical.model_version_id = None
@@ -205,6 +221,10 @@ async def test_old_deployment_receipt_uses_its_original_version_task(
     app_context: AppContext,
     should_retire_original: bool,
 ) -> None:
+    """验证旧部署幂等回执保留原版本任务并在原版本下线后拒绝重放。
+
+    Args: app_context, should_retire_original。
+    """
     client = app_context.client
     instance = await make_instance(client)
     original = await _version(
@@ -256,6 +276,10 @@ async def test_old_deployment_receipt_uses_its_original_version_task(
 async def test_task_receipt_keeps_created_resource_in_operator_audit(
     app_context: AppContext, has_key: bool, is_deployment: bool
 ) -> None:
+    """验证创建实例与部署的操作审计记录保留新建资源标识。
+
+    Args: app_context, has_key, is_deployment。
+    """
     client = app_context.client
     template = await make_template(client)
     headers = {"Idempotency-Key": "created-resource-audit"} if has_key else {}
@@ -300,6 +324,10 @@ async def test_task_receipt_keeps_created_resource_in_operator_audit(
 async def test_old_durable_configuration_receipt_keeps_first_revision(
     app_context: AppContext,
 ) -> None:
+    """验证旧持久化配置回执在后续修改后仍返回首次版本。
+
+    Args: app_context。
+    """
     client = app_context.client
     instance = await make_instance(client)
     url = f"{INSTANCES}/{instance['id']}/configuration"
@@ -336,6 +364,10 @@ async def test_old_durable_configuration_receipt_keeps_first_revision(
 async def test_old_durable_instance_state_receipt_keeps_first_state(
     app_context: AppContext, operation: str
 ) -> None:
+    """验证旧持久化归档与恢复回执在状态反转后仍返回首次结果。
+
+    Args: app_context, operation。
+    """
     client = app_context.client
     instance = await make_instance(client)
     base = f"{INSTANCES}/{instance['id']}"
@@ -361,6 +393,10 @@ async def test_old_durable_instance_state_receipt_keeps_first_state(
 async def _deployment_request(
     context: AppContext, operation: str
 ) -> tuple[str, str, dict[str, object]]:
+    """准备指定部署操作所需的请求方法、路径与载荷。
+
+    Args: context, operation。
+    """
     client = context.client
     instance = await make_instance(client)
     first = await _version(
@@ -405,6 +441,10 @@ async def _deployment_request(
 async def test_old_durable_deployment_receipt_keeps_first_response(
     app_context: AppContext, operation: str
 ) -> None:
+    """验证旧持久化部署操作回执在后续变更后仍返回首次响应。
+
+    Args: app_context, operation。
+    """
     client = app_context.client
     method, url, payload = await _deployment_request(app_context, operation)
     headers = {"Idempotency-Key": "old-direct-deployment"}
@@ -423,6 +463,10 @@ async def test_old_durable_deployment_receipt_keeps_first_response(
 async def test_legacy_deployment_receipt_without_task_still_blocks_creation(
     app_context: AppContext,
 ) -> None:
+    """验证缺少任务字段的旧部署成功回执仍阻止重复创建。
+
+    Args: app_context。
+    """
     client = app_context.client
     method, url, payload = await _deployment_request(app_context, "create")
     first = await client.request(method, url, json=payload)
@@ -431,6 +475,7 @@ async def test_legacy_deployment_receipt_without_task_still_blocks_creation(
     del saved["task"]
 
     async def previous_success() -> TaskReceipt:
+        """返回模拟的既有成功回执。"""
         return TaskReceipt(saved)
 
     await app_context.idempotency.run_once(

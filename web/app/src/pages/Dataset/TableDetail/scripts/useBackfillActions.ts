@@ -1,4 +1,4 @@
-/** @fileoverview 回填写操作逐次确认与未知结果处理；业务权限仍由后台强制检查。 */
+/** @fileoverview 台账历史桶回填的启动、取消确认流程与未知结果状态维护。 */
 import type { DatasetBackfillJob, DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useConfirm, type DtConfirmRequest } from '@dt/ui'
@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { applyWriteError, type BackfillState } from './backfillState'
 import { backfillRangeProblem, backfillTime } from './backfillView'
 
-/** 写这一半还要读那一半给的几个回调。 */
+/** 回填写操作依赖的读取与生命周期回调集合。 */
 interface BackfillActionState extends BackfillState {
   refresh: () => Promise<void>
   schedule: () => void
@@ -16,6 +16,7 @@ interface BackfillActionState extends BackfillState {
   isAlive: () => boolean
 }
 
+/** 回填写操作上下文。 */
 interface ActionContext {
   table: () => DatasetTable
   state: BackfillActionState
@@ -24,9 +25,9 @@ interface ActionContext {
 }
 
 /**
- * 此刻还能不能写这张表：没卸载、没换表、是汇总台账且有回填权限。
+ * 判断当前是否允许对指定台账执行回填写操作。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
+ * @param id 目标台账 ID
  */
 function writeAllowed(ctx: ActionContext, id: string): boolean {
   return (
@@ -38,9 +39,9 @@ function writeAllowed(ctx: ActionContext, id: string): boolean {
 }
 
 /**
- * 能不能发起新的写：在 `writeAllowed` 之上还要求没有读在飞、没有写在飞、结果不是未知。
+ * 判断当前是否允许发起新的回填写操作。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
+ * @param id 目标台账 ID
  */
 function canAct(ctx: ActionContext, id: string): boolean {
   const { loading, busy, uncertain } = ctx.state
@@ -50,9 +51,9 @@ function canAct(ctx: ActionContext, id: string): boolean {
 }
 
 /**
- * 确认过了却没派发写（拒绝、关窗、换表）时把锁还回去；换了表就读新表的实际任务。
+ * 确认未继续派发写操作时恢复状态并同步当前台账进度。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
+ * @param id 发起确认时的台账 ID
  */
 function releaseUndispatched(ctx: ActionContext, id: string): void {
   const state = ctx.state
@@ -63,10 +64,10 @@ function releaseUndispatched(ctx: ActionContext, id: string): void {
 }
 
 /**
- * 确认回来之后还能不能继续派发；不能就顺手还锁。
+ * 判断确认完成后是否允许继续派发写请求。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
- * @param agreed 用户是否点了确认
+ * @param id 发起确认时的台账 ID
+ * @param agreed 用户是否已确认
  */
 function canResume(ctx: ActionContext, id: string, agreed: boolean): boolean {
   if (!agreed) return false
@@ -76,11 +77,11 @@ function canResume(ctx: ActionContext, id: string, agreed: boolean): boolean {
 }
 
 /**
- * 派发一次写并落回执；换表或冲突后读实际任务，否则按状态续轮询。
+ * 执行回填写请求并更新任务状态与提示信息。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
- * @param action 真正的写请求
- * @param successNotice 回执仍在运行时给的提示
+ * @param id 目标台账 ID
+ * @param action 回填写请求函数
+ * @param successNotice 任务仍在运行时展示的提示文案
  */
 async function execute(
   ctx: ActionContext,
@@ -110,10 +111,10 @@ async function execute(
 }
 
 /**
- * 逐次确认；等确认期间锁写、停轮询、作废在飞的读。
+ * 弹出操作确认框并在等待期间暂停进度更新。
  * @param ctx 写操作上下文
- * @param id 发起写时的那张台账
- * @param request 确认框内容
+ * @param id 目标台账 ID
+ * @param request 确认对话框配置
  */
 async function ask(
   ctx: ActionContext,
@@ -132,7 +133,7 @@ async function ask(
 }
 
 /**
- * 开始回填：校验范围、确认、派发。
+ * 校验时间范围并确认后启动历史桶回填任务。
  * @param ctx 写操作上下文
  */
 async function start(ctx: ActionContext): Promise<void> {
@@ -153,7 +154,7 @@ async function start(ctx: ActionContext): Promise<void> {
 }
 
 /**
- * 取消运行中的回填：确认、派发；已写入的桶不回滚。
+ * 确认后请求取消当前运行中的回填任务。
  * @param ctx 写操作上下文
  */
 async function cancel(ctx: ActionContext): Promise<void> {
@@ -175,9 +176,9 @@ async function cancel(ctx: ActionContext): Promise<void> {
 }
 
 /**
- * 装上回填的写操作。
- * @param table 取当前台账
- * @param state 读那一半给的状态与回调
+ * 创建台账历史桶回填的启动与取消操作集合。
+ * @param table 获取当前台账的函数
+ * @param state 回填状态与同步回调
  */
 export function useBackfillActions(
   table: () => DatasetTable,

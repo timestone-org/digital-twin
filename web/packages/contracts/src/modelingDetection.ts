@@ -15,7 +15,7 @@ export type ModelingBuiltinTemplate = {
   label: string
 }
 
-export type DetectionRow = Record<string, number | string | null>
+export type DetectionRow = Record<string, boolean | number | string | null>
 
 export type AnomalyDecision = {
   is_anomaly: boolean
@@ -96,8 +96,11 @@ export type OpenModelCalculate = {
 
 export type ModelingVersionUpdateInput = {
   description?: string | null
+  folder_id?: string | null
   name?: string | null
 }
+
+export type ModelingVersionFolder = { id: string; name: string }
 
 export type ModelingBdmCatalogItem = {
   code: string

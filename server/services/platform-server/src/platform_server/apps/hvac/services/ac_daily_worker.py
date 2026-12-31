@@ -1,12 +1,4 @@
-"""每日增量的两条循环：调度器（只入队）与消费者（真抽取）。
-
-⚠ **两者必须分开，这不是照搬架构模板而是租约的硬约束**：调度器持着单活租约，
-而抽取要读几十分钟的外库——锁内禁长 IO（runtime-resilience §7）。调度器自己跑
-抽取的话，租约续期会排在那段 IO 后面，过期后第二个副本接任，同一天于是被抽
-两遍；而整窗替换让这个错误恰好看不出来，直到某天两个副本的读数不一致。
-
-口径见 docs/AC_PUBLISH_DESIGN.md §6。
-"""
+"""提供每日增量任务的定时调度与异步消费循环。"""
 
 import asyncio
 import contextlib
@@ -24,6 +16,13 @@ from lib.logging import (
 from lib.stream import StreamEntry, StreamGroup, StreamLike
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.services import ac_daily_queue
+from platform_server.apps.hvac.services.ac_shutdown_daily import (
+    append_shutdown_day,
+    rooms_with_current_shutdown_batch,
+)
+from platform_server.apps.hvac.services.ac_shutdown_extract import (
+    ShutdownExtractionContext,
+)
 from platform_server.apps.hvac.services.ac_startup_daily import (
     DAILY_RUN_APPENDED,
     DailyRun,
@@ -41,7 +40,7 @@ _logger = get_logger("platform.hvac.ac_daily_worker")
 
 @dataclass(frozen=True)
 class SchedulerOptions:
-    """调度器的节奏。"""
+    """日增量调度器运行参数。"""
 
     target: StreamGroup
     interval_s: float
@@ -49,7 +48,7 @@ class SchedulerOptions:
 
 
 class DailyScheduler:
-    """跨天就给每个有当前批次的房间投一条日增量任务。**只入队，不干活。**"""
+    """按日为已有当前批次的房间投递增量任务。"""
 
     def __init__(
         self,
@@ -59,7 +58,7 @@ class DailyScheduler:
         lease: Lease,
         options: SchedulerOptions,
     ) -> None:
-        """按依赖与节奏初始化，构造时不做 IO。
+        """初始化日增量调度器。
 
         Args: database, stream, lease, options。
         """
@@ -75,11 +74,11 @@ class DailyScheduler:
 
     @property
     def is_leader(self) -> bool:
-        """此刻是否持有租约。"""
+        """返回当前实例是否持有调度领导权。"""
         return self._is_leader
 
     async def run(self) -> None:
-        """常驻循环。一拍出错不许带走它——带走了就再也不会有日增量。"""
+        """运行日增量调度常驻循环。"""
         while not self._stopped.is_set():
             self._idle.clear()
             try:
@@ -95,26 +94,22 @@ class DailyScheduler:
             await self._pause(self._options.interval_s)
 
     async def tick(self) -> None:
-        """跑一拍：续租约 → 看跨天了没有 → 跨了就入队。"""
+        """执行单次调度检查并在跨天时入队任务。"""
         if not await self._hold_lease():
             return
         today = local_today(self._options.timezone, now=utcnow())
         if self._last_day == today:
             return
-        # ⚠ 第一拍就补一遍昨天，而不是「从下一次跨天算起」：worker 在 00:00
-        # 前后重启时，「从下一次算起」会**静默丢掉整整一天**，而重复跑一天
-        # 只是白读一遍外库（整窗替换，结果一样）。宁可多跑不可少跑
         yesterday = today - timedelta(days=1)
-        # ⚠ 入队成功之后才记成已投：先记的话入队一失败，这一天就永久丢了
         await self._enqueue(yesterday)
         self._last_day = today
 
     def stop(self) -> None:
-        """停收新活。⚠ 只置位，不等待——等在 `drain` 里做。"""
+        """停止接收新的调度周期。"""
         self._stopped.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上这一拍跑完。
+        """等待当前在途调度周期结束。
 
         Args: timeout_s。
         """
@@ -122,7 +117,7 @@ class DailyScheduler:
             await asyncio.wait_for(self._idle.wait(), timeout=timeout_s)
 
     async def release(self) -> None:
-        """让租约。持有才让。"""
+        """释放当前持有的调度租约。"""
         if not self._is_leader:
             return
         self._is_leader = False
@@ -130,12 +125,14 @@ class DailyScheduler:
         _logger.info("ac_daily_lease_released", "已让出日增量调度租约")
 
     async def _enqueue(self, day: date) -> None:
-        """给每个有当前批次的房间投一条。
+        """为指定业务日期有当前批次的房间投递任务。
 
         Args: day。
         """
         async with self._database.session() as session:
-            rooms = await rooms_with_current_batch(session)
+            startup_rooms = await rooms_with_current_batch(session)
+            shutdown_rooms = await rooms_with_current_shutdown_batch(session)
+        rooms = sorted(set(startup_rooms) | set(shutdown_rooms))
         if not rooms:
             _logger.info(
                 "ac_daily_nothing_to_enqueue",
@@ -155,11 +152,7 @@ class DailyScheduler:
         )
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader。
-
-        ⚠ renew-or-die，且 Redis 不可达一律判非 leader：宁可今晚没人抽，
-        也不要两个副本同时抽同一天。
-        """
+        """续期或竞争调度租约并返回是否持有领导权。"""
         if self._is_leader:
             if await self._lease.renew():
                 return True
@@ -176,7 +169,7 @@ class DailyScheduler:
         return is_acquired
 
     async def _pause(self, delay_s: float) -> None:
-        """等到下一拍，被叫停就提前醒。
+        """等待指定间隔或响应停止信号提前唤醒。
 
         Args: delay_s。
         """
@@ -186,7 +179,7 @@ class DailyScheduler:
 
 @dataclass(frozen=True)
 class DailyConsumerOptions:
-    """消费循环的节奏参数。"""
+    """日增量消费者运行参数。"""
 
     target: StreamGroup
     prefetch: int
@@ -197,11 +190,7 @@ class DailyConsumerOptions:
 
 
 class DailyConsumer:
-    """从流里取日增量任务、跑完、确认。
-
-    ⚠ 消费者必须自己幂等：队列是 at-least-once，重复投递是常态。这里的幂等
-    靠整窗替换——同一天跑多少遍，库里的结果都一样。
-    """
+    """从任务流消费并执行每日增量抽取任务。"""
 
     def __init__(
         self,
@@ -210,25 +199,27 @@ class DailyConsumer:
         stream: StreamLike,
         context: ExtractionContext,
         options: DailyConsumerOptions,
+        shutdown_context: ShutdownExtractionContext | None = None,
     ) -> None:
-        """按依赖与节奏初始化，构造时不做 IO。
+        """初始化日增量消费者。
 
-        Args: database, stream, context, options。
+        Args: database, stream, context, options, shutdown_context。
         """
         self._database = database
         self._stream = stream
         self._context = context
+        self._shutdown_context = shutdown_context
         self._options = options
         self._is_stopping = False
         self._idle = asyncio.Event()
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """停止领取新的增量任务消息。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完；超时就放弃等待（消息没确认，会被别人认领回去）。
+        """等待当前处理中的任务在超时内完成。
 
         Args: timeout_s。
         """
@@ -242,7 +233,7 @@ class DailyConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止。"""
+        """运行日增量消费常驻循环。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info(
             "ac_daily_worker_started",
@@ -254,7 +245,7 @@ class DailyConsumer:
             await self._tick()
 
     async def _tick(self) -> None:
-        """取一批消息并逐条处理；取不到就是一次空转。"""
+        """拉取一批任务消息并逐条处理。"""
         try:
             entries = await self._fetch()
         except DependencyUnavailable as error:
@@ -263,16 +254,11 @@ class DailyConsumer:
             return
         for entry in entries:
             if self._is_stopping:
-                # 没确认的消息留在待确认表里，由别的消费者认领回去
                 return
             await self._handle(entry)
 
     async def _fetch(self) -> list[StreamEntry]:
-        """先认领滞留的，再取新的。
-
-        ⚠ 认领这一步不能省：消费者崩在确认之前的那条消息会永远躺在待确认表里，
-        at-least-once 就成了 at-most-once，而那一天会静默地少掉。
-        """
+        """从任务流拉取待处理的增量任务条目。"""
         options = self._options
         claimed = await self._stream.claim_stale(
             options.target,
@@ -286,7 +272,7 @@ class DailyConsumer:
         )
 
     async def _handle(self, entry: StreamEntry) -> None:
-        """处理一条消息：恢复链路 → 抽一天 → 确认。
+        """处理单条任务消息并在完成后确认。
 
         Args: entry。
         """
@@ -304,18 +290,23 @@ class DailyConsumer:
                 )
             else:
                 await self._process(message)
-            # ⚠ 确认只在处理走完之后：放进 finally 的话，宽限期到点被取消的
-            # 那一条会被当成跑完了确认掉，而那一天就此静默消失
             await self._stream.ack(self._options.target, entry.entry_id)
         finally:
             reset_log_context(token)
             self._idle.set()
 
     async def _process(self, message: ac_daily_queue.DailyMessage) -> None:
-        """抽一天。失败只记日志——不重试，这一天要靠全量重算才补得回来。
+        """在超时预算内独立执行开机与关机日增量任务并记录结果。
 
         Args: message。
         """
+        await self._process_startup(message)
+        if self._shutdown_context is not None:
+            await self._process_shutdown(message, self._shutdown_context)
+
+    async def _process_startup(
+        self, message: ac_daily_queue.DailyMessage
+    ) -> None:
         try:
             async with asyncio.timeout(self._options.run_timeout_s):
                 run = await self._run_one(message)
@@ -330,7 +321,33 @@ class DailyConsumer:
             return
         _log_run(message, run)
 
+    async def _process_shutdown(
+        self,
+        message: ac_daily_queue.DailyMessage,
+        context: ShutdownExtractionContext,
+    ) -> None:
+        try:
+            async with asyncio.timeout(self._options.run_timeout_s):
+                run = await append_shutdown_day(
+                    self._database,
+                    context,
+                    room_id=message.room_id,
+                    day=message.business_date,
+                    timezone=self._options.timezone,
+                )
+        except Exception as error:
+            _logger.error(
+                "ac_shutdown_daily_run_failed",
+                "关机日增量抽取抛出异常，这一天没有补进去",
+                room_id=str(message.room_id),
+                business_date=str(message.business_date),
+                error=error,
+            )
+            return
+        _log_shutdown_run(message, run)
+
     async def _run_one(self, message: ac_daily_queue.DailyMessage) -> DailyRun:
+        """执行指定房间与日期的增量抽取。Args: message。"""
         return await append_day(
             self._database,
             self._context,
@@ -341,10 +358,7 @@ class DailyConsumer:
 
 
 def _log_run(message: ac_daily_queue.DailyMessage, run: DailyRun) -> None:
-    """按这一天真实的去向记一条日志。
-
-    ⚠ 「补进去了」与「跳过了」必须是两个 event：混成一条，一个因指纹不符而
-    从来没补成功过的房间，在日志里与正常的一模一样。
+    """记录单日增量抽取的执行结果日志。
 
     Args: message, run。
     """
@@ -364,6 +378,30 @@ def _log_run(message: ac_daily_queue.DailyMessage, run: DailyRun) -> None:
     _logger.warning(
         "ac_daily_skipped",
         "这一天没有补进去",
+        reason=run.reason,
+        **common,
+    )
+
+
+def _log_shutdown_run(
+    message: ac_daily_queue.DailyMessage, run: DailyRun
+) -> None:
+    common = {
+        "room_id": str(message.room_id),
+        "business_date": str(message.business_date),
+    }
+    if run.outcome == DAILY_RUN_APPENDED:
+        _logger.info(
+            "ac_shutdown_daily_appended",
+            "当天的关机事件已补进当前批次",
+            appended=run.appended,
+            replaced=run.replaced,
+            **common,
+        )
+        return
+    _logger.warning(
+        "ac_shutdown_daily_skipped",
+        "这一天的关机事件没有补进去",
         reason=run.reason,
         **common,
     )

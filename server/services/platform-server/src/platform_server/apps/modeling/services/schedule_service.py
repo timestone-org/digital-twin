@@ -1,4 +1,4 @@
-"""工作流定时训练规则的读取、覆盖与审计。"""
+"""提供工作流定时训练规则的读取、保存与审计服务。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -8,10 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.errors import PermissionDenied
 from platform_server.apps.modeling.catalog import MODELING_PUBLISH
-from platform_server.apps.modeling.crud import run_crud
+from platform_server.apps.modeling.crud import pipeline_crud, run_crud
 from platform_server.apps.modeling.crud import schedule as schedules
-from platform_server.apps.modeling.crud.template import lock_pipeline
+from platform_server.apps.modeling.errors import PipelineNotFound
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
+from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.schedule_errors import (
     ScheduleInvalid,
     ScheduleRevisionConflict,
@@ -20,6 +21,7 @@ from platform_server.apps.modeling.schemas.schedule import (
     ModelingScheduleIn,
     ModelingScheduleOut,
 )
+from platform_server.apps.modeling.services import presenters
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
@@ -33,6 +35,7 @@ from platform_server.apps.modeling.services.template_service import record_audit
 async def get_schedule(
     session: AsyncSession, pipeline_id: uuid.UUID
 ) -> ModelingScheduleOut:
+    """查询工作流定时训练规则及最近异常摘要。Args: session, pipeline_id。"""
     await require_pipeline(session, pipeline_id)
     row = await schedules.get(session, pipeline_id)
     if row is None:
@@ -56,6 +59,10 @@ async def save_schedule(
     payload: ModelingScheduleIn,
     caller: CallerContext,
 ) -> ModelingScheduleOut:
+    """保存工作流定时训练规则并记录审计。
+
+    Args: session, pipeline_id, payload, caller。
+    """
     if (
         payload.is_enabled
         and payload.should_auto_publish
@@ -65,11 +72,15 @@ async def save_schedule(
     now = await schedules.clock(session)
     if payload.first_run_at is not None and payload.first_run_at <= now:
         raise ScheduleInvalid("首次执行时间必须晚于当前时间")
-    await require_pipeline(session, pipeline_id)
+    pipeline = await pipeline_crud.lock(session, pipeline_id)
+    if pipeline is None:
+        raise PipelineNotFound("工作流不存在")
+    if payload.is_enabled and any(
+        node.operator in HVAC_SOURCES
+        for node in presenters.graph_of(pipeline.graph_json).nodes
+    ):
+        raise ScheduleInvalid("空调观测需要按当前用户授权手动发起训练")
     row = await schedules.get(session, pipeline_id, should_lock=True)
-    if row is None:
-        await lock_pipeline(session, pipeline_id)
-        row = await schedules.get(session, pipeline_id, should_lock=True)
     revision = row.revision if row is not None else 0
     if payload.expected_revision != revision:
         raise ScheduleRevisionConflict("定时规则已被修改，请刷新后再保存")
@@ -101,6 +112,7 @@ def _apply(
     caller: CallerContext,
     now: datetime,
 ) -> None:
+    """将请求配置应用至定时规则记录。Args: row, payload, caller, now。"""
     should_reset = (
         not row.is_enabled or row.interval_minutes != payload.interval_minutes
     )

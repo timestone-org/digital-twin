@@ -1,8 +1,5 @@
 /**
- * @fileoverview info-list 的配置 → 形态：一次读完外观那一半 config，收成一份 `ListLook`
- * （修饰类、`--il-*` 变量、解析后的数值，以及行的声明式编排）。纯函数，模板只摆件不判档位。
- * ⚠ 数值一律夹回清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的 `-8` 会让整条
- * CSS 声明被浏览器丢掉，而 `0` 字号会让读数彻底看不见。
+ * @fileoverview 信息列表模块的外观解析逻辑，将外观配置转换为样式类名、样式变量、尺寸数值与行布局结构。
  */
 import type { CSSProperties } from 'vue'
 
@@ -43,22 +40,19 @@ import {
   type ListTail,
 } from './options'
 
-/** 行内最多三段，多出来的直接不要——再多一段，行高就压过了列表本身。 */
-export const MAX_ROW_LINES = 3
+export const MAX_ROW_LINES = 3 // 行内允许配置的最大行段数
 
-// 属性面板声明的取值范围，`look` 这一层再夹一次
-const MAX_PAD = 40
-const MIN_FONT = 8
-const MAX_FONT = 48
-const MAX_UNIT_FONT = 32
-const MAX_GLOW = 24
-const MIN_METER_H = 1
-const MAX_METER_H = 16
-const MAX_METER_W = 320
+const MAX_PAD = 40 // 内边距最大像素值
+const MIN_FONT = 8 // 字体最小像素值
+const MAX_FONT = 48 // 标题与读数字体最大像素值
+const MAX_UNIT_FONT = 32 // 单位字体最大像素值
+const MAX_GLOW = 24 // 辉光模糊半径最大像素值
+const MIN_METER_H = 1 // 进度条最小高度像素值
+const MAX_METER_H = 16 // 进度条最大高度像素值
+const MAX_METER_W = 320 // 进度条最大宽度像素值
+const UNIT_COL_CHARS = 8 // 三列布局中单位列最大宽度估算字符数
 
-/** 三列对齐档里单位列的上界 = 8 个单位字符。 */
-const UNIT_COL_CHARS = 8
-
+/** 信息列表模块级样式变量名。 */
 type IlVarName =
   | '--il-pad-x'
   | '--il-pad-y'
@@ -72,20 +66,12 @@ type IlVarName =
   | '--il-unit-size'
   | '--il-cols-tpl'
 
-/**
- * 本模块自己的一组 CSS 变量；样式表只认变量，不认配置键。
- * ⚠ 这套变量没有全局闸看着（`css-variables.contract.spec.ts` 扫不到 `packages/modules/src`），
- * 拼错既不报错也不生效，只能靠 `look.test.ts` 里那条与 scss 双向吻合的断言。
- */
+/** 信息列表样式变量映射。 */
 export type ListVars = CSSProperties &
   Partial<Record<IlVarName, string>> &
   MeterVars
 
-/**
- * 变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。
- * ⚠ 进度件那四个 `--dt-meter-*` 不在这里：画法搬去了 `shared/MeterBar.vue`，
- * 它们由 `shared/meter.ts` 的 `METER_VAR_NAMES` 与那边的测试守着。本模块只**注入**。
- */
+// 信息列表模块级样式变量名清单
 export const IL_VAR_NAMES: readonly IlVarName[] = [
   '--il-pad-x',
   '--il-pad-y',
@@ -100,9 +86,9 @@ export const IL_VAR_NAMES: readonly IlVarName[] = [
   '--il-cols-tpl',
 ]
 
-/** 一行里的一段：左组两件 + 右组两件。四件全空的段整段不渲染。 */
+/** 单行段的左右单元格配置。 */
 export interface RowLine {
-  /** `v-for` 的键：位次加四件的名字，删中间一段时其余不错位。 */
+  /** 行段渲染唯一键。 */
   key: string
   left: ListSegment
   left2: ListSegment
@@ -110,7 +96,7 @@ export interface RowLine {
   right2: ListSegment
 }
 
-/** 跨全部段位的前导列与两个尾列，外加扩展指标行的开关。 */
+/** 行的前导列、尾列及扩展指标行配置。 */
 export interface RowShape {
   lead: ListLead
   tail: ListTail
@@ -118,16 +104,16 @@ export interface RowShape {
   extras: boolean
 }
 
-/** 三列对齐档顶上的表头行。 */
+/** 三列对齐布局的表头配置。 */
 export interface ColumnHeader {
-  /** ⚠ 只有三列对齐档才谈得上表头：段位编排档下这一行没有列可对。 */
+  /** 是否显示表头。 */
   show: boolean
   name: string
   value: string
   unit: string
 }
 
-/** 两条同构进度条：各自选源与小字，其余样式两条共用。 */
+/** 进度条样式与数据源配置。 */
 export interface MeterLook {
   kind: ListMeterKind
   source: ListMeterSource
@@ -138,13 +124,13 @@ export interface MeterLook {
   showPercent: boolean
 }
 
-/** 徽章画什么、怎么画。 */
+/** 徽章数据源与样式配置。 */
 export interface BadgeLook {
   kind: ListBadgeKind
   style: ListBadgeStyle
 }
 
-/** 解析并夹取之后的数值，变量由它派生；断言尺寸时读这一份而不是解析 px 串。 */
+/** 解析并夹取后的信息列表尺寸数值集合。 */
 export interface ListNums {
   padX: number
   padY: number
@@ -155,12 +141,12 @@ export interface ListNums {
   valueGlow: number
   unitSize: number
   meterHeight: number
-  /** 0 = 铺满，模板据此决定要不要给一个定宽。 */
+  /** 固定宽度像素值；0 表示自适应填满。 */
   meterWidth: number
   meterGlow: number
 }
 
-/** 一块列表从配置里读出来的全部形态。 */
+/** 信息列表的外观解析结果。 */
 export interface ListLook {
   classes: string[]
   vars: ListVars
@@ -173,14 +159,20 @@ export interface ListLook {
   grouping: ListGrouping
 }
 
+/**
+ * 将数值夹取到指定闭区间内。
+ * @param value 待夹取数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 表头文案：空白一律回落缺省，别留一条只有分隔线的空表头。
- * @param raw 配置里读出来的原值
- * @param fallback 空白时的缺省文案
+ * 读取表头文案，空白时回落到默认值。
+ * @param raw 配置项原值
+ * @param fallback 默认文案
  */
 function headerText(raw: unknown, fallback: string): string {
   const text = readTrimmedText(raw)
@@ -188,10 +180,8 @@ function headerText(raw: unknown, fallback: string): string {
 }
 
 /**
- * 表头与数据行**共用**的三列模板。
- * ⚠ 单位列的上界写成 px 而不是 `8em`：`em` 认的是行自己的字号，跟不上 `unitSize`。
- * ⚠ 拆成两处字符串就会错列，而 typecheck 与 lint 都不管。
- * @param unitSize 单位字号 px
+ * 生成表头与数据行共用的三列网格列宽模板。
+ * @param unitSize 单位字号像素值
  */
 function columnsTemplate(unitSize: number): string {
   const cap = Math.round(unitSize * UNIT_COL_CHARS)
@@ -199,9 +189,9 @@ function columnsTemplate(unitSize: number): string {
 }
 
 /**
- * 解析并夹取全部尺寸。
- * @param config 该节点落库的配置（已铺清单缺省）
- * @param meter 进度件那一簇的原值
+ * 解析并夹取信息列表的全部尺寸数值。
+ * @param config 节点配置对象
+ * @param meter 进度条配置对象
  */
 function readNums(
   config: Record<string, unknown>,
@@ -224,10 +214,10 @@ function readNums(
 }
 
 /**
- * 摊出这一块的 CSS 变量。
- * @param config 该节点落库的配置
- * @param nums 已夹取的尺寸
- * @param meter 进度件那一簇的原值
+ * 生成信息列表的样式变量映射，未显式配置的可选颜色与辉光不写入键。
+ * @param config 节点配置对象
+ * @param nums 已夹取的尺寸数值
+ * @param meter 进度条配置对象
  */
 function cssVars(
   config: Record<string, unknown>,
@@ -250,7 +240,6 @@ function cssVars(
     '--dt-meter-w': nums.meterWidth === 0 ? '100%' : `${nums.meterWidth}px`,
     '--il-cols-tpl': columnsTemplate(nums.unitSize),
   }
-  // 以下四项「没配 = 不写键」：注入了就再也回落不到 _variants.scss 里的档位缺省
   if (valueColor !== '') vars['--il-value-color'] = valueColor
   if (nums.valueGlow > 0) vars['--il-value-glow'] = `${nums.valueGlow}px`
   if (meterColor !== '') vars['--dt-meter-color'] = meterColor
@@ -259,9 +248,9 @@ function cssVars(
 }
 
 /**
- * 一档一个修饰类；同一份类名既挂在列表根上也挂在每一行上，表头与行因此吃同一套档位。
- * @param config 该节点落库的配置
- * @param meter 进度件那一簇的原值
+ * 生成信息列表及各行共用的修饰类名列表。
+ * @param config 节点配置对象
+ * @param meter 进度条配置对象
  */
 function classesOf(
   config: Record<string, unknown>,
@@ -281,7 +270,11 @@ function classesOf(
   return classes
 }
 
-/** 一段的四个件；`v-for` 的键带上位次与件名，删中间一段时其余不错位。 */
+/**
+ * 将单行段原始配置解析为行段对象。
+ * @param raw 行段原始配置
+ * @param index 行段序号
+ */
 function toLine(raw: unknown, index: number): RowLine {
   const row = readRecord(raw)
   const left = readEnum(row.left, LIST_SEGMENT_VALUES, 'none')
@@ -297,7 +290,10 @@ function toLine(raw: unknown, index: number): RowLine {
   }
 }
 
-/** 四件全空的段不渲染——留着它就是一条撑高行高的空白。 */
+/**
+ * 判断行段是否包含至少一个非空段位件。
+ * @param line 行段配置
+ */
 function hasSegment(line: RowLine): boolean {
   return (
     line.left !== 'none' ||
@@ -308,8 +304,8 @@ function hasSegment(line: RowLine): boolean {
 }
 
 /**
- * 行内最多三段。
- * @param config 该节点落库的配置
+ * 解析并过滤有效的行段列表，最多保留规定上限段数。
+ * @param config 节点配置对象
  */
 function readLines(config: Record<string, unknown>): RowLine[] {
   const raw = config.rowLines
@@ -318,8 +314,8 @@ function readLines(config: Record<string, unknown>): RowLine[] {
 }
 
 /**
- * 前导列、两个尾列与扩展指标行。
- * @param config 该节点落库的配置
+ * 解析前导列、尾列与扩展指标行开关配置。
+ * @param config 节点配置对象
  */
 function readShape(config: Record<string, unknown>): RowShape {
   const shape = readRecord(config.rowShape)
@@ -332,8 +328,8 @@ function readShape(config: Record<string, unknown>): RowShape {
 }
 
 /**
- * 表头行。
- * @param config 该节点落库的配置
+ * 解析三列对齐布局的表头显示开关与列标题。
+ * @param config 节点配置对象
  */
 function readHeader(config: Record<string, unknown>): ColumnHeader {
   const header = readRecord(config.columnHeader)
@@ -347,8 +343,8 @@ function readHeader(config: Record<string, unknown>): ColumnHeader {
 }
 
 /**
- * 两条进度条的选源与小字。
- * @param meter 进度件那一簇的原值
+ * 解析进度条样式、数据源与标签配置。
+ * @param meter 进度条配置对象
  */
 function readMeter(meter: Record<string, unknown>): MeterLook {
   return {
@@ -363,8 +359,8 @@ function readMeter(meter: Record<string, unknown>): MeterLook {
 }
 
 /**
- * 徽章那一簇。
- * @param config 该节点落库的配置
+ * 解析徽章数据源与样式配置。
+ * @param config 节点配置对象
  */
 function readBadge(config: Record<string, unknown>): BadgeLook {
   const badge = readRecord(config.badge)
@@ -375,8 +371,8 @@ function readBadge(config: Record<string, unknown>): BadgeLook {
 }
 
 /**
- * 读一块列表的形态。
- * @param config 该节点落库的配置（已铺清单缺省）
+ * 读取并解析信息列表的外观配置。
+ * @param config 节点配置对象
  */
 export function readListLook(config: Record<string, unknown>): ListLook {
   const meter = readRecord(config.meter)

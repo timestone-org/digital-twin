@@ -8,10 +8,10 @@ from zoneinfo import ZoneInfo
 from platform_server.apps.dataset.services import offset_segments
 from platform_server.apps.modeling.operators.base import OperatorError
 
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_MS = timedelta(milliseconds=1)
-_DAY_MS = 86_400_000
-_HOUR_MS = 3_600_000
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)  # Unix 纪元基准时刻
+_MS = timedelta(milliseconds=1)  # 单位毫秒时间差
+_DAY_MS = 86_400_000  # 单日毫秒数
+_HOUR_MS = 3_600_000  # 单小时毫秒数
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,8 @@ class Bucket:
 
 @dataclass(frozen=True)
 class _Span:
+    """连续时区偏移区间。"""
+
     start: int
     end: int
     offset: int
@@ -64,6 +66,7 @@ def buckets_of(
 def _fixed_buckets(
     index: tuple[int, ...], width: int, offset_ms: int
 ) -> dict[Bounds, list[int]]:
+    """按固定时区偏移将时刻索引分组到时间桶。Args: index, width, offset_ms。"""
     grouped: dict[Bounds, list[int]] = {}
     for position, moment in enumerate(index):
         label = ((moment + offset_ms) // width) * width
@@ -75,7 +78,7 @@ def _fixed_buckets(
 
 
 def _offset_spans(index: tuple[int, ...], zone: ZoneInfo) -> list[_Span]:
-    # IANA 的偏移变化最多一整天，两侧留出完整的桶与转换区间。
+    """查询时刻范围覆盖的时区偏移区段列表。Args: index, zone。"""
     try:
         since = _EPOCH + (min(index) - 2 * _DAY_MS) * _MS
         until = _EPOCH + (max(index) + 2 * _DAY_MS) * _MS
@@ -95,6 +98,7 @@ def _offset_spans(index: tuple[int, ...], zone: ZoneInfo) -> list[_Span]:
 def _named_buckets(
     index: tuple[int, ...], width: int, zone: ZoneInfo
 ) -> dict[Bounds, list[int]]:
+    """按具名时区墙钟规则将时刻索引分组到时间桶。Args: index, width, zone。"""
     spans = _offset_spans(index, zone)
     starts = [span.start for span in spans]
     labels: dict[int, list[Bounds]] = {}
@@ -118,6 +122,10 @@ def _named_buckets(
 def _label_bounds(
     label: int, width: int, spans: list[_Span], starts: list[int]
 ) -> list[Bounds]:
+    """计算指定墙钟标签对应的真实时间桶边界。
+
+    Args: label, width, spans, starts。
+    """
     first = max(0, bisect_right(starts, label - _DAY_MS) - 1)
     past_last = bisect_right(starts, label + width + _DAY_MS)
     pieces = [
@@ -136,7 +144,7 @@ def _label_bounds(
 
 
 def _short_bounds(pieces: list[_Span], label: int) -> list[Bounds]:
-    """回拨后的重复小时保留独立的真实桶。Args: pieces, label。"""
+    """合并连续且偏移非递减的短周期桶片段。Args: pieces, label。"""
     available: list[_Span] = []
     for piece in pieces:
         if (

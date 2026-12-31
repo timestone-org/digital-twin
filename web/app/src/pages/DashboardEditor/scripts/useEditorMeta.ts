@@ -1,10 +1,8 @@
-/**
- * @fileoverview 元数据轴的草稿：名称、描述、设计尺寸、主题和外观袋。
- * 与布局轴各自判脏和保存；只在大屏 id 变化时重播草稿，避免冲掉未保存编辑。
- */
+/** @fileoverview 管理大屏元数据草稿的编辑、脏状态判定、保存回包同步与重载重置。 */
 import { computed, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
 
+/** 大屏元数据可编辑草稿快照。 */
 export interface EditorMetaDraft {
   name: string
   description: string | null
@@ -14,28 +12,33 @@ export interface EditorMetaDraft {
   chromeJson: Record<string, unknown>
 }
 
+/** 大屏元数据草稿状态与变更操作接口。 */
 export interface EditorMeta {
   draft: Ref<EditorMetaDraft | null>
   isDirty: ComputedRef<boolean>
-  /** 改一个标量字段。 */
+  /** 修改单个标量元数据字段。 */
   setField: <K extends 'name' | 'description' | 'designWidth' | 'designHeight'>(
     key: K,
     value: EditorMetaDraft[K],
   ) => void
-  /** 整段替换 chromeJson 的一节（card/editor/interactions）；undefined 删段。 */
+  /** 替换外观配置的指定分节，传入 undefined 时移除该分节。 */
   setChromeSection: (section: string, value: unknown) => void
-  /** 选择单屏主题；null 恢复跟随系统，保留主题袋的其它字段。 */
+  /** 设置单屏主题标识，传入 null 恢复跟随系统。 */
   setTheme: (id: string | null) => void
-  /** 恢复本地草稿中的整份主题袋。 */
+  /** 替换整份主题配置。 */
   setThemeJson: (themeJson: Record<string, unknown>) => void
-  /** 组装完整元数据 PATCH 快照；不脏时给 null。 */
+  /** 生成待提交的元数据快照，无变更时返回 null。 */
   toPatch: () => EditorMetaDraft | null
-  /** 接纳保存回包，保留提交后产生的新草稿。 */
+  /** 接纳保存回包，仅在草稿未产生新修改时更新草稿。 */
   acceptSaved: (payload: DashboardPayload, submitted: EditorMetaDraft) => void
-  /** 载入时用服务端载荷替换草稿和基线。 */
+  /** 使用大屏载荷重置草稿与基线。 */
   reset: (payload: DashboardPayload) => void
 }
 
+/**
+ * 从大屏载荷生成可编辑元数据草稿。
+ * @param payload 大屏数据载荷
+ */
 function draftOf(payload: DashboardPayload): EditorMetaDraft {
   return {
     name: payload.name,
@@ -43,7 +46,6 @@ function draftOf(payload: DashboardPayload): EditorMetaDraft {
     designWidth: payload.designWidth,
     designHeight: payload.designHeight,
     themeJson: { ...payload.themeJson },
-    // JSON 往返只做深拷贝：入参本就是 Record<string, unknown>，顶层形状不变
     chromeJson: JSON.parse(JSON.stringify(payload.chromeJson)) as Record<
       string,
       unknown
@@ -51,9 +53,12 @@ function draftOf(payload: DashboardPayload): EditorMetaDraft {
   }
 }
 
+/**
+ * 生成用于脏状态与快照比较的元数据规范化指纹。
+ * @param draft 待比较的元数据草稿
+ */
 function serialized(draft: EditorMetaDraft | null): string {
   if (draft === null) return ''
-  // ⚠ 删除后重添 __base 会改变键序，主题袋按固定顺序比较才能正确识别回选原主题。
   const themeJson = Object.fromEntries(
     Object.entries(draft.themeJson).sort(([left], [right]) =>
       left.localeCompare(right),
@@ -62,7 +67,10 @@ function serialized(draft: EditorMetaDraft | null): string {
   return JSON.stringify({ ...draft, themeJson })
 }
 
-/** 草稿写入口：整份不可变替换；`setChromeSection` 传 undefined 即删段。 */
+/**
+ * 构建元数据草稿的字段与配置写入方法，外观分节传入 undefined 时移除对应分节。
+ * @param draft 元数据草稿引用
+ */
 function draftWriters(
   draft: Ref<EditorMetaDraft | null>,
 ): Pick<
@@ -99,7 +107,11 @@ function draftWriters(
   }
 }
 
-/** 组装 PATCH 入参；与基线一致（不脏）时给 null。 */
+/**
+ * 根据当前草稿与基线生成待提交的元数据快照，无变更时返回 null。
+ * @param draft 当前元数据草稿
+ * @param baseline 已保存基线的快照指纹
+ */
 function patchOf(
   draft: EditorMetaDraft | null,
   baseline: string,
@@ -115,23 +127,35 @@ function patchOf(
   }
 }
 
+/**
+ * 管理指定大屏的元数据草稿生命周期与脏状态检测。
+ * @param dashboard 当前大屏数据载荷引用
+ */
 export function useEditorMeta(
   dashboard: Ref<DashboardPayload | null>,
 ): EditorMeta {
   const draft = shallowRef<EditorMetaDraft | null>(null)
   const baseline = shallowRef('')
 
+  /**
+   * 使用大屏载荷重置元数据草稿与基线。
+   * @param payload 大屏数据载荷
+   */
   function reset(payload: DashboardPayload): void {
     draft.value = draftOf(payload)
     baseline.value = serialized(draft.value)
   }
 
+  /**
+   * 接纳保存结果更新基线，仅在草稿未产生新修改时替换草稿。
+   * @param payload 保存后的大屏数据载荷
+   * @param submitted 本次提交时的草稿快照
+   */
   function acceptSaved(
     payload: DashboardPayload,
     submitted: EditorMetaDraft,
   ): void {
     const saved = draftOf(payload)
-    // ⚠ 保存期间的新编辑不属于本次回包，只有仍等于提交快照才替换草稿。
     if (serialized(draft.value) === serialized(submitted)) draft.value = saved
     baseline.value = serialized(saved)
   }

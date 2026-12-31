@@ -1,8 +1,4 @@
-"""实例凭据的数据访问。
-
-⚠ 这一层只搬散列，不做校验：核对口令是 service 层的事，
-且必须走 `lib.auth.PasswordHasher.verify`，不许在这里比字符串。
-"""
+"""提供实例凭据的数据访问能力。"""
 
 import uuid
 
@@ -14,15 +10,16 @@ from opcua_server.apps.instance.models import Credential
 
 
 class CredentialCrud(CrudBase[Credential]):
-    """`opcua_instance_credentials` 的数据访问。"""
+    """提供实例凭据记录的读写接口。"""
 
     def __init__(self) -> None:
+        """初始化实例凭据数据访问对象。"""
         super().__init__(Credential)
 
     async def get_by_username(
         self, session: AsyncSession, *, instance_id: uuid.UUID, username: str
     ) -> Credential | None:
-        """按实例内的用户名取凭据。
+        """按实例与用户名查询凭据记录。
 
         Args: session, instance_id, username。
         """
@@ -37,7 +34,7 @@ class CredentialCrud(CrudBase[Credential]):
     async def list_of_instance(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> list[Credential]:
-        """取某实例的全部凭据，供启动时装配 user_manager。
+        """列出指定实例的全部凭据记录。
 
         Args: session, instance_id。
         """

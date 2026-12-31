@@ -1,21 +1,10 @@
-"""发布一拍：有人在看的数据源 → 点位清单 → 快照取值 → 合并批推。
-
-采集配置页的实时值走的就是这条链路（COLLECT_DESIGN §9）。四条口径与大屏那
-侧同源，只是「一屏」换成了「一个数据源」：
-
-- **只推有人在看的数据源**，活跃集合由 hub 的订阅关系推导（`watchers.py`）。
-  配置页绝大多数时间没人开着，没人看就零开销。
-- **新观看者来了推一次全量**：hub 只转发推送方给的东西，刚订阅的客户端不会
-  凭空收到当前值，不补全量的话页面会一直空着直到某个值恰好变化。
-- **点位清单变了也推全量**：新建的点位不该等到它下一次变化才第一次出现。
-- **一条链路只有一层负责重试**：推失败就丢这一批并记日志，客户端据 `seq`
-  的缺口自己发现。这里重推会与下一拍抢顺序。
-"""
+"""按活跃订阅关系发布数据源实时点位值。"""
 
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
@@ -34,36 +23,38 @@ from platform_server.apps.collect.services.point_frames import (
     warn_non_finite,
 )
 from platform_server.apps.collect.services.snapshot_source import (
+    SnapshotRevisions,
     SnapshotSource,
 )
 from platform_server.apps.collect.services.state_source import SourceStateSource
 from platform_server.apps.collect.services.topics import topic_of
 from platform_server.apps.collect.services.watchers import SubscriptionWatchers
-from platform_server.realtime import FramePublisher
+from platform_server.realtime import FramePublisher, PublishFrame
 
 _logger = get_logger("platform.collect.live")
 
-# 单调时钟，秒。⚠ 不能用墙钟：改系统时间会让重读周期一次跳过或永远不到期
-Ticker = Callable[[], float]
-LIVE_HEARTBEAT_S = 15.0
+Ticker = Callable[[], float]  # 单调时钟函数
+RevisionsFn = Callable[[Sequence[uuid.UUID]], Awaitable[SnapshotRevisions]]
+LIVE_HEARTBEAT_S = 60.0  # 全量推送心跳间隔（秒）
 
 
 @dataclass(frozen=True)
 class LiveOptions:
-    """一拍的读取批大小与推送分片参数。"""
+    """实时发布的批处理与分片参数。"""
 
     max_items: int
     batch_points: int
     plan_ttl_s: float
 
     def __post_init__(self) -> None:
+        """校验点位读取批大小有效。"""
         if self.batch_points < 1:
             raise ValueError("点位读取批大小必须大于零")
 
 
 @dataclass(frozen=True)
 class LiveReport:
-    """一拍推了多少。给日志与用例看。"""
+    """单拍实时发布的统计结果。"""
 
     sources: int
     items: int
@@ -71,17 +62,20 @@ class LiveReport:
 
 @dataclass
 class _Cached:
-    """一个数据源的进程内缓存：清单、它的读入时刻、上一次推出去的条目。"""
+    """单个数据源的点位清单与已推送状态缓存。"""
 
     plan: LivePlan
     loaded_at_s: float
     sent: dict[str, Item] = field(default_factory=dict[str, Item])
     last_full_at_s: float = float("-inf")
+    last_online: bool | None = None
+    last_lease: str | None = None
+    last_rev: str | None = None
 
 
 @dataclass
 class SourceLivePublisher:
-    """按活跃集合推数据源实时值。一个进程一份，只在持租约时被调用。"""
+    """按活跃订阅集合推送数据源实时值。"""
 
     plans: LivePlanSource
     watchers: SubscriptionWatchers
@@ -98,31 +92,28 @@ class SourceLivePublisher:
     )
 
     async def publish_once(self) -> LiveReport:
-        """跑一拍：把每个有人在看的数据源推一批。
-
-        ⚠ 读订阅关系失败时整拍放弃并抛给循环：此刻我们不知道谁在看，而
-        「按上一拍的名单继续推」等于拿一份可能已经过期的活跃集合当真。
-        """
+        """执行一拍，向所有有人订阅的数据源推送实时值。"""
         watched = await self.watchers.active()
         self._forget_gone(watched)
-        online_sources = await self.states.online_ids(tuple(watched))
+        source_ids = tuple(watched)
+        online_sources = await self.states.online_ids(source_ids)
+        revisions = await _read_revisions(self.snapshots, source_ids)
         total = 0
         for source_id, subscriptions in watched.items():
-            # ⚠ 差集按订阅行 id 算：同一条连接退订又重订（SPA 切页面）也是
-            # 一位新观看者，连接 id 认不出他（见 watchers.py）
             is_new = bool(
                 subscriptions - self._watched.get(source_id, frozenset())
             )
             total += await self._publish_one(
                 source_id,
                 online_sources.intersection((source_id,)),
+                revisions=revisions,
                 is_new=is_new,
             )
             self._watched[source_id] = subscriptions
         return LiveReport(sources=len(watched), items=total)
 
     def forget_all(self) -> None:
-        """丢掉全部进程内缓存。丢主时用：接任者会从全量帧重新开始。"""
+        """清空全部数据源的推送缓存。"""
         self._watched.clear()
         self._cache.clear()
 
@@ -131,11 +122,12 @@ class SourceLivePublisher:
         source_id: uuid.UUID,
         online_sources: frozenset[uuid.UUID],
         *,
+        revisions: SnapshotRevisions | None,
         is_new: bool,
     ) -> int:
-        """推一个数据源，返回真正推出去的条目数。
+        """推送单个数据源的实时条目。
 
-        Args: source_id, online_sources, is_new。
+        Args: source_id, online_sources, revisions, is_new。
         """
         entry, is_changed = await self._plan_of(source_id)
         if entry is None or not entry.plan.node_keys:
@@ -146,14 +138,21 @@ class SourceLivePublisher:
             or is_changed
             or self.ticker() - entry.last_full_at_s >= LIVE_HEARTBEAT_S
         )
+        is_online = source_id in online_sources
+        if not is_full and _is_unchanged(
+            entry, source_id, is_online=is_online, revisions=revisions
+        ):
+            return 0
         items = await self._items_of(source_id, node_keys, online_sources)
         fresh = changed_items(items, entry.sent)
         warn_non_finite(fresh, topic=topic_of(source_id))
+        _remember_revision(
+            entry, source_id, is_online=is_online, revisions=revisions
+        )
         outgoing = items if is_full else fresh
         if not outgoing:
             return 0
         if is_full:
-            # 全量帧覆盖整份清单，顺手把已经不在清单里的键清掉
             entry.sent.clear()
         sent = await self._send(source_id, entry, outgoing)
         if is_full and sent == len(outgoing):
@@ -166,7 +165,7 @@ class SourceLivePublisher:
         node_keys: tuple[str, ...],
         online_sources: frozenset[uuid.UUID],
     ) -> list[Item]:
-        """分批读取全部点位，读取失败只标记对应批次。
+        """分批读取数据源全部点位条目。
 
         Args: source_id, node_keys, online_sources。
         """
@@ -186,7 +185,7 @@ class SourceLivePublisher:
         node_keys: tuple[str, ...],
         online_sources: frozenset[uuid.UUID],
     ) -> list[Item]:
-        """读取一批快照并组装条目，读不到时整批标为取不到。
+        """读取一批点位快照并组装推送条目。
 
         Args: source_id, node_keys, online_sources。
         """
@@ -205,40 +204,39 @@ class SourceLivePublisher:
     async def _send(
         self, source_id: uuid.UUID, entry: _Cached, outgoing: list[Item]
     ) -> int:
-        """分片推给 hub，返回推成功的条目数。
+        """将推送条目分片发送并返回成功条数。
 
-        ⚠ 只把**真的推出去**的那几片记进已发送表：记多了会让下一拍误以为
-        客户端已经有这些值，那批数据就永远补不回来。
         Args: source_id, entry, outgoing。
         """
         topic = topic_of(source_id)
         traceparent = current_traceparent()
-        total = 0
-        for shard in shards(outgoing, self.options.max_items):
-            is_sent = await self.realtime.publish(
-                topic=topic, items=shard, traceparent=traceparent
+        chunked = shards(outgoing, self.options.max_items)
+        if len(chunked) > 1:
+            frames = [
+                PublishFrame(topic=topic, items=chunk) for chunk in chunked
+            ]
+            is_sent = await self.realtime.publish_batch(
+                frames, traceparent=traceparent
             )
-            if not is_sent:
-                _logger.warning(
-                    "collect_frame_dropped",
-                    "一批采集实时值没能推出去，客户端会看到 seq 缺口",
-                    source_id=str(source_id),
-                    items=len(shard),
-                )
-                return total
-            entry.sent.update(index_by_node_key(shard))
-            total += len(shard)
-        return total
+        else:
+            is_sent = await self.realtime.publish(
+                topic=topic, items=chunked[0], traceparent=traceparent
+            )
+        if not is_sent:
+            _logger.warning(
+                "collect_frame_dropped",
+                "一批采集实时值没能推出去，客户端会看到 seq 缺口",
+                source_id=str(source_id),
+                items=len(outgoing),
+            )
+            return 0
+        entry.sent.update(index_by_node_key(outgoing))
+        return len(outgoing)
 
     async def _plan_of(
         self, source_id: uuid.UUID
     ) -> tuple[_Cached | None, bool]:
-        """取一个数据源的点位清单，返回 (缓存项, 清单是否变过)。
-
-        ⚠ 到期重读**不等于**清单变了：不比对就会每个 TTL 推一帧全量，一台
-        上万点位的设备因此每 10 秒重推一次全量。
-        Args: source_id。
-        """
+        """获取数据源点位清单缓存及变更标记。Args: source_id。"""
         cached = self._cache.get(source_id)
         if cached is not None and not self._is_stale(cached):
             return cached, False
@@ -246,14 +244,12 @@ class SourceLivePublisher:
             source_id, batch_size=self.options.batch_points
         )
         if plan is None:
-            # 数据源没了：主题对账那一支会把它的主题注销掉
             self._forget(source_id)
             return None, False
         is_changed = cached is None or cached.plan.node_keys != plan.node_keys
         entry = _Cached(
             plan=plan,
             loaded_at_s=self.ticker(),
-            # 清单没变就把已发送表带过来：清空它等于下一拍重推一遍全量
             sent={} if cached is None else cached.sent,
             last_full_at_s=(
                 float("-inf") if cached is None else cached.last_full_at_s
@@ -263,19 +259,80 @@ class SourceLivePublisher:
         return entry, is_changed
 
     def _is_stale(self, cached: _Cached) -> bool:
+        """判断缓存的点位清单是否已到期。Args: cached。"""
         return self.ticker() - cached.loaded_at_s >= self.options.plan_ttl_s
 
     def _forget_gone(
         self, watched: Mapping[uuid.UUID, frozenset[uuid.UUID]]
     ) -> None:
-        """没人看了的数据源一律清缓存，进程内状态不随数据源数无限涨。
-
-        Args: watched。
-        """
+        """清理已无订阅的数据源缓存。Args: watched。"""
         for source_id in list(self._watched):
             if source_id not in watched:
                 self._forget(source_id)
 
     def _forget(self, source_id: uuid.UUID) -> None:
+        """移除指定数据源的订阅与清单缓存。Args: source_id。"""
         self._watched.pop(source_id, None)
         self._cache.pop(source_id, None)
+
+
+async def _read_revisions(
+    snapshots: SnapshotSource, source_ids: Sequence[uuid.UUID]
+) -> SnapshotRevisions | None:
+    """在快照源支持版本号读取时批量拉取数据源快照版本号。
+
+    Args: snapshots, source_ids。
+    """
+    if not source_ids:
+        return None
+    method = getattr(snapshots, "revisions", None)
+    if not callable(method):
+        return None
+    revisions_fn = cast(RevisionsFn, method)
+    try:
+        return await revisions_fn(source_ids)
+    except DependencyUnavailable:
+        return None
+
+
+def _is_unchanged(
+    entry: _Cached,
+    source_id: uuid.UUID,
+    *,
+    is_online: bool,
+    revisions: SnapshotRevisions | None,
+) -> bool:
+    """判断单个数据源在当前拍次是否可跳过快照读取。
+
+    Args: entry, source_id, is_online, revisions。
+    """
+    if revisions is None or not entry.sent:
+        return False
+    current_rev = revisions.by_source.get(source_id)
+    if current_rev is None or entry.last_rev is None:
+        return False
+    return (
+        entry.last_online == is_online
+        and entry.last_lease == revisions.lease_token
+        and entry.last_rev == current_rev
+    )
+
+
+def _remember_revision(
+    entry: _Cached,
+    source_id: uuid.UUID,
+    *,
+    is_online: bool,
+    revisions: SnapshotRevisions | None,
+) -> None:
+    """记录单个数据源已读快照对应的运行态与版本基线。
+
+    Args: entry, source_id, is_online, revisions。
+    """
+    entry.last_online = is_online
+    if revisions is None:
+        entry.last_lease = None
+        entry.last_rev = None
+        return
+    entry.last_lease = revisions.lease_token
+    entry.last_rev = revisions.by_source.get(source_id)

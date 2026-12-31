@@ -1,4 +1,4 @@
-"""大屏缩略图的读写。读用 `dashboard:view`，写用 `dashboard:edit`。"""
+"""提供大屏缩略图接口；读需 `dashboard:view`，写需 `dashboard:edit`。"""
 
 import uuid
 from typing import Annotated
@@ -8,10 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
     get_session,
     require,
 )
@@ -26,7 +27,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/dashboards", tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
 
 
 @router.get(
@@ -37,7 +38,7 @@ EditDep = Annotated[WriteContext, Depends(get_edit_context)]
 async def read_thumbnail(
     dashboard_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ThumbnailOut]:
-    """取缩略图。查不到回 404，前端据此显示占位图。
+    """获取指定大屏缩略图，不存在时返回 404。
 
     Args: dashboard_id, session, _viewer。
     """
@@ -57,11 +58,11 @@ async def replace_thumbnail(
     dashboard_id: uuid.UUID,
     payload: ThumbnailPutIn,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[ThumbnailOut]:
-    """整张替换缩略图。超出体积上限回 413。
+    """替换指定大屏缩略图，超出体积上限时返回 413。
 
-    Args: dashboard_id, payload, session, _write。
+    Args: dashboard_id, payload, session, _editor。
     """
     stored = await thumbnail_service.put_thumbnail(
         session, dashboard_id=dashboard_id, payload=payload

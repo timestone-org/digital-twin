@@ -13,7 +13,7 @@
 | 可展开的字段分区、原始结果、补充说明 | `DtDisclosure`                                                  |
 | 页面加载、失败、空态                 | `DtPageState`、`DtEmpty`、`DtSpinner`、`DtSkeleton`             |
 | 数据列表与表格/卡片切换              | `DtDataView`、`DtTable`                                         |
-| 页码、游标分页                       | `DtPagination`、`DtCursorPager`                                 |
+| 页码、游标分页                       | `DtPagination`                                                  |
 | 操作按钮与图标                       | `DtButton`、`DtIconButton`、`DtIcon`                            |
 | 标签、标记、读数、进度               | `DtTag`、`DtBadge`、`DtDigits`、`DtProgress`                    |
 | 字段外框、文字、数值                 | `DtField`、`DtInput`、`DtTextarea`、`DtNumberInput`             |
@@ -21,6 +21,7 @@
 | 日期时间、颜色、滑块、文件           | `DtDateTimeInput`、`DtColorInput`、`DtSlider`、`DtFilePicker`   |
 | 弹窗、二次确认、提示                 | `DtModal`、`useConfirm`、`useToast`、`DtNotice`                 |
 | 锚定浮层、菜单、辅助说明             | `DtPopover`、`DtDropdownMenu`、`DtTooltip`、`DtHelpTip`         |
+| 优先级自适应溢出工具栏               | `DtToolbar`                                                     |
 | 同区内容切换                         | `DtSegmented`                                                   |
 | Markdown、趋势图                     | `DtMarkdown`、`DtLineChart`                                     |
 
@@ -58,6 +59,8 @@ interface DtDataViewSelection<TRow extends { id: string }> {
 可调整卡片布局使用 `DtResizableLayout` 与 `DtCard` 组合：
 前者负责区块比例、拖动、键盘调整、尺寸记忆及窄容器上下堆叠，后者负责卡片外观。
 分栏页优先复用这两个组件，不再新增分隔器实现。
+表格已位于外层卡片中时，可给 `DtDataView` 设置 `layout.tableCard: false`，
+沿用原有表体滚动、工具栏与空态，并隐藏内层卡片的背景和描边。
 
 `panes[].id` 必须与具名插槽一致，`storageKey` 必须在页面及嵌套布局之间唯一。
 最后一个区块也可使用默认插槽，具名插槽优先。
@@ -65,27 +68,30 @@ interface DtDataViewSelection<TRow extends { id: string }> {
 外层须有界高度，内部使用 `min-height: 0`，按需滚动正文，固定的表单动作留在正文外。
 完整示例见 [前端 README](../../README.md#可调整页面布局)。
 
-当前接入范围：三种协议采集、知识库、知识库对话、大屏编辑器、卡片编辑器、二维编辑器、
+当前接入范围：三种协议采集、知识库、知识库对话、系统模型管理供应商目录、大屏编辑器、卡片编辑器、二维编辑器、
 三维编辑器、报告模板编辑、建模画布、OPC UA 节点浏览、层级图、空调空间、空调模型、开机事件与工作台项目栏。
 
 适用性检查后的保留项：
 
-| 页面形态                              | 保留原因                                                         |
-| ------------------------------------- | ---------------------------------------------------------------- |
-| 单列列表、表格/卡片列表、系统模型目录 | 内容是集合或顺序段落，使用 `DtDataView` 或 `DtCard` 与正常滚动   |
-| Profile、指标摘要的自适应卡片网格     | 卡片按内容自然增高，没有有界的并列工作区                         |
-| 大屏运行与 GridStack 画布             | 尺寸属于用户保存的作品配置，继续使用画布布局语义                 |
-| 短确认、普通表单弹窗                  | 使用 `DtModal` 的正文滚动与常驻 footer；无必要增加可拖分栏       |
-| 模型参数节点导航                      | 位于自然高度长表单中，保留响应式导航与参数正文，避免嵌套高度计算 |
+| 页面形态                          | 保留原因                                                         |
+| --------------------------------- | ---------------------------------------------------------------- |
+| 单列列表、表格/卡片列表           | 内容是集合或顺序段落，使用 `DtDataView` 或 `DtCard` 与正常滚动   |
+| Profile、指标摘要的自适应卡片网格 | 卡片按内容自然增高，没有有界的并列工作区                         |
+| 大屏运行与 GridStack 画布         | 尺寸属于用户保存的作品配置，继续使用画布布局语义                 |
+| 短确认、普通表单弹窗              | 使用 `DtModal` 的正文滚动与常驻 footer；无必要增加可拖分栏       |
+| 模型参数节点导航                  | 位于自然高度长表单中，保留响应式导航与参数正文，避免嵌套高度计算 |
 
 旧编辑器分隔器已移除；大屏与三维编辑器首次打开时将旧像素宽度偏好转换为新布局比例，保留旧存储键供旧版本读取。工作台的项目栏继续使用 `AppShell` 业务导航槽，由外壳统一提供拖动与尺寸记忆。
 
 ## 列表分页
 
-`DtDataView` 保留原有 `pagination` 页码配置，也提供 `#pagination` 插槽用于放置
-`DtCursorPager` 等后端游标控件；提供该插槽时不会同时渲染内置页码器。
-插槽内的分页根组件使用 `dt-data-view__pager` 类，保持翻页区域固定在列表底部。
-游标页序仅表示当前浏览位置，不应编造总页数或总记录数。
+列表统一使用 `DtPagination`。有总数时传 `page`、`size`、`total`，也可直接使用
+`DtDataView` 的 `pagination` 配置。固定条数时传 `:size-options="[size]"` 隐藏条数选择器。
+
+游标列表在 `#pagination` 插槽中使用 `DtPagination`，传 `page`、`size` 和
+`cursor="{ count, hasNext }"`。页码只覆盖可回放的历史页与有游标的下一页，不推算总数。
+由调用方处理 `update:page` 以重放已保存的游标。调整条数只触发 `update:size`，
+调用方使用新条数重新从首页查询。
 
 ## 折叠分区
 

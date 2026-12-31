@@ -4,7 +4,9 @@ import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
 import { computed } from 'vue'
 import { deleteModelingPipeline, startModelingRun } from '@/api/modeling'
+import { useWorkspace } from '@/features/workspace/context'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 import type { ModelingBatchAction } from '../../scripts/modelingBatch'
 import {
@@ -13,16 +15,7 @@ import {
 } from './pipelineBatchSchedule'
 import type { PipelineBatchScheduleDraft } from './pipelineBatchSchedule'
 
-function buildDeletion(): ModelingBatchAction<ModelingPipelineSummary> {
-  return {
-    label: '批量删除工作流',
-    message:
-      '永久删除所选工作流及其训练历史，无法撤销。正在训练、等待发布或被模板、实例、模型版本引用的工作流会保留并报告原因。',
-    danger: true,
-    action: (row) => deleteModelingPipeline(row.id),
-  }
-}
-
+/** 构造批量提交训练的操作配置。 */
 function buildTraining(): ModelingBatchAction<ModelingPipelineSummary> {
   return {
     label: '批量提交训练',
@@ -32,6 +25,7 @@ function buildTraining(): ModelingBatchAction<ModelingPipelineSummary> {
   }
 }
 
+/** 构造批量关闭定时训练的操作配置。 */
 function buildDisableSchedule(): ModelingBatchAction<ModelingPipelineSummary> {
   return {
     label: '批量关闭定时训练',
@@ -42,6 +36,11 @@ function buildDisableSchedule(): ModelingBatchAction<ModelingPipelineSummary> {
   }
 }
 
+/**
+ * 构造批量开启定时训练的操作配置。
+ * @param draft 批量定时训练参数草稿
+ * @param canPublish 是否具备自动发布权限
+ */
 function buildEnableSchedule(
   draft: PipelineBatchScheduleDraft,
   canPublish: boolean,
@@ -55,6 +54,12 @@ function buildEnableSchedule(
   }
 }
 
+/**
+ * 管理工作流列表的批量选择状态与权限控制。
+ * @param rows 当前页工作流列表读取函数
+ * @param scope 选择作用域标识读取函数
+ * @param isDisabled 是否禁用批量操作读取函数
+ */
 function usePipelineSelection(
   rows: () => readonly ModelingPipelineSummary[],
   scope: () => string,
@@ -88,6 +93,13 @@ function usePipelineSelection(
   return { batch, canTrain, canManage, canPublish, canAct, selection }
 }
 
+/**
+ * 提供工作流批量训练、定时启停与受保护删除能力。
+ * @param rows 当前页工作流列表读取函数
+ * @param scope 选择作用域标识读取函数
+ * @param onDone 批量操作完成后的刷新回调
+ * @param isDisabled 是否禁用批量操作读取函数
+ */
 export function usePipelineBatch(
   rows: () => readonly ModelingPipelineSummary[],
   scope: () => string,
@@ -95,21 +107,43 @@ export function usePipelineBatch(
   isDisabled: () => boolean,
 ) {
   const state = usePipelineSelection(rows, scope, isDisabled)
+  const workspace = useWorkspace()
+  /** 执行批量删除并清理已删工作流标签页。 */
   async function remove(): Promise<void> {
     if (!state.canManage.value || isDisabled()) return
-    const report = await state.batch.run(buildDeletion())
-    if (report !== null) await onDone()
+    const report = await state.batch.run(
+      batchDeletion('pipeline', deleteModelingPipeline),
+    )
+    if (report !== null) {
+      const removedIds = new Set(
+        report.outcomes
+          .filter((item) => item.status === 'succeeded')
+          .map((item) => item.id),
+      )
+      if (removedIds.size > 0) {
+        workspace?.evict((tab) =>
+          removedIds.has(String(tab.route.params['pipelineId'] ?? '')),
+        )
+      }
+      await onDone()
+    }
   }
+  /** 执行批量提交训练并刷新列表。 */
   async function train(): Promise<void> {
     if (!state.canTrain.value || isDisabled()) return
     const report = await state.batch.run(buildTraining())
     if (report !== null) await onDone()
   }
+  /** 执行批量关闭定时训练并刷新列表。 */
   async function disableSchedules(): Promise<void> {
     if (!state.canTrain.value || isDisabled()) return
     const report = await state.batch.run(buildDisableSchedule())
     if (report !== null) await onDone()
   }
+  /**
+   * 执行批量开启定时训练并刷新列表。
+   * @param draft 批量定时训练参数草稿
+   */
   async function enableSchedules(draft: PipelineBatchScheduleDraft) {
     if (!state.canTrain.value || isDisabled()) return null
     const report = await state.batch.run(

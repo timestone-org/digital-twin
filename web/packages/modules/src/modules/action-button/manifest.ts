@@ -1,15 +1,5 @@
 /**
- * @fileoverview action-button —— 按钮控件：点一下上抛一次联动事件，显隐 / 弹窗 / 跨屏跳转
- * 都由大屏级联动规则决定，模块自己不认识任何一种动作。
- *
- * 为什么是一个独立模块而不是「文本块 + 卡片外观」：一个能点的东西必须**长得像能点**，
- * 而那要的是底色、描边、圆角、悬停与按下反馈一整套，不是把一段文字框起来。
- * 键盘可达、禁用语义与读屏角色也只有原生 `<button>` 才是白拿的。
- *
- * ⚠ 类型 id 是 `action-button` 而不是 `button`：守「运行时与编辑器里零模块类型
- * 字面量」的那道闸按已注册的 type 逐个 grep 源码，而模板里到处都是
- * `type="button"` / `role="button"`——叫 `button` 会让那道闸红在十几处无关的
- * 属性上，只能靠给闸门开豁免来消掉，而那正是它守的东西。
+ * @fileoverview 按钮控件模块清单，定义外观配置、行为参数与联动能力。
  */
 import { defineModule } from '../../registry'
 import {
@@ -26,7 +16,7 @@ import {
 } from './options'
 import { BUTTON_TEXT_DEFAULT } from './look'
 
-/** 需要实际图标才能生效的字段共用这份条件值。 */
+// 需要实际图标才能生效的配置条件值
 const ENABLED_ICONS = BUTTON_ICONS.filter((item) => item.value !== '').map(
   (item) => item.value,
 )
@@ -39,12 +29,9 @@ export default defineModule({
   category: '控件',
   icon: 'square-mouse-pointer',
   keywords: ['button', 'anniu', '按钮', '控件', '交互', '跳转', '入口'],
-  // 自己画完整的按钮外观：再套一层卡片框就是两层边框，且圆角与切角对不齐
   chrome: 'bare',
   chromeConfigurable: false,
   defaultSize: { width: 180, height: 52, minWidth: 40, minHeight: 24 },
-  // ⚠ 不开 hostClickable：按钮自己就是那个可点的东西，整块再兜底一次的话，
-  // 按钮外的空白也能点，且同一次点击会上抛两遍（toggle 类动作当场自我抵消）
   emitsInteractions: true,
   bindings: [],
   contentKeys: ['text', 'subText', 'icon', 'hint', 'linkValue', 'disabled'],
@@ -127,6 +114,7 @@ export default defineModule({
       label: '图标位置',
       type: 'enum',
       group: '内容',
+      help: '控制图标与主文案的先后顺序。',
       default: 'left',
       span: 'half',
       when: { key: 'icon', in: ENABLED_ICONS },
@@ -146,10 +134,11 @@ export default defineModule({
       key: 'linkValue',
       label: '联动值',
       type: 'string',
+      placeholder: '例如 detail',
       group: '行为',
       default: '',
       span: 'full',
-      help: '随点击事件发送，供按值跳转或互斥规则匹配；留空时发送普通 `click`。',
+      help: '在「联动」中为点击配置动作。使用「按值跳转大屏」时，这里填写规则的匹配值，例如 detail；固定跳转或打开弹窗可留空。',
     },
     {
       key: 'disabled',
@@ -164,7 +153,8 @@ export default defineModule({
       key: 'variant',
       label: '风格',
       type: 'enum',
-      group: '外观',
+      help: '控制按钮表面的填充、描边与纹理。「语义色」设置主色，轮廓和反馈可单独调整。',
+      group: '风格与配色',
       default: 'solid',
       span: 'half',
       options: [...BUTTON_VARIANTS],
@@ -173,7 +163,7 @@ export default defineModule({
       key: 'tone',
       label: '语义色',
       type: 'enum',
-      group: '外观',
+      group: '风格与配色',
       default: 'primary',
       span: 'half',
       help: '使用主题语义色，主题切换时同步更新。',
@@ -183,7 +173,7 @@ export default defineModule({
       key: 'accent',
       label: '自定义主色',
       type: 'color',
-      group: '外观',
+      group: '风格与配色',
       default: '',
       span: 'half',
       when: { key: 'tone', in: ['custom'] },
@@ -193,7 +183,7 @@ export default defineModule({
       key: 'textColor',
       label: '文字色',
       type: 'color',
-      group: '外观',
+      group: '风格与配色',
       default: '',
       span: 'half',
       placeholder: '留空时根据风格自动设置',
@@ -203,7 +193,7 @@ export default defineModule({
       key: 'shape',
       label: '轮廓',
       type: 'enum',
-      group: '外观',
+      group: '边框',
       default: 'rounded',
       span: 'half',
       options: [...BUTTON_SHAPES],
@@ -212,7 +202,7 @@ export default defineModule({
       key: 'radius',
       label: '圆角 / 切角 (px)',
       type: 'range',
-      group: '外观',
+      group: '边框',
       default: 8,
       min: 0,
       max: 40,
@@ -225,7 +215,7 @@ export default defineModule({
       key: 'borderWidth',
       label: '描边粗细 (px)',
       type: 'range',
-      group: '外观',
+      group: '边框',
       default: 1,
       min: 0,
       max: 4,
@@ -236,7 +226,7 @@ export default defineModule({
       key: 'glow',
       label: '辉光',
       type: 'boolean',
-      group: '外观',
+      group: '动效',
       default: false,
       span: 'half',
       help: '在按钮外缘添加与主色一致的光晕。',
@@ -245,7 +235,7 @@ export default defineModule({
       key: 'glowRadius',
       label: '辉光半径 (px)',
       type: 'range',
-      group: '外观',
+      group: '动效',
       default: 12,
       min: 0,
       max: 40,
@@ -398,6 +388,7 @@ export default defineModule({
       key: 'pulseDuration',
       label: '呼吸周期 (s)',
       type: 'range',
+      help: '一次完整呼吸的秒数，数值越大变化越慢。系统启用减少动态效果时停止播放。',
       group: '动效',
       default: 2,
       min: 0.6,

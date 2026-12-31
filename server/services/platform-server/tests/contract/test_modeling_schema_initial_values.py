@@ -1,4 +1,4 @@
-"""浏览器从算子schema构造的初值与后端真实默认保持一致。"""
+"""校验算子模式初值与后端默认配置的一致性契约。"""
 
 from copy import deepcopy
 from typing import Any, cast
@@ -7,7 +7,7 @@ import pytest
 
 from platform_server.apps.modeling.operators import registry
 
-FAMILY_CODES = (
+FAMILY_CODES = (  # 纳入初值一致性校验的算子家族编码
     "regression_model",
     "classification_model",
     "clustering_analysis",
@@ -16,7 +16,7 @@ FAMILY_CODES = (
 
 
 def frontend_defaults(schema: dict[str, Any]) -> dict[str, object]:
-    """按共享schemaForm.defaultsOf的控件空值口径构造配置。Args: schema。"""
+    """根据算子配置模式生成前端表单默认初值。Args: schema。"""
     properties = cast(dict[str, dict[str, Any]], schema["properties"])
     defaults: dict[str, object] = {}
     for key, raw_field in properties.items():
@@ -37,6 +37,7 @@ def frontend_defaults(schema: dict[str, Any]) -> dict[str, object]:
 
 
 def _resolved(schema: dict[str, Any], field: dict[str, Any]) -> dict[str, Any]:
+    """解析配置字段引用并返回合并后的字段定义。Args: schema, field。"""
     reference = field.get("$ref")
     if not isinstance(reference, str):
         return field
@@ -47,6 +48,7 @@ def _resolved(schema: dict[str, Any], field: dict[str, Any]) -> dict[str, Any]:
 def test_every_family_algorithm_accepts_browser_initial_values(
     code: str,
 ) -> None:
+    """验证各家族算子算法均接受默认表单初值且结果一致。Args: code。"""
     model = registry.get(code).CONFIG_MODEL
     schema = model.model_json_schema()
     defaults = frontend_defaults(schema)
@@ -65,6 +67,7 @@ def test_every_family_algorithm_accepts_browser_initial_values(
 def test_nonempty_factory_lists_publish_their_true_schema_default(
     code: str,
 ) -> None:
+    """验证非空列表默认值在配置模式中准确发布。Args: code。"""
     model = registry.get(code).CONFIG_MODEL
     properties = cast(
         dict[str, dict[str, Any]], model.model_json_schema()["properties"]
@@ -80,6 +83,7 @@ def test_nonempty_factory_lists_publish_their_true_schema_default(
 def test_mlp_default_is_independent_between_instances_and_matches_schema() -> (
     None
 ):
+    """验证多层感知机默认列表在实例间相互独立且匹配模式定义。"""
     config = registry.get("regression_model").CONFIG_MODEL
     first = config.model_validate({}).model_dump()
     second = config.model_validate({}).model_dump()

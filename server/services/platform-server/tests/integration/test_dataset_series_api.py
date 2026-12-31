@@ -1,9 +1,4 @@
-"""取数面：最新一行、时间序列、重算，以及公式取历史的四条链路。
-
-⚠ 这一层守的是三件事：序列的截断口径（留最新那批、多查一行判触顶）、
-`PREV` / 时间窗 / 整表聚合 / 跨表引用四类取数一个都不许漏装（漏装的表现是那一类
-引用静默算空），以及改历史行之后的 `has_stale_downstream` 上报。
-"""
+"""验证台账最新行、时间序列、重算与历史公式引用接口的契约。"""
 
 import httpx
 import pytest
@@ -22,24 +17,28 @@ from integration.dataset_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
-NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
+NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"  # 测试用点位键
+# 连续小时时间戳
 HOURS = [f"2026-08-23T0{hour}:00:00.000Z" for hour in range(1, 5)]
 
 
 def latest_url(table_id: str) -> str:
-    """最后一行的地址。"""
+    """构造台账最新行接口地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/latest"
 
 
 def series_url(table_id: str, keys: str) -> str:
-    """序列的地址。"""
+    """构造台账时间序列接口地址。Args: table_id, keys。"""
     return f"{TABLES}/{table_id}/series?keys={keys}"
 
 
 async def seed_hourly(
     client: httpx.AsyncClient, values: list[float], **column: object
 ) -> str:
-    """建一张台账、按小时录入若干行；回台账 id。"""
+    """创建台账并按小时写入样本行。
+
+    Args: client, values, column。
+    """
     table = await create_table(client)
     await create_column(client, table["id"], key="产量", **column)
     for moment, value in zip(HOURS, values, strict=False):
@@ -52,6 +51,7 @@ async def seed_hourly(
 async def test_latest_gives_the_newest_row(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证最新行接口返回时间戳最新的记录。Args: app_client。"""
     table_id = await seed_hourly(app_client, [1.0, 2.0, 3.0])
 
     latest = data_of(await app_client.get(latest_url(table_id)))
@@ -63,7 +63,7 @@ async def test_latest_gives_the_newest_row(
 async def test_latest_on_an_empty_table_is_not_an_error(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 空表回 404 的话，大屏刚绑好一张还没出数的台账就会显示成「取不到」
+    """验证空台账查询最新行返回空值而非错误。Args: app_client。"""
     table = await create_table(app_client)
 
     latest = data_of(await app_client.get(latest_url(str(table["id"]))))
@@ -74,8 +74,7 @@ async def test_latest_on_an_empty_table_is_not_an_error(
 async def test_latest_reports_the_corrected_value(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 大屏上显示的必须是人工修正之后那个数，否则现场看到的与台账里看到的
-    # 是两个数
+    """验证最新行接口返回人工修正后的数值。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -92,6 +91,7 @@ async def test_latest_reports_the_corrected_value(
 async def test_a_series_comes_back_oldest_first(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证时间序列按时间升序返回且未截断。Args: app_client。"""
     table_id = await seed_hourly(app_client, [1.0, 2.0, 3.0])
 
     result = data_of(await app_client.get(series_url(table_id, "产量")))
@@ -103,8 +103,7 @@ async def test_a_series_comes_back_oldest_first(
 async def test_a_series_of_exactly_the_limit_is_not_truncated(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 触顶靠多查一行判定：拿 `len(rows) == limit` 猜的话，恰好取满的一次
-    # 查询会被误报成截断，用户于是被劝去缩小一个根本不需要缩的时间范围
+    """验证未超出上限的时间序列不会误报截断。Args: app_client。"""
     table_id = await seed_hourly(app_client, [1.0, 2.0, 3.0])
 
     result = data_of(await app_client.get(series_url(table_id, "产量")))
@@ -116,6 +115,7 @@ async def test_a_series_of_exactly_the_limit_is_not_truncated(
 async def test_a_series_without_keys_is_a_client_error(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺少列名参数时时间序列接口返回 400。Args: app_client。"""
     table_id = await seed_hourly(app_client, [1.0])
 
     response = await app_client.get(f"{TABLES}/{table_id}/series?keys=")
@@ -126,7 +126,7 @@ async def test_a_series_without_keys_is_a_client_error(
 async def test_a_series_skips_the_periods_that_have_no_value(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 空桶不填 0、不结转：结转会让断采期间的曲线看起来一切正常
+    """验证时间序列跳过缺失值的时段而不补零。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(app_client, table["id"], key="备注", name="备注")
@@ -145,8 +145,7 @@ async def test_a_series_skips_the_periods_that_have_no_value(
 async def test_a_previous_row_reference_reads_the_row_before_it(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 跨行取数漏装的话，PREV 会静默算空，而界面上它与「上一行确实没值」
-    # 分不开
+    """验证跨行公式引用可读取上一行数值。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="读数")
     await create_column(
@@ -167,6 +166,7 @@ async def test_a_previous_row_reference_reads_the_row_before_it(
 async def test_a_window_aggregate_covers_the_rows_inside_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证时间窗聚合公式覆盖窗口内的全部记录。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -187,8 +187,7 @@ async def test_a_window_aggregate_covers_the_rows_inside_it(
 async def test_a_whole_table_aggregate_sees_every_row(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 整表聚合走库里的一条聚合语句，它的三层取值必须与 effective 同口径；
-    # 漏装的话 `MAX_ALL` 恒为空，而那一列在界面上只是「没算出来」
+    """验证整表聚合公式覆盖台账全部行。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -209,8 +208,7 @@ async def test_a_whole_table_aggregate_sees_every_row(
 async def test_a_whole_table_aggregate_reads_the_corrected_value(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 库里那份 SQL 的三层取值与 service/effective.py 必须一致：分叉的表现是
-    # 「表格上这一格显示 25，而 MAX_ALL 算的是 20」
+    """验证整表聚合公式使用人工修正后的值。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -232,7 +230,7 @@ async def test_a_whole_table_aggregate_reads_the_corrected_value(
 async def test_a_cross_table_reference_reads_the_other_ledger(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 跨表取数漏装的话，那一列静默算空，而两张表单看都正常
+    """验证跨表公式引用可读取其他台账的数值。Args: app_client。"""
     source = await create_table(app_client, code="water", name="水量")
     await create_column(app_client, source["id"], key="进水")
     await create_record(
@@ -255,7 +253,7 @@ async def test_a_cross_table_reference_reads_the_other_ledger(
 async def test_editing_a_historical_row_reports_stale_downstream(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 只上报不级联：级联的边界在最坏情况下是整表，而它由一次单行编辑触发
+    """验证编辑历史行时上报下游公式过期标记。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="读数")
     await create_column(
@@ -284,6 +282,7 @@ async def test_editing_a_historical_row_reports_stale_downstream(
 async def test_a_table_without_history_formulas_never_goes_stale(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证无历史引用公式的台账不会上报下游过期。Args: app_client。"""
     table_id = await seed_hourly(app_client, [1.0, 2.0])
 
     created = await create_record(
@@ -296,6 +295,7 @@ async def test_a_table_without_history_formulas_never_goes_stale(
 async def test_recompute_repairs_the_stale_downstream_rows(
     app_context: AppContext,
 ) -> None:
+    """验证重算任务可修复历史编辑导致的过期下游结果。Args: app_context。"""
     app_client = app_context.client
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="读数")
@@ -328,6 +328,7 @@ async def test_recompute_repairs_the_stale_downstream_rows(
 async def test_recompute_on_a_table_without_formulas_does_nothing(
     app_context: AppContext,
 ) -> None:
+    """验证对无公式台账执行重算会直接完成且无变更。Args: app_context。"""
     app_client = app_context.client
     table_id = await seed_hourly(app_client, [1.0])
 
@@ -345,6 +346,7 @@ async def test_recompute_marks_the_table_dirty(
     app_context: AppContext,
     dirty_marks: FakeSetSink,
 ) -> None:
+    """验证重算完成后将台账标记为脏数据。Args: app_context, dirty_marks。"""
     app_client = app_context.client
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
@@ -368,8 +370,7 @@ async def test_recompute_marks_the_table_dirty(
 async def test_a_failing_formula_only_poisons_its_own_cell(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 一条写坏的公式不该让整行——乃至整批重算——失败：那一格记一条原因，
-    # 别的列照常出数
+    """验证单列公式失败仅记录该列错误而不影响其他列。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(app_client, table["id"], key="班次", data_type="string")
@@ -404,6 +405,7 @@ async def test_a_failing_formula_only_poisons_its_own_cell(
 async def test_recomputing_after_the_only_formula_loses_its_source_records_why(
     app_context: AppContext,
 ) -> None:
+    """验证上游台账删除后重算会保留错误原因并清空旧值。Args: app_context。"""
     client = app_context.client
     source = await create_table(client, code="upstream")
     await create_column(client, source["id"], key="v", name="来源数值")
@@ -446,8 +448,7 @@ async def test_recomputing_after_the_only_formula_loses_its_source_records_why(
 async def test_a_whole_table_aggregate_over_a_formula_column_converges(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ `*_ALL` 指向另一个公式列时，头一趟折算进去的还是空：不多跑几趟的话，
-    # 这一列永远比真实值少算当前行那一份
+    """验证针对公式列的整表聚合结果可收敛到正确值。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -475,6 +476,7 @@ async def test_a_whole_table_aggregate_over_a_formula_column_converges(
 async def test_recompute_over_an_empty_range_touches_nothing(
     app_context: AppContext,
 ) -> None:
+    """验证空时间范围内执行重算不处理任何记录。Args: app_context。"""
     app_client = app_context.client
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
@@ -499,9 +501,8 @@ async def test_recompute_over_an_empty_range_touches_nothing(
 async def test_recomputing_a_tail_range_still_sees_the_rows_before_it(
     app_context: AppContext,
 ) -> None:
+    """验证局部时间范围重算仍能参考范围前的历史行。Args: app_context。"""
     app_client = app_context.client
-    # ⚠ 种子行不能省：少了它，区间里最早那几行的时间窗会算成空——而它们在库里
-    # 明明有上文，只是这一趟没取进来
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -531,9 +532,8 @@ async def test_recomputing_a_tail_range_still_sees_the_rows_before_it(
 async def test_the_recompute_receipt_names_the_rows_that_failed(
     app_context: AppContext,
 ) -> None:
+    """验证重算结果回执会报告失败数量与求值错误说明。Args: app_context。"""
     app_client = app_context.client
-    # ⚠ 求值出错要说出来：只回「已重算 N 行」的话，一批算不出数的行看起来
-    # 与算对了的一模一样
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="班次", data_type="string")
     await create_column(

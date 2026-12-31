@@ -1,7 +1,4 @@
-/**
- * @fileoverview 流水线列表页：取回后渲染、后端分页检索、
- * 以及写码决定「新建」露不露面。
- */
+/** @fileoverview 验证工作流列表页的加载渲染、分页检索、复制新建、视图切换与权限控制。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtInput } from '@dt/ui'
 import type {
@@ -22,8 +19,8 @@ import PublishTemplateDialog from '@/pages/Modeling/components/PublishTemplateDi
 import { useAuthStore } from '@/stores/auth'
 import { NAV_ITEMS } from '@/components/layout/navItems'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
-const push = vi.fn()
+const STAMP = '2026-01-01T00:00:00.000Z' // 示例时间戳
+const push = vi.fn() // 路由跳转桩函数
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push }),
@@ -31,6 +28,10 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造示例工作流摘要对象。
+ * @param over 需要覆盖的摘要字段
+ */
 function pipeline(
   over: Partial<ModelingPipelineSummary> = {},
 ): ModelingPipelineSummary {
@@ -48,6 +49,11 @@ function pipeline(
   }
 }
 
+/**
+ * 构造工作流分页响应数据。
+ * @param items 当前页工作流条目
+ * @param total 工作流总记录数
+ */
 function page(
   items: ModelingPipelineSummary[],
   total = items.length,
@@ -55,6 +61,10 @@ function page(
   return { items, page: 1, size: 20, total }
 }
 
+/**
+ * 为当前登录态写入指定权限集合。
+ * @param permissions 授予的权限编码列表
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -67,6 +77,11 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 打开工作流更多操作菜单并点击指定菜单项。
+ * @param wrapper 已挂载的页面包装器
+ * @param label 目标菜单项文本
+ */
 async function selectMore(wrapper: VueWrapper, label: string): Promise<void> {
   const trigger = wrapper.find('button[aria-label="工作流更多操作"]')
   if (!trigger.exists()) throw new Error('缺少更多操作菜单')
@@ -84,14 +99,22 @@ beforeEach(() => {
   push.mockClear()
   localStorage.removeItem('dt.view-mode.modeling-pipelines')
   setActivePinia(createPinia())
+  vi.spyOn(modeling, 'listModelingPipelineFolders').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 100,
+  })
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 工作流列表页功能与权限契约。 */
 describe('流水线列表', () => {
-  it('导入图标保持中文名称与点击行为，新建保留主按钮文字', async () => {
+  /** 验证导入与新建按钮文案清晰且导入入口打开弹窗。 */
+  it('导入与新建使用清晰的按钮文字，导入入口打开弹窗', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
     const wrapper = mount(PipelinesPage, {
@@ -99,7 +122,7 @@ describe('流水线列表', () => {
     })
     await flushPromises()
     const entry = wrapper.get('button[aria-label="导入 JSON"]')
-    expect(entry.classes()).toContain('dt-btn--icon-only')
+    expect(entry.text()).toBe('导入 JSON')
     expect(
       wrapper.findAll('button').some((item) => item.text() === '新建工作流'),
     ).toBe(true)
@@ -108,6 +131,28 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证窄桌面视口下折叠全局主导航为菜单入口并收紧工作流表格最小宽度，同时保留文件夹侧栏。 */
+  it('720p 窄桌面视口将主导航收拢至紧凑菜单并收紧表格最小宽', async () => {
+    const query = window.matchMedia('(max-width: 1400px)')
+    vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
+    vi.spyOn(window, 'matchMedia').mockReturnValue(query)
+    vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
+      page([pipeline()]),
+    )
+    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
+    const wrapper = mount(PipelinesPage, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="打开主导航"]').exists()).toBe(true)
+    expect(wrapper.find('nav[aria-label="工作流文件夹"]').exists()).toBe(true)
+    expect(wrapper.get('table').attributes('style')).toContain('55rem')
+    const cols = wrapper.findAll('colgroup col')
+    expect(cols.at(-2)?.attributes('style')).toContain('10.5rem')
+    wrapper.unmount()
+  })
+
+  /** 验证具有设计权限时可从现有工作流打开复制表单。 */
   it('有设计权限时可从现有流水线打开复制表单', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -130,6 +175,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证提交复制表单后创建新工作流并跳转而不改动原件。 */
   it('提交复制表单后打开新副本，原流水线不被更新', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -174,6 +220,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证仅具查看权限时隐藏复制入口。 */
   it('只读权限不显示已有流水线的复制入口', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -186,6 +233,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击打开按钮进入原工作流画布且不触发复制。 */
   it('打开流程图仍进入原流水线，并且不创建副本', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -205,6 +253,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证复制失败时保留用户输入并在修正编码后可重试成功。 */
   it('复制创建失败保留用户修改，修正编码后重试进入副本', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -224,6 +273,10 @@ describe('流水线列表', () => {
     })
     await flushPromises()
     await selectMore(wrapper, '复制工作流')
+    /**
+     * 按标签查找复制表单中的输入框。
+     * @param label 输入框显示标签
+     */
     function input(label: string) {
       const field = wrapper
         .getComponent(PipelineFormDialog)
@@ -252,14 +305,18 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
-  it('工作流入口展示三步流程，各管理页从侧栏直接进入', async () => {
+  /** 验证工作流入口展示文件夹导航且管理页保持侧栏直达。 */
+  it('工作流入口展示文件夹导航，各管理页从侧栏直接进入', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
     const wrapper = mount(PipelinesPage)
     await flushPromises()
-    expect(wrapper.text()).toContain('创建工作流')
-    expect(wrapper.text()).toContain('配置与训练')
-    expect(wrapper.text()).toContain('发布模型')
+    const folders = wrapper.get('nav[aria-label="工作流文件夹"]')
+    expect(folders.text()).toContain('全部工作流')
+    expect(folders.text()).toContain('未归类')
+    expect(wrapper.get('header.dt-ml-list__header h2').text()).toBe(
+      '全部工作流',
+    )
     expect(wrapper.text()).toContain('历史实例')
     expect(modeling.listModelingPipelines).toHaveBeenCalledWith(
       {
@@ -284,6 +341,31 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证文件夹与列表为独立卡片且支持收起展开。 */
+  it('文件夹和工作流是可独立收起的两张卡片，列表操作留在右卡', async () => {
+    vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
+    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
+    const wrapper = mount(PipelinesPage)
+    await flushPromises()
+
+    const leftCard = '[data-pane="folders"] > .dt-card'
+    const rightCard = '[data-pane="workflows"] > .dt-card'
+    expect(
+      wrapper.get(leftCard).find('nav[aria-label="工作流文件夹"]').exists(),
+    ).toBe(true)
+    const list = wrapper.get(rightCard)
+    expect(list.find('button[aria-label="导入 JSON"]').exists()).toBe(true)
+    expect(list.find('.dt-data-view__panel.dt-card').exists()).toBe(true)
+    expect(list.text()).toContain('共 0 条工作流')
+    await list.get('button[aria-expanded="true"]').trigger('click')
+    expect(wrapper.find(leftCard).exists()).toBe(false)
+    expect(list.find('input[aria-label="搜索工作流"]').exists()).toBe(true)
+    await list.get('button[aria-expanded="false"]').trigger('click')
+    expect(wrapper.get(leftCard).text()).toContain('全部工作流')
+    wrapper.unmount()
+  })
+
+  /** 验证卡片与表格视图均支持一致的保存为模板操作。 */
   it('卡片视图使用独立信息卡与底部操作，保存模板入口在两种视图中一致', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline({ description: '按温度和负荷预测能耗' })]),
@@ -316,6 +398,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证选择设计模板创建后直接跳转新建工作流画布。 */
   it('按设计模板创建成功后直接打开返回的流水线画布', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     vi.spyOn(modeling, 'createModelingPipeline').mockResolvedValue({
@@ -348,6 +431,7 @@ describe('流水线列表', () => {
     )
     wrapper.unmount()
   })
+  /** 验证列表加载后渲染工作流名称及来源台账。 */
   it('取回之后名称与取自的台账都在页面上', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -361,6 +445,7 @@ describe('流水线列表', () => {
     expect(wrapper.text()).toContain('energy_log')
   })
 
+  /** 验证提交搜索关键词后由后端过滤并完整展示返回结果。 */
   it('后端检索可返回首屏以外的工作流，并按后端结果完整呈现', async () => {
     const list = vi
       .spyOn(modeling, 'listModelingPipelines')
@@ -391,6 +476,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证分页组件展示总数并支持翻页拉取后续页数据。 */
   it('分页显示总数，后续资源通过翻页获取', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()], 350),
@@ -412,6 +498,7 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证仅有查看权限时隐藏新建入口并展示只读提示。 */
   it('只有读码时不给「新建」，并留一句说明', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView])
@@ -424,6 +511,7 @@ describe('流水线列表', () => {
     expect(wrapper.find('[data-test="perm-readonly"]').exists()).toBe(true)
   })
 
+  /** 验证具备管理权限时展示新建工作流按钮。 */
   it('有写码就给「新建」', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
@@ -434,6 +522,7 @@ describe('流水线列表', () => {
     expect(wrapper.text()).toContain('新建工作流')
   })
 
+  /** 验证无工作流数据时展示空态引导。 */
   it('一条都没有时劝人去建，而不是显示一张空表', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView])
@@ -441,9 +530,10 @@ describe('流水线列表', () => {
     const wrapper = mount(PipelinesPage)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('还没有工作流')
+    expect(wrapper.text()).toContain('暂无工作流')
   })
 
+  /** 验证筛选无匹配结果时不展示首次建项空态引导。 */
   it('筛出来是空的时候不劝人去建——那是关键词的问题', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
       page([pipeline()]),
@@ -455,6 +545,6 @@ describe('流水线列表', () => {
     await wrapper.find('input[type="search"]').setValue('对不上的词')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('还没有工作流')
+    expect(wrapper.text()).not.toContain('暂无工作流')
   })
 })

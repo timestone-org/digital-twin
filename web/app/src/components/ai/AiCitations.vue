@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一轮答案的「依据」：一份文档一行，只列**用到的页**。
- *
- * ⚠ 这一块取代的是「把检索到的十来条全摆出来」。那种摆法等于让用户自己从
- * 一堆里找哪几条支撑了那句话——依据看着很多，其实没用。
- *
- * ⚠ 角标（`①②③`）与答案正文里那个字符逐字一致：用户扫到正文里的 ③，
- * 在这里找同一个 ③。所以这里绝不重新编号。
- */
+/** @fileoverview 回答引用来源列表，按文档分组展示所用页码与引用条目。 */
 import { computed } from 'vue'
 import { DtIcon, DtTag } from '@dt/ui'
 import type { KnowledgeCitation } from '@dt/contracts'
@@ -19,7 +11,7 @@ import {
 } from '@/features/knowledgeChat/citationGroups'
 
 const props = defineProps<{
-  /** 这一轮真正用到的那几条。⚠ 空数组不会走到这里——上层根本不建这一条。 */
+  /** 当前回答引用的来源条目列表。 */
   items: readonly KnowledgeCitation[]
 }>()
 
@@ -27,10 +19,11 @@ const groups = computed(() => groupedCitations(props.items))
 </script>
 
 <template>
-  <section class="cites" aria-label="这一轮答案的依据">
+  <section class="cites" aria-label="本次回答的引用来源">
     <h4 class="cites__head">
-      <DtIcon name="link" :size="14" />
-      依据
+      <DtIcon name="link" :size="13" class="cites__head-icon" />
+      <span>依据</span>
+      <span class="cites__count">{{ items.length }}</span>
     </h4>
     <div v-for="group in groups" :key="group.documentId" class="cites__doc">
       <p class="cites__title">
@@ -55,12 +48,13 @@ const groups = computed(() => groupedCitations(props.items))
 .cites {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  border-left: 2px solid var(--accent-primary);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--surface-sunken);
+  gap: 0.625rem;
+  margin-top: 0.25rem;
+  padding: 0.6875rem 0.8125rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
 }
 
 .cites__head {
@@ -69,14 +63,28 @@ const groups = computed(() => groupedCitations(props.items))
   gap: 0.375rem;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   font-weight: 600;
+}
+
+.cites__head-icon {
+  color: var(--accent-on-surface);
+}
+
+.cites__count {
+  padding: 0 0.375rem;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .cites__doc {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3125rem;
 }
 
 .cites__title {
@@ -85,11 +93,11 @@ const groups = computed(() => groupedCitations(props.items))
   align-items: center;
   gap: 0.375rem;
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-compact);
 }
 
 .cites__name {
-  color: var(--text-primary);
+  color: var(--text-title);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -100,10 +108,11 @@ const groups = computed(() => groupedCitations(props.items))
 }
 
 .cites__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-/* 角标：与正文里那个字符同一个字形，靠颜色认出来它是可点的 */
 </style>

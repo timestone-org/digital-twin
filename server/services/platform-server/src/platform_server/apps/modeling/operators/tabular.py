@@ -11,6 +11,7 @@ from platform_server.apps.modeling.operators.base import (
     PortSpec,
 )
 from platform_server.apps.modeling.operators.fitting import (
+    PLAN_TARGET,
     non_target_numeric_keys,
 )
 from platform_server.apps.modeling.operators.frame import (
@@ -30,21 +31,23 @@ from platform_server.apps.modeling.operators.reporting import (
     rows_block,
 )
 
-MAX_ROWS = 200_000
-MAX_COLUMNS = 256
-MAX_TEXT = 4096
-MAX_COLUMN_KEY = 256
+MAX_ROWS = 200_000  # 表格帧最大允许行数
+MAX_COLUMNS = 256  # 表格帧最大允许列数
+MAX_TEXT = 4096  # 文本单元格最大允许长度
+MAX_COLUMN_KEY = 256  # 列键最大允许字符数
+# 标准数据端口
 FRAME_PORT = PortSpec(name="frame", contract=CONTRACT_FRAME, label="数据")
 
 
 class FrameOperator(OperatorBase):
     """记录输入与输出形状，供表格算子的结果面使用。"""
 
-    INPUTS = (FRAME_PORT,)
-    OUTPUTS = (FRAME_PORT,)
-    ENABLED_IN_SERVING = False
+    INPUTS = (FRAME_PORT,)  # 输入端口定义
+    OUTPUTS = (FRAME_PORT,)  # 输出端口定义
+    ENABLED_IN_SERVING = False  # 是否在推理链路启用
 
     def __init__(self, config: object) -> None:
+        """校验配置并初始化表格算子输入输出记录。Args: config。"""
         from_config = self.CONFIG_MODEL.model_validate(config)
         super().__init__(from_config)
         self._before: Frame | None = None
@@ -57,8 +60,13 @@ class FrameOperator(OperatorBase):
                 check_capacity(value.row_count, value.columns)
         result = self.transform(inputs)
         check_capacity(result.row_count, result.columns)
-        self._before = next(
-            value for value in inputs.values() if isinstance(value, Frame)
+        left = inputs.get("left")
+        self._before = (
+            left
+            if isinstance(left, Frame)
+            else next(
+                value for value in inputs.values() if isinstance(value, Frame)
+            )
         )
         self._after = result
         return {"frame": result}
@@ -67,21 +75,67 @@ class FrameOperator(OperatorBase):
         """生成输出帧。Args: inputs。"""
         raise NotImplementedError
 
+    def target_keys(self, frame: Frame) -> set[str]:
+        """返回帧角色或切分计划里标记为目标列的键集合。Args: frame。"""
+        targets = {
+            column.key for column in frame.columns if column.role == ROLE_TARGET
+        }
+        planned = (
+            self.split_plan.get(PLAN_TARGET)
+            if self.split_plan is not None
+            else None
+        )
+        if isinstance(planned, str) and planned:
+            targets.add(planned)
+        return targets
+
+    def reject_target_columns(
+        self, frame: Frame, keys: Sequence[str], *, action: str
+    ) -> None:
+        """显式选中目标列时拒绝执行，避免目标泄漏、改写标签或推理缺列。
+
+        Args: frame, keys, action。
+        """
+        targets = self.target_keys(frame)
+        for key in keys:
+            if key in targets:
+                raise OperatorError(
+                    f"{action}不能处理目标列「{key}」，请从处理列中移除"
+                )
+
     def numeric_columns(
-        self, frame: Frame, configured: Sequence[str]
+        self,
+        frame: Frame,
+        configured: Sequence[str],
+        *,
+        should_allow_target: bool = False,
     ) -> tuple[str, ...]:
-        """排除运行计划中的目标列。Args: frame, configured。"""
+        """排除运行计划与列角色中的目标列。
+
+        Args: frame, configured, should_allow_target。
+        """
         keys = tuple(configured) or non_target_numeric_keys(
             frame, self.split_plan
         )
         if not keys:
             raise OperatorError("没有可处理的非目标数值列")
-        return selected_keys(frame, keys, is_numeric=True)
+        validated = selected_keys(frame, keys, is_numeric=True)
+        if configured and not should_allow_target:
+            self.reject_target_columns(frame, validated, action=self.NAME)
+        return validated
+
+    def io_frames(self) -> tuple[Frame, Frame] | None:
+        """返回本次执行记录的主输入与输出帧。"""
+        if self._before is None or self._after is None:
+            return None
+        return self._before, self._after
 
     def report(self) -> tuple[ReportBlock, ...]:
-        before, after = self._before, self._after
-        if before is None or after is None:
+        """生成表格算子的行数变化与输出列变更报告。"""
+        frames = self.io_frames()
+        if frames is None:
             return ()
+        before, after = frames
         return (
             rows_block(
                 BlockAt(zone="step", title=f"{self.NAME}的行数", port="frame"),

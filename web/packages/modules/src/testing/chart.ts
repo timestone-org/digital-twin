@@ -1,15 +1,7 @@
-/**
- * @fileoverview 图表族用例的公共夹具：一份取值可辨认的主题、一个按路径取值的读取器，
- * 以及 option 里 series 的取法。option 的类型是 echarts 的联合体，用例逐层点下去
- * 会被类型挡住，故统一从这里过一道。
- * ⚠ 测试设施，不进产物——生产代码引用它由结构闸拦下。
- */
+/** @fileoverview 图表族测试用的公共主题夹具、假取色器与选项路径读取工具。 */
 import type { ChartTheme } from '../shared/chart/theme'
 
-/**
- * 各项取值互不相同的假主题：断言里看到哪个字符串，就知道那处用的是哪一档颜色。
- * 刻意不写真实色值——用例只比对取值有没有落到该落的键上。
- */
+// 图表测试专用可辨认主题夹具
 export const FAKE_THEME: ChartTheme = {
   palette: ['p0', 'p1', 'p2'],
   text: 'text',
@@ -22,15 +14,18 @@ export const FAKE_THEME: ChartTheme = {
   tooltipBorder: 'border',
 }
 
-/** 假取色器：`var(--x)` 一律解析成 `var:x`，取不到的变量给空串。 */
+/**
+ * 将 CSS 变量名转换为可辨认的测试色值标识，非变量名返回空串。
+ * @param name CSS 变量名
+ */
 export function fakeResolve(name: string): string {
   return name.startsWith('--') ? `var:${name.slice(2)}` : ''
 }
 
 /**
- * 按点号路径取值，路径上任何一段不是对象就给 undefined。
- * @param source option 或它的任意子结构
- * @param path 形如 `series.0.data.1`
+ * 按点号路径读取对象深层属性值，路径中断时返回 undefined。
+ * @param source 待读取的对象
+ * @param path 点号分隔的属性路径
  */
 export function pick(source: unknown, path: string): unknown {
   return path.split('.').reduce<unknown>((node, key) => {
@@ -40,8 +35,8 @@ export function pick(source: unknown, path: string): unknown {
 }
 
 /**
- * 取 option 里的 series 数组；没有就给空数组。
- * @param option 构建出来的 option
+ * 提取图表选项中的 series 数组，缺失或非数组时返回空数组。
+ * @param option 图表配置选项
  */
 export function seriesOf(option: unknown): Record<string, unknown>[] {
   const series = pick(option, 'series')

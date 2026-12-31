@@ -1,8 +1,7 @@
 /**
- * @fileoverview 双轴保存的编排。顺序不变量：元数据轴先行——PATCH 会推进行版本，
- * 布局轴的 `expected_version` 必须取推进后的值，反过来做布局轴必 409。
+ * @fileoverview 编排大屏元数据与布局的双轴保存及用户反馈，确保元数据先于布局保存。
  */
-import type { DashboardNodePayload } from '@dt/contracts'
+import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
@@ -10,17 +9,24 @@ import type { useDashboardDoc } from '@/composables/useDashboardDoc'
 import type { SaveOutcome } from '@/features/ai/saveTool'
 import { toLayoutInput } from '@/features/dashboard/editorDoc'
 import { moduleConfigIssues } from '@/features/dashboard/moduleConfigIssues'
+import { clearDraft } from './editorDraft'
 import type { EditorMeta } from './useEditorMeta'
 
+/** 大屏保存编排所需的依赖集合。 */
 export interface SaveDeps {
   editor: DashboardEditor
   file: ReturnType<typeof useDashboardDoc>
   meta: EditorMeta
-  /** 失败提示出口；文案由调用方按 conflict/error 组装。 */
+  /** 失败提示回调。 */
   onFail: () => void
 }
 
-/** 布局轴按发送快照落库，只有当前资源能接受保存基线。 */
+/**
+ * 保存大屏布局并在当前文档仍有效时更新保存基线。
+ * @param deps 保存依赖
+ * @param snapshot 待保存的节点快照
+ * @param isCurrent 判断当前编辑器会话是否仍指向本次保存目标
+ */
 async function saveLayout(
   deps: SaveDeps,
   snapshot: readonly DashboardNodePayload[],
@@ -40,13 +46,17 @@ async function saveLayout(
   return true
 }
 
-/** 保存两条轴；全部成功返回 true。 */
+/**
+ * 按元数据先行的顺序保存大屏；仅在对应内容有改动时提交。
+ * @param deps 保存依赖
+ */
 export async function saveDashboard(deps: SaveDeps): Promise<boolean> {
   const { editor, file, meta } = deps
   if (file.dashboard.value === null || file.saving.value || file.loading.value)
     return false
   const targetId = file.dashboard.value.id
   const version = file.resourceVersion
+  /** 判断当前编辑器会话是否仍指向发起保存时的大屏。 */
   const isCurrent = () =>
     file.resourceVersion === version && file.dashboard.value?.id === targetId
   editor.flush()
@@ -62,11 +72,12 @@ export async function saveDashboard(deps: SaveDeps): Promise<boolean> {
     if (!isCurrent()) return !isLayoutDirty
     meta.acceptSaved(savedMeta, patch)
   }
-  // ⚠ 两轴都干净时不发整树替换：它一律推进行版本，别处开着的编辑器会平白 409
   return isLayoutDirty ? saveLayout(deps, snapshot, isCurrent) : true
 }
 
+/** 带配置校验、提示反馈与后续清理的保存依赖。 */
 interface SaveWithFeedbackDeps {
+  captureThumbnail: (dashboard: DashboardPayload) => Promise<void>
   editor: DashboardEditor
   file: ReturnType<typeof useDashboardDoc>
   meta: EditorMeta
@@ -77,7 +88,10 @@ interface SaveWithFeedbackDeps {
   }
 }
 
-/** 校验全部模块后保存，并统一发送成功或失败反馈。 */
+/**
+ * 校验模块配置后执行保存，并统一发送成功或失败提示。
+ * @param deps 保存与反馈依赖
+ */
 export async function saveDashboardWithFeedback(
   deps: SaveWithFeedbackDeps,
 ): Promise<SaveOutcome> {
@@ -88,6 +102,7 @@ export async function saveDashboardWithFeedback(
     return { isSaved: false, message }
   }
   const failure: { message: string | null } = { message: null }
+  const generation = deps.file.resourceVersion
   const done = await saveDashboard({
     editor: deps.editor,
     file: deps.file,
@@ -98,6 +113,14 @@ export async function saveDashboardWithFeedback(
       deps.toast.error(failure.message)
     },
   })
-  if (done) deps.toast.success('大屏已保存')
+  if (done) {
+    deps.toast.success('大屏已保存')
+    const dashboard = deps.file.dashboard.value
+    if (dashboard !== null && generation === deps.file.resourceVersion) {
+      if (!deps.editor.isDirty.value && !deps.meta.isDirty.value)
+        clearDraft(dashboard.id)
+      void deps.captureThumbnail(dashboard)
+    }
+  }
   return { isSaved: done, message: failure.message }
 }

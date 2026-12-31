@@ -1,6 +1,6 @@
-"""大屏面。
+"""提供大屏接口。
 
-读用 `dashboard:view`，建删用 `dashboard:manage`，改内容用 `dashboard:edit`。
+读需 `dashboard:view`，建删需 `dashboard:manage`，编辑需 `dashboard:edit`。
 """
 
 import uuid
@@ -11,11 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_MANAGE,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
-    get_manage_context,
+    WriteGate,
+    get_manage_gate,
     get_session,
     get_validation_context,
     require,
@@ -41,8 +44,9 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
-ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
+ManageCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 
 
 @router.get(
@@ -58,7 +62,7 @@ async def list_dashboards(
     q: str | None = None,
     sort: str | None = None,
 ) -> ApiResponse[Page[DashboardSummaryOut]]:
-    """分页列出大屏，不带节点树。
+    """分页列出大屏摘要信息（不含节点树）。
 
     Args: session, page, _viewer, project_id, q, sort。
     """
@@ -79,9 +83,9 @@ async def create_dashboard(
     payload: DashboardCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: ManageGateDep,
 ) -> ApiResponse[DashboardOut]:
-    """建大屏。支持 `Idempotency-Key`。
+    """创建大屏，支持 `Idempotency-Key` 幂等控制。
 
     Args: payload, session, response, write。
     """
@@ -104,7 +108,7 @@ async def create_dashboard(
 async def read_dashboard(
     dashboard_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[DashboardOut]:
-    """加载一张大屏，运行时与编辑器共用。
+    """加载指定大屏完整数据。
 
     Args: dashboard_id, session, _viewer。
     """
@@ -120,11 +124,11 @@ async def update_dashboard(
     dashboard_id: uuid.UUID,
     payload: DashboardUpdateIn,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[DashboardOut]:
-    """改大屏元数据。
+    """更新指定大屏元数据。
 
-    Args: dashboard_id, payload, session, _write。
+    Args: dashboard_id, payload, session, _editor。
     """
     updated = await dashboard_service.update_dashboard(
         session, dashboard_id=dashboard_id, payload=payload
@@ -138,11 +142,11 @@ async def update_dashboard(
     summary="删除大屏",
 )
 async def delete_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, _manager: ManageCallerDep
 ) -> Response:
-    """删大屏，节点与绑定一并消失。
+    """删除指定大屏及其节点与绑定。
 
-    Args: dashboard_id, session, _write。
+    Args: dashboard_id, session, _manager。
     """
     await dashboard_service.delete_dashboard(session, dashboard_id=dashboard_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -157,17 +161,18 @@ async def replace_layout(
     dashboard_id: uuid.UUID,
     payload: ReplaceLayoutIn,
     session: SessionDep,
-    write: EditDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[DashboardOut]:
-    """整棵树替换，必带 `expected_version`。
+    """整树替换大屏布局，须携带 `expected_version`。
 
-    Args: dashboard_id, payload, session, write。
+    Args: dashboard_id, payload, session, context, _editor。
     """
     saved = await layout_service.replace_layout(
         session,
         dashboard_id=dashboard_id,
         payload=payload,
-        context=write.validation,
+        context=context,
     )
     return ok(saved, message="布局已保存")
 
@@ -183,7 +188,7 @@ async def validate_dashboard(
     context: ContextDep,
     _viewer: ViewDep,
 ) -> ApiResponse[ValidationReportOut]:
-    """列出这张大屏上全部悬空引用，不改任何东西。
+    """自检大屏中的悬空引用，不修改数据。
 
     Args: dashboard_id, session, context, _viewer。
     """

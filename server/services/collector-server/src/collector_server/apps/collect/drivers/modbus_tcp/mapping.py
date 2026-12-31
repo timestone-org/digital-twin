@@ -1,4 +1,4 @@
-"""Modbus 寄存器与协议无关 Python 值之间的映射。"""
+"""提供 Modbus 寄存器值与业务数值之间的解码映射。"""
 
 import math
 import struct
@@ -8,7 +8,7 @@ from collector_server.apps.collect.drivers.modbus_tcp.address import ModbusPoint
 
 Order = Literal["big", "little"]
 
-FORMATS = {
+FORMATS = {  # 寄存器数值解包格式表
     "int16": "h",
     "uint16": "H",
     "int32": "i",

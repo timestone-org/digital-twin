@@ -1,4 +1,5 @@
 /** @fileoverview 训练记录本页选择、权限、串行批量清理与取消。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { ModelingRun, ModelingRunSummary } from '@dt/contracts'
 import * as ui from '@dt/ui'
@@ -22,6 +23,11 @@ vi.mock('vue-router', () => ({
 }))
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/**
+ * 构造训练记录摘要测试数据。
+ * @param id 训练记录标识
+ * @param changes 需要覆盖的字段集合
+ */
 function row(
   id: string,
   changes: Partial<ModelingRunSummary> = {},
@@ -44,16 +50,26 @@ function row(
     ...changes,
   }
 }
+/** 挂载训练记录列表页面。 */
 function open() {
   const wrapper = mount(RunsPage, { global: { stubs: { Teleport: true } } })
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按文本查找页面中的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param text 按钮显示文本
+ */
 function button(wrapper: VueWrapper, text: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === text)
   if (!target) throw new Error(`缺少按钮：${text}`)
   return target
 }
+/**
+ * 设定训练历史列表接口的返回记录。
+ * @param rows 待返回的训练记录摘要列表
+ */
 function list(rows: ModelingRunSummary[]) {
   vi.mocked(modeling.listModelingRunHistory).mockResolvedValue({
     items: rows,
@@ -62,6 +78,10 @@ function list(rows: ModelingRunSummary[]) {
   })
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
@@ -96,6 +116,7 @@ afterEach(() => {
   ui.useToast().clear()
   vi.restoreAllMocks()
 })
+/** 验证无删除或运行权限时隐藏选择框与批量操作栏。 */
 it('只读或仅管理权限不显示选择与批量写操作', async () => {
   vi.mocked(useAuthStore().can).mockImplementation((codes) =>
     codes.includes(PERMISSION_CODES.modelingManage),
@@ -105,6 +126,7 @@ it('只读或仅管理权限不显示选择与批量写操作', async () => {
   expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
 })
+/** 验证批量删除逐项反馈冲突、跳过在途与发布中项并仅刷新一次。 */
 it('删除逐项反馈引用冲突，跳过在途与正在发布记录并只刷新一次', async () => {
   list([
     row('r1'),
@@ -122,8 +144,16 @@ it('删除逐项反馈引用冲突，跳过在途与正在发布记录并只刷�
   await flushPromises()
   expect(ask).toHaveBeenCalledOnce()
   expect(workflow.deleteModelingRun).toHaveBeenCalledTimes(2)
-  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(1, 'r1')
-  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(2, 'r2')
+  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(
+    1,
+    'r1',
+    deletionImpact().confirmation_token,
+  )
+  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(
+    2,
+    'r2',
+    deletionImpact().confirmation_token,
+  )
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(2)
   expect(wrapper.text()).toContain('模型仍被部署引用')
   expect(wrapper.text()).toContain('训练仍在进行')
@@ -137,6 +167,7 @@ it('删除逐项反馈引用冲突，跳过在途与正在发布记录并只刷�
       .checked,
   ).toBe(false)
 })
+/** 验证运行权限可批量取消排队和运行项并跳过其他状态。 */
 it('训练权限可批量取消排队与运行项，终态及取消中项跳过', async () => {
   vi.mocked(useAuthStore().can).mockImplementation((codes) =>
     codes.includes(PERMISSION_CODES.modelingRun),
@@ -158,6 +189,7 @@ it('训练权限可批量取消排队与运行项，终态及取消中项跳过'
   expect(modeling.cancelModelingRun).toHaveBeenCalledTimes(2)
   expect(wrapper.text()).toContain('训练已结束或正在取消')
 })
+/** 验证视图切换保留选择状态而翻页清空选择。 */
 it('切换表卡保留选择，翻页后清除选择', async () => {
   const wrapper = open()
   await flushPromises()
@@ -173,6 +205,7 @@ it('切换表卡保留选择，翻页后清除选择', async () => {
   await flushPromises()
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
 })
+/** 验证批量处理期间禁用操作且组件卸载后中止后续项。 */
 it('批量处理中禁用选择与单项发布，卸载后不继续下一项', async () => {
   let finish: (() => void) | undefined
   vi.mocked(workflow.deleteModelingRun).mockImplementationOnce(
@@ -200,6 +233,7 @@ it('批量处理中禁用选择与单项发布，卸载后不继续下一项', a
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(1)
 })
 
+/** 验证批量结果待核查时锁定写入入口并保留只读查看入口。 */
 it('批量结果待核查时锁住行菜单及写事件，查看入口保持可用', async () => {
   vi.mocked(workflow.deleteModelingRun).mockRejectedValueOnce(
     new TransportError(0, '请求结果未知'),
@@ -236,6 +270,7 @@ it('批量结果待核查时锁住行菜单及写事件，查看入口保持可�
   expect(wrapper.getComponent(RunTable).props('canPublish')).toBe(true)
 })
 
+/** 验证取消批量确认后单项操作不受影响。 */
 it('取消批量确认后单项操作保持可用', async () => {
   ask.mockResolvedValueOnce(false)
   const wrapper = open()
@@ -247,9 +282,13 @@ it('取消批量确认后单项操作保持可用', async () => {
   expect(wrapper.getComponent(RunTable).props('canPublish')).toBe(true)
   wrapper.getComponent(RunTable).vm.$emit('remove', row('r1'))
   await flushPromises()
-  expect(workflow.deleteModelingRun).toHaveBeenCalledExactlyOnceWith('r1')
+  expect(workflow.deleteModelingRun).toHaveBeenCalledExactlyOnceWith(
+    'r1',
+    deletionImpact().confirmation_token,
+  )
 })
 
+/** 验证检索与翻页后待核查锁定仍有效，需显式清除才解锁。 */
 it('待核查结果在检索和游标翻页后仍阻止写入，显式清除才能解锁', async () => {
   vi.mocked(workflow.deleteModelingRun).mockRejectedValueOnce(
     new TransportError(0, '请求结果未知'),

@@ -1,13 +1,13 @@
 /**
- * @fileoverview 测试用：给元素钉死矩形与排版高度。happy-dom 没有排版引擎，两者恒为 0。
+ * @fileoverview 测试辅助工具，用于为 DOM 元素设置固定布局矩形与排版高度。
  */
 
 /**
- * 钉一个元素的竖向矩形与排版高度。
- * @param el 元素
- * @param top 屏幕上沿
- * @param height 屏幕高度
- * @param offsetHeight 排版高度；缺省与屏幕高度相同
+ * 设置元素的竖向矩形区域与排版高度。
+ * @param el 目标元素
+ * @param top 顶部坐标
+ * @param height 元素高度
+ * @param offsetHeight 排版高度，默认与高度一致
  */
 export function pin(
   el: Element,

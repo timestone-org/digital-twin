@@ -1,8 +1,4 @@
-"""时间重采样：桶按业务时区对齐、空桶不补行、八档聚合各自算对。
-
-⚠ 这一组最要紧的两条都与「看着正常的错数」有关：按 UTC 切「一天」在东八区会
-整体偏 8 小时，而每个数看起来都合理；空桶补一行会把「没测到」变成一个真实取值。
-"""
+"""验证时间重采样算子的时区对齐、空桶处理及各类聚合语义。"""
 
 from typing import Any
 
@@ -16,18 +12,18 @@ from platform_server.apps.modeling.operators import (
     registry,
 )
 
-KEY = "读数"
-LABEL = "标记"
-HOUR_MS = 3_600_000
-DAY_MS = 86_400_000
-# 东八区
+KEY = "读数"  # 测试数值列名。
+LABEL = "标记"  # 测试文本列名。
+HOUR_MS = 3_600_000  # 一小时对应的毫秒数。
+DAY_MS = 86_400_000  # 一天对应的毫秒数。
+# 东八区相对 UTC 的分钟偏移量。
 TZ_MINUTES = 480
 
 
 def _frame(
     rows: list[tuple[float | None, str | None]], index: list[int] | None
 ) -> Frame:
-    """一列数值、一列文本，外加时间索引。
+    """构造包含数值列、文本列与时间索引的测试数据帧。
 
     Args: rows, index。
     """
@@ -42,7 +38,7 @@ def _frame(
 
 
 def _resampled(frame: Frame, *, tz: int = 0, **config: Any) -> Frame:
-    """跑一遍重采样。
+    """使用指定时区和配置执行重采样并返回结果数据帧。
 
     Args: frame, tz, config。
     """
@@ -54,7 +50,7 @@ def _resampled(frame: Frame, *, tz: int = 0, **config: Any) -> Frame:
 
 
 def test_rows_in_the_same_hour_fold_into_one() -> None:
-    """同一小时内的行合成一行，索引是桶的起点。"""
+    """验证同一小时内的多行合并为单行并以桶起点为索引。"""
     frame = _frame(
         [(1.0, "甲"), (3.0, "乙"), (10.0, "丙")],
         [0, HOUR_MS // 2, HOUR_MS],
@@ -66,10 +62,7 @@ def test_rows_in_the_same_hour_fold_into_one() -> None:
 
 
 def test_an_empty_stretch_produces_no_row() -> None:
-    """中间那一段没有数据就是没有，不凭空补一行。
-
-    ⚠ 补一行会把「没测到」变成一个真实取值，而下游看不出区别。
-    """
+    """验证空时间桶不会补齐生成数据行。"""
     frame = _frame([(1.0, "甲"), (2.0, "乙")], [0, HOUR_MS * 5])
     got = _resampled(frame, bucket="1h", agg="avg")
     assert got.row_count == 2
@@ -77,11 +70,7 @@ def test_an_empty_stretch_produces_no_row() -> None:
 
 
 def test_the_day_bucket_aligns_to_the_business_timezone() -> None:
-    """东八区的「一天」从当地零点起算，不是 UTC 零点。
-
-    ⚠ 按 UTC 切会整体偏 8 小时，而算出来的每个数看着都正常。
-    """
-    # UTC 的 16:00 与 17:00 在东八区已经是第二天的 00:00 与 01:00
+    """验证按日重采样对齐到指定业务时区零点。"""
     frame = _frame([(1.0, "甲"), (2.0, "乙")], [HOUR_MS * 16, HOUR_MS * 17])
     same_day = _resampled(frame, bucket="1d", agg="avg", tz=TZ_MINUTES)
     assert same_day.row_count == 1
@@ -89,7 +78,7 @@ def test_the_day_bucket_aligns_to_the_business_timezone() -> None:
 
 
 def test_the_same_rows_split_in_two_under_utc() -> None:
-    """同一份数据按 UTC 切会落进两天——这正是上一条要防的。"""
+    """验证同一批数据在 UTC 时区下按跨日拆分为两行。"""
     frame = _frame([(1.0, "甲"), (2.0, "乙")], [HOUR_MS * 23, HOUR_MS * 25])
     assert _resampled(frame, bucket="1d", agg="avg", tz=0).row_count == 2
 
@@ -110,7 +99,7 @@ def test_the_same_rows_split_in_two_under_utc() -> None:
 def test_each_aggregation_folds_the_bucket_its_own_way(
     agg: str, expected: float
 ) -> None:
-    """八档各自手算核对。
+    """验证各聚合函数的分桶计算结果。
 
     Args: agg, expected。
     """
@@ -120,35 +109,32 @@ def test_each_aggregation_folds_the_bucket_its_own_way(
 
 
 def test_every_aggregation_in_the_roster_really_folds() -> None:
-    """名单里的每一档都要真的算得出来。
-
-    ⚠ 折算写成一张表之后，漏掉哪一档只有这条用例逮得到——少一个键就 KeyError。
-    """
+    """验证所有注册的聚合函数均可正常执行分桶。"""
     frame = _frame([(1.0, "甲"), (2.0, "乙")], [0, 1000])
     for agg in AGG_FUNCS:
         assert _resampled(frame, bucket="1h", agg=agg).row_count == 1
 
 
 def test_a_blank_does_not_drag_the_average_down() -> None:
-    """空值不参与聚合，也不被当成 0。"""
+    """验证空值不参与均值聚合且不被视为零。"""
     frame = _frame([(4.0, "甲"), (None, "乙")], [0, 1000])
     assert _resampled(frame, bucket="1h", agg="avg").values_of(KEY) == [4.0]
 
 
 def test_a_bucket_with_only_blanks_stays_blank() -> None:
-    """整桶都是空值时那一格还是空的，不是 0。"""
+    """验证全空桶的聚合结果仍保持空值。"""
     frame = _frame([(None, "甲"), (None, "乙")], [0, 1000])
     assert _resampled(frame, bucket="1h", agg="avg").values_of(KEY) == [None]
 
 
 def test_a_text_column_takes_the_last_value_in_the_bucket() -> None:
-    """非数值列一律取桶内最后一个非空取值——平均对文本没有意义。"""
+    """验证文本列取桶内最后一个非空值。"""
     frame = _frame([(1.0, "甲"), (2.0, None), (3.0, "丙")], [0, 1000, 2000])
     assert _resampled(frame, bucket="1h", agg="sum").values_of(LABEL) == ["丙"]
 
 
 def test_data_without_a_timestamp_is_refused() -> None:
-    """没有时间索引时说清楚，不按行号硬分桶。"""
+    """验证缺少时间索引的数据触发算子异常。"""
     with pytest.raises(OperatorError, match="时间索引"):
         _resampled(_frame([(1.0, "甲")], None), bucket="1h", agg="avg")
 
@@ -160,9 +146,9 @@ def test_data_without_a_timestamp_is_refused() -> None:
 def test_order_sensitive_aggs_follow_time_not_row_order(
     agg: str, expected: float
 ) -> None:
-    """行序被上游打乱（排序、拼接）时，首末值与差值仍按时刻取。
+    """验证时序敏感聚合在行序打乱时仍按时间戳顺序计算。
 
-    ⚠ 按行序取的话电表差值会算成负数，而且不报错。
+    Args: agg, expected。
     """
     minute = HOUR_MS // 60
     frame = _frame(

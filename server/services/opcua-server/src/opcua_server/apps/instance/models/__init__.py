@@ -1,7 +1,4 @@
-"""`opcua` schema 的全部 ORM 模型。
-
-alembic 的 `env.py` 通过本文件收集元数据，故须维护 `__all__`：漏一个即迁移漏表。
-"""
+"""汇总 OPC UA 实例域的数据模型与取值枚举常量。"""
 
 from opcua_server.apps.instance.models.base import Base
 from opcua_server.apps.instance.models.credential import Credential
@@ -15,6 +12,9 @@ from opcua_server.apps.instance.models.node import (
     IDENTIFIER_KINDS,
     NODE_CLASSES,
     Node,
+)
+from opcua_server.apps.instance.models.publish_param_change import (
+    OpcuaPublishParamChange,
 )
 from opcua_server.apps.instance.models.trusted_certificate import (
     TrustedCertificate,
@@ -35,6 +35,7 @@ __all__ = [
     "Credential",
     "Instance",
     "Node",
+    "OpcuaPublishParamChange",
     "TrustedCertificate",
     "TypeDefinition",
 ]

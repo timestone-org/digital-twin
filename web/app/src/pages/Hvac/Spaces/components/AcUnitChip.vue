@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 房间容器里的一台空调。整块是个按钮：点它就是选中/取消选中，
- * 选中的那些可以一起改派到别的房间。
- * ⚠ 用 `<button>` 而不是带 click 的 div：键盘要能 Tab 到、空格能按下，
- * 读屏也要知道这是可切换的（aria-pressed）。
- */
+/** @fileoverview 房间内单台空调的可选择项，支持点击切换选中状态。 */
 import type { AcUnit } from '@dt/contracts'
 import { DtIcon } from '@dt/ui'
 
@@ -21,17 +16,25 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
   <button
     type="button"
     class="ac-chip"
-    :class="{ 'is-selected': props.isSelected }"
+    :class="{
+      'is-selected': props.isSelected,
+      'is-selectable': props.isSelectable,
+    }"
     :disabled="!props.isSelectable"
     :aria-pressed="props.isSelected"
     :title="`${props.unit.serial} · ${props.unit.name}`"
     @click="emit('toggle', props.unit)"
   >
-    <DtIcon
-      class="ac-chip__mark"
-      :name="props.isSelected ? 'check' : 'snowflake'"
-      :size="14"
-    />
+    <span
+      v-if="props.isSelectable"
+      class="ac-chip__checkbox"
+      :class="{ 'is-checked': props.isSelected }"
+      aria-hidden="true"
+      data-test="ac-chip-checkbox"
+    >
+      <DtIcon v-if="props.isSelected" name="check" :size="11" />
+    </span>
+    <DtIcon v-else class="ac-chip__mark" name="snowflake" :size="14" />
     <span class="ac-chip__text">
       <span class="ac-chip__serial">{{ props.unit.serial }}</span>
       <span class="ac-chip__name">{{ props.unit.name }}</span>
@@ -56,6 +59,10 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
 
   &:hover:not(:disabled) {
     border-color: var(--border-hover);
+
+    .ac-chip__checkbox {
+      border-color: var(--accent-primary);
+    }
   }
 
   &:focus-visible {
@@ -71,6 +78,25 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
   &.is-selected {
     border-color: var(--accent-primary);
     background: rgba(var(--accent-primary-rgb), 0.12);
+  }
+
+  &__checkbox {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    color: var(--text-on-emphasis);
+    transition: var(--fx-transition);
+
+    &.is-checked {
+      border-color: var(--accent-primary);
+      background: var(--accent-primary);
+    }
   }
 
   &__mark {

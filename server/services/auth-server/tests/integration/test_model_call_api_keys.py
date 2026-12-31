@@ -1,4 +1,4 @@
-"""用户 APIKey 的模型调用权限、吊销与账号停用立即生效。"""
+"""验证 API 密钥在开放模型调用场景下的权限联动与即时失效契约。"""
 
 import httpx
 import pytest
@@ -13,10 +13,14 @@ from integration.test_api_keys_api import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-OPEN = "/api/v1/platform/open-models/energy"
+OPEN = "/api/v1/platform/open-models/energy"  # 开放模型接口路径
 
 
 async def model_caller(client: httpx.AsyncClient) -> tuple[str, str]:
+    """创建具备模型查看权限的测试角色与用户并返回其标识。
+
+    Args: client。
+    """
     headers = await admin_headers(client)
     role = await client.post(
         f"{API_PREFIX}/roles",
@@ -43,6 +47,10 @@ async def model_caller(client: httpx.AsyncClient) -> tuple[str, str]:
 async def test_model_calls_follow_current_account_permissions(
     app_client: httpx.AsyncClient, suffix: str
 ) -> None:
+    """验证模型调用鉴权随所属账号当前角色权限实时变化。
+
+    Args: app_client, suffix。
+    """
     user_id, role_id = await model_caller(app_client)
     issued = await issue_key(app_client, user_id=user_id)
     headers = {
@@ -65,6 +73,10 @@ async def test_model_calls_follow_current_account_permissions(
 async def test_model_credentials_can_be_invalidated_immediately(
     app_client: httpx.AsyncClient, action: str
 ) -> None:
+    """验证吊销密钥或停用账号均能使模型调用凭据立即失效。
+
+    Args: app_client, action。
+    """
     user_id, _ = await model_caller(app_client)
     issued = await issue_key(app_client, user_id=user_id)
     headers = {

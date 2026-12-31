@@ -1,6 +1,5 @@
 /**
- * @fileoverview 守模型装载的契约：进度按字节回传、服务端没给长度时总数是 0、
- * 取消后抛 AbortError 且**已解析出来的 GPU 资源被逐个释放**（丢而不释放是纯泄漏）。
+ * @fileoverview 验证模型装载的解码器前缀、场景与动画返回、进度回传、取消释放与下载错误契约。
  */
 import * as THREE from 'three'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
@@ -14,6 +13,7 @@ import {
   type GltfSource,
 } from '../src/modelLoader'
 
+/** 创建包含单个立方体网格的测试场景根对象。 */
 function scene(): THREE.Object3D {
   const root = new THREE.Group()
   root.add(
@@ -25,6 +25,11 @@ function scene(): THREE.Object3D {
   return root
 }
 
+/**
+ * 构造指定字节数的加载进度事件。
+ * @param loaded 已加载字节数
+ * @param total 总字节数
+ */
 function progressEvent(loaded: number, total: number): ProgressEvent {
   return new ProgressEvent('progress', {
     lengthComputable: total > 0,
@@ -33,6 +38,11 @@ function progressEvent(loaded: number, total: number): ProgressEvent {
   })
 }
 
+/**
+ * 创建按顺序触发进度事件并返回指定场景的装载源测试桩。
+ * @param root 解析返回的场景根对象
+ * @param events 需要回放的进度事件列表
+ */
 function sourceOf(
   root: THREE.Object3D,
   events: ProgressEvent[] = [],
@@ -45,7 +55,9 @@ function sourceOf(
   }
 }
 
+/** 验证模型装载结果、进度回调、取消释放与异常传播行为。 */
 describe('模型装载', () => {
+  /** 验证解码器路径与宿主配置的部署前缀一致。 */
   it('解码器与应用入口共用部署前缀', () => {
     configureTwinModelHost({
       resolveModelUrl: () => '',
@@ -63,6 +75,7 @@ describe('模型装载', () => {
     }
   })
 
+  /** 验证解析成功后返回对应的模型根节点与空动画列表。 */
   it('解析成功时把 gltf 的场景交出去', async () => {
     const root = scene()
 
@@ -71,8 +84,7 @@ describe('模型装载', () => {
     ).resolves.toStrictEqual({ root, clips: [] })
   })
 
-  // ⚠ `gltf.animations` 与 `gltf.scene` 是并列的两半，只取 scene 的话 GLB 里的
-  // 内置动画就此丢失，而模型看着是正常加载出来的
+  /** 验证模型自带的动画剪辑与场景节点一并返回。 */
   it('模型自带的动画剪辑跟着交出来，不被丢掉', async () => {
     const root = scene()
     const clip = new THREE.AnimationClip('转动', -1, [])
@@ -85,6 +97,7 @@ describe('模型装载', () => {
     expect(asset.clips).toEqual([clip])
   })
 
+  /** 验证进度回调接收已加载与总字节数。 */
   it('进度按已下载与总字节回传', async () => {
     const onProgress = vi.fn()
 
@@ -97,6 +110,7 @@ describe('模型装载', () => {
     expect(onProgress).toHaveBeenCalledWith(30, 100)
   })
 
+  /** 验证总长度未知时进度回调报告总字节数为零。 */
   it('服务端没给长度时总字节报 0，不拿 0 当分母', async () => {
     const onProgress = vi.fn()
 
@@ -109,6 +123,7 @@ describe('模型装载', () => {
     expect(onProgress).toHaveBeenCalledWith(30, 0)
   })
 
+  /** 验证传入已中止信号时直接抛出取消异常且不发起装载。 */
   it('传入时已中止的信号直接抛 AbortError，不发请求', async () => {
     const controller = new AbortController()
     controller.abort()
@@ -120,6 +135,7 @@ describe('模型装载', () => {
     expect(loadAsync).not.toHaveBeenCalled()
   })
 
+  /** 验证解析完成前被取消时抛出异常并释放已创建的几何与材质。 */
   it('解析途中被取消时抛 AbortError 并释放已解析出来的资源', async () => {
     const controller = new AbortController()
     const root = scene()
@@ -140,6 +156,7 @@ describe('模型装载', () => {
     expect(materialDispose).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证装载器失败时原样抛出错误。 */
   it('装载器出错时原样上抛', async () => {
     const source: GltfSource = {
       loadAsync: () => Promise.reject(new Error('HTTP 404')),
@@ -150,13 +167,15 @@ describe('模型装载', () => {
     )
   })
 
+  /** 验证默认装载器提供异步装载方法。 */
   it('缺省装载器是一个真 GLTFLoader', () => {
     expect(typeof createGltfSource().loadAsync).toBe('function')
   })
 })
 
+/** 验证默认装载器下载阶段的取消传播与失败处理。 */
 describe('缺省装载器的下载', () => {
-  // ⚠ 只在下载完之后才看取消的话，快速切模型时每个被换掉的几十兆 GLB 都照样下完、解完
+  /** 验证取消加载时同步中止进行中的网络请求。 */
   it('取消时把在途的下载一起掐掉', async () => {
     let seen: AbortSignal | undefined
     vi.stubGlobal(
@@ -164,7 +183,6 @@ describe('缺省装载器的下载', () => {
       vi.fn((_url: string, init?: RequestInit) => {
         const signal = init?.signal ?? undefined
         seen = signal
-        // 与真 fetch 一样：信号一断就以 AbortError 落地
         return new Promise<Response>((_resolve, reject) => {
           signal?.addEventListener('abort', () => {
             reject(new DOMException('aborted', 'AbortError'))
@@ -182,6 +200,7 @@ describe('缺省装载器的下载', () => {
     vi.unstubAllGlobals()
   })
 
+  /** 验证下载返回失败状态码时直接报错而不进入解析阶段。 */
   it('HTTP 失败时报出状态码，不交给解析器', async () => {
     vi.stubGlobal(
       'fetch',

@@ -1,14 +1,5 @@
 /**
- * @fileoverview gauge-card —— 仪表卡片：一块摆 1..N 个带量程的读数，五档几何
- * （弧度盘 / 横向条 / 目标轨道 / 储罐 / 温度计）共用「量程 → 百分比 → 填充」同一条链，
- * 排布、几何、刻度、目标、读数、单位、标签、配色八组档位正交可配。参考仓
- * target-progress 与 entity-gauge 两个模块收敛成本模块的六套预设，
- * 见 docs/MODULE_INFO_CARD_DESIGN.md §4.2 与 §5.2。
- *
- * ⚠ 类型 id 是 `gauge-card` 而不是 `gauge`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，`gauge` 这种常见词会红在一堆与模块毫不相干的属性上。
- * ⚠ 区间与档位一律取自 `./options` / `./geometry` / `./look` 的常量：属性面板的 min / max 与
- * 取值层的夹取一旦各写一份，面板上拖得到的那一格渲染时会被夹回去——「配了不生效」。
+ * @fileoverview gauge-card 模块清单，声明多仪表配置项、预设方案与数组数据绑定契约。
  */
 import type { BindingRowLabel } from '@dt/contracts'
 
@@ -44,12 +35,10 @@ import {
   GAUGE_UNIT_PLACES,
 } from './options'
 import { GAUGE_CARD_PRESETS } from './presets'
-import { valueRulesField } from './rules'
+import { valueRulesField } from '../../shared/valueRules'
 
 /**
- * 绑点面板上每一个仪表叫什么：名字给人看，联动值给人核对。
- * ⚠ 没配名称的仪表在墙上不画标签，但在绑点面板上仍得有个称呼——十几个全靠数行号
- * 认对象，是这套面板最容易接错的地方。
+ * 生成绑定面板中每个仪表的展示名称与联动标识。
  * @param items 归一化后的仪表列表
  */
 function rowLabels(
@@ -106,31 +95,32 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 0 }],
       span: 'full',
       itemSchema: [
         {
           key: 'label',
+          group: '指标与格式',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏标签',
-          // ⚠ 留空不是「回落一个默认名」：标签整行不渲染，档位类名也跟着不挂
           help: '仪表名称；留空则隐藏标签，绑定面板仍按序号标识。',
         },
         {
           key: 'unit',
+          group: '指标与格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
           key: 'precision',
+          group: '指标与格式',
           label: '小数位',
           type: 'range',
           default: 0,
@@ -140,6 +130,7 @@ export default defineModule({
         },
         {
           key: 'min',
+          group: '量程与目标',
           label: '量程下限',
           type: 'number',
           default: 0,
@@ -147,6 +138,7 @@ export default defineModule({
         },
         {
           key: 'max',
+          group: '量程与目标',
           label: '量程上限',
           type: 'number',
           default: 100,
@@ -154,14 +146,15 @@ export default defineModule({
         },
         {
           key: 'target',
+          when: { scope: 'root', key: 'shape', in: ['track'] },
+          group: '量程与目标',
           label: '目标值',
-          // ⚠ 刻意没有 default：留空 = 不画目标标记、完成率退回按量程算。
-          //   给个 0 会让完成率一路除零
           type: 'number',
-          help: '留空时隐藏目标标记，并按量程计算完成率。配置后按“当前值 ÷ 目标值”计算，结果可超过 100%。',
+          help: '填写固定目标，例如每日计划量 100。若已在绑定页连接动态目标，轨道优先使用绑定值。没有有效目标时隐藏目标标记。',
         },
         {
           key: 'color',
+          group: '指标与格式',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -169,6 +162,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '指标与格式',
           label: '联动值',
           type: 'string',
           default: '',
@@ -197,6 +191,7 @@ export default defineModule({
     },
     {
       key: 'columns',
+      when: { key: 'layout', in: ['auto', 'grid'] },
       label: '列数',
       type: 'enum',
       group: '排布',
@@ -255,8 +250,6 @@ export default defineModule({
       type: 'object',
       group: '几何',
       span: 'full',
-      // ⚠ 五个子键一律全摆：簇内子字段的条件显示判的是**簇内**同级取值，
-      //   判不到顶层的几何档，摆不出「按几何档只露相关的那几个」（§10.13）
       help: '弧形使用厚度与张角；横向条和目标轨道使用厚度；储罐使用罐宽；温度计使用管宽与球径。',
       default: {
         thickness: 0,
@@ -268,10 +261,10 @@ export default defineModule({
       fields: [
         {
           key: 'thickness',
+          when: { scope: 'root', key: 'shape', in: ['arc', 'linear', 'track'] },
           label: '进度厚度 (px)',
           type: 'range',
           default: 0,
-          // ⚠ 下限是 0 而不是 2：0 是「随几何档」的哨兵，取值层据它回落
           min: 0,
           max: GAUGE_THICKNESS_MAX,
           step: 1,
@@ -279,16 +272,18 @@ export default defineModule({
         },
         {
           key: 'arcSpan',
+          when: { scope: 'root', key: 'shape', in: ['arc'] },
           label: '弧张角 (°)',
           type: 'range',
           default: GAUGE_ARC_SPAN_DEFAULT,
           min: GAUGE_ARC_SPAN_MIN,
           max: GAUGE_ARC_SPAN_MAX,
           step: 5,
-          help: '弧形专用；缺口固定在正下方中央。',
+          help: '360° 从顶部顺时针绘制完整进度环。其余角度在正下方留出缺口。',
         },
         {
           key: 'tankWidth',
+          when: { scope: 'root', key: 'shape', in: ['tank'] },
           label: '罐宽 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.tankWidth.fallback,
@@ -299,6 +294,7 @@ export default defineModule({
         },
         {
           key: 'tubeWidth',
+          when: { scope: 'root', key: 'shape', in: ['thermometer'] },
           label: '管宽 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.tubeWidth.fallback,
@@ -309,6 +305,7 @@ export default defineModule({
         },
         {
           key: 'bulbSize',
+          when: { scope: 'root', key: 'shape', in: ['thermometer'] },
           label: '球径 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.bulbSize.fallback,
@@ -376,6 +373,7 @@ export default defineModule({
       type: 'object',
       group: '刻度',
       span: 'full',
+      help: '可显示量程两端的数值，也可用“万”缩短大数读数。目标轨道与弧形仪表支持等距刻度。',
       default: {
         showRange: false,
         ticks: false,
@@ -393,17 +391,17 @@ export default defineModule({
         },
         {
           key: 'ticks',
+          when: { scope: 'root', key: 'shape', in: ['track', 'arc'] },
           label: '显示刻度',
           type: 'boolean',
           default: false,
-          help: '在目标轨道下方显示等距刻度。',
+          help: '在目标轨道下方或弧形仪表内圈显示等距刻度。',
         },
         {
           key: 'tickCount',
           label: '刻度个数',
           type: 'range',
           default: GAUGE_TICK_COUNT_DEFAULT,
-          // ⚠ 至少两个：一个刻度会让「等分」的分母变 0，整排刻度全是 NaN 而模板照画
           min: GAUGE_TICK_COUNT_MIN,
           max: GAUGE_TICK_COUNT_MAX,
           step: 1,
@@ -471,7 +469,7 @@ export default defineModule({
       default: true,
       span: 'half',
       when: { key: 'shape', in: ['track'] },
-      help: '完成率按“当前值 ÷ 目标值”计算，不限制在 100% 以内；该值与量程百分比不同。',
+      help: '在轨道内的读数旁显示完成率。当前值为 120、目标为 100 时显示 120%。目标缺失或为 0 时，使用当前读数在量程中的百分比。',
     },
     {
       key: 'readout',
@@ -480,7 +478,7 @@ export default defineModule({
       group: '读数',
       default: 'value',
       span: 'half',
-      help: '此处显示量程百分比，并限制在 0–100；不表示完成率。',
+      help: '原始值使用该仪表的单位。选择百分比时，按量程下限到上限换算为 0–100%。目标完成率由目标轨道单独展示。',
       options: [...GAUGE_READOUTS],
     },
     {
@@ -510,7 +508,6 @@ export default defineModule({
       label: '读数颜色',
       type: 'color',
       group: '读数',
-      // 命中规则的那一个改用规则自己的颜色，这里是没命中时的颜色
       default: 'var(--accent-primary)',
       span: 'half',
       help: '未命中取值规则时使用此颜色；命中后使用规则颜色。',
@@ -528,6 +525,7 @@ export default defineModule({
     },
     {
       key: 'unitSize',
+      when: { key: 'readout', in: ['value', 'both'] },
       label: '单位字号 (px)',
       type: 'range',
       group: '单位',
@@ -539,6 +537,7 @@ export default defineModule({
     },
     {
       key: 'unitPlace',
+      when: { key: 'readout', in: ['value', 'both'] },
       label: '单位位置',
       type: 'enum',
       group: '单位',
@@ -620,31 +619,20 @@ export default defineModule({
     {
       key: GAUGE_SLOT_KEY,
       label: '仪表读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 行钉在配置里的项上：仪表个数由配置决定，绑一部分是常态，空出来的
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 6 个先接 2 个是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐个四档白画
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '目标实际值', dataType: 'number' },
       ],
     },
   ],
-  // 六个仪表里坏掉一个不该让另外五个一起被浮层盖住，四档由模块自己逐个交代
   ownsStatusDisplay: true,
-  // 点某一个仪表上抛它的联动值（配了联动值的才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；仪表内点击仅在配了联动值时阻止冒泡，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     rowLabels(readGaugeItems(config[GAUGE_ITEMS_KEY])),
-  // ⚠ 仪表不是用户在绑点面板上随手加的：行号就是它的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
-  //   ⚠ 一个都没有时也要给 0，别把键漏掉
   bindingRowCounts: (config) => ({
     [GAUGE_SLOT_KEY]: readGaugeItems(config[GAUGE_ITEMS_KEY]).length,
   }),

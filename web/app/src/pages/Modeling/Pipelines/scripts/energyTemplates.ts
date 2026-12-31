@@ -6,6 +6,14 @@ import type {
 } from '@dt/contracts'
 import { bdmSourceConfig } from './templateGraph'
 
+/**
+ * 构造按网格坐标放置的算子节点。
+ * @param id 节点标识
+ * @param operator 算子编码
+ * @param alias 节点显示名称
+ * @param at 列与行网格坐标
+ * @param config 算子参数配置
+ */
 function node(
   id: string,
   operator: string,
@@ -22,6 +30,13 @@ function node(
   }
 }
 
+/**
+ * 构造两个算子节点间的端口连线。
+ * @param from 起点节点标识
+ * @param to 终点节点标识
+ * @param fromPort 起点输出端口名称
+ * @param toPort 终点输入端口名称
+ */
 function connect(
   from: string,
   to: string,
@@ -37,6 +52,12 @@ function connect(
   }
 }
 
+/**
+ * 构造读取、选列并按日汇总的数据源分支节点。
+ * @param suffix 分支节点标识后缀
+ * @param columns 选取的字段列表
+ * @param row 分支所在网格行号
+ */
 function sourceBranch(
   suffix: string,
   columns: string[],
@@ -66,6 +87,11 @@ function sourceBranch(
   ]
 }
 
+/**
+ * 构造预处理、时序切分、回归训练与评估节点。
+ * @param target 预测目标列名
+ * @param start 起始网格列号
+ */
 function trainingNodes(target: string, start: number): ModelingGraphNode[] {
   return [
     node('d', 'drop_missing', '剔除缺失实际能耗的日期', [start, 0], {
@@ -91,6 +117,10 @@ function trainingNodes(target: string, start: number): ModelingGraphNode[] {
   ]
 }
 
+/**
+ * 构建每日能耗预测工作流图。
+ * @param isJoined 是否分别读取生产与能耗分支并按日关联
+ */
 export function dailyEnergyGraph(isJoined = false): ModelingGraph {
   const target = isJoined ? '能耗_能耗' : '能耗'
   const columns = isJoined

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-/**
- * @fileoverview 已导入点位表：配置、分片实时值、历史记录开关与批量操作。
- * 整源订阅与断线陈旧口径见 docs/COLLECT_DESIGN.md §9。
- */
+/** @fileoverview 已导入点位表组件，提供点位配置、实时值展示、历史开关与批量操作。 */
 import { computed, ref, watch } from 'vue'
-import type { CollectPoint, CollectSource } from '@dt/contracts'
+import type {
+  CollectPoint,
+  CollectPointItemInput,
+  CollectSource,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
   DtCard,
   DtCheckbox,
   DtDataView,
+  DtIconButton,
   DtSwitch,
   DtSelect,
   DtTag,
@@ -22,7 +24,10 @@ import PermGuard from '@/components/PermGuard.vue'
 import { useViewMode } from '@/composables/useViewMode'
 import { useAuthStore } from '@/stores/auth'
 import { POINT_STATUS_OPTIONS } from '../scripts/pointStatus'
-import { nodeTableColumns } from '../scripts/nodeTableColumns'
+import {
+  nodeTableColumns,
+  useCompactPointTable,
+} from '../scripts/nodeTableColumns'
 import { useArchiveOps } from '../scripts/useArchiveOps'
 import { useForceDelete } from '../scripts/useForceDelete'
 import { useLiveValues } from '../scripts/useLiveValues'
@@ -35,6 +40,8 @@ import ForceDeleteDialog from './ForceDeleteDialog.vue'
 import ImportPointsDialog from './ImportPointsDialog.vue'
 import HttpPointMappingDialog from './HttpPointMappingDialog.vue'
 import HttpPointMappingButton from './HttpPointMappingButton.vue'
+import S7DbBatchButton from './S7DbBatchButton.vue'
+import S7DbBatchDialog from './S7DbBatchDialog.vue'
 import NodeTableNotices from './NodeTableNotices.vue'
 import NodeTableToolbar from './NodeTableToolbar.vue'
 import PointCard from './PointCard.vue'
@@ -43,21 +50,26 @@ import PointFormDialog from './PointFormDialog.vue'
 import PointValueCell from './PointValueCell.vue'
 import WriteValueDialog from './WriteValueDialog.vue'
 
-/** 状态筛选的口径，挂在筛选框的提示里，不常驻占一行。 */
+// 状态筛选提示文案
 const STATUS_FILTER_HINT =
   '状态筛选覆盖当前数据源的全部点位。“全部异常”包含等待数据、数据陈旧和质量异常；状态变化后点击“刷新列表”重新查询。'
 
 const props = defineProps<{ source: CollectSource }>()
+const emit = defineEmits<{ 'points-changed': [] }>()
 
 const batchEditing = ref<CollectPoint[] | null>(null)
 const httpMappingOpen = ref(false)
+const s7BatchOpen = ref(false)
 const detail = ref<CollectPoint | null>(null)
 const detailSample = computed(() =>
   detail.value === null
     ? undefined
     : live.samples.value.get(detail.value.node_key),
 )
-/** 通道中断或缺少心跳时保留最后读数；来源状态随每帧送达。 */
+/**
+ * 判断指定点位的当前读数是否陈旧。
+ * @param nodeKey 点位节点键
+ */
 function isStale(nodeKey: string): boolean {
   return !live.isConnected.value || live.staleKeys.value.has(nodeKey)
 }
@@ -70,7 +82,8 @@ const canManage = computed(() =>
   auth.can([PERMISSION_CODES.collectManage], 'all'),
 )
 
-const COLUMNS = computed(() => nodeTableColumns(canManage.value))
+const { tableArea, layout, minWidth } = useCompactPointTable()
+const COLUMNS = computed(() => nodeTableColumns(canManage.value, layout.value)) // 表格列定义
 
 const sourceId = computed(() => props.source.id)
 const sourceProtocol = computed(() => props.source.protocol)
@@ -83,12 +96,31 @@ const { keyword, status, setStatus, list, emptyState } = usePointList(
 
 const live = useLiveValues(sourceId)
 const ops = usePointOps(() => sourceId.value)
-const editing = usePointEditing(ops, () => list.reload())
+
+/** 点位增删或导入完成后刷新列表并通知外层同步数据源统计。 */
+async function onPointsChanged(): Promise<void> {
+  emit('points-changed')
+  await list.reload()
+}
+
+/**
+ * 创建点位并在成功后通知外层同步数据源统计。
+ * @param item 新建点位数据
+ */
+async function createPoint(item: CollectPointItemInput): Promise<boolean> {
+  const created = await ops.create(item)
+  if (created) emit('points-changed')
+  return created
+}
+
+const editing = usePointEditing({ ...ops, create: createPoint }, () =>
+  list.reload(),
+)
 const archive = useArchiveOps(() => list.reload())
 const removal = useForceDelete<CollectPoint>(
   (point, force) => collect.deletePoint(point.id, force),
   (_point, message) => `${message}。强制删除会使这些引用失效。`,
-  () => list.reload(),
+  onPointsChanged,
 )
 const batchRemoval = useForceDelete<readonly CollectPoint[]>(
   (points, force) =>
@@ -97,7 +129,7 @@ const batchRemoval = useForceDelete<readonly CollectPoint[]>(
       force,
     ),
   (_points, message) => `${message}。强制删除会使这些引用失效。`,
-  () => list.reload(),
+  onPointsChanged,
   (points) => `已删除 ${points.length} 个点位`,
 )
 const selectedRows = computed(() =>
@@ -131,26 +163,40 @@ const writeSample = computed(() =>
     : live.samples.value.get(editing.writing.value.node_key),
 )
 
-async function afterImport(): Promise<void> {
-  await list.reload()
-}
-
-/** 供父页在「浏览树导入完成」后刷新当前页。 */
+/** 刷新当前点位列表数据。 */
 async function reload(): Promise<void> {
   await list.reload()
 }
 
+/** 打开所选点位的批量编辑弹窗。 */
 function openBatchEdit(): void {
   batchEditing.value = selectedRows.value
 }
 
+/**
+ * 将长寻址串拆分为前后两段以便中段省略展示。
+ * @param address 完整寻址串
+ */
+function splitAddress(address: string): { head: string; tail: string } {
+  if (address.length <= 28) return { head: address, tail: '' }
+  const minStart = Math.max(8, address.length - 24)
+  const maxStart = Math.max(minStart, address.length - 12)
+  const segment = address.slice(minStart, maxStart + 1)
+  const dot = segment.indexOf('.')
+  const slash = segment.indexOf('/')
+  const offset =
+    dot >= 0 && slash >= 0 ? Math.min(dot, slash) : Math.max(dot, slash)
+  const cut = offset >= 0 ? minStart + offset : address.length - 18
+  return { head: address.slice(0, cut), tail: address.slice(cut) }
+}
+
+/** 选中当前页的全部点位。 */
 function selectPage(): void {
   archive.selectAll(list.items.value.map((one) => one.id))
 }
 
 defineExpose({ reload })
 
-// 换源要清多选；搜索词与重拉由 usePointList 自己管
 watch(
   sourceId,
   () => {
@@ -178,14 +224,14 @@ watch(list.items, (rows) => {
 </script>
 
 <template>
-  <DtCard icon="table" title="点位" class="flex min-h-0 flex-col">
+  <DtCard icon="table" title="点位" padding="sm" class="flex min-h-0 flex-col">
     <template #actions>
       <DtTag v-if="hasPoints" size="sm">
         {{ list.total.value }}
       </DtTag>
     </template>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3">
+    <div ref="tableArea" class="flex min-h-0 flex-1 flex-col gap-3">
       <NodeTableNotices
         :source="source"
         :is-connected="live.isConnected.value"
@@ -211,7 +257,7 @@ watch(list.items, (rows) => {
         :pagination="list.pager.value"
         :empty="emptyState"
         :layout="{
-          minWidth: '83rem',
+          minWidth,
           fixedLayout: true,
           cardColumns: 4,
           cardMinWidth: '18rem',
@@ -253,6 +299,10 @@ watch(list.items, (rows) => {
             v-if="source.protocol === 'http'"
             @open="httpMappingOpen = true"
           />
+          <S7DbBatchButton
+            v-if="source.protocol === 's7'"
+            @open="s7BatchOpen = true"
+          />
         </template>
 
         <template #summary
@@ -286,9 +336,6 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- ⚠ 这三个单元格的 `block` 不能省：`truncate` 是
-             `overflow/text-overflow/white-space` 三件套，而它们对行内盒不生效。
-             表格开着 fixedLayout、单元格不再被内容撑开，不截就直接压到相邻列上 -->
         <template #cell-name="{ row }">
           <DtButton
             variant="ghost"
@@ -310,17 +357,24 @@ watch(list.items, (rows) => {
         </template>
 
         <template #cell-code="{ row }">
-          <DtTag mono size="sm" class="max-w-full truncate">
-            {{ row.code }}
+          <DtTag mono size="sm" class="max-w-full" :title="row.code">
+            <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
           </DtTag>
         </template>
 
-        <!-- ⚠ 寻址串一律单行截断，绝不换行：它没有空格，换行只能按字符断
-             （`break-all`），一条 76 字符的寻址串会把行撑到 200px 以上，一屏就只
-             剩两三行。完整值挂在 title 上，卡片视图里也摆得下 -->
         <template #cell-address="{ row }">
-          <span class="block truncate font-mono text-xs" :title="row.address">
-            {{ row.address }}
+          <span
+            class="flex min-w-0 whitespace-nowrap font-mono text-xs"
+            :title="row.address"
+          >
+            <span class="min-w-0 truncate">{{
+              splitAddress(row.address).head
+            }}</span>
+            <span
+              v-if="splitAddress(row.address).tail"
+              class="shrink-0 whitespace-nowrap"
+              >{{ splitAddress(row.address).tail }}</span
+            >
           </span>
         </template>
 
@@ -344,8 +398,6 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- 记录历史开关置灰而非消失（无改点位权限时）：整列藏掉会被误当成
-             「不支持归档」 -->
         <template #cell-archive="{ row }">
           <DtSwitch
             size="sm"
@@ -366,28 +418,24 @@ watch(list.items, (rows) => {
               v-if="source.protocol === 'opcua'"
               :codes="[PERMISSION_CODES.collectOperate]"
             >
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
+                icon="send"
+                label="写值"
+                intent="primary"
                 @click="editing.openWrite(row)"
-              >
-                写值
-              </DtButton>
+              />
             </PermGuard>
             <PermGuard :codes="[PERMISSION_CODES.collectManage]">
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
                 icon="settings-2"
-                aria-label="点位设置（记录历史 / 归档死区 / 心跳 / 保留期）"
+                intent="primary"
+                label="点位设置（记录历史 / 归档死区 / 心跳 / 保留期）"
                 @click="editing.openEdit(row)"
               />
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
                 icon="trash"
                 intent="danger"
-                aria-label="删除点位"
+                label="删除点位"
                 @click="removal.ask(row)"
               />
             </PermGuard>
@@ -404,6 +452,8 @@ watch(list.items, (rows) => {
     />
     <PointDetailDialog
       :point="detail"
+      :source="source"
+      :last-good="detail ? live.lastGood.get(detail.node_key) : undefined"
       :sample="detailSample"
       :stale="detailStale"
       @close="detail = null"
@@ -428,14 +478,20 @@ watch(list.items, (rows) => {
 
     <ImportPointsDialog
       v-model="editing.importOpen.value"
-      :source-id="source.id"
-      @imported="afterImport"
+      :source="source"
+      @imported="onPointsChanged"
     />
     <HttpPointMappingDialog
       v-if="source.protocol === 'http'"
       v-model="httpMappingOpen"
       :source-id="source.id"
-      @imported="afterImport"
+      @imported="onPointsChanged"
+    />
+    <S7DbBatchDialog
+      v-if="source.protocol === 's7'"
+      v-model="s7BatchOpen"
+      :source-id="source.id"
+      @imported="onPointsChanged"
     />
 
     <ForceDeleteDialog
@@ -460,39 +516,3 @@ watch(list.items, (rows) => {
     />
   </DtCard>
 </template>
-
-<style scoped lang="scss">
-// 操作列贴右：寻址串吃满剩余宽度后表格比窄屏容器宽，不贴右就得横滚到底才找得到写值与删除。
-// ⚠ --surface-panel 是半透明的，贴住的格子必须垫一层 --surface-base，否则底下滚过的列会透出来
-.node-table :deep(.dt-table th:last-child),
-.node-table :deep(.dt-table td:last-child) {
-  position: sticky;
-  right: 0;
-  z-index: 1;
-  background:
-    linear-gradient(var(--surface-panel), var(--surface-panel)),
-    var(--surface-base);
-  box-shadow: inset 1px 0 0 var(--border-subtle);
-}
-
-.node-table :deep(.dt-table th) {
-  z-index: 2;
-}
-
-.node-table :deep(.dt-table th:last-child) {
-  z-index: 3;
-  box-shadow:
-    inset 1px 0 0 var(--border-subtle),
-    inset 0 -1px 0 var(--border-subtle);
-}
-
-.node-table :deep(.dt-table tbody tr:hover td:last-child) {
-  background:
-    linear-gradient(
-      rgba(var(--accent-primary-rgb), 0.04),
-      rgba(var(--accent-primary-rgb), 0.04)
-    ),
-    linear-gradient(var(--surface-panel), var(--surface-panel)),
-    var(--surface-base);
-}
-</style>

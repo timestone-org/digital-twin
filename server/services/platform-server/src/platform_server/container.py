@@ -1,25 +1,34 @@
-"""组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
+"""装配平台服务运行时依赖的组合根。"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from datetime import tzinfo
 from zoneinfo import ZoneInfo
 
-import httpx
+from redis.asyncio import Redis
 
 from lib.cache import Cache, PubSub
 from lib.crypto import SecretCipher
-from lib.db import Database, PoolProfile, ReadOnlySqlSource, SourceProfile
+from lib.db import (
+    AsyncMilvusClient,
+    AsyncTdengineClient,
+    Database,
+    PoolProfile,
+    ReadOnlySqlSource,
+    SourceProfile,
+)
 from lib.idempotency import IdempotencyStore
+from lib.lifespan import AsyncAction
+from lib.logging import get_logger
 from lib.objectstore import ObjectStore, create_object_store
 from lib.stream import RedisStream
 from lib.utils.ids import uuid7
+from platform_server.ai_client import AiClient
 from platform_server.apps.assets.services.compress_worker import (
     COMPRESS_BLOCK_MS,
 )
 from platform_server.apps.collect.crud import HistorySource
 from platform_server.apps.collect.services import (
     CommandBus,
-    CredentialCipher,
     DatabasePointCatalog,
     PlanNotifier,
     ReadOnlyHistorySource,
@@ -27,6 +36,7 @@ from platform_server.apps.collect.services import (
     RedisSnapshotSource,
     SnapshotSource,
     SubscriptionWatchers,
+    TdengineHistorySource,
 )
 from platform_server.apps.dashboard.services import (
     SUBSCRIPTION_SCHEMA,
@@ -36,102 +46,96 @@ from platform_server.apps.dashboard.services import (
     SubscriptionViewers,
     load_module_catalog,
 )
+from platform_server.apps.dataset.crud import TdengineRecordStore
 from platform_server.apps.dataset.services import (
     RECOMPUTE_STATE_PREFIX,
     BackfillJobs,
     BackfillRunner,
     DatasetDirtyLog,
+    DatasetLatestCache,
     RecomputeRunner,
 )
-from platform_server.apps.llm_providers.services import (
-    HTTP_TIMEOUT_S,
-    CredentialStore,
-    DeviceLogin,
-    OAuthClient,
-)
+from platform_server.apps.dataset.services.sessions import PairedSessions
+from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
-from platform_server.lease import Lease, RedisLease
+from platform_server.apps.runtime_params.services import param_service
+from platform_server.lease import Lease, RedisLease, create_lease_redis
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
-from platform_server.settings import Settings
+from platform_server.settings import (
+    DB_SCHEMA,
+    ROLE_PUBLISHER,
+    ROLE_WORKER,
+    Settings,
+)
 from timeseries import HISTORY_SCHEMA
 
-# 阻塞读之外留给服务端应答与网络的余量
-STREAM_READ_MARGIN_S = 2.0
+_logger = get_logger("platform.container")
 
-# 单活租约的键。⚠ 全系统只有一个大屏发布者，键名写死而不是配置项：让它可配
-# 等于让两份配置各选出一个主，而两个主会对同一个主题各推各的
-PUBLISHER_LEASE_KEY = "platform:publisher:leader"
-# 预测下发与每日增量各自的单活租约键。理由同上：写死不可配
-AC_PUBLISH_LEASE_KEY = "platform:ac-publish:leader"
-AC_DAILY_LEASE_KEY = "platform:ac-startup-daily:leader"
-DATASET_LEASE_KEY = "platform:dataset-collect:leader"
-# 台账保留期清理的租约。⚠ 与采集那把分开：共用一把会让「今晚采不采」顺带
-# 决定「今晚清不清」，而两条循环的节奏差着三个量级（一分钟 vs 一天）
+STREAM_READ_MARGIN_S = 2.0  # 流读取超时余量秒数
+PUBLISHER_LEASE_KEY = "platform:publisher:leader"  # 大屏发布单活租约键
+AC_PUBLISH_LEASE_KEY = "platform:ac-publish:leader"  # 预测下发单活租约键
+AC_DAILY_LEASE_KEY = "platform:ac-startup-daily:leader"  # 日增量单活租约键
+DATASET_LEASE_KEY = "platform:dataset-collect:leader"  # 台账采集单活租约键
+# 台账保留期清理单活租约键
 DATASET_RETENTION_LEASE_KEY = "platform:dataset-retention:leader"
+# 建模保留期清理单活租约键
+MODELING_RETENTION_LEASE_KEY = "platform:modeling-retention:leader"
+MODELING_RETENTION_LEASE_TTL_S = 90_000  # 建模保留期清理租约秒数
+# 报告调度单活租约键
+REPORT_SCHEDULER_LEASE_KEY = "platform:report-scheduler:leader"
+REPORT_SCHEDULER_LEASE_TTL_S = 180  # 报告调度租约秒数
+TIMESCALE_SCHEMA = "public"  # 时序扩展函数所在 schema
+IDEMPOTENCY_NAMESPACE = "platform:dashboard"  # 幂等记录命名空间
 
-# timescaledb 扩展所在的 schema。⚠ 它必须跟在归档只读池的 search_path 里：
-# `time_bucket` / `last` / `first` 都是扩展装出来的函数，只把 search_path 指向
-# 归档 schema 时它们**一个都解析不到**，报的是「function time_bucket(...) does
-# not exist」——一句看起来像版本不对、其实是路径不对的错。
-# ⚠ 表名仍然写完全限定：这一段只为函数解析，不为表。
-TIMESCALE_SCHEMA = "public"
 
-# 幂等记录的键前缀。⚠ **不许随手改**：它是已经在 Redis 里的键，改了等于把一批
-# 还在有效期内（24h）的幂等记录一次作废，而作废的后果是客户端的一次重试真的
-# 又执行了一遍——建两个大屏、或者向 PLC 写两次
-IDEMPOTENCY_NAMESPACE = "platform:dashboard"
+@dataclass(frozen=True)
+class CloseStep:
+    """单个容器资源的关停步骤与顺序分级。"""
+
+    name: str
+    action: AsyncAction
+    order: int
 
 
 @dataclass(frozen=True)
 class DatasetParts:
-    """台账那一面的长生命周期件，五件收成一包。
+    """台账模块的运行期依赖集合。"""
 
-    ⚠ 收成一件而不是在 `Container` 上平铺五个字段：它们的装配依赖完全一致
-    （都只要 settings / 连接池 / cache），而每加一期就往装配那一段再多两行
-    ——那一段贴着 50 行的上限，第 7 期（保留期清理）会当场把它顶破。
-    ⚠ 收拢**不许**换成 `**dict[str, Any]` 那种展开：那样 pyright 对这一整段
-    的关键字参数一个都检查不到，拼错一个字段名要到运行期才炸。
-    """
-
-    #: 写入后的报脏口，见 docs/DATASET_DESIGN.md §16
-    dirty: DatasetDirtyLog
-    #: 历史回填的起跑口，兼在跑的那几个后台任务的强引用（§14）
-    backfill: BackfillRunner
-    #: 重算任务的起跑口（§14.10）。⚠ 锁与回填共用一把
-    recompute: RecomputeRunner
-    #: 聚合采集器的单活租约（§13.4）
-    lease: Lease
-    #: 保留期清理的单活租约（§15.4）。⚠ 与上面那把分开，理由见键名旁的告诫
-    retention_lease: Lease
-    #: 按日历回推月/年窗口时用的业务时区。⚠ 在装配时解析而不是用到再解析：
-    #: 时区名写错了要在进程启动时就拒绝，而不是等某一条公式算到月窗口才 500
-    timezone: tzinfo
+    dirty: DatasetDirtyLog  # 写入报脏口
+    latest_cache: DatasetLatestCache  # 台账最新值缓存
+    backfill: BackfillRunner  # 历史回填运行器
+    recompute: RecomputeRunner  # 重算运行器
+    timezone: tzinfo  # 业务时区
 
 
 @dataclass(frozen=True)
-class LlmParts:
-    """模型供应商那一面的长生命周期件。没配加密密钥时四格全是 `None`。
+class PublisherParts:
+    """实时发布角色专用的订阅读取与单活租约集合。"""
 
-    ⚠ 四件同生共死：密钥、登录态读写、设备码登录、打上游的 http 客户端都吊在
-    同一把 `PLATFORM_LLM_PROVIDER_SECRET` 上。没配即「这套部署没开目录」——
-    对外端点如实回 503、内部目录回空，两个消费方退回各自环境变量那一档。
-    ⚠ 收成一件而不是在容器上平铺四格：`build_container` 那一段贴着 50 行的上限。
-    """
+    viewer_database: Database  # 订阅关系只读连接池
+    viewers: SubscriptionViewers  # 大屏活跃订阅读取器
+    collect_watchers: SubscriptionWatchers  # 采集活跃订阅读取器
+    dataset_watchers: DatasetWatchers  # 台账活跃订阅读取器
+    lease: Lease  # 发布单活租约
 
-    #: 供应商密钥与登录令牌共用的加解密器（ADR-0039）
-    cipher: SecretCipher | None = None
-    #: 订阅账号登录态的读写与自动续期（ADR-0041）
-    credentials: CredentialStore | None = None
-    #: 设备码登录的两步
-    device_login: DeviceLogin | None = None
-    #: 打上游 OAuth 端点的客户端。⚠ 建了就要在关停时收掉（见 app.py）
-    oauth_http: httpx.AsyncClient | None = None
+
+@dataclass(frozen=True)
+class WorkerLeases:
+    """后台任务角色专用的单活租约集合及共享连接。"""
+
+    ac_publish: Lease  # 预测下发单活租约
+    ac_daily: Lease  # 日增量调度单活租约
+    dataset: Lease  # 台账聚合采集单活租约
+    dataset_retention: Lease  # 台账保留期清理单活租约
+    modeling_retention: Lease  # 建模保留期清理单活租约
+    report_scheduler: Lease  # 报告调度单活租约
+    redis: Redis | None = None  # 租约共享 Redis 客户端
 
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程内的全部长生命周期对象。"""
+    """平台服务进程内持有的运行期依赖容器。"""
 
     settings: Settings
     database: Database
@@ -142,47 +146,208 @@ class Container:
     module_catalog: ModuleCatalog
     points: PointCatalog
     history: HistorySource
-    history_database: Database
+    history_database: Database | None
     command_bus: CommandBus
     command_transport: RedisCommandTransport
     plan_notifier: PlanNotifier
     pubsub: PubSub
     snapshots: SnapshotSource
-    viewers: SubscriptionViewers
-    # 采集配置页的活跃集合。⚠ 与 `viewers` 读的是同一张订阅表、同一个只读连接
-    # 池，只是把主题解释成了另一种实体——两条链路各自解释自己的主题前缀
-    collect_watchers: SubscriptionWatchers
-    viewer_database: Database
     realtime: RealtimeClient
-    lease: Lease
-    # ⚠ 五把租约互不相干：大屏发布、预测下发、每日增量、台账采集、台账清理
-    # 各自单活（台账那两把在 `dataset` 上）。共用一把会让「大屏发布器在跑」
-    # 顺带决定「今晚抽不抽增量」，而五条循环的节奏差着好几个量级
-    ac_publish_lease: Lease
-    ac_daily_lease: Lease
     nodes: OpcuaClient
     object_store: ObjectStore
-    # 开放推理进程与已核验模型的工作进程缓存
     model_inference: InferencePool
-    # 数据源口令的加解密器。密钥派生只在装配时做一次
-    credential_cipher: CredentialCipher
+    credential_cipher: SecretCipher
     dataset: DatasetParts
-    # 模型供应商那一面的几件（ADR-0039 / ADR-0041）。⚠ 缺省是「一件都没装」
-    # 而不是必填：没配加密密钥的部署本来就该是这个样子
-    llm: LlmParts = field(default_factory=LlmParts)
+    publisher_parts: PublisherParts | None = None
+    worker_leases: WorkerLeases | None = None
+    ai: AiClient | None = None
+    state_database: Database | None = None
+    timeseries_database: Database | None = None
+    vector_database: Database | None = None
+    vector_milvus_client: AsyncMilvusClient | None = None
+    history_tdengine_client: AsyncTdengineClient | None = None
+    timeseries_client: AsyncTdengineClient | None = None
+    dataset_record_store: TdengineRecordStore | None = None
+
+    @property
+    def resolved_timeseries_database(self) -> Database:
+        """返回台账时序记录使用的时序数据库连接池。"""
+        return self.timeseries_database or self.database
+
+    @property
+    def resolved_vector_database(self) -> Database:
+        """返回点位语义向量使用的向量数据库连接池。"""
+        return self.vector_database or self.database
+
+    def dataset_sessions(self) -> PairedSessions:
+        """返回绑定了当前时序存储后端的台账配对会话工厂。"""
+        return PairedSessions(
+            self.database,
+            self.resolved_timeseries_database,
+            record_store=self.dataset_record_store,
+        )
+
+    def require_publisher_parts(self) -> PublisherParts:
+        """返回实时发布角色专属依赖，未按该角色装配时报错。"""
+        if self.publisher_parts is None:
+            raise RuntimeError("当前容器未装配 publisher 角色依赖")
+        return self.publisher_parts
+
+    def require_worker_leases(self) -> WorkerLeases:
+        """返回后台任务角色专属租约集合，未按该角色装配时报错。"""
+        if self.worker_leases is None:
+            raise RuntimeError("当前容器未装配 worker 角色租约")
+        return self.worker_leases
+
+    def close_steps(self) -> tuple[CloseStep, ...]:
+        """返回按关停分级排列的容器资源释放步骤清单。"""
+        steps: list[CloseStep] = [
+            CloseStep("model_inference", self.model_inference.close, 96),
+            CloseStep("stream", self.stream.close, 97),
+            CloseStep("cache", self.cache.close, 97),
+            CloseStep("command_bus", self.command_transport.close, 97),
+            CloseStep("pubsub", self.pubsub.close, 97),
+            CloseStep("snapshots", self.snapshots.close, 97),
+            *self._lease_close_steps(),
+            CloseStep("realtime", self.realtime.close, 97),
+            CloseStep("opcua", self.nodes.close, 97),
+        ]
+        if self.ai is not None:
+            steps.append(CloseStep("ai", self.ai.close, 97))
+        steps.extend(self._pool_close_steps())
+        return tuple(steps)
+
+    def _lease_close_steps(self) -> tuple[CloseStep, ...]:
+        """返回当前角色持有的单活租约与共享连接的关停步骤。"""
+        steps: list[CloseStep] = []
+        if self.publisher_parts is not None:
+            steps.append(
+                CloseStep("lease", self.publisher_parts.lease.close, 97)
+            )
+        if self.worker_leases is not None:
+            leases = self.worker_leases
+            for name, lease in (
+                ("ac_publish_lease", leases.ac_publish),
+                ("ac_daily_lease", leases.ac_daily),
+                ("dataset_lease", leases.dataset),
+                ("dataset_retention_lease", leases.dataset_retention),
+                ("modeling_retention_lease", leases.modeling_retention),
+                ("report_scheduler_lease", leases.report_scheduler),
+            ):
+                steps.append(CloseStep(name, lease.close, 97))
+            if leases.redis is not None:
+                steps.append(CloseStep("lease_redis", leases.redis.aclose, 97))
+        return tuple(steps)
+
+    def _pool_close_steps(self) -> tuple[CloseStep, ...]:
+        """返回外部数据源与各数据库连接池的关停步骤。"""
+        steps: list[CloseStep] = [
+            CloseStep("ac_source", self.ac_source.dispose, 98),
+        ]
+        if self.history_database is not None:
+            steps.append(
+                CloseStep("history_database", self.history_database.dispose, 99)
+            )
+        if self.publisher_parts is not None:
+            steps.append(
+                CloseStep(
+                    "viewer_database",
+                    self.publisher_parts.viewer_database.dispose,
+                    99,
+                )
+            )
+        for name, client in (
+            ("history_tdengine_client", self.history_tdengine_client),
+            ("timeseries_client", self.timeseries_client),
+            ("vector_milvus_client", self.vector_milvus_client),
+        ):
+            if client is not None:
+                steps.append(CloseStep(name, client.dispose, 99))
+        for name, db in (
+            ("state_database", self.state_database),
+            ("timeseries_database", self.timeseries_database),
+            ("vector_database", self.vector_database),
+        ):
+            if db is not None and db is not self.database:
+                steps.append(CloseStep(name, db.dispose, 99))
+        steps.append(CloseStep("database", self.database.dispose, 99))
+        return tuple(steps)
+
+    async def close(self) -> None:
+        """逐项隔离关闭容器持有的全部运行期资源，避免单点失败泄漏连接池。"""
+        for step in sorted(self.close_steps(), key=lambda item: item.order):
+            try:
+                await step.action()
+            except Exception as error:
+                _logger.warning(
+                    "container_resource_close_failed",
+                    "关闭容器资源失败，继续释放其余资源",
+                    resource=step.name,
+                    error_type=type(error).__name__,
+                )
+
+
+@dataclass(frozen=True)
+class _TimeSeriesParts:
+    """聚合容器装配期的时序连接池、客户端与历史读侧实例。"""
+
+    history: HistorySource
+    history_database: Database | None = None
+    timeseries_database: Database | None = None
+    history_tdengine_client: AsyncTdengineClient | None = None
+    timeseries_client: AsyncTdengineClient | None = None
+    dataset_record_store: TdengineRecordStore | None = None
+
+
+def _build_timeseries_parts(
+    settings: Settings, database: Database
+) -> _TimeSeriesParts:
+    """按时序存储引擎装配历史只读源与台账记录读写后端。
+
+    Args: settings, database。
+    """
+    if settings.timeseries_engine == "tdengine":
+        history_client = _build_history_tdengine_client(settings)
+        records_client = _build_timeseries_tdengine_client(settings)
+        return _TimeSeriesParts(
+            history=TdengineHistorySource(client=history_client),
+            history_tdengine_client=history_client,
+            timeseries_client=records_client,
+            dataset_record_store=TdengineRecordStore(client=records_client),
+        )
+    history_database = _build_history_database(settings)
+    return _TimeSeriesParts(
+        history=ReadOnlyHistorySource(database=history_database),
+        history_database=history_database,
+        timeseries_database=_build_timeseries_database(settings, database),
+    )
 
 
 def build_container(settings: Settings) -> Container:
-    """按配置装配容器。
-
-    Args: settings。
-    """
+    """按配置与运行角色装配依赖容器。Args: settings。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     database = _build_database(settings)
-    history_database = _build_history_database(settings)
-    viewer_database = _build_viewer_database(settings)
+    state_database = _build_state_database(settings)
+    vector_milvus_client = _build_vector_milvus_client(settings)
+    vector_database = _build_vector_database(settings, database)
+    ts_parts = _build_timeseries_parts(settings, database)
+    paired = PairedSessions(
+        database,
+        ts_parts.timeseries_database or database,
+        record_store=ts_parts.dataset_record_store,
+    )
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     transport = _build_command_transport(settings)
+    publisher_parts = (
+        _build_publisher_parts(settings)
+        if settings.app_role == ROLE_PUBLISHER
+        else None
+    )
+    worker_leases = (
+        _build_worker_leases(settings)
+        if settings.app_role == ROLE_WORKER
+        else None
+    )
     return Container(
         settings=settings,
         database=database,
@@ -191,11 +356,9 @@ def build_container(settings: Settings) -> Container:
         cache=cache,
         idempotency=_build_idempotency(cache),
         module_catalog=load_module_catalog(),
-        # 绑点的存在性由采集配置面的点位表回答：绑一个不存在的点位当场 400
-        # 并指到字段，而不是静默放行一条永不产数据的绑定
         points=DatabasePointCatalog(sessions=database),
-        history=ReadOnlyHistorySource(database=history_database),
-        history_database=history_database,
+        history=ts_parts.history,
+        history_database=ts_parts.history_database,
         command_bus=_build_command_bus(settings, transport),
         command_transport=transport,
         plan_notifier=PlanNotifier(
@@ -203,132 +366,160 @@ def build_container(settings: Settings) -> Container:
         ),
         pubsub=pubsub,
         snapshots=_build_snapshots(settings),
+        realtime=_build_realtime(settings),
+        nodes=_build_nodes(settings),
+        object_store=create_object_store(settings),
+        model_inference=InferencePool(),
+        credential_cipher=_build_cipher(settings),
+        dataset=_dataset(settings, paired, ts_parts.history, cache),
+        publisher_parts=publisher_parts,
+        worker_leases=worker_leases,
+        ai=_ai_client(settings),
+        state_database=state_database,
+        timeseries_database=ts_parts.timeseries_database,
+        vector_database=vector_database,
+        vector_milvus_client=vector_milvus_client,
+        history_tdengine_client=ts_parts.history_tdengine_client,
+        timeseries_client=ts_parts.timeseries_client,
+        dataset_record_store=ts_parts.dataset_record_store,
+    )
+
+
+def _build_publisher_parts(settings: Settings) -> PublisherParts:
+    """按配置装配实时发布角色专属订阅读池与单活租约。Args: settings。"""
+    viewer_database = _build_viewer_database(settings)
+    return PublisherParts(
+        viewer_database=viewer_database,
         viewers=SubscriptionViewers(source=_viewer_source(viewer_database)),
         collect_watchers=SubscriptionWatchers(
             source=_viewer_source(viewer_database)
         ),
-        viewer_database=viewer_database,
-        realtime=_build_realtime(settings),
-        lease=_build_lease(settings, PUBLISHER_LEASE_KEY),
-        ac_publish_lease=_build_lease(settings, AC_PUBLISH_LEASE_KEY),
-        ac_daily_lease=_build_lease(settings, AC_DAILY_LEASE_KEY),
-        nodes=_build_nodes(settings),
-        # ⚠ 构造不连网：桶不存在要到第一次真正读写时才报，不在启动期误判
-        object_store=create_object_store(settings),
-        model_inference=InferencePool(),
-        credential_cipher=_build_cipher(settings),
-        dataset=_dataset(settings, database, history_database, cache),
-        llm=_llm_parts(settings, database, cache),
+        dataset_watchers=DatasetWatchers(
+            source=_viewer_source(viewer_database)
+        ),
+        lease=_build_lease(
+            settings,
+            PUBLISHER_LEASE_KEY,
+            ttl_s=settings.publish_lease_ttl_s,
+        ),
     )
+
+
+def _build_worker_leases(settings: Settings) -> WorkerLeases:
+    """按配置装配后台任务角色共享连接的单活租约集合。Args: settings。"""
+    lease_redis = create_lease_redis(
+        settings.url(), timeout_s=settings.redis_timeout_s
+    )
+    return WorkerLeases(
+        ac_publish=_build_lease(
+            settings,
+            AC_PUBLISH_LEASE_KEY,
+            ttl_s=settings.acpublish_lease_ttl_s,
+            client=lease_redis,
+        ),
+        ac_daily=_build_lease(
+            settings,
+            AC_DAILY_LEASE_KEY,
+            ttl_s=settings.acdaily_lease_ttl_s,
+            client=lease_redis,
+        ),
+        dataset=_build_lease(
+            settings,
+            DATASET_LEASE_KEY,
+            ttl_s=settings.dataset_lease_ttl_s,
+            client=lease_redis,
+        ),
+        dataset_retention=_build_lease(
+            settings,
+            DATASET_RETENTION_LEASE_KEY,
+            ttl_s=settings.dataset_retention_lease_ttl_s,
+            client=lease_redis,
+        ),
+        modeling_retention=_build_lease(
+            settings,
+            MODELING_RETENTION_LEASE_KEY,
+            ttl_s=MODELING_RETENTION_LEASE_TTL_S,
+            client=lease_redis,
+        ),
+        report_scheduler=_build_lease(
+            settings,
+            REPORT_SCHEDULER_LEASE_KEY,
+            ttl_s=REPORT_SCHEDULER_LEASE_TTL_S,
+            client=lease_redis,
+        ),
+        redis=lease_redis,
+    )
+
+
+def _ai_client(settings: Settings) -> AiClient | None:
+    """按配置创建 AI 服务客户端，未配置时返回空。Args: settings。"""
+    if settings.ai_base_url is None:
+        return None
+    return AiClient(str(settings.ai_base_url), settings.edge_service_key)
 
 
 def _dataset(
     settings: Settings,
-    database: Database,
-    history_database: Database,
+    paired: PairedSessions,
+    history: HistorySource,
     cache: Cache,
 ) -> DatasetParts:
-    """台账那一面的五件。⚠ 构造不起任务、不连网：回填只在有人 POST 时才跑。
+    """装配台账模块依赖集合。
 
-    ⚠ 回填取数走归档那**一个**只读连接池（与采集读侧同一个）：一次跨月的时序
-    扫描不该把业务写连接连同它持有的锁一起占住，而另建一个池等于多出一个没有
-    任何一处会去关的连接池。
-    Args: settings, database, history_database, cache。
+    Args: settings, paired, history, cache。
     """
+    latest_cache = DatasetLatestCache(store=cache)
+    dirty = DatasetDirtyLog(sink=cache, invalidator=latest_cache)
     return DatasetParts(
-        dirty=DatasetDirtyLog(sink=cache),
+        dirty=dirty,
+        latest_cache=latest_cache,
         backfill=BackfillRunner(
-            sessions=database,
-            history=ReadOnlyHistorySource(database=history_database),
-            dirty=DatasetDirtyLog(sink=cache),
+            sessions=paired,
+            history=history,
+            dirty=dirty,
             jobs=BackfillJobs(store=cache),
             settings=settings,
         ),
         recompute=RecomputeRunner(
-            sessions=database,
-            dirty=DatasetDirtyLog(sink=cache),
+            sessions=paired,
+            dirty=dirty,
             jobs=BackfillJobs(
                 store=cache, state_prefix=RECOMPUTE_STATE_PREFIX, label="重算"
             ),
             timezone=ZoneInfo(settings.dataset_bucket_timezone),
             instance=settings.app_instance,
         ),
-        lease=_build_lease(settings, DATASET_LEASE_KEY),
-        retention_lease=_build_lease(settings, DATASET_RETENTION_LEASE_KEY),
         timezone=ZoneInfo(settings.dataset_bucket_timezone),
     )
 
 
 def _viewer_source(database: Database) -> ReadOnlyViewerSource:
-    """订阅表的只读面。
-
-    ⚠ 两条链路各建一个：它们读的是同一张表、同一个只读连接池，只是把主题
-    解释成了另一种实体。
-    Args: database。
-    """
+    """创建订阅关系只读查询源。Args: database。"""
     return ReadOnlyViewerSource(database=database)
 
 
 def _build_snapshots(settings: Settings) -> SnapshotSource:
-    """实时快照的只读面。发布器角色才用，但每个角色装的是同一份容器。
-
-    Args: settings。
-    """
+    """创建实时快照只读数据源。Args: settings。"""
     return RedisSnapshotSource(
         url=settings.url(), timeout_s=settings.redis_timeout_s
     )
 
 
 def _build_idempotency(cache: Cache) -> IdempotencyStore:
-    """幂等结果的缓存面。命名空间见 `IDEMPOTENCY_NAMESPACE` 的告诫。
-
-    Args: cache。
-    """
+    """创建幂等结果存储。Args: cache。"""
     return IdempotencyStore(cache=cache, namespace=IDEMPOTENCY_NAMESPACE)
 
 
-def _build_cipher(settings: Settings) -> CredentialCipher:
-    """数据源口令的加解密器。密钥派生只在装配时做一次。
-
-    Args: settings。
-    """
-    return CredentialCipher(
-        settings.collect_credential_secret.get_secret_value()
-    )
-
-
-def _llm_parts(
-    settings: Settings, database: Database, cache: Cache
-) -> LlmParts:
-    """模型供应商那一面的四件；没配加密密钥就一件都不装（目录整个缺席）。
-
-    ⚠ 客户端自己也带超时：逐个请求写的那份只兜住走 `_post` 的路径，
-    而「每个跨进程调用必须有超时」守的是整条连接。
-
-    Args: settings, database, cache。
-    """
-    secret = settings.llm_provider_secret
-    if secret is None:
-        return LlmParts()
-    cipher = SecretCipher(secret.get_secret_value(), label="llm-provider")
-    http = httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
-    store = CredentialStore(
-        sessions=database.session,
-        cipher=cipher,
-        oauth=OAuthClient(http),
-        cache=cache,
-    )
-    login = DeviceLogin(oauth=OAuthClient(http), cache=cache, store=store)
-    return LlmParts(
-        cipher=cipher, credentials=store, device_login=login, oauth_http=http
+def _build_cipher(settings: Settings) -> SecretCipher:
+    """创建数据源凭据加解密器。Args: settings。"""
+    return SecretCipher(
+        settings.collect_credential_secret.get_secret_value(),
+        label="collect-credential",
     )
 
 
 def _build_nodes(settings: Settings) -> OpcuaClient:
-    """打 opcua-server 内部端点的客户端。⚠ 构造不连网。
-
-    Args: settings。
-    """
+    """创建 OPC UA 内部客户端。Args: settings。"""
     return OpcuaClient(
         base_url=settings.opcua_base_url,
         service_key=settings.edge_service_key.get_secret_value(),
@@ -337,10 +528,7 @@ def _build_nodes(settings: Settings) -> OpcuaClient:
 
 
 def _build_realtime(settings: Settings) -> RealtimeClient:
-    """打 realtime-hub 内部端点的客户端。⚠ 构造不连网。
-
-    Args: settings。
-    """
+    """创建实时推送中心内部客户端。Args: settings。"""
     return RealtimeClient(
         base_url=settings.realtime_base_url,
         service_key=settings.edge_service_key.get_secret_value(),
@@ -348,74 +536,163 @@ def _build_realtime(settings: Settings) -> RealtimeClient:
     )
 
 
-def _build_lease(settings: Settings, key: str) -> Lease:
-    """一把单活租约。⚠ 构造不连网。
-
-    Args: settings, key。
-    """
+def _build_lease(
+    settings: Settings,
+    key: str,
+    *,
+    ttl_s: int,
+    client: Redis | None = None,
+) -> Lease:
+    """按指定键名与存活期创建单活租约。Args: settings, key, ttl_s, client。"""
+    token = f"{settings.app_instance}:{uuid7()}"
+    if client is not None:
+        return RedisLease(
+            client=client,
+            key=key,
+            token=token,
+            ttl_s=ttl_s,
+        )
     return RedisLease(
         url=settings.url(),
         key=key,
-        # ⚠ 令牌必须每个进程唯一：两个副本同名就会互相续到对方的租约上。
-        # 主机名不够——同一台机器上的两个进程主机名相同
-        token=f"{settings.app_instance}:{uuid7()}",
-        ttl_s=_ttl_of(settings, key),
+        token=token,
+        ttl_s=ttl_s,
         timeout_s=settings.redis_timeout_s,
     )
 
 
 def _build_viewer_database(settings: Settings) -> Database:
-    """hub 那张订阅表的只读连接池。
-
-    ⚠ 独立一池且很小：发布循环每一拍问一次「谁在看」，而它问的是别人的
-    schema（`realtime` 归 realtime-hub 写独占，ADR-0003）。
-    ⚠ search_path 指向对方的 schema，但查询仍写完全限定的表名——配错时要的是
-    「表不存在」，不是静默命中本服务 schema 里某张同名表。
-    Args: settings。
-    """
+    """创建订阅表只读连接池。Args: settings。"""
     return Database(
         dsn=settings.dsn(),
         profile=PoolProfile(
             pool_size=settings.publish_viewer_pool_size,
             max_overflow=0,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+            connect_timeout_s=settings.db_connect_timeout_s,
+            statement_timeout_ms=settings.db_statement_timeout_ms,
+            lock_timeout_ms=settings.db_lock_timeout_ms,
         ),
         search_path=SUBSCRIPTION_SCHEMA,
+        schema_translate_map=settings.db_schema_translate_map(
+            (SUBSCRIPTION_SCHEMA,)
+        ),
+    )
+
+
+def _build_state_database(settings: Settings) -> Database | None:
+    """按需创建采集运行态关系表只读连接池，单库 PG 复用历史只读源。
+
+    Args: settings。
+    """
+    if (
+        settings.db_engine == "postgresql"
+        and not settings.has_dedicated_timeseries_db()
+    ):
+        return None
+    return Database(
+        dsn=settings.dsn(),
+        profile=PoolProfile(
+            pool_size=settings.publish_viewer_pool_size,
+            max_overflow=0,
+            connect_timeout_s=settings.db_connect_timeout_s,
+            statement_timeout_ms=settings.db_statement_timeout_ms,
+            lock_timeout_ms=settings.db_lock_timeout_ms,
+        ),
+        search_path=HISTORY_SCHEMA,
+        schema_translate_map=settings.db_schema_translate_map(
+            (HISTORY_SCHEMA,)
+        ),
     )
 
 
 def _build_history_database(settings: Settings) -> Database:
-    """归档宽表的只读连接池。
-
-    ⚠ 独立一池：一次跨月的时序扫描不该把业务写连接连同它持有的锁一起占住。
-    ⚠ search_path 指向归档 schema，但查询仍然写完全限定的表名——配错时要的是
-    「表不存在」，不是静默命中本服务 schema 里某张同名表。
-    ⚠ 后面还要跟上 `TIMESCALE_SCHEMA`，理由见那个常量。
-    Args: settings。
-    """
+    """创建归档宽表只读时序连接池。Args: settings。"""
     return Database(
-        dsn=settings.dsn(),
-        profile=PoolProfile(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(
             pool_size=settings.collect_history_pool_size,
-            max_overflow=0,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
             statement_timeout_ms=settings.collect_history_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
         ),
         search_path=f"{HISTORY_SCHEMA},{TIMESCALE_SCHEMA}",
     )
 
 
-def _build_command_transport(settings: Settings) -> RedisCommandTransport:
-    """命令总线的传输面。⚠ 构造不连网。
+def _build_history_tdengine_client(settings: Settings) -> AsyncTdengineClient:
+    """创建隔离的点位历史只读 TDengine 客户端连接池。Args: settings。"""
+    return AsyncTdengineClient(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(
+            pool_size=settings.collect_history_pool_size,
+            statement_timeout_ms=settings.collect_history_statement_timeout_ms,
+        ),
+    )
 
-    ⚠ `block_s` 取**最长**的那一档预算，不是浏览那一档：socket 超时是按它算
-    出来的，比实际阻塞时长短就会在等应答等满一拍时被驱动层判成读超时——于是
-    「现场还没答复」被报成「Redis 坏了」。
+
+def _build_timeseries_tdengine_client(
+    settings: Settings,
+) -> AsyncTdengineClient:
+    """创建台账记录读写专用的 TDengine 客户端连接池。Args: settings。"""
+    return AsyncTdengineClient(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
+    )
+
+
+def _build_timeseries_database(
+    settings: Settings, relational: Database
+) -> Database:
+    """创建台账时序记录读写连接池，同库部署时复用关系主库。
+
+    Args: settings, relational。
+    """
+    if not settings.has_dedicated_timeseries_db():
+        return relational
+    return Database(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
+        search_path=f"{settings.timeseries_schema},{TIMESCALE_SCHEMA}",
+    )
+
+
+def _build_vector_milvus_client(
+    settings: Settings,
+) -> AsyncMilvusClient | None:
+    """按配置创建点位语义索引使用的异步 Milvus 客户端，非 Milvus 模式返回空。
+
     Args: settings。
     """
+    if (
+        settings.vector_engine != "milvus"
+        or not settings.has_dedicated_vector_db()
+    ):
+        return None
+    return AsyncMilvusClient(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_consistency_level=settings.vector_search_consistency,
+    )
+
+
+def _build_vector_database(
+    settings: Settings, relational: Database
+) -> Database | None:
+    """创建点位语义向量读写连接池，同库复用主库、Milvus 或无 AI 非 PG 返回空。
+
+    Args: settings, relational。
+    """
+    if settings.vector_engine == "milvus":
+        return None
+    if not settings.has_dedicated_vector_db():
+        return relational if settings.db_engine == "postgresql" else None
+    return Database(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_path=settings.vector_schema,
+    )
+
+
+def _build_command_transport(settings: Settings) -> RedisCommandTransport:
+    """创建命令总线传输层。Args: settings。"""
     return RedisCommandTransport(
         url=settings.url(),
         block_s=max(
@@ -428,10 +705,7 @@ def _build_command_transport(settings: Settings) -> RedisCommandTransport:
 def _build_command_bus(
     settings: Settings, transport: RedisCommandTransport
 ) -> CommandBus:
-    """命令总线的业务面。每个动作各有预算，且都不重试。
-
-    Args: settings, transport。
-    """
+    """创建命令总线客户端。Args: settings, transport。"""
     return CommandBus(
         transport=transport,
         browse_timeout_s=settings.collect_browse_timeout_s,
@@ -441,24 +715,19 @@ def _build_command_bus(
 
 
 def _build_database(settings: Settings) -> Database:
+    """创建平台主库连接池。Args: settings。"""
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map(
+            (DB_SCHEMA, SUBSCRIPTION_SCHEMA, HISTORY_SCHEMA)
         ),
-        search_path=settings.postgres_schema,
     )
 
 
 def _build_ac_source(settings: Settings) -> ReadOnlySqlSource:
-    """外部只读数据源。⚠ 只跑 SELECT，不建表、不迁移，见 docs/adr/0006。
-
-    Args: settings。
-    """
+    """创建外部只读数据源。Args: settings。"""
     return ReadOnlySqlSource(
         dsn=settings.sqlserver_dsn(),
         profile=SourceProfile(
@@ -472,14 +741,7 @@ def _build_ac_source(settings: Settings) -> ReadOnlySqlSource:
 
 
 def _build_stream(settings: Settings) -> RedisStream:
-    """装配平台作业流。各流由独占消费组处理，结果另行持久化。
-
-    ⚠ 套接字超时必须**大于**阻塞读的时长，否则队列一空就必然超时：服务端正
-    按约定挂起 `block_ms`，客户端却在 `redis_timeout_s` 就先放弃，于是空队列
-    被报成故障。`redis_timeout_s` 是给一问一答的调用用的，不管阻塞读。各条消费
-    循环共用这一个客户端，故取其中最长的阻塞时长。
-    Args: settings。
-    """
+    """创建平台作业流客户端。Args: settings。"""
     longest_block_ms = max(
         settings.acstartup_block_ms,
         settings.acmodel_block_ms,
@@ -495,22 +757,10 @@ def _build_stream(settings: Settings) -> RedisStream:
     )
 
 
-def _ttl_of(settings: Settings, key: str) -> int:
-    """这把租约的存活期。
-
-    ⚠ 五条循环的节奏差着好几个量级（大屏一秒一拍、下发与台账采集一分钟一拍、
-    增量与台账清理一天一次），共用一个 TTL 会让慢的那条在两拍之间就把租约丢了。
-    ⚠ 清理那把必须**大于清理周期的上限**（运行参数目录钉的 24 小时）：续期只
-    发生在每一趟醒来时，TTL 比周期还短就是每一趟都先把租约丢了。
-
-    Args: settings, key。
-    """
-    if key == AC_PUBLISH_LEASE_KEY:
-        return settings.acpublish_lease_ttl_s
-    if key == AC_DAILY_LEASE_KEY:
-        return settings.acdaily_lease_ttl_s
-    if key == DATASET_LEASE_KEY:
-        return settings.dataset_lease_ttl_s
-    if key == DATASET_RETENTION_LEASE_KEY:
-        return settings.dataset_retention_lease_ttl_s
-    return settings.publish_lease_ttl_s
+async def tuned_worker(container: Container) -> Container:
+    """读取建模与空调任务启动参数并更新容器配置。Args: container。"""
+    async with container.database.session() as session:
+        settings = await param_service.startup_settings(
+            session, container.settings, ("modeling", "hvac")
+        )
+    return replace(container, settings=settings)

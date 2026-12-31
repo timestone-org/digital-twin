@@ -1,4 +1,4 @@
-/** @fileoverview 详情开着且有档在压缩时轮询这一个素材，压好就替换详情与列表那一行。 */
+/** @fileoverview 素材压缩档位轮询与停止条件的单元测试。 */
 import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,6 +6,10 @@ import * as api from '@/api/assets'
 import type { Asset } from '@/api/assets'
 import { useVariantPolling } from '@/pages/Assets/scripts/useVariantPolling'
 
+/**
+ * 构造指定压缩状态的测试素材。
+ * @param status 压缩档位状态
+ */
 function asset(status: 'pending' | 'ready'): Asset {
   return {
     id: 'm1',
@@ -40,7 +44,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证素材压缩档位轮询行为。 */
 describe('useVariantPolling', () => {
+  /** 验证压缩完成后更新详情与列表并停止轮询。 */
   it('压好之后替换详情与列表那一行，然后停下', async () => {
     const read = vi.spyOn(api, 'getAsset').mockResolvedValue(asset('ready'))
     const detail = ref<Asset | null>(asset('pending'))
@@ -58,6 +64,7 @@ describe('useVariantPolling', () => {
     scope.stop()
   })
 
+  /** 验证关闭详情后不再发起轮询请求。 */
   it('详情关掉就不再问', async () => {
     const read = vi.spyOn(api, 'getAsset').mockResolvedValue(asset('pending'))
     const detail = ref<Asset | null>(asset('pending'))

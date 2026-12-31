@@ -1,7 +1,4 @@
-/**
- * @fileoverview image-block —— 装饰图片块：从素材库挑一张，或填一个图片 URL / 一段
- * CSS background 值，再给一组画面调节（填充、圆角、旋转、滤镜）。不取任何数。
- */
+/** @fileoverview 图片块模块定义，支持素材引用、图片地址或背景样式及画面调节配置。 */
 import { defineModule } from '../../registry'
 
 export default defineModule({
@@ -13,6 +10,7 @@ export default defineModule({
   icon: 'image',
   keywords: ['image', 'picture', 'tupian', '图片', '图', 'logo'],
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' } },
   hostClickable: true,
   contentKeys: ['title', 'src', 'alt', 'emptyText', 'errorText'],
   defaultSize: { width: 240, height: 108, minWidth: 40, minHeight: 24 },
@@ -49,7 +47,7 @@ export default defineModule({
       key: 'emptyText',
       label: '未配图文案',
       type: 'string',
-      group: '内容',
+      group: '空态与错误提示',
       default: '未设置图片',
       span: 'half',
       help: '未配置图片时显示；留空则不显示文字。',
@@ -58,7 +56,7 @@ export default defineModule({
       key: 'errorText',
       label: '加载失败文案',
       type: 'string',
-      group: '内容',
+      group: '空态与错误提示',
       default: '图片加载失败',
       span: 'half',
       help: '图片加载失败时显示；留空则不显示文字。',
@@ -67,7 +65,8 @@ export default defineModule({
       key: 'fit',
       label: '填充方式',
       type: 'enum',
-      group: '画面',
+      help: '完整显示保留整张图，可能留下空白；裁剪填满保留比例并裁去边缘；拉伸填满可改变图片比例。',
+      group: '填充与定位',
       default: 'contain',
       span: 'half',
       options: [
@@ -78,12 +77,13 @@ export default defineModule({
     },
     {
       key: 'position',
-      label: '裁剪定位',
+      label: '图片对齐',
       type: 'enum',
-      group: '画面',
+      when: { key: 'fit', in: ['contain', 'cover'] },
+      group: '填充与定位',
       default: 'center',
       span: 'half',
-      help: '在裁剪或完整显示时确定图片对齐位置；拉伸时不生效。',
+      help: '完整显示时决定留白在哪一侧；裁剪填满时决定优先保留哪一侧。',
       options: [
         { value: 'center', label: '居中' },
         { value: 'top', label: '上' },
@@ -96,10 +96,9 @@ export default defineModule({
       key: 'repeat',
       label: '平铺',
       type: 'enum',
-      group: '画面',
+      group: '填充与定位',
       default: 'no-repeat',
       span: 'half',
-      // ⚠ 只对「CSS 值」那条路生效：`<img>` 走的是 object-fit，没有平铺这回事
       help: '仅对 CSS background 值生效，可用于重复铺设底纹。',
       options: [
         { value: 'no-repeat', label: '不平铺' },
@@ -118,8 +117,6 @@ export default defineModule({
       max: 100,
       step: 1,
       span: 'half',
-      // ⚠ 量纲是 0–100（百分比），与文本块同名字段的 0–1 不是一回事：
-      //   两边各自锁死，改任何一边的取值范围都会改存量大屏的渲染
       help: '取值范围为 0–100，100 表示完全不透明。',
     },
     {
@@ -137,7 +134,7 @@ export default defineModule({
       key: 'rotate',
       label: '旋转 (°)',
       type: 'range',
-      group: '画面',
+      group: '变换',
       default: 0,
       min: -180,
       max: 180,
@@ -148,7 +145,7 @@ export default defineModule({
       key: 'flipX',
       label: '水平翻转',
       type: 'boolean',
-      group: '画面',
+      group: '变换',
       default: false,
       span: 'half',
     },
@@ -156,7 +153,7 @@ export default defineModule({
       key: 'flipY',
       label: '垂直翻转',
       type: 'boolean',
-      group: '画面',
+      group: '变换',
       default: false,
       span: 'half',
     },
@@ -252,7 +249,6 @@ export default defineModule({
       help: '100 表示完整应用棕褐色调。',
     },
   ],
-  // 装饰图片不取数：按读数换图请用状态类模块，那边才有阈值与枚举映射
   bindings: [],
   preview: {
     config: {

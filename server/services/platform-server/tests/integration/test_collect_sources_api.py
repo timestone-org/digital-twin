@@ -1,7 +1,4 @@
-"""数据源面的对外契约：真实状态码、凭据不回显、删除守卫、计划广播。
-
-守的是「HTTP 状态码必须真实」与「口令绝不出现在任何出参里」。
-"""
+"""验证数据源接口的状态码、凭据脱敏、删除守卫与计划变更广播契约。"""
 
 import httpx
 import pytest
@@ -24,6 +21,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_a_new_source_answers_201_with_a_location(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建数据源返回 201 与资源位置头。Args: app_client。"""
     response = await app_client.post(SOURCES, json=source_body())
     assert response.status_code == 201
     created = payload(response)
@@ -35,6 +33,7 @@ async def test_a_new_source_answers_201_with_a_location(
 async def test_a_credential_never_comes_back(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源响应仅标记凭据是否存在而不回显明文。Args: app_client。"""
     created = await create_source(app_client, credential="s3cr3t-p@ss")
     assert created["has_credential"] is True
     assert "credential" not in created
@@ -44,6 +43,7 @@ async def test_a_credential_never_comes_back(
 async def test_a_source_without_a_credential_says_so(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未配置凭据的数据源返回无凭据标记。Args: app_client。"""
     created = await create_source(app_client)
     assert created["has_credential"] is False
 
@@ -51,6 +51,7 @@ async def test_a_source_without_a_credential_says_so(
 async def test_a_duplicate_code_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复的数据源编码返回 409 冲突。Args: app_client。"""
     await create_source(app_client)
     response = await app_client.post(SOURCES, json=source_body())
     assert response.status_code == 409
@@ -60,6 +61,7 @@ async def test_a_duplicate_code_is_a_conflict(
 async def test_an_unknown_protocol_is_refused_by_the_schema(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未知协议类型被拒绝并返回 400。Args: app_client。"""
     response = await app_client.post(SOURCES, json=source_body(protocol="s7"))
     assert response.status_code == 400
 
@@ -67,6 +69,7 @@ async def test_an_unknown_protocol_is_refused_by_the_schema(
 async def test_a_modbus_tcp_source_round_trips_disabled(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证禁用状态的 Modbus TCP 数据源可正常创建与回读。Args: app_client。"""
     response = await app_client.post(
         SOURCES,
         json=source_body(
@@ -85,6 +88,7 @@ async def test_a_modbus_tcp_source_round_trips_disabled(
 async def test_a_modbus_source_cannot_exceed_the_polling_safety_floor(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证 Modbus 数据源拒绝低于安全下限的轮询间隔。Args: app_client。"""
     response = await app_client.post(
         SOURCES,
         json=source_body(
@@ -101,6 +105,7 @@ async def test_a_modbus_source_cannot_exceed_the_polling_safety_floor(
 async def test_a_too_fast_poll_interval_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证过快的轮询间隔被拒绝并返回 400。Args: app_client。"""
     response = await app_client.post(
         SOURCES, json=source_body(poll_interval_ms=10)
     )
@@ -110,6 +115,7 @@ async def test_a_too_fast_poll_interval_is_refused(
 async def test_an_unknown_source_reads_back_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在的数据源返回 404。Args: app_client。"""
     missing = "0192f0c0-0000-7000-8000-00000000dead"
     response = await app_client.get(f"{SOURCES}/{missing}")
     assert response.status_code == 404
@@ -119,6 +125,7 @@ async def test_an_unknown_source_reads_back_404(
 async def test_a_patch_leaves_untouched_fields_alone(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部更新数据源时保留未传入字段的原值。Args: app_client。"""
     created = await create_source(app_client)
     response = await app_client.patch(
         f"{SOURCES}/{created['id']}", json={"name": "一号线 PLC（备）"}
@@ -133,6 +140,7 @@ async def test_a_patch_leaves_untouched_fields_alone(
 async def test_a_patch_cannot_rename_the_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新数据源接口拒绝修改编码。Args: app_client。"""
     created = await create_source(app_client)
     response = await app_client.patch(
         f"{SOURCES}/{created['id']}", json={"code": "line-2"}
@@ -143,6 +151,7 @@ async def test_a_patch_cannot_rename_the_code(
 async def test_clearing_the_credential_flips_the_flag(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证清空凭据后更新有无凭据标记。Args: app_client。"""
     created = await create_source(app_client, credential="s3cr3t")
     response = await app_client.patch(
         f"{SOURCES}/{created['id']}", json={"credential": None}
@@ -153,6 +162,7 @@ async def test_clearing_the_credential_flips_the_flag(
 async def test_an_explicit_null_on_a_non_nullable_field_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证非空字段传入空值时返回 400。Args: app_client。"""
     created = await create_source(app_client)
     response = await app_client.patch(
         f"{SOURCES}/{created['id']}", json={"name": None}
@@ -163,6 +173,7 @@ async def test_an_explicit_null_on_a_non_nullable_field_is_refused(
 async def test_deleting_an_empty_source_answers_204(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除无点位的数据源返回 204 且无响应体。Args: app_client。"""
     created = await create_source(app_client)
     response = await app_client.delete(f"{SOURCES}/{created['id']}")
     assert response.status_code == 204
@@ -172,6 +183,7 @@ async def test_deleting_an_empty_source_answers_204(
 async def test_deleting_a_source_that_still_has_points_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证默认删除仍含点位的数据源返回 409 冲突。Args: app_client。"""
     created = await create_source(app_client)
     await create_points(app_client, created["id"])
     response = await app_client.delete(f"{SOURCES}/{created['id']}")
@@ -182,6 +194,7 @@ async def test_deleting_a_source_that_still_has_points_is_a_conflict(
 async def test_the_list_counts_the_points_of_each_source(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源列表正确统计每个数据源的点位数量。Args: app_client。"""
     created = await create_source(app_client)
     await create_points(app_client, created["id"])
     response = await app_client.get(SOURCES)
@@ -193,6 +206,7 @@ async def test_the_list_counts_the_points_of_each_source(
 async def test_the_list_filters_by_keyword(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源列表支持按关键字过滤。Args: app_client。"""
     await create_source(app_client, code="line-1", name="一号线")
     await create_source(app_client, code="line-2", name="二号线")
     response = await app_client.get(SOURCES, params={"q": "line-2"})
@@ -208,6 +222,10 @@ async def test_the_list_filters_by_keyword(
 async def test_the_keyword_takes_wildcards_literally(
     app_client: httpx.AsyncClient, keyword: str, expected: list[str]
 ) -> None:
+    """验证关键字中的通配符按字面字符匹配。
+
+    Args: app_client, keyword, expected。
+    """
     await create_source(app_client, code="plc_1", name="一号")
     await create_source(app_client, code="plcx1", name="二号")
     response = await app_client.get(SOURCES, params={"q": keyword})
@@ -218,6 +236,7 @@ async def test_the_keyword_takes_wildcards_literally(
 async def test_the_list_filters_by_protocol(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源列表支持按协议类型过滤。Args: app_client。"""
     await create_source(app_client)
     response = await app_client.get(SOURCES, params={"protocol": "modbus"})
     assert payload(response)["items"] == []
@@ -226,6 +245,7 @@ async def test_the_list_filters_by_protocol(
 async def test_a_page_size_over_the_cap_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证超出上限的分页大小被拒绝并返回 400。Args: app_client。"""
     response = await app_client.get(SOURCES, params={"size": 500})
     assert response.status_code == 400
 
@@ -233,6 +253,10 @@ async def test_a_page_size_over_the_cap_is_refused(
 async def test_created_source_topic_is_available_before_201(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证创建数据源返回成功前已注册对应实时主题。
+
+    Args: app_client, collect_fakes。
+    """
     created = await create_source(app_client)
     assert collect_fakes.topics == [
         {
@@ -246,6 +270,7 @@ async def test_created_source_topic_is_available_before_201(
 async def test_creating_a_source_broadcasts_a_plan_change(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证创建数据源后发布计划变更通知。Args: app_client, collect_fakes。"""
     await create_source(app_client)
     channels = [item[0] for item in collect_fakes.plans.published]
     reasons = [item[1]["reason"] for item in collect_fakes.plans.published]
@@ -256,6 +281,10 @@ async def test_creating_a_source_broadcasts_a_plan_change(
 async def test_a_rejected_create_broadcasts_nothing(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证创建失败的数据源请求不发布计划变更通知。
+
+    Args: app_client, collect_fakes。
+    """
     await create_source(app_client)
     collect_fakes.plans.published.clear()
     await app_client.post(SOURCES, json=source_body())
@@ -265,6 +294,7 @@ async def test_a_rejected_create_broadcasts_nothing(
 async def test_the_same_idempotency_key_creates_only_one_source(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证相同幂等键重复创建时只产生一个数据源。Args: app_client。"""
     headers = {"Idempotency-Key": "create-source-1"}
     first = await app_client.post(SOURCES, json=source_body(), headers=headers)
     second = await app_client.post(SOURCES, json=source_body(), headers=headers)
@@ -276,6 +306,7 @@ async def test_the_same_idempotency_key_creates_only_one_source(
 async def test_a_source_reads_back_by_id(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证可按数据源标识查询详情。Args: app_client。"""
     created = await create_source(app_client)
     response = await app_client.get(f"{SOURCES}/{created['id']}")
     assert response.status_code == 200
@@ -285,6 +316,7 @@ async def test_a_source_reads_back_by_id(
 async def test_the_list_filters_by_enabled_state(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源列表支持按启用状态过滤。Args: app_client。"""
     await create_source(app_client, code="line-1", is_enabled=True)
     await create_source(app_client, code="line-2", is_enabled=False)
     response = await app_client.get(SOURCES, params={"is_enabled": "false"})
@@ -295,6 +327,7 @@ async def test_the_list_filters_by_enabled_state(
 async def test_description_and_username_round_trip(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源备注与用户名支持创建后完整回读。Args: app_client。"""
     source = await create_source(
         app_client, description="一号车间的主 PLC", username="operator"
     )
@@ -308,6 +341,7 @@ async def test_description_and_username_round_trip(
 async def test_a_null_clears_the_description_and_username(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证传入空值可清空数据源备注与用户名。Args: app_client。"""
     source = await create_source(
         app_client, description="备注", username="operator"
     )
@@ -323,7 +357,7 @@ async def test_a_null_clears_the_description_and_username(
 async def test_force_delete_takes_the_points_with_the_source(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 默认拒删非空源；force 让点位随外键 CASCADE 一起走
+    """验证强制删除数据源会同时删除其下属点位。Args: app_client。"""
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     refused = await app_client.delete(f"{SOURCES}/{source['id']}")
@@ -339,9 +373,15 @@ async def test_force_delete_takes_the_points_with_the_source(
 async def test_topic_registration_failure_keeps_source_creation_successful(
     app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证实时主题注册失败不阻断数据源创建。Args: app_client, monkeypatch。"""
+
     async def blocked(
         _hub: RealtimeClient, *, topic: str, required_code: str, publisher: str
     ) -> bool:
+        """模拟实时主题声明失败并断言入参契约。
+
+        Args: _hub, topic, required_code, publisher。
+        """
         assert topic.startswith("collect:")
         assert required_code == "collect:view"
         assert publisher == "platform-collect"

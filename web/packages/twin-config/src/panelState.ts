@@ -9,6 +9,7 @@ import type {
   TwinPanelStateTone,
 } from './types'
 
+// 默认两态状态映射配置
 export const DEFAULT_PANEL_STATE: Readonly<TwinPanelState> = {
   onValue: '1',
   offValue: '0',
@@ -19,17 +20,26 @@ export const DEFAULT_PANEL_STATE: Readonly<TwinPanelState> = {
   offTone: 'neutral',
 }
 
+/** 单次状态读数的匹配结果。 */
 export interface PanelStateReading {
   state: 'on' | 'off' | 'matched' | 'unknown'
   label: string
   tone: TwinPanelStateTone
 }
 
-/** 字段是否显示状态映射。 */
+/**
+ * 判断字段画法是否展示状态映射。
+ * @param kind 字段画法
+ */
 export function panelKindUsesState(kind: TwinPanelFieldKind): boolean {
   return kind === 'status' || kind === 'switch'
 }
 
+/**
+ * 将原始状态值规范化为编码文本。
+ * @param raw 原始状态值
+ * @param fallback 无法解析时的缺省编码
+ */
 function stateCode(raw: unknown, fallback: string): string {
   if (typeof raw === 'string') return raw.trim()
   if (typeof raw === 'boolean') return String(raw)
@@ -37,7 +47,10 @@ function stateCode(raw: unknown, fallback: string): string {
   return fallback
 }
 
-/** 归一化状态列表与两态文案，保留空编码供编辑器诊断。 */
+/**
+ * 归一化状态列表与两态文案。
+ * @param raw 原始状态配置
+ */
 export function normalizePanelState(raw: unknown): TwinPanelState {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -63,6 +76,10 @@ export function normalizePanelState(raw: unknown): TwinPanelState {
   }
 }
 
+/**
+ * 归一化显式状态项列表并保证项标识唯一。
+ * @param items 原始状态项数组
+ */
 function normalizeStateItems(items: unknown[]): TwinPanelStateItem[] {
   const taken = new Set<string>()
   return items.flatMap((item, index) => {
@@ -82,7 +99,10 @@ function normalizeStateItems(items: unknown[]): TwinPanelStateItem[] {
   })
 }
 
-/** 读取显式列表；没有列表的配置按两态映射展开。 */
+/**
+ * 获取状态项列表；未配置显式列表时按两态映射展开。
+ * @param config 状态映射配置
+ */
 export function panelStateItems(
   config: TwinPanelState | undefined,
 ): readonly TwinPanelStateItem[] {
@@ -105,7 +125,10 @@ export function panelStateItems(
   )
 }
 
-/** 不经 Number 的编码规范化，避免两个大整数误判为同一状态。 */
+/**
+ * 生成用于精确相等比较的状态编码键。
+ * @param raw 原始状态值
+ */
 function valueKey(raw: unknown): string | null {
   const text = stateCode(raw, '')
   if (text === '') return null
@@ -114,6 +137,10 @@ function valueKey(raw: unknown): string | null {
   return numericKey(text)
 }
 
+/**
+ * 规范化数值文本的符号与前导、末尾零。
+ * @param text 状态编码文本
+ */
 function numericKey(text: string): string {
   const numeric = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text)
   if (numeric === null) return text
@@ -124,7 +151,10 @@ function numericKey(text: string): string {
   return `${sign}${integer}${fraction === '' ? '' : `.${fraction}`}`
 }
 
-/** 编码为空或规范化后重合时无法区分状态，空列表也需提示。 */
+/**
+ * 判断状态配置是否存在空列表、空编码或重复编码冲突。
+ * @param config 状态映射配置
+ */
 export function panelStateValuesConflict(config: TwinPanelState): boolean {
   const items = panelStateItems(config)
   const seen = new Set<string>()
@@ -137,7 +167,11 @@ export function panelStateValuesConflict(config: TwinPanelState): boolean {
   })
 }
 
-/** 按显式编码匹配状态；不把缺失值或其他非零值猜成开关状态。 */
+/**
+ * 按显式编码匹配读数状态；无唯一命中时返回未知状态。
+ * @param config 状态映射配置
+ * @param value 实时读数
+ */
 export function panelFieldState(
   config: TwinPanelState | undefined,
   value: unknown,

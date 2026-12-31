@@ -48,7 +48,7 @@ type ClassificationAlgorithm = Literal[
     "catboost",
 ]
 
-SCALED_ALGORITHMS = (
+SCALED_ALGORITHMS = (  # 支持内置标准化的算法标识
     "ridge",
     "lasso",
     "elastic_net",
@@ -64,8 +64,8 @@ SCALED_ALGORITHMS = (
     "lda",
     "qda",
 )
-DEFAULT_HIDDEN_LAYERS = (64, 32)
-ITERATIVE_ALGORITHMS = (
+DEFAULT_HIDDEN_LAYERS = (64, 32)  # 默认隐藏层宽度配置
+ITERATIVE_ALGORITHMS = (  # 支持迭代与容差配置的算法标识
     "lasso",
     "elastic_net",
     "bayesian_ridge",
@@ -77,7 +77,7 @@ ITERATIVE_ALGORITHMS = (
     "svc",
     "mlp",
 )
-TREE_ALGORITHMS = (
+TREE_ALGORITHMS = (  # 基础树模型算法标识
     "decision_tree",
     "random_forest",
     "extra_trees",
@@ -85,14 +85,14 @@ TREE_ALGORITHMS = (
     "hist_gradient_boosting",
     "adaboost",
 )
-BRAND_TREE_ALGORITHMS = ("xgboost", "lightgbm")
-ENSEMBLE_ALGORITHMS = (
+BRAND_TREE_ALGORITHMS = ("xgboost", "lightgbm")  # 外部树提升算法标识
+ENSEMBLE_ALGORITHMS = (  # 支持基学习器数量配置的集成算法
     "random_forest",
     "extra_trees",
     "gradient_boosting",
     "adaboost",
 )
-RANDOM_ALGORITHMS = (
+RANDOM_ALGORITHMS = (  # 支持随机种子的算法标识
     "sgd",
     "decision_tree",
     "random_forest",
@@ -102,7 +102,7 @@ RANDOM_ALGORITHMS = (
     "adaboost",
     "mlp",
 )
-REGRESSION_LABELS = {
+REGRESSION_LABELS = {  # 回归算法中文名称映射
     "ridge": "岭回归",
     "lasso": "Lasso回归",
     "elastic_net": "弹性网络回归",
@@ -122,7 +122,7 @@ REGRESSION_LABELS = {
     "lightgbm": "LightGBM回归",
     "catboost": "CatBoost回归",
 }
-CLASSIFICATION_LABELS = {
+CLASSIFICATION_LABELS = {  # 分类算法中文名称映射
     "logistic": "多分类逻辑回归",
     "sgd": "随机梯度分类",
     "decision_tree": "决策树分类",

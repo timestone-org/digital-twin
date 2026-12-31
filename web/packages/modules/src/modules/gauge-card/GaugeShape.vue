@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一个仪表的几何：五档形状（弧度盘 / 横向条 / 目标轨道 / 储罐 / 温度计）
- * 共用「量程 → 百分比 → 填充」这条链，只在最后一步分叉成弧的 dashoffset、条的宽度或
- * 液面的高度（MODULE_INFO_CARD_DESIGN §4.2）。
- * ⚠ 只画表盘，不画读数：读数那一组由卡片组件渲染，摆图形中央那一档经 `center` 插槽塞进
- * 居中层——它绝对定位在 `.gc-figure` 上，量程端点不参与居中；弧度盘那一档另由
- * `GaugeArc` 钉在表盘盒上。
- * ⚠ `view.fill` 是空串就整条填充**不渲染**：只把宽/高设成 0 会在真实 0% 上留一小截带辉光
- * 的圆角色块，读起来像「有一点点」。
- * ⚠ 刻度、目标标记与轨道内 pill 是粗轨道那一档独有的（§4.2 的参数列），其余四档不摆。
+ * @fileoverview 仪表几何图形组件，按配置渲染弧度盘、横向条、目标轨道、储罐或温度计。
  */
 import { DtTooltip } from '@dt/ui'
 import { computed, type CSSProperties } from 'vue'
@@ -20,7 +12,7 @@ import type { GaugeLook } from './look'
 
 const props = defineProps<{ view: GaugeView; look: GaugeLook }>()
 
-/** 摆图形中央那一档的读数从这里塞进来；没给就整层不画。 */
+/** 中心读数插槽；未提供时不显示中心读数层。 */
 defineSlots<{ center?: () => unknown }>()
 
 const shapeClasses = computed(() => [
@@ -28,10 +20,18 @@ const shapeClasses = computed(() => [
   { 'gc-shape--grad': props.look.fillStyle === 'gradient' },
 ])
 
+/**
+ * 将数值格式化为紧凑字符串。
+ * @param value 待格式化的数值
+ */
 function compact(value: number): string {
   return String(Number(value.toFixed(3)))
 }
 
+/**
+ * 计算指定百分比位置对应的插值色标颜色。
+ * @param percent 目标百分比位置
+ */
 function stopColorAt(percent: number): string {
   const table = props.look.colorStops
   const first = table[0]
@@ -50,7 +50,7 @@ function stopColorAt(percent: number): string {
   return last.color
 }
 
-/** 非弧形渐变按整量程缩放，裁短填充只显示当前位置之前的色谱。 */
+/** 非弧形自定义色标填充样式。 */
 const customFillStyle = computed<CSSProperties>(() => {
   if (
     props.look.shape === 'arc' ||
@@ -81,7 +81,7 @@ const currentStopStyle = computed<CSSProperties>(() => {
   return color === '' ? {} : { '--gc-current-stop': color }
 })
 
-/** 刻度、目标标记与 pill 只有粗轨道那一档摆。 */
+/** 当前是否为目标轨道形态。 */
 const isTrack = computed(() => props.look.shape === 'track')
 </script>
 

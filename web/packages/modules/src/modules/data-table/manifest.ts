@@ -1,14 +1,5 @@
 /**
- * @fileoverview data-table —— 数据表格：列头 + N 行 × M 列的矩阵。
- * 行钉在 `rows` 配置项上，列是八个固定子槽 `c1`…`c8`，每一列在 `columns` 里配名字、
- * 单位、小数位、对齐与宽度，见 docs/MODULE_DATA_TABLE_DESIGN.md。
- *
- * ⚠ 类型 id 是 `data-table` 而不是 `table`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，短词会红在一堆与模块毫不相干的属性上。
- * ⚠ 这里绝不静态 import `Component.vue`：注册用的 glob 是 `eager: true`，
- * 静态引一下就把渲染组件并进注册 chunk，并破坏组件的懒加载语义。
- * ⚠ 区间与档位一律取自 `./options`：面板的 min / max 与渲染侧的夹取一旦各写一份，
- * 面板上拖得到的那一格渲染时会被夹回去——「配了不生效」。
+ * @fileoverview 数据表格模块清单，定义表格配置项、预设、数据绑定与预览数据。
  */
 import { defineModule } from '../../registry'
 import {
@@ -36,25 +27,20 @@ import {
 import { DATA_TABLE_PRESETS } from './presets'
 import { tableRulesField } from './rules'
 
-/** 属性面板的分段标题。 */
+// 属性面板分段标题
 const GROUP = {
   data: '数据',
   columns: '列',
-  style: '样式',
+  style: '表格外观',
+  text: '文字与读数',
+  header: '表头与行数',
   rules: '规则',
 } as const
 
-/**
- * 八个固定列键的子槽。
- * ⚠ 列数不能跟着 `columns` 的条数走：`arrayFields` 是清单里的**静态**声明，
- * 读不到某个节点的 config。八个够用，没启用的那几个不渲染也不占地方。
- * ⚠ 一个子槽都不给 `isRequired`：配了 8 列先接 2 列是常态，给了会让整块被判
- * `unbound` 并盖上状态浮层，逐格四档白画。
- */
+// 固定列键对应的绑定子槽定义
 const CELL_FIELDS = TABLE_COLUMN_KEYS.map((column) => ({
   key: column.value,
   label: column.label,
-  // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
   dataType: 'number' as const,
 }))
 
@@ -116,17 +102,16 @@ export default defineModule({
       label: '行',
       type: 'array',
       group: GROUP.data,
-      help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
+      help: '每个对象占一行。在「数据绑定」中先找到同一行，再给相应列键绑定读数。增删或移动行后请复核绑定。',
       itemLabelKey: 'name',
       minItems: 1,
-      // ⚠ 出厂给一行：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ name: '第 1 行' }],
       itemSchema: [
         {
           key: 'name',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 行」称呼',
           help: '最左列显示名称，同时作为行级联动值；留空时仅按序号显示且不发送行级事件。',
@@ -146,6 +131,7 @@ export default defineModule({
         {
           key: 'key',
           label: '列键',
+          group: '列与绑定',
           type: 'enum',
           default: 'c1',
           options: [...TABLE_COLUMN_KEYS],
@@ -154,7 +140,9 @@ export default defineModule({
         {
           key: 'name',
           label: '列名',
+          group: '列与绑定',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则显示列键',
           help: '表头显示的名称；留空时显示列键，便于核对数据绑定。',
@@ -162,26 +150,35 @@ export default defineModule({
         {
           key: 'unit',
           label: '单位',
+          group: '读数格式',
           type: 'string',
+          span: 'half',
           default: '',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '显示在读数后的单位，并保留首尾空格。无读数状态不显示单位，避免将占位符误认为有效读数。',
         },
         {
           key: 'precision',
           label: '小数位',
-          // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块那一档
-          //   走，两边对不上；而且拖过一次就再也回不到「跟随整块」
+          group: '读数格式',
           type: 'number',
-          // ⚠ 刻意没有 default：留空 = 跟随整块的小数位
           min: 0,
           max: TABLE_PRECISION_MAX,
           step: 1,
-          help: '留空时使用模块的小数位设置。',
+          help: '本列数值按指定小数位补零，例如填 2 会显示 9.00。留空跟随模块的小数位，阈值始终比较原始读数。',
+        },
+        {
+          key: 'showPercentRail',
+          label: '显示百分比细轨',
+          group: '读数格式',
+          type: 'boolean',
+          default: false,
+          span: 'half',
+          help: '单位为 % 或 ％ 时，在有效数值下方显示细轨。轨长限制在 0–100%，数字保留实际读数。',
         },
         {
           key: 'align',
           label: '对齐',
+          group: '列布局',
           type: 'enum',
           default: 'right',
           options: [...TABLE_ALIGNS],
@@ -190,6 +187,7 @@ export default defineModule({
         {
           key: 'width',
           label: '列宽 (px)',
+          group: '列布局',
           type: 'number',
           default: 0,
           min: 0,
@@ -262,7 +260,7 @@ export default defineModule({
       key: 'showHeader',
       label: '显示表头',
       type: 'boolean',
-      group: GROUP.style,
+      group: GROUP.header,
       default: true,
       span: 'half',
       help: '关闭后不再显示列名；仅在其他位置已明确标注列含义时关闭。',
@@ -271,7 +269,7 @@ export default defineModule({
       key: 'headerSticky',
       label: '钉住表头',
       type: 'boolean',
-      group: GROUP.style,
+      group: GROUP.header,
       default: true,
       span: 'half',
       help: '滚动时将表头固定在顶部。关闭表头后此设置不生效。',
@@ -281,7 +279,7 @@ export default defineModule({
       key: 'maxRows',
       label: '最多显示行数',
       type: 'number',
-      group: GROUP.style,
+      group: GROUP.header,
       default: 0,
       min: 0,
       max: TABLE_MAX_ROWS_CAP,
@@ -293,7 +291,7 @@ export default defineModule({
       key: 'nameTone',
       label: '行名与表头层级',
       type: 'enum',
-      group: GROUP.style,
+      group: GROUP.text,
       default: 'secondary',
       span: 'half',
       options: [...TABLE_TONES],
@@ -303,7 +301,7 @@ export default defineModule({
       key: 'headSize',
       label: '表头字号',
       type: 'number',
-      group: GROUP.style,
+      group: GROUP.text,
       default: 12,
       min: TABLE_FONT_MIN,
       max: TABLE_FONT_MAX,
@@ -316,7 +314,7 @@ export default defineModule({
       key: 'nameSize',
       label: '行名字号',
       type: 'number',
-      group: GROUP.style,
+      group: GROUP.text,
       default: 13,
       min: TABLE_FONT_MIN,
       max: TABLE_FONT_MAX,
@@ -328,7 +326,7 @@ export default defineModule({
       key: 'valueSize',
       label: '读数字号',
       type: 'number',
-      group: GROUP.style,
+      group: GROUP.text,
       default: 14,
       min: TABLE_FONT_MIN,
       max: TABLE_FONT_MAX,
@@ -340,7 +338,7 @@ export default defineModule({
       key: 'valueColor',
       label: '读数颜色',
       type: 'color',
-      group: GROUP.style,
+      group: GROUP.text,
       default: '',
       span: 'half',
       help: '留空时使用主题正文色。建议填写 var(--…) 主题变量；固定色值不会随主题切换。值规则命中时优先使用规则颜色。',
@@ -353,22 +351,14 @@ export default defineModule({
       label: '单元格读数',
       dataType: 'number',
       isArray: true,
-      // 行钉在配置里的行上：行数由配置决定，绑一部分是常态，空出来的
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
       arrayFields: CELL_FIELDS,
     },
   ],
-  // 一格坏掉不该让整张表被浮层盖住，四档由模块自己逐格交代
   ownsStatusDisplay: true,
-  // 点某一行上抛它的名字
   emitsInteractions: true,
-  // 表格没有缩放滑块，也没有拖拽手势，整块可点可以一起开
   hostClickable: true,
   bindingRowLabels: tableRowLabels,
-  // ⚠ 行不是用户在绑点面板上随手加的：行号就是它的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
-  //   ⚠ 一行都没有时也要给 0，别把键漏掉
   bindingRowCounts: tableRowCounts,
   preview: {
     config: {

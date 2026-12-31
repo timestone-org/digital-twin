@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 对话中的只读实时卡片。 */
+/** @fileoverview 对话中的只读实时数值卡片。 */
 import { computed, ref, toRef } from 'vue'
 import { DtButton, DtCard, DtNotice } from '@dt/ui'
 import type { LivePoint } from '@/features/knowledgeChat/liveTools'
@@ -9,7 +9,11 @@ import { useLivePoint } from '../scripts/useLivePoint'
 import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
 import ChatLivePointSettings from './ChatLivePointSettings.vue'
 
-const props = defineProps<{ point: LivePoint; enabled: boolean }>()
+const props = defineProps<{
+  point: LivePoint
+  enabled: boolean
+  limit?: number | undefined
+}>()
 const live = useLivePoint(toRef(props, 'point'), toRef(props, 'enabled'))
 const decimals = ref<number | undefined>(2)
 const value = computed(() => {
@@ -37,9 +41,20 @@ const readingStatus = computed(() => {
   if (!live.isLive.value) return '等待最新读数'
   return live.sample.value?.state === 'error' ? '暂无读数' : '持续接收'
 })
+const isGoodLive = computed(
+  () =>
+    live.isLive.value &&
+    live.sample.value?.state === 'ok' &&
+    live.sample.value.quality === 'good',
+)
+const effectiveLimit = computed(() =>
+  props.limit !== undefined && props.limit > 0
+    ? props.limit
+    : MAX_ACTIVE_LIVE_CARDS,
+)
 const status = computed(() => {
   if (!props.enabled)
-    return `已停止 · 仅最近${MAX_ACTIVE_LIVE_CARDS}张卡片自动订阅`
+    return `已停止 · 仅最近${effectiveLimit.value}张卡片自动订阅`
   if (live.isPaused.value) return '已暂停 · 最后读数'
   if (live.error.value) return '数据不可用'
   if (live.isLoading.value) return '正在读取点位'
@@ -49,14 +64,28 @@ const status = computed(() => {
 </script>
 
 <template>
-  <li class="chat-live-point">
-    <DtCard padding="sm">
-      <strong
-        class="chat-live-point__name"
-        :title="`${live.current.value.source_name} · ${live.current.value.name}`"
-      >
-        {{ live.current.value.name }}
-      </strong>
+  <li
+    class="chat-live-point"
+    :class="{
+      'chat-live-point--live': isGoodLive,
+      'chat-live-point--paused': !enabled || live.isPaused.value,
+    }"
+  >
+    <DtCard padding="sm" class="chat-live-point__card">
+      <div class="chat-live-point__head">
+        <strong
+          class="chat-live-point__name"
+          :title="`${live.current.value.source_name} · ${live.current.value.name}`"
+        >
+          {{ live.current.value.name }}
+        </strong>
+        <span
+          v-if="live.current.value.source_protocol"
+          class="chat-live-point__proto"
+        >
+          {{ live.current.value.source_protocol }}
+        </span>
+      </div>
       <div class="chat-live-point__reading">
         <div
           class="chat-live-point__value"
@@ -81,12 +110,7 @@ const status = computed(() => {
       <div class="chat-live-point__status" :title="`${sampledAt} · ${quality}`">
         <span
           class="chat-live-point__dot"
-          :class="{
-            'chat-live-point__dot--live':
-              live.isLive.value &&
-              live.sample.value?.state === 'ok' &&
-              live.sample.value.quality === 'good',
-          }"
+          :class="{ 'chat-live-point__dot--live': isGoodLive }"
         />
         {{ status }}
         <span
@@ -113,55 +137,114 @@ const status = computed(() => {
 
 <style scoped lang="scss">
 .chat-live-point {
-  flex: 0 0 17rem;
-  width: 17rem;
+  --ai-live-bar: var(--state-warning);
+
+  flex: 0 0 17.5rem;
+  width: 17.5rem;
   max-width: 100%;
   min-width: 0;
   list-style: none;
 }
+
+.chat-live-point--live {
+  --ai-live-bar: var(--state-success);
+}
+
+.chat-live-point--paused {
+  --ai-live-bar: var(--state-idle);
+}
+
+.chat-live-point__card {
+  position: relative;
+  overflow: hidden;
+  border-top: 2px solid var(--ai-live-bar);
+  box-shadow: inset 0 1px 0 var(--fx-sheen);
+}
+
+.chat-live-point__head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
 .chat-live-point__name {
-  display: block;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
+  color: var(--text-title);
+  font-size: var(--font-size-compact);
 }
+
+.chat-live-point__proto {
+  flex-shrink: 0;
+  padding: 0 0.3125rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  text-transform: uppercase;
+}
+
 .chat-live-point__reading {
   display: flex;
   align-items: center;
   gap: 0.125rem;
   padding-block: 0.375rem;
 }
+
 .chat-live-point__value {
   flex: 1;
   min-width: 0;
-  color: var(--accent-primary);
-  font-size: 1.625rem;
+  color: var(--accent-on-surface);
+  font-family: var(--font-digit);
+  font-size: 1.75rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
+
 .chat-live-point__value > span {
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
 }
+
 .chat-live-point__value--stale {
   color: var(--text-secondary);
 }
+
 .chat-live-point__status {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.3125rem;
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
 }
+
 .chat-live-point__dot {
   flex-shrink: 0;
-  width: 0.375rem;
-  height: 0.375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
   border-radius: 50%;
   background: var(--state-warning);
 }
+
 .chat-live-point__dot--live {
   background: var(--state-success);
+  box-shadow: 0 0 0 3px rgba(var(--state-success-rgb), 0.22);
+  animation: dt-pulse-dot 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-live-point__dot--live {
+    animation: none;
+  }
 }
 </style>

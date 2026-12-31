@@ -1,30 +1,11 @@
 <script setup lang="ts">
 /** @fileoverview 训练状态与该次模型的发布状态。 */
-import type {
-  DtIntent,
-  ModelingRunStatus,
-  ModelingRunSummary,
-} from '@dt/contracts'
+import type { ModelingRunSummary } from '@dt/contracts'
 import { DtTag } from '@dt/ui'
 import { computed } from 'vue'
+import { runIntent, runLabel } from '../../scripts/instancePresentation'
 
 const props = defineProps<{ run: ModelingRunSummary; isSavedModel: boolean }>()
-const LABELS: Record<ModelingRunStatus, string> = {
-  pending: '排队中',
-  running: '运行中',
-  cancelling: '取消中',
-  succeeded: '成功',
-  failed: '失败',
-  cancelled: '已取消',
-}
-const INTENTS: Record<ModelingRunStatus, DtIntent> = {
-  pending: 'neutral',
-  running: 'info',
-  cancelling: 'warning',
-  succeeded: 'success',
-  failed: 'danger',
-  cancelled: 'neutral',
-}
 const publication = computed(() => {
   switch (props.run.publication_status) {
     case 'published':
@@ -48,8 +29,8 @@ const publicationHint = computed(
 
 <template>
   <div class="run-status">
-    <DtTag :intent="INTENTS[run.status]" size="sm">{{
-      LABELS[run.status]
+    <DtTag :intent="runIntent(run.status)" size="sm">{{
+      runLabel(run.status)
     }}</DtTag>
     <span
       v-if="publication"
@@ -79,10 +60,10 @@ const publicationHint = computed(
     color: var(--text-secondary);
   }
   &__publication--pending {
-    color: var(--state-info);
+    color: var(--state-info-on-surface);
   }
   &__publication--failed {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 }
 </style>

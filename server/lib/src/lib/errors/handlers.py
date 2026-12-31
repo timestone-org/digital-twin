@@ -1,4 +1,4 @@
-"""把异常翻译成统一错误体。业务层不构造 HTTP 响应。"""
+"""提供将异常转换为统一错误响应体的处理器注册能力。"""
 
 from typing import TYPE_CHECKING
 
@@ -23,12 +23,11 @@ if TYPE_CHECKING:
 
 _logger = get_logger("lib.errors")
 
-GENERIC_SERVER_MESSAGE = "服务暂时不可用，请稍后重试"
-FALLBACK_CODE = 50000
+GENERIC_SERVER_MESSAGE = "服务暂时不可用，请稍后重试"  # 通用 5xx 提示
+FALLBACK_CODE = 50000  # 兜底错误码
 SERVER_ERROR_STATUS = 500  # 5xx 起点
 
-# HTTP 状态码 → 通用错误码，用于框架自身抛出的 HTTPException
-_STATUS_TO_CODE = {
+_STATUS_TO_CODE = {  # HTTP 状态码到错误码映射
     400: 40001,
     401: 40100,
     403: 40106,
@@ -43,6 +42,10 @@ _STATUS_TO_CODE = {
 
 
 def _field_path(location: tuple[object, ...]) -> str:
+    """将校验错误位置元组格式化为字段路径。
+
+    Args: location。
+    """
     parts: list[str] = []
     for item in location:
         if isinstance(item, int):
@@ -55,6 +58,10 @@ def _field_path(location: tuple[object, ...]) -> str:
 
 
 async def _handle_app_error(_request: Request, error: Exception) -> "Response":
+    """将应用异常转换为统一 JSON 错误响应。
+
+    Args: _request, error。
+    """
     if not isinstance(error, AppError):
         return await _handle_unexpected(_request, error)
     is_client_error = error.http_status < SERVER_ERROR_STATUS
@@ -79,6 +86,10 @@ async def _handle_app_error(_request: Request, error: Exception) -> "Response":
 async def _handle_validation_error(
     _request: Request, error: Exception
 ) -> "Response":
+    """将请求参数校验异常转换为统一 JSON 错误响应。
+
+    Args: _request, error。
+    """
     if not isinstance(error, RequestValidationError):
         return await _handle_unexpected(_request, error)
     details = tuple(
@@ -103,6 +114,10 @@ async def _handle_validation_error(
 async def _handle_http_exception(
     _request: Request, error: Exception
 ) -> "Response":
+    """将框架 HTTP 异常转换为统一 JSON 错误响应。
+
+    Args: _request, error。
+    """
     if not isinstance(error, HTTPException):
         return await _handle_unexpected(_request, error)
     code = _STATUS_TO_CODE.get(error.status_code, FALLBACK_CODE)
@@ -119,7 +134,10 @@ async def _handle_http_exception(
 
 
 async def _handle_unexpected(request: Request, error: Exception) -> "Response":
-    # 外层可能在请求上下文中间件运行之前就遇到异常。
+    """捕获未处理异常并返回统一服务端错误响应。
+
+    Args: request, error。
+    """
     context = getattr(request.state, "request_log_context", None)
     if not isinstance(context, LogContext):
         context = LogContext(
@@ -139,7 +157,7 @@ async def _handle_unexpected(request: Request, error: Exception) -> "Response":
 
 
 def register_exception_handlers(app: FastAPI) -> None:
-    """把四类异常挂到应用上。由 create_app 单点调用。
+    """向应用实例注册标准异常处理器。
 
     Args: app。
     """

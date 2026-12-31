@@ -1,23 +1,14 @@
 /**
- * @fileoverview 守「两份格式化表不许漂移」：`@dt/twin2d/src/format.ts` 是
- * `@dt/modules/src/shared/format.ts` 的第二份副本（twin2d 不许依赖 modules，方向反了），
- * 这里对同一张输入表逐项断言两边**行为**一致，并把 locale 钉在 `en-US`（§11.3）。
+ * @fileoverview 校验 `@dt/twin2d` 与 `@dt/modules` 两份格式化实现在导出面、类型签名及格式化结果上保持一致。
  */
 import { describe, expect, it } from 'vitest'
 
 import * as source from '../../../packages/modules/src/shared/format'
 import * as copy from '../../../packages/twin2d/src/format'
 
-/**
- * ⚠ 这两条 import 走文件相对路径而不是各自的包桶：契约要钉的是这两个**文件**的行为，
- * 走桶的话「桶转出了另一份实现」这种漂移反而照样绿。何况 `@dt/modules` 的桶根本不转出
- * format，而 `app` 也没有 `@dt/twin2d` 这条依赖。
- */
+const NO_DATA = '—' // 缺值占位符基准值
 
-// 无数据占位符，字面量写死在这里，两份副本一起改字形也照样红
-const NO_DATA = '—'
-
-/** 两份副本重叠的那部分公开面；`formatSlotValue` / `toNumOrNull` 不在其中。 */
+/** 两份格式化实现共有的公开接口。 */
 interface FormatApi {
   readonly NO_DATA: string
   readonly isPresent: (raw: unknown) => boolean
@@ -33,26 +24,20 @@ interface FormatApi {
   readonly fmtClock: (epochMs: unknown) => string
 }
 
-const SOURCE: FormatApi = source
-const COPY: FormatApi = copy
+const SOURCE: FormatApi = source // 共享格式化源模块
+const COPY: FormatApi = copy // 2D 孪生格式化副本模块
 
-/** 互相可赋值才算 true；单向兼容（一边把类型放宽）会落成 false。 */
+/** 判断两个类型是否互相兼容。 */
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
+/** 通用函数类型约束。 */
 type AnyFn = (...args: never[]) => unknown
 
-/**
- * ⚠ 光比函数类型不够：TS 认为少一个形参的函数可以赋给多一个形参的，于是
- * `(raw) => string` 与 `(raw, max?) => string` 互相可赋值、漏判成对齐。
- * 参数元组要单独比一遍，`Mutual` 那一层则负责守住 `isPresent` 的类型谓词。
- */
+/** 判断两个函数的签名与参数列表是否完全一致。 */
 type SameSignature<A extends AnyFn, B extends AnyFn> =
   Mutual<A, B> extends true ? Mutual<Parameters<A>, Parameters<B>> : false
 
-/**
- * 签名对齐表：任何一个函数的参数/返回类型漂了，这里的 `true` 就赋不进去，
- * typecheck 先于测试红。键集合同时是下面「导出面」用例的名单。
- */
+// 两份格式化模块的编译期签名对齐校验表
 const SIGNATURES: {
   readonly NO_DATA: Mutual<typeof copy.NO_DATA, typeof source.NO_DATA>
   readonly isPresent: SameSignature<
@@ -82,13 +67,11 @@ const SIGNATURES: {
   fmtClock: true,
 }
 
-const PARITY_NAMES = Object.keys(SIGNATURES)
-// 真源独有：twin2d 侧没有「取有限数否则 null」的调用点
-const SOURCE_ONLY = ['toNumOrNull']
-// 副本独有：按槽位 precision/unit/enumMap 出显示串，真源里没有槽位这个概念
-const COPY_ONLY = ['formatSlotValue']
+const PARITY_NAMES = Object.keys(SIGNATURES) // 要求对齐的导出名列表
+const SOURCE_ONLY = ['toNumOrNull'] // 仅源模块提供的导出名
+const COPY_ONLY = ['formatSlotValue'] // 仅副本模块提供的导出名
 
-/** 一格输入：同一次调用喂给两边，各自都要等于 `shows`。 */
+/** 单条一致性断言用例描述。 */
 interface Case {
   readonly title: string
   readonly run: (api: FormatApi) => string
@@ -96,22 +79,24 @@ interface Case {
 }
 
 /**
- * 把一张表逐格跑成独立用例——漂了要能报出是哪一格，而不是「两张表不相等」。
- * @param cases 输入表
+ * 为用例表中的每一项注册双端输出一致性断言。
+ * @param cases 待校验的一致性用例列表
  */
 function itParity(cases: readonly Case[]): void {
+  /** 校验单个输入在两份实现上的输出均等于预期值。 */
   it.each(cases)('$title', ({ run, shows }: Case) => {
     expect(run(SOURCE)).toBe(shows)
     expect(run(COPY)).toBe(shows)
   })
 }
 
-/** 一个格式化函数在缺值表上的取值方式。 */
+/** 参与缺值测试的格式化函数封装。 */
 interface Formatter {
   readonly name: string
   readonly call: (api: FormatApi, raw: unknown) => string
 }
 
+// 参与缺值一致性检查的格式化函数列表
 const FORMATTERS: readonly Formatter[] = [
   { name: 'fmtFixed', call: (api, raw) => api.fmtFixed(raw, 2) },
   { name: 'fmtNumber', call: (api, raw) => api.fmtNumber(raw) },
@@ -121,6 +106,7 @@ const FORMATTERS: readonly Formatter[] = [
   { name: 'fmtClock', call: (api, raw) => api.fmtClock(raw) },
 ]
 
+// 待测缺值样本列表
 const MISSING: readonly (readonly [string, unknown])[] = [
   ['null', null],
   ['undefined', undefined],
@@ -132,6 +118,7 @@ const MISSING: readonly (readonly [string, unknown])[] = [
   ['{}', {}],
 ]
 
+// 各格式化函数的缺值占位一致性用例
 const MISSING_CASES: readonly Case[] = FORMATTERS.flatMap((formatter) =>
   MISSING.map(([label, raw]) => ({
     title: `${formatter.name}(${label}) 落占位符而不是伪造出一个 0`,
@@ -140,6 +127,7 @@ const MISSING_CASES: readonly Case[] = FORMATTERS.flatMap((formatter) =>
   })),
 )
 
+// 存在性判断一致性用例
 const PRESENT_CASES: readonly Case[] = [
   ...MISSING.map(([label, raw]) => ({
     title: `isPresent(${label}) 判否`,
@@ -158,30 +146,36 @@ const PRESENT_CASES: readonly Case[] = [
   },
 ]
 
+/** 校验两份格式化模块的导出成员与占位符常量。 */
 describe('twin2d 的 format 副本与 shared/format 真源：导出面', () => {
+  /** 校验源模块导出列表与对齐及豁免名单一致。 */
   it('真源的每个导出要么在副本里同名同签名，要么记在「不复制」名单上', () => {
     expect(Object.keys(source).sort()).toEqual(
       [...PARITY_NAMES, ...SOURCE_ONLY].sort(),
     )
   })
 
+  /** 校验副本模块导出列表与对齐及豁免名单一致。 */
   it('副本没有多长出一个真源里不存在的格式化函数', () => {
     expect(Object.keys(copy).sort()).toEqual(
       [...PARITY_NAMES, ...COPY_ONLY].sort(),
     )
   })
 
+  /** 校验两份模块的缺值占位符均等于基准值。 */
   it('占位符两边同为「—」', () => {
     expect(SOURCE.NO_DATA).toBe(NO_DATA)
     expect(COPY.NO_DATA).toBe(NO_DATA)
   })
 })
 
+/** 校验两份格式化模块在缺值与有效零值上的判定一致。 */
 describe('缺值口径', () => {
   itParity(MISSING_CASES)
   itParity(PRESENT_CASES)
 })
 
+/** 校验 fmtTrim 的尾随零剔除与位数边界一致性。 */
 describe('fmtTrim：抹掉尾随零、不上千分位', () => {
   itParity([
     {
@@ -222,6 +216,7 @@ describe('fmtTrim：抹掉尾随零、不上千分位', () => {
   ])
 })
 
+/** 校验 fmtKwh 的量级切换与符号处理一致性。 */
 describe('fmtKwh：取整后判档', () => {
   itParity([
     {
@@ -267,6 +262,7 @@ describe('fmtKwh：取整后判档', () => {
   ])
 })
 
+/** 校验 fmtFixed 与 fmtDecimal 的补零及位数钳制一致性。 */
 describe('fmtFixed 与 fmtDecimal：补零的两档', () => {
   itParity([
     {
@@ -342,6 +338,7 @@ describe('fmtFixed 与 fmtDecimal：补零的两档', () => {
   ])
 })
 
+/** 校验 fmtNumber 的小数位修剪与整数分支一致性。 */
 describe('fmtNumber：最多几位、尾随零会被抹掉', () => {
   itParity([
     {
@@ -372,6 +369,7 @@ describe('fmtNumber：最多几位、尾随零会被抹掉', () => {
   ])
 })
 
+/** 校验各数值格式化函数遵循 en-US 分隔符规则。 */
 describe("locale 钉死在 'en-US'", () => {
   itParity([
     {
@@ -397,9 +395,9 @@ describe("locale 钉死在 'en-US'", () => {
   ])
 })
 
-// 用本地时构造，才不会因为跑测的机器时区不同而漂
-const LOCAL_CLOCK_AT = new Date(2026, 0, 2, 3, 4, 5).getTime()
+const LOCAL_CLOCK_AT = new Date(2026, 0, 2, 3, 4, 5).getTime() // 本地时区固定测试时间戳
 
+/** 校验 fmtClock 的本地时间格式与越界占位行为。 */
 describe('fmtClock：本地时到秒', () => {
   itParity([
     {

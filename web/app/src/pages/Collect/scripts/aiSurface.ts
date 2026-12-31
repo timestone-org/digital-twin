@@ -2,6 +2,7 @@
 import type { CollectSource } from '@dt/contracts'
 import { UnsupportedTool, type AiSurface } from '@/features/ai/surfaces'
 
+/** 采集助手工作面暴露的数据源字段视图。 */
 type SourceView = Pick<
   CollectSource,
   | 'id'
@@ -14,6 +15,10 @@ type SourceView = Pick<
   | 'runtime'
 >
 
+/**
+ * 创建采集配置页的只读助手工作面。
+ * @param source 获取当前选中数据源视图的回调
+ */
 export function createCollectSurface(
   source: () => SourceView | null,
 ): AiSurface {

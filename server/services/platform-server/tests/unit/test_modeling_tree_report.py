@@ -1,11 +1,4 @@
-"""树回归的结果面：重要性、部分依赖、训练取值区间、限深代表树与两侧拟合分。
-
-⚠ 这一组盯的是「树能讲什么」：它没有系数，公式一行都写不出来，所以这几张图
-就是全部——而 `fitted` 空着是通道 B 的常态，不是没训出来
-（docs/MODELING_RESULT_VIEW_DESIGN.md §5-19）。
-⚠ 也盯「不外推」这条只有树才有的坑：训练取值区间之外一律给边界叶值，界面上
-必须有一处说出来。
-"""
+"""验证树回归报告的重要性、部分依赖、取值区间、代表树与双侧评分。"""
 
 from typing import Any
 
@@ -40,17 +33,14 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import hints_of
 
-STEP = "台阶"
-NOISE = "噪声"
-TARGET = "产量"
-ROWS = 60
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
-# 部分依赖最多画这么多条
-PDP_CURVES = 6
-# 画一条部分依赖用几个网格点
-PDP_POINTS = 20
+STEP = "台阶"  # 台阶特征列名
+NOISE = "噪声"  # 噪声特征列名
+TARGET = "产量"  # 目标列名
+ROWS = 60  # 默认构造样本行数
+WIDE_COLUMNS = 60  # 宽帧压测总列数
+YEAR_ROWS = 366 * 24  # 全年逐时样本行数
+PDP_CURVES = 6  # 部分依赖最大曲线数
+PDP_POINTS = 20  # 单条部分依赖网格点数
 
 
 def frame_of(columns: dict[str, list[float]], target: str) -> Frame:
@@ -96,10 +86,8 @@ def step_frame(rows: int = ROWS) -> Frame:
 def blocks_of(
     train: Frame, test: Frame | None = None, **config: Any
 ) -> dict[str, ReportBlock]:
-    """跑一遍树回归并把讲解按区归好。
+    """运行树回归并按报告分区返回报告块。
 
-    ⚠ 按 zone 归而不是按 kind：这一步的两块都是 `breakdown`，按种类归会让
-    第二块把第一块盖掉，而用例照样绿。
     Args: train, test, config。
     """
     operator, _ = registry.build("tree_regressor", config)
@@ -126,11 +114,7 @@ def items_of(block: ReportBlock) -> dict[str, Any]:
 
 
 def wide_frame() -> Frame:
-    """60 列 × 366 天逐时，最后一列当目标列。
-
-    ⚠ 列名按台账里真有的那种长度造：重要性、区间与代表树都逐列印列名，短名字
-    量出来的字节账比真实小一半。
-    """
+    """构造含 60 列与全年逐时行数的宽特征帧。"""
     columns: dict[str, list[float]] = {
         f"{seat}#冷冻水泵出口温度": [
             float((row * (seat + 1)) % 97) for row in range(YEAR_ROWS)
@@ -171,7 +155,7 @@ def test_the_gist_counts_the_two_sides_apart() -> None:
 
 
 def test_the_boosted_trees_own_up_to_a_learning_rate_nobody_can_see() -> None:
-    """ν=0.1 是 sklearn 的默认、本仓没暴露——那就得由这句话说出来。"""
+    """验证提升树在首区输出默认学习率说明。"""
     notes = notes_of(blocks_of(step_frame(), shape="gbdt")["step"])
     assert notes == [CHANNEL_NOTE, GBDT_RATE_NOTE]
 
@@ -190,7 +174,7 @@ def test_the_ensemble_shape_counts_trees_depth_and_leaves() -> None:
 
 
 def test_the_boosted_ensemble_is_counted_the_same_way() -> None:
-    """提升树的 `estimators_` 是每轮一排，摊不平的话这三个数会全是空。"""
+    """验证提升树集成同样统计树棵数、最大深度与叶子总数。"""
     numbers = items_of(
         blocks_of(step_frame(), shape="gbdt", n_estimators=4)["stats"]
     )
@@ -305,11 +289,7 @@ def test_the_sample_tree_is_capped_at_three_levels() -> None:
 
 
 def test_the_partial_dependence_follows_the_important_columns() -> None:
-    """列多时挑重要性最高的几列画。
-
-    ⚠ 换列要连矩阵一起换位：只把 key 排个序的话，每条曲线动的都是别的列，
-    而画出来的图看着完全正常。
-    """
+    """验证部分依赖按重要性排序选取特征列。"""
     curves: Any = blocks_of(_only_the_last_matters(), n_estimators=10)[
         "charts"
     ].payload["pdp"]
@@ -396,11 +376,7 @@ def _wiggly() -> Frame:
 
 
 def _only_the_last_matters() -> Frame:
-    """八列特征，只有最后一列与目标有关。
-
-    ⚠ 另外七列要**互不相关**：都写成行号的函数的话，它们与那一列同步起落，
-    树照样分得开，这一条就验不到「挑对了列」。
-    """
+    """构造八列特征且仅最后一列与目标相关的数据帧。"""
     columns: dict[str, list[float]] = {
         f"列{seat}": [_mixed(row, seat) for row in range(ROWS)]
         for seat in range(8)
@@ -411,9 +387,8 @@ def _only_the_last_matters() -> Frame:
 
 
 def _mixed(row: int, seat: int) -> float:
-    """一串看着像随机、其实每次都一样的数。
+    """生成确定性的伪特征数值。
 
-    ⚠ 定死而不取随机源：随机的用例会时绿时红，而这一条要验的是挑列，不是运气。
     Args: row, seat。
     """
     return float((row * 2654435761 + seat * 40503) % 1013) / 10.0

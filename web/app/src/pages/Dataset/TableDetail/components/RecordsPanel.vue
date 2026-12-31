@@ -1,24 +1,20 @@
 <script setup lang="ts">
-/**
- * @fileoverview 台账详情的「数据」分区：过期横幅 + 工具条 + 数据表格 + 两个弹窗。
- *
- * ⚠ 「下游过期」的横幅**所有人可见**，只有「立即重算」那颗按钮挂码：过期是他
- * 改历史行造成的**事实**，得让他知道去找谁重算（docs/DATASET_DESIGN.md §7.4）。
- * ⚠ 列定义从详情页那一份来（受控），数据行则由本分区自己按游标翻页持有——
- * 它只喂给这一处，且带着游标栈与写后重取，摊到父级会让父级同时管四份状态。
- * ⚠ 一列都还没有的台账，录入表单是一张空表：这时该指路去配列，而不是让人
- * 对着一个只有「数据时间」的弹窗发呆。
- */
-import { computed, onMounted, watch } from 'vue'
+/** @fileoverview 台账数据分区的管理面板，提供时间筛选、记录增删改、人工修正撤销及公式重算入口。 */
+import { computed, onMounted, ref, watch } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtNotice, DtIconButton } from '@dt/ui'
+import { DtButton, DtDateTimeInput, DtIconButton } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import PermGuard from '@/components/PermGuard.vue'
 import OverrideBulkDialog from './OverrideBulkDialog.vue'
 import RecordFormDialog from './RecordFormDialog.vue'
 import RecordTable from './RecordTable.vue'
-import { overrideStats, type RecordRow } from '../scripts/recordView'
+import {
+  isRangeInverted,
+  overrideStats,
+  type RecordRow,
+} from '../scripts/recordView'
 import { useRecordOps } from '../scripts/useRecordOps'
 import { useRecords } from '../scripts/useRecords'
 import { useRecordRefresh } from '../scripts/useRecordRefresh'
@@ -26,20 +22,28 @@ import { useRecordRefresh } from '../scripts/useRecordRefresh'
 const props = defineProps<{
   table: DatasetTable | null
   columns: readonly DatasetColumn[]
-  /** 详情页那边有一次列的重排或删除在飞。 */
+  /** 是否存在正在进行的列操作。 */
   busy: boolean
 }>()
 
 const records = useRecords(() => props.table?.id ?? '')
 const ops = useRecordOps(() => props.table?.id ?? '', records)
 
+const draftSince = ref('')
+const draftUntil = ref('')
+const rangeError = ref<string | null>(null)
+const hasAppliedRange = computed(
+  () => records.since.value !== '' || records.until.value !== '',
+)
+const hasDraftRange = computed(
+  () => draftSince.value !== '' || draftUntil.value !== '',
+)
+
 const stats = computed(() => overrideStats(props.columns, records.rows.value))
 const hasColumn = computed(() => props.columns.length > 0)
 const hasFormulaColumn = computed(() =>
   props.columns.some((column) => column.source === 'formula'),
 )
-// 行内动作在「详情页正忙」或「本分区正忙」时一起禁掉：删一列与删一行同时在飞，
-// 后回来的那个会拿着一份已经不成立的行去发请求
 const isBusy = computed(
   () => props.busy || ops.busy.value || ops.recomputing.value,
 )
@@ -54,14 +58,39 @@ onMounted(() => {
   if (props.table !== null) void records.reload()
 })
 
-// 详情页换了一张台账（同一条路由换 :tableId）时组件不会重挂，得自己重来一遍
 watch(
   () => props.table?.id ?? '',
   (id) => {
+    draftSince.value = ''
+    draftUntil.value = ''
+    rangeError.value = null
     if (id !== '') void records.reload()
   },
 )
 
+/** 校验并应用时间范围筛选。 */
+function applyRangeFilter(): void {
+  if (isRangeInverted(draftSince.value, draftUntil.value)) {
+    rangeError.value = '起始时间不能晚于结束时间'
+    return
+  }
+  rangeError.value = null
+  void records.applyRange(draftSince.value, draftUntil.value)
+}
+
+/** 清空时间范围筛选并刷新列表。 */
+function clearRangeFilter(): void {
+  draftSince.value = ''
+  draftUntil.value = ''
+  rangeError.value = null
+  void records.clearRange()
+}
+
+/**
+ * 撤销指定单元格的人工修正。
+ * @param column 目标列定义
+ * @param row 目标数据行
+ */
 function onRevoke(column: DatasetColumn, row: RecordRow): void {
   void ops.revokeCell({
     row,
@@ -73,33 +102,73 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
 
 <template>
   <div class="flex min-h-0 flex-col gap-3">
-    <DtNotice v-if="!hasColumn" intent="warning" icon="alert-triangle">
-      这张台账还没有列，录不进也算不出任何数据。先去「列配置」加几列。
-    </DtNotice>
+    <PageWarning
+      v-if="!hasColumn"
+      title="台账缺少列配置"
+      message="当前台账尚未配置数据列。请先在「列配置」中添加列，再录入数据或执行计算。"
+    />
 
-    <!-- 过期横幅：没有重算权限的人也要看见 -->
-    <DtNotice v-if="records.isStale.value" intent="warning" icon="alert-circle">
-      <span class="flex flex-wrap items-center gap-2">
-        <span>
-          刚刚动的是一条历史行，它之后那些行里的 PREV /
-          时间窗类公式结果仍是按旧数据算的。重算之后才准。
-        </span>
-        <PermGuard :codes="[PERMISSION_CODES.datasetBackfill]">
-          <DtButton
-            size="sm"
-            icon="refresh-cw"
-            :loading="ops.busy.value || ops.recomputing.value"
-            @click="ops.recompute()"
-          >
-            {{ ops.recomputing.value ? '重算中' : '立即重算' }}
-          </DtButton>
-        </PermGuard>
-      </span>
-    </DtNotice>
+    <PageWarning
+      v-if="records.isStale.value"
+      title="公式结果需要重算"
+      message="历史行已修改，后续行的 PREV 和时间窗公式仍是按旧数据算的，请重算。"
+    />
 
     <div class="flex flex-wrap items-center gap-2">
-      <!-- 本页的修正总数：角标散在表里数不过来。迁移那一批单列一句，
-           免得用户看见一片角标以为有人在动他的数据 -->
+      <form
+        class="flex flex-wrap items-center gap-1.5"
+        data-test="records-range-form"
+        @submit.prevent="applyRangeFilter"
+      >
+        <DtDateTimeInput
+          v-model="draftSince"
+          class="w-44"
+          size="sm"
+          aria-label="筛选起始时间"
+          placeholder="起始时间"
+          data-test="records-range-since"
+        />
+        <span class="text-xs text-text-disabled">至</span>
+        <DtDateTimeInput
+          v-model="draftUntil"
+          class="w-44"
+          size="sm"
+          aria-label="筛选结束时间"
+          placeholder="结束时间"
+          data-test="records-range-until"
+        />
+        <DtButton
+          type="submit"
+          size="sm"
+          variant="outline"
+          intent="neutral"
+          :disabled="isBusy"
+          data-test="records-range-apply"
+        >
+          按时间筛选
+        </DtButton>
+        <DtButton
+          v-if="hasAppliedRange || hasDraftRange"
+          type="button"
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          :disabled="isBusy"
+          data-test="records-range-clear"
+          @click="clearRangeFilter"
+        >
+          清空
+        </DtButton>
+        <span
+          v-if="rangeError"
+          role="alert"
+          class="text-xs text-state-danger"
+          data-test="records-range-error"
+        >
+          {{ rangeError }}
+        </span>
+      </form>
+
       <span v-if="stats.total > 0" class="text-xs text-text-secondary">
         本页有 {{ stats.total }} 格人工修正<template v-if="stats.migration > 0"
           >，其中
@@ -129,21 +198,26 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
             批量撤销修正
           </DtButton>
         </PermGuard>
-        <!-- 全表重算与回填同码：它大批量改写历史行且吃满数据库 -->
         <PermGuard
-          v-if="hasFormulaColumn"
+          v-if="hasFormulaColumn || records.isStale.value"
           :codes="[PERMISSION_CODES.datasetBackfill]"
         >
           <DtButton
-            variant="ghost"
-            intent="neutral"
+            :variant="records.isStale.value ? 'solid' : 'ghost'"
+            :intent="records.isStale.value ? 'primary' : 'neutral'"
             size="sm"
             icon="refresh-cw"
             :disabled="isBusy"
             :loading="ops.recomputing.value"
             @click="ops.recompute()"
           >
-            {{ ops.recomputing.value ? '重算中' : '重算公式列' }}
+            {{
+              ops.recomputing.value
+                ? '重算中'
+                : records.isStale.value
+                  ? '立即重算'
+                  : '重算公式列'
+            }}
           </DtButton>
         </PermGuard>
         <PermGuard :codes="[PERMISSION_CODES.datasetRecordWrite]">
@@ -165,12 +239,12 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
       :loading="records.loading.value"
       :error="records.error.value"
       :page="records.page.value"
-      :has-prev="records.hasPrev.value"
+      :size="records.size.value"
       :has-next="records.hasNext.value"
       :busy="isBusy"
       @retry="records.refresh()"
-      @prev="records.prev()"
-      @next="records.next()"
+      @update:page="records.goToPage"
+      @update:size="records.setSize"
       @edit="ops.openEdit($event)"
       @remove="ops.removeRecord($event)"
       @revoke="onRevoke"

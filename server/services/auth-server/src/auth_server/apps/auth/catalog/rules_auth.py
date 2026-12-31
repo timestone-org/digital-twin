@@ -1,7 +1,4 @@
-"""闸 1 对 `/api/v1/auth` 的规则。
-
-⚠ 本段**故意不设 catch-all**：未枚举的路径落到「受管前缀无规则 = 拒绝」。
-"""
+"""定义认证与授权管理接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     ROLE_MANAGE,
@@ -14,9 +11,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_P = "/api/v1/auth"
+_P = "/api/v1/auth"  # 认证接口前缀
 
-AUTH_RULES: tuple[RouteRuleSpec, ...] = (
+AUTH_RULES: tuple[RouteRuleSpec, ...] = (  # 认证服务路由规则
     RouteRuleSpec(f"{_P}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_P}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_P}/docs", "GET", priority=998, description="文档"),
@@ -81,9 +78,9 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/users",
         "POST",
-        codes=(USER_MANAGE,),
+        codes=(USER_MANAGE, USER_GRANT),
         priority=965,
-        description="创建用户",
+        description="创建用户并授予初始角色",
     ),
     RouteRuleSpec(
         f"{_P}/users/*",
@@ -109,7 +106,8 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/roles*",
         "GET",
-        codes=(USER_VIEW,),
+        codes=(USER_VIEW, ROLE_MANAGE),
+        match_mode="any",
         priority=955,
         description="角色列表与详情",
     ),
@@ -144,10 +142,10 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/permissions*",
         "GET",
-        codes=(USER_VIEW, ROLE_MANAGE),
+        codes=(USER_VIEW, ROLE_MANAGE, ROUTE_RULE_MANAGE),
         match_mode="any",
         priority=945,
-        description="权限目录只读。配角色的人不一定有用户面的读码",
+        description="权限目录供查看用户及配置角色、路由规则的操作者读取",
     ),
     RouteRuleSpec(
         f"{_P}/route-rules*",

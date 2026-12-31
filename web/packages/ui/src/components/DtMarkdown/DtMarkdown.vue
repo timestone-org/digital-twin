@@ -1,32 +1,30 @@
 <script setup lang="ts">
-/**
- * @fileoverview markdown 渲染器：把一段文字摆成真实节点。用在助手对话、
- * 说明文案这类**内容**上，而不是数据视图上。
- *
- * ⚠ 它**递归引用自己**（列表项与引用里还可能有块）。Vue 的单文件组件按文件名
- * 自引用，所以模板里的 `<DtMarkdown>` 指的就是这一份。
- *
- * ⚠ 一处 `v-html` 都没有：全部内容走文本节点，正文里的 `<script>` 只会原样
- * 显示成几个字。因此它渲染不可信文字是安全的。
- */
+/** @fileoverview Markdown 内容渲染组件，将文本或已解析块结构安全渲染为页面节点。 */
 import { computed } from 'vue'
 
 import MarkdownTable from './MarkdownTable.vue'
 import MarkdownSpans from './MarkdownSpans.vue'
 import { parseMarkdown, type MdBlock } from './blocks'
+import { markdownRows } from './renderKeys'
 
 const props = defineProps<{
-  /** 原文。给了 `blocks` 时忽略它。 */
+  /** 原文内容；同时提供块列表时忽略。 */
   text?: string
-  /** 已经解好的块，递归渲染时用。 */
+  /** 已解析的块列表。 */
   blocks?: readonly MdBlock[]
 }>()
 
-const rendered = computed<readonly MdBlock[]>(
-  () => props.blocks ?? parseMarkdown(props.text ?? ''),
+const rendered = computed(() =>
+  markdownRows(props.blocks ?? parseMarkdown(props.text ?? '')).map((row) => ({
+    ...row,
+    items: row.item.kind === 'list' ? markdownRows(row.item.items) : [],
+  })),
 )
 
-/** 标题一律降两级渲染：面板里的一段回答不该抢页面标题的层级。 */
+/**
+ * 计算降级后的标题标签名。
+ * @param level 原始标题层级
+ */
 function headingTag(level: number): string {
   return `h${String(Math.min(level + 2, 6))}`
 }
@@ -34,9 +32,7 @@ function headingTag(level: number): string {
 
 <template>
   <div class="md">
-    <!-- ⚠ key 是「位置 + 种类」：块没有别的身份，位置**就是**它的身份，
-         而每一块都是无状态的纯渲染。流式逐字长的那一条只会改最后一块 -->
-    <template v-for="(block, at) in rendered" :key="`${at}-${block.kind}`">
+    <template v-for="{ item: block, key, items } in rendered" :key="key">
       <component
         :is="headingTag(block.level)"
         v-if="block.kind === 'heading'"
@@ -47,11 +43,17 @@ function headingTag(level: number): string {
       <p v-else-if="block.kind === 'paragraph'" class="md__p">
         <MarkdownSpans :spans="block.spans" />
       </p>
-      <pre
+      <slot
         v-else-if="block.kind === 'code'"
-        class="md__pre"
-        :data-lang="block.lang"
-      ><code>{{ block.text }}</code></pre>
+        name="code"
+        :lang="block.lang"
+        :text="block.text"
+      >
+        <pre
+          class="md__pre"
+          :data-lang="block.lang"
+        ><code>{{ block.text }}</code></pre>
+      </slot>
       <hr v-else-if="block.kind === 'rule'" class="md__rule" />
       <MarkdownTable
         v-else-if="block.kind === 'table'"
@@ -62,13 +64,13 @@ function headingTag(level: number): string {
         <DtMarkdown :blocks="block.blocks" />
       </blockquote>
       <ol v-else-if="block.ordered" class="md__list" :start="block.start">
-        <li v-for="(item, row) in block.items" :key="`i${row}`">
-          <DtMarkdown :blocks="item" />
+        <li v-for="one in items" :key="one.key">
+          <DtMarkdown :blocks="one.item" />
         </li>
       </ol>
       <ul v-else class="md__list">
-        <li v-for="(item, row) in block.items" :key="`i${row}`">
-          <DtMarkdown :blocks="item" />
+        <li v-for="one in items" :key="one.key">
+          <DtMarkdown :blocks="one.item" />
         </li>
       </ul>
     </template>
@@ -85,7 +87,6 @@ function headingTag(level: number): string {
 
 .md__p {
   margin: 0;
-  /* ⚠ 段落里的换行要留着：模型分行写的「第一步…第二步…」吃掉换行会挤成一坨 */
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -104,7 +105,6 @@ function headingTag(level: number): string {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
-  /* 宽代码在自己的框里横向滚，不许把面板撑宽 */
   overflow-x: auto;
   font-family: var(--font-mono, monospace);
   font-size: 0.75rem;
@@ -119,7 +119,6 @@ function headingTag(level: number): string {
   gap: 0.125rem;
 }
 
-// Tailwind preflight 把列表标记清成 none，这里不恢复，步骤序号就整列消失
 ol.md__list {
   list-style-type: decimal;
 }

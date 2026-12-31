@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 已部署模型的后端关键词检索与启停状态筛选。 */
-import { DtIconButton, DtInput, DtSelect } from '@dt/ui'
+import { DtButton, DtIcon, DtInput, DtSelect } from '@dt/ui'
 import { ref } from 'vue'
 
 defineProps<{ status: string; disabled: boolean }>()
@@ -15,7 +15,7 @@ const statuses = [
 
 <template>
   <form
-    class="flex flex-wrap items-center gap-3"
+    class="flex flex-wrap items-center gap-2"
     @submit.prevent="emit('search', keyword.trim())"
   >
     <DtInput
@@ -28,14 +28,20 @@ const statuses = [
       size="sm"
       placeholder="服务、模型或工作流名称与编码"
     >
-      <template #actions
-        ><DtIconButton
-          icon="search"
-          label="搜索已发布模型"
-          :disabled="disabled"
-          @click="emit('search', keyword.trim())"
-      /></template>
+      <template #leading><DtIcon name="search" :size="14" /></template>
     </DtInput>
+    <DtButton
+      type="button"
+      size="sm"
+      variant="outline"
+      intent="neutral"
+      icon="search"
+      aria-label="搜索已发布模型"
+      :disabled="disabled"
+      @click="emit('search', keyword.trim())"
+    >
+      查询
+    </DtButton>
     <DtSelect
       :model-value="status"
       aria-label="服务状态"

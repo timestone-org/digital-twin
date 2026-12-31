@@ -1,15 +1,8 @@
-/**
- * @fileoverview opcua-server 的出入参类型，逐字对应
- * `server/services/opcua-server/openapi.json`。
- *
- * ⚠ 手写的类型比真接口宽松时，页面会崩在渲染里而 typecheck / lint / 单测全绿。
- * 每个出参类型都被 `app/tests/contract/opcua-shapes.contract.spec.ts` 钉在
- * openapi 上，改后端字段名会在那里红，不会等到线上。
- */
+/** @fileoverview OPC UA 服务实例、节点、会话、凭据与证书契约。 */
 
 import type { Page } from './envelope'
 
-/** 安全策略。与后端 `SecurityPolicy` 的字面量集合一致。 */
+// OPC UA 安全策略列表
 export const OPCUA_SECURITY_POLICIES = [
   'NoSecurity',
   'Basic256Sha256_Sign',
@@ -19,9 +12,10 @@ export const OPCUA_SECURITY_POLICIES = [
   'Aes256Sha256RsaPss_Sign',
   'Aes256Sha256RsaPss_SignAndEncrypt',
 ] as const
+/** OPC UA 安全策略。 */
 export type OpcuaSecurityPolicy = (typeof OPCUA_SECURITY_POLICIES)[number]
 
-/** 节点数据类型。 */
+// OPC UA 节点数据类型列表
 export const OPCUA_DATA_TYPES = [
   'boolean',
   'sbyte',
@@ -39,39 +33,40 @@ export const OPCUA_DATA_TYPES = [
   'guid',
   'byte_string',
 ] as const
+/** OPC UA 节点数据类型。 */
 export type OpcuaDataType = (typeof OPCUA_DATA_TYPES)[number]
 
-/**
- * 节点类别。
- * ⚠ `method` 后端会拒——方法节点要绑定 Python 回调，本服务没有可绑的用户代码。
- * 它留在联合里是因为契约上存在，表单必须显式不给这个选项。
- */
+// OPC UA 节点类别列表
 export const OPCUA_NODE_CLASSES = [
   'object',
   'variable',
   'property',
   'method',
 ] as const
+/** OPC UA 节点类别。 */
 export type OpcuaNodeClass = (typeof OPCUA_NODE_CLASSES)[number]
 
-/** 可创建的节点类别——把后端会拒的 `method` 排除在表单之外。 */
+// 支持创建的 OPC UA 节点类别列表
 export const OPCUA_CREATABLE_NODE_CLASSES = [
   'object',
   'variable',
   'property',
 ] as const
+/** 支持创建的 OPC UA 节点类别。 */
 export type OpcuaCreatableNodeClass =
   (typeof OPCUA_CREATABLE_NODE_CLASSES)[number]
 
-/** 标识的种类。命名空间索引由服务端钉死为 2，不在契约里。 */
+// 节点标识类型列表
 export const OPCUA_IDENTIFIER_KINDS = ['numeric', 'string'] as const
+/** 节点标识类型。 */
 export type OpcuaIdentifierKind = (typeof OPCUA_IDENTIFIER_KINDS)[number]
 
-/** 期望状态。⚠ 这是**期望**不是实况，实际在跑与否看 `is_running`。 */
+// 实例期望运行状态列表
 export const OPCUA_DESIRED_STATES = ['running', 'stopped'] as const
+/** 实例期望运行状态。 */
 export type OpcuaDesiredState = (typeof OPCUA_DESIRED_STATES)[number]
 
-/** 服务器证书的展示面。私钥只在挂载卷上，永远不出现在契约里。 */
+/** 服务器证书公开信息。 */
 export interface OpcuaCertificate {
   is_download_supported?: boolean
   fingerprint: string | null
@@ -79,11 +74,7 @@ export interface OpcuaCertificate {
   expires_at: string | null
 }
 
-/**
- * 一台 OPC UA 服务器实例。
- * ⚠ `desired_state` 与 `is_running` 是两回事：前者是用户按下的意图，
- * 后者以本地监听端口的实况为准。两者不一致时以 `is_running` 为准展示。
- */
+/** OPC UA 服务器实例详情。 */
 export interface OpcuaInstance {
   id: string
   name: string
@@ -97,9 +88,9 @@ export interface OpcuaInstance {
   is_autostart: boolean
   desired_state: OpcuaDesiredState
   is_running: boolean
-  /** 有已保存但要重启才生效的改动。 */
+  /** 是否存在需重启后生效的变更。 */
   has_pending_restart: boolean
-  /** 具体哪些字段尚未生效。⚠ 照实显示，吞掉它就是静默失效。 */
+  /** 尚未生效的字段名列表。 */
   pending_fields: string[]
   certificate: OpcuaCertificate
   node_count: number
@@ -108,7 +99,7 @@ export interface OpcuaInstance {
   updated_at: string
 }
 
-/** 起停动作的回执。只回状态，不回完整实例。 */
+/** 实例启停操作回执。 */
 export interface OpcuaInstanceAction {
   id: string
   endpoint_url: string
@@ -116,31 +107,27 @@ export interface OpcuaInstanceAction {
   is_running: boolean
 }
 
-/** 端口池占用情况。池是部署期常量，用尽即拒绝建实例。 */
+/** 端口池容量与占用统计。 */
 export interface OpcuaPortPool {
   total: number
   used: number
   available: number
   instance_count: number
   max_instances: number
-  /**
-   * 池内当前没被占的端口，升序。建实例时可以从中点名一个。
-   * ⚠ 只能从这里挑：池外的端口没有容器映射，上位机连不上，
-   * 而实例状态会显示「运行中」。
-   */
+  /** 当前空闲可分配端口列表，升序排列。 */
   free_ports: number[]
 }
 
-/** 地址空间里的一个节点。 */
+/** 地址空间节点定义。 */
 export interface OpcuaNode {
   id: string
   instance_id: string
   parent_id: string | null
   node_class: OpcuaNodeClass
-  /** 由人指定、实例内唯一、**永不自动改写**。 */
+  /** 实例内唯一的节点标识。 */
   identifier: string
   identifier_kind: OpcuaIdentifierKind
-  /** 完整 NodeId，形如 `ns=2;s=<identifier>`。 */
+  /** 完整 NodeId 字符串。 */
   node_id: string
   browse_name: string
   data_type: OpcuaDataType | null
@@ -153,21 +140,18 @@ export interface OpcuaNode {
   updated_at: string
 }
 
-/** 地址空间的同版本分页；旧服务没有 revision。 */
+/** 地址空间节点分页结果，可携带版本标记。 */
 export interface OpcuaNodePage extends Page<OpcuaNode> {
   revision?: string
 }
 
-/** 节点增删改的回执，带上本次未生效的字段。 */
+/** 节点变更结果及待重启生效的字段列表。 */
 export interface OpcuaNodeMutation {
   node: OpcuaNode
   pending_fields: string[]
 }
 
-/**
- * 一次取值的结果。
- * ⚠ `is_live=false` 表示实例没在跑，取到的是库里的初值而不是运行态的当前值。
- */
+/** 节点读取结果。 */
 export interface OpcuaNodeValue {
   node_id: string
   identifier: string
@@ -176,18 +160,14 @@ export interface OpcuaNodeValue {
   is_live: boolean
 }
 
-/** 写值的回执。 */
+/** 节点写入回执。 */
 export interface OpcuaNodeWrite {
   node_id: string
   identifier: string
   value: unknown
 }
 
-/**
- * 一条在线会话。
- * ⚠ 契约里**没有令牌类型**字段——上位机用的是匿名、用户名还是证书，
- * 当前接口不给。要展示得先扩后端。
- */
+/** 在线客户端会话摘要。 */
 export interface OpcuaSession {
   session_id: string
   peer: string
@@ -195,7 +175,7 @@ export interface OpcuaSession {
   connected_at: string
 }
 
-/** 上位机接入凭据。库里只有哈希，明文不在这里。 */
+/** 客户端接入凭据摘要。 */
 export interface OpcuaCredential {
   id: string
   instance_id: string
@@ -203,17 +183,13 @@ export interface OpcuaCredential {
   created_at: string
 }
 
-/**
- * 新建凭据的回执。
- * ⚠ `password` **只在这一次返回**，之后任何接口都取不到。页面必须让用户
- * 当场抄走，关掉就再也拿不回来。
- */
+/** 新建凭据响应，仅本次返回明文密码。 */
 export interface OpcuaCredentialCreated {
   credential: OpcuaCredential
   password: string
 }
 
-/** X509 信任白名单里的一张证书。公钥不是秘密，可以展示。 */
+/** 受信任的客户端 X509 证书信息。 */
 export interface OpcuaTrustedCertificate {
   id: string
   instance_id: string
@@ -223,8 +199,7 @@ export interface OpcuaTrustedCertificate {
   created_at: string
 }
 
-/* ---------------- 入参 ---------------- */
-
+/** 创建 OPC UA 实例的请求参数。 */
 export interface OpcuaInstanceCreateInput {
   name: string
   namespace_uri: string
@@ -233,14 +208,11 @@ export interface OpcuaInstanceCreateInput {
   endpoint_path?: string
   is_anonymous_allowed?: boolean
   is_autostart?: boolean
-  /**
-   * 点名一个端口。省略即由服务端从池里挑。
-   * ⚠ 必须是 `OpcuaPortPool.free_ports` 里的值——池外或已占用的端口后端会以
-   * 42113 拒绝，页面**不许**自作主张换一个：那会把明确的拒绝变成沉默的错。
-   */
+  /** 指定监听端口，须位于端口池空闲端口列表内；省略时自动分配。 */
   port?: number | null
 }
 
+/** 更新 OPC UA 实例的请求参数。 */
 export interface OpcuaInstanceUpdateInput {
   name?: string | null
   description?: string | null
@@ -251,6 +223,7 @@ export interface OpcuaInstanceUpdateInput {
   is_autostart?: boolean | null
 }
 
+/** 创建地址空间节点的请求参数。 */
 export interface OpcuaNodeCreateInput {
   identifier: string
   browse_name: string
@@ -265,7 +238,7 @@ export interface OpcuaNodeCreateInput {
   description?: string | null
 }
 
-/** ⚠ 没有 `value_rank` 与 `identifier`：前者建后不可改，后者永不改写。 */
+/** 更新地址空间节点的请求参数，不包含不可修改的标识与维度秩。 */
 export interface OpcuaNodeUpdateInput {
   browse_name?: string | null
   data_type?: OpcuaDataType | null

@@ -1,4 +1,4 @@
-"""真库训练、发布与第三方异常检测，包含账号鉴权与拒绝路径。"""
+"""真库异常检测训练、发布与第三方检测接口的集成测试。"""
 
 import json
 import uuid
@@ -21,16 +21,18 @@ from lib.utils.ids import uuid7
 from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-OPEN = "/api/v1/platform/open-models"
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署管理接口路径
+OPEN = "/api/v1/platform/open-models"  # 开放推理接口路径
+# 异常检测示例流水线夹具路径
 FIXTURE = (
     Path(__file__).resolve().parents[5]
     / "web/app/tests/pages/Modeling/fixtures/deviceAnomalyGraph.json"
 )
-NORMAL = {"电流": 33.65, "频率": 40, "温度": 71}
+NORMAL = {"电流": 33.65, "频率": 40, "温度": 71}  # 正常工况样本
 
 
 async def seed_normal(client: httpx.AsyncClient, session: AsyncSession) -> str:
+    """创建异常检测台账并写入正常工况样本。Args: client, session。"""
     table = await create_table(client, code="anomaly_history", name="正常工况")
     sample = normal_frame()
     for key in sample.keys:
@@ -55,6 +57,10 @@ async def anomaly_service(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> tuple[dict[str, Any], dict[str, str]]:
+    """准备已发布的异常检测部署与调用请求头。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     code = await seed_normal(app_client, db_session)
     graph = json.loads(FIXTURE.read_text())
     graph["nodes"][0]["operator"] = "ledger_source"
@@ -89,6 +95,10 @@ async def test_third_party_receives_boolean_for_normal_and_joint_anomalies(
     app_client: httpx.AsyncClient,
     anomaly_service: tuple[dict[str, Any], dict[str, str]],
 ) -> None:
+    """验证正常与异常工况均返回布尔判定及元信息。
+
+    Args: app_client, anomaly_service。
+    """
     deployment, caller_headers = anomaly_service
     rows = [
         NORMAL,
@@ -130,6 +140,10 @@ async def test_invalid_sensor_row_is_rejected_not_reported_as_normal(
     anomaly_service: tuple[dict[str, Any], dict[str, str]],
     row: dict[str, object],
 ) -> None:
+    """验证非法或缺失传感器输入被拒绝。
+
+    Args: app_client, anomaly_service, row。
+    """
     deployment, caller_headers = anomaly_service
     response = await app_client.post(
         f"{OPEN}/{deployment['code']}:detect",
@@ -144,6 +158,10 @@ async def test_detection_requires_account_auth_and_respects_disabled_services(
     app_client: httpx.AsyncClient,
     anomaly_service: tuple[dict[str, Any], dict[str, str]],
 ) -> None:
+    """验证检测接口强制账号鉴权并遵守停用状态。
+
+    Args: app_client, anomaly_service。
+    """
     deployment, caller_headers = anomaly_service
     url = f"{OPEN}/{deployment['code']}:detect"
     assert (
@@ -166,6 +184,10 @@ async def test_supervised_model_is_rejected_by_detection(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证监督学习部署不能用于异常检测接口。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "normal-regression"
     )
@@ -181,6 +203,10 @@ async def test_detect_limits_batch_size_and_rate(
     app_client: httpx.AsyncClient,
     anomaly_service: tuple[dict[str, Any], dict[str, str]],
 ) -> None:
+    """验证检测接口限制单批行数与调用频次。
+
+    Args: app_client, anomaly_service。
+    """
     deployment, caller_headers = anomaly_service
     url = f"{OPEN}/{deployment['code']}:detect"
     response = await app_client.post(

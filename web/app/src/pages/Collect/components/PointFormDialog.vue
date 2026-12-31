@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 新建 / 编辑单个点位。
- *
- * ⚠ 编码只在新建时定：它是点位的身份，历史按它归档。改编码等于换一个新点位，
- * 旧曲线归旧编码（docs/COLLECT_DESIGN.md §2）。所以编辑面上没有它。
- *
- * ⚠ 寻址串是**可改的配置**：同一个物理测点换协议只改这里，历史是连续的一条。
- * 改完后端会重新问一次现场，结论如实回给用户。
- */
+/** @fileoverview 新建与编辑单个采集点位的表单弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type {
   CollectDataType,
@@ -36,12 +28,15 @@ import {
 import { useFormDirty } from '@/composables/useFormDirty'
 import { validateHttpPointer } from '../scripts/httpPointMapping'
 import { pointCodeProblem } from '../scripts/pointCode'
+import { checkModbusAddress } from '../scripts/modbusAddress'
+import { checkS7Address } from '../scripts/s7Address'
+import S7AddressBuilder from './S7AddressBuilder.vue'
 
 const props = defineProps<{
   modelValue: boolean
   point: CollectPoint | null
   protocol?: CollectProtocol | undefined
-  /** 新建在途时为真：保存按钮转圈，弹窗不许关。 */
+  /** 保存请求是否进行中。 */
   busy?: boolean
 }>()
 const emit = defineEmits<{
@@ -50,6 +45,7 @@ const emit = defineEmits<{
   update: [input: CollectPointUpdateInput]
 }>()
 
+// 数据类型选项
 const DATA_TYPES: readonly DtSelectOption[] = [
   { value: 'float', label: '浮点数' },
   { value: 'int', label: '整数' },
@@ -57,17 +53,18 @@ const DATA_TYPES: readonly DtSelectOption[] = [
   { value: 'string', label: '字符串' },
 ]
 
+// 采样周期输入范围
 const SAMPLING_RANGE: DtNumberRange = {
   min: COLLECT_MIN_INTERVAL_MS,
   step: 100,
 }
-const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 }
+const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 } // 归档死区输入范围
+// 归档心跳输入范围
 const HEARTBEAT_RANGE: DtNumberRange = {
   min: COLLECT_MIN_ARCHIVE_HEARTBEAT_MS,
   step: 1000,
 }
-// 下限是 0 而不是 1：0 是「跟随全局策略」这一档的表达，后端收到的是 null
-const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 }
+const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 } // 保留天数输入范围（0 表示全局策略）
 
 const isEdit = computed(() => props.point !== null)
 
@@ -81,12 +78,10 @@ const samplingIntervalMs = ref<number | undefined>(1000)
 const deadband = ref<number | undefined>(0)
 const archiveEnabled = ref(true)
 const archiveMaxIntervalMs = ref<number | undefined>(60_000)
-/** 0 表示跟随全局保留策略。后端用 null 表达同一件事。 */
 const retentionDays = ref<number | undefined>(0)
 
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     code,
@@ -104,6 +99,7 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+/** 点位表单字段值集合。 */
 interface FormValues {
   code: string
   name: string
@@ -118,6 +114,7 @@ interface FormValues {
   retentionDays: number
 }
 
+// 新建点位表单默认值
 const DEFAULTS: FormValues = {
   code: '',
   name: '',
@@ -132,7 +129,10 @@ const DEFAULTS: FormValues = {
   retentionDays: 0,
 }
 
-/** 表单的初始取值：编辑时来自点位，新建时用默认值。 */
+/**
+ * 根据点位对象生成表单初始值。
+ * @param target 待编辑点位，新建时为 null
+ */
 function valuesOf(target: CollectPoint | null): FormValues {
   if (target === null) return { ...DEFAULTS }
   return {
@@ -150,6 +150,7 @@ function valuesOf(target: CollectPoint | null): FormValues {
   }
 }
 
+/** 将表单字段重置为当前模式对应的初始值。 */
 function reset(): void {
   const values = valuesOf(props.point)
   error.value = null
@@ -174,22 +175,35 @@ watch(
   { immediate: true },
 )
 
-/**
- * DtSelect 只认 `string`；越界取值落回 float 而不是断言过去——
- * 断言会让一个后端不认识的类型一路发出去，换回一个说不清字段的 422。
- */
+const modbus = computed(() =>
+  props.protocol === 'modbus_tcp' ? checkModbusAddress(address.value) : null,
+)
+const s7 = computed(() =>
+  props.protocol === 's7' ? checkS7Address(address.value) : null,
+)
+const derivedType = computed(
+  () => modbus.value?.dataType ?? s7.value?.dataType ?? null,
+)
+const isTypeLocked = computed(() => modbus.value !== null || s7.value !== null)
+const effectiveType = computed(() => derivedType.value ?? dataType.value)
 const dataTypeValue = computed<string>({
-  get: () => dataType.value,
+  get: () => (isTypeLocked.value ? (derivedType.value ?? '') : dataType.value),
   set: (next) => {
     dataType.value = COLLECT_DATA_TYPES.find((type) => type === next) ?? 'float'
   },
 })
 
-/** 死区只对数值型有意义：布尔与字符串上它永远不触发。 */
 const isNumeric = computed(
-  () => dataType.value === 'float' || dataType.value === 'int',
+  () => effectiveType.value === 'float' || effectiveType.value === 'int',
 )
 
+const addressProblem = computed(() =>
+  props.protocol === 'http'
+    ? validateHttpPointer(address.value.trim())
+    : (modbus.value?.error ?? s7.value?.error ?? null),
+)
+
+/** 校验当前表单字段并返回首个错误提示。 */
 function validate(): string | null {
   if (!isEdit.value) {
     const problem = pointCodeProblem(code.value.trim())
@@ -197,10 +211,8 @@ function validate(): string | null {
   }
   if (name.value.trim() === '') return '请填写名称'
   if (address.value.trim() === '') return '请填写寻址串'
-  if (props.protocol === 'http') {
-    const problem = validateHttpPointer(address.value.trim())
-    if (problem !== null) return problem
-  }
+  const problem = addressProblem.value
+  if (problem !== null) return problem
   const numbers = numberFields()
   if (typeof numbers === 'string') return numbers
   if (numbers.sampling < COLLECT_MIN_INTERVAL_MS)
@@ -208,7 +220,12 @@ function validate(): string | null {
   return null
 }
 
-/** 显示着的框照实取；藏起来的框清空了也按默认值算，不拿看不见的框报错。 */
+/**
+ * 按字段是否可见返回输入值或默认值。
+ * @param isShown 字段当前是否显示
+ * @param value 当前输入值
+ * @param fallback 隐藏时的默认值
+ */
 function shownOr(
   isShown: boolean,
   value: number | undefined,
@@ -217,7 +234,7 @@ function shownOr(
   return isShown ? value : (value ?? fallback)
 }
 
-/** 数字框的取值；清空的框是 undefined，给出要补填的那一项。 */
+/** 校验并汇总数值型配置项，缺失或非法时返回提示文案。 */
 function numberFields() {
   const archived = archiveEnabled.value
   const sampling = samplingIntervalMs.value
@@ -246,21 +263,30 @@ function numberFields() {
   return { sampling, band, heartbeat, retention }
 }
 
+/**
+ * 更新弹窗打开状态，提交中禁止关闭。
+ * @param open 目标开关状态
+ */
 function close(open: boolean): void {
   if (!open && props.busy === true) return
   emit('update:modelValue', open)
 }
 
+/** 校验表单并向父组件提交创建或更新事件。 */
 function submit(): void {
   if (props.busy === true) return
-  error.value = validate()
+  const problem = validate()
+  error.value =
+    problem === modbus.value?.error || problem === s7.value?.error
+      ? null
+      : problem
   const numbers = numberFields()
-  if (error.value !== null || typeof numbers === 'string') return
+  if (problem !== null || typeof numbers === 'string') return
   const shared = {
     name: name.value.trim(),
     description: description.value.trim() || null,
     address: address.value.trim(),
-    data_type: dataType.value,
+    data_type: effectiveType.value,
     unit: unit.value.trim() === '' ? null : unit.value.trim(),
     sampling_interval_ms: numbers.sampling,
     deadband: numbers.band,
@@ -290,7 +316,8 @@ function submit(): void {
       <DtField
         label="点位编码"
         required
-        hint="点位的身份，历史按它归档；建好之后不可更改。"
+        help="点位编码与数据源共同标识一个点位，用于关联历史数据和大屏绑定。"
+        hint="同一数据源内唯一，创建后不可修改。"
       >
         <DtInput
           v-model="code"
@@ -300,14 +327,14 @@ function submit(): void {
         />
       </DtField>
 
-      <DtField label="名称" required>
+      <DtField label="点位名称" required>
         <DtInput v-model="name" placeholder="如：出口温度" />
       </DtField>
 
       <DtField
-        label="描述"
+        label="点位描述"
         class="dt-form-grid__wide"
-        hint="写明设备、位置、用途及常用叫法，保存后用于语义查找。"
+        hint="可填写设备、位置、用途及常用名称，便于语义检索。"
       >
         <DtInput
           v-model="description"
@@ -316,8 +343,17 @@ function submit(): void {
         />
       </DtField>
 
+      <S7AddressBuilder
+        v-if="protocol === 's7'"
+        v-model="address"
+        class="dt-form-grid__wide"
+      />
+
       <DtField
+        v-else
         label="寻址串"
+        help="采集协议用于定位数据的地址。修改地址后，系统仍按原点位编码关联历史数据。"
+        :error="address.trim() && modbus?.error ? modbus.error : undefined"
         class="dt-form-grid__wide"
         required
         :hint="
@@ -325,7 +361,7 @@ function submit(): void {
             ? '零基偏移：holding|input:偏移:uint16|int16|uint32|int32|float32|float64，或 coil|discrete:偏移:bool。'
             : protocol === 'http'
               ? 'JSON Pointer：/data/0/value；~0 表示 ~，~1 表示 /；根标量用 $。多个点位共享同一次接口响应。'
-              : 'OPC UA NodeId，可以改；点位身份与历史不变。'
+              : '请输入 OPC UA 节点标识（NodeId）。'
         "
       >
         <DtInput
@@ -342,8 +378,15 @@ function submit(): void {
       </DtField>
 
       <div class="dt-form-grid dt-form-grid__wide">
-        <DtField label="数据类型">
-          <DtSelect v-model="dataTypeValue" :options="DATA_TYPES" />
+        <DtField
+          label="数据类型"
+          :hint="isTypeLocked ? '由寻址串中的解码类型决定。' : undefined"
+        >
+          <DtSelect
+            v-model="dataTypeValue"
+            :options="DATA_TYPES"
+            :disabled="isTypeLocked"
+          />
         </DtField>
         <DtField label="单位">
           <DtInput v-model="unit" placeholder="如：℃" />
@@ -357,35 +400,40 @@ function submit(): void {
       </div>
 
       <DtField label="归档">
-        <DtSwitch v-model="archiveEnabled" label="把历史值写进归档表" />
+        <DtSwitch v-model="archiveEnabled" label="启用历史归档" />
       </DtField>
 
       <div v-if="archiveEnabled" class="dt-form-grid dt-form-grid__wide">
-        <!-- 死区只在归档准入里用，不影响实时值的刷新 -->
         <DtField
           v-if="isNumeric"
           label="归档死区"
-          hint="变化不超过它就不落库；0 表示每次变化都记。"
+          help="数值与上次归档值的差值绝对值超过死区时，系统记录新值。质量变化或心跳到期也会触发归档。"
+          hint="设为 0 时，数值变化即归档。"
         >
           <DtNumberInput v-model="deadband" :range="DEADBAND_RANGE" />
         </DtField>
         <DtField
           label="归档心跳（毫秒）"
-          hint="值不变时也至少每隔这么久落一条，曲线才不会断成一段一段。"
+          help="读数稳定时的归档间隔。即使数值未变化，在线订阅的点位也会按此间隔补记，便于区分稳定读数与数据中断。"
         >
           <DtNumberInput
             v-model="archiveMaxIntervalMs"
             :range="HEARTBEAT_RANGE"
           />
         </DtField>
-        <DtField label="保留天数" hint="填 0 表示跟随全局保留策略。">
+        <DtField label="保留天数" hint="设为 0 时使用全局保留策略。">
           <DtNumberInput v-model="retentionDays" :range="RETENTION_RANGE" />
         </DtField>
       </div>
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy ?? false" @click="close(false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy ?? false"
+        @click="close(false)"
+      >
         取消
       </DtButton>
       <DtButton :loading="busy ?? false" @click="submit">保存</DtButton>

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 立体方向箭头检查器：位置 / 朝向 / 尺寸 / 标签 / 颜色 / 显隐。
- *
- * ⚠ `direction` 渲染前会 normalize，零向量当没配（归一化会替成 +Y）。面板上得当场
- * 说出来，否则用户改成 0,0,0 之后只会看到箭头朝上，以为是别处配错了。
- */
+/** @fileoverview 立体方向箭头检查器，用于配置位置、朝向、尺寸、颜色、标签与显隐规则。 */
 import type { GizmoMode } from '@dt/three-core'
 import type { TwinArrow } from '@dt/twin-config'
 import {
@@ -27,11 +22,11 @@ import VisibilityFields from '../fields/VisibilityFields.vue'
 
 const props = defineProps<{
   modelValue: TwinArrow
-  /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
+  /** 当前坐标基准视图。 */
   frame: TwinFrameView
-  /** 视口正在等用户点一个位置。 */
+  /** 是否处于视口位置拾取模式。 */
   picking: boolean
-  /** 视口里坐标轴手柄当前的模式。 */
+  /** 视口坐标轴手柄当前模式。 */
   gizmoMode: GizmoMode
 }>()
 
@@ -42,34 +37,45 @@ const emit = defineEmits<{
   'update:gizmoMode': [GizmoMode]
 }>()
 
+// 视口手柄模式选项
 const GIZMO_OPTIONS = [
   { value: 'translate', label: '平移' },
   { value: 'rotate', label: '旋转' },
 ] as const
 
-/** 分段控件给回来的是裸字符串，对不上就当没改。 */
+/**
+ * 切换视口坐标轴手柄模式。
+ * @param next 选中的手柄模式标识
+ */
 function writeGizmoMode(next: string): void {
   const found = GIZMO_OPTIONS.find((item) => item.value === next)
   if (found !== undefined) emit('update:gizmoMode', found.value)
 }
 
-// 归一化把长宽夹在 [0.01, 100]：负数与零都画不出东西
-const SIZE_RANGE = { min: 0.01, max: 100, step: 0.1 }
-const DECIMALS_RANGE = { min: 0, max: 10, step: 1 }
+const SIZE_RANGE = { min: 0.01, max: 100, step: 0.1 } // 尺寸允许范围
+const DECIMALS_RANGE = { min: 0, max: 10, step: 1 } // 小数位允许范围
 
 const isZeroDirection = computed(() =>
   props.modelValue.direction.every((axis) => axis === 0),
 )
 
+/**
+ * 更新箭头配置字段。
+ * @param patch 待更新的箭头字段
+ */
 function write(patch: Partial<TwinArrow>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
-/** 小数位有「不定位数」这一档：null ≠ 0，0 是「取整」。 */
+/**
+ * 切换是否指定小数位数。
+ * @param on 是否启用固定小数位
+ */
 function toggleDecimals(on: boolean): void {
   write({ decimals: on ? 0 : null })
 }
 
+/** 切换视口位置拾取状态。 */
 function togglePick(): void {
   if (props.picking) emit('cancelPick')
   else emit('requestPickPosition')

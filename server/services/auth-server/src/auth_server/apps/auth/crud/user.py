@@ -1,4 +1,4 @@
-"""用户数据访问。只做查询与挂载，不提交——事务边界归 service 层。"""
+"""提供用户账号及有效权限的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -8,7 +8,8 @@ from datetime import datetime
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
-from sqlalchemy.orm.attributes import InstrumentedAttribute
+from sqlalchemy.orm.attributes import set_committed_value
+from sqlalchemy.sql import ColumnElement
 
 from auth_server.apps.auth.models import (
     Permission,
@@ -16,34 +17,35 @@ from auth_server.apps.auth.models import (
     User,
     UserPermission,
 )
-from lib.db import CrudBase
+from lib.db import (
+    LIKE_ESCAPE,
+    CrudBase,
+    dialect_name_of,
+    escape_like,
+    update_matching,
+)
 from lib.utils.ids import uuid7
 
-SORTABLE = {
+SORTABLE = {  # 可排序字段
     "username": User.username,
     "created_at": User.created_at,
     "last_login_at": User.last_login_at,
 }
-DEFAULT_ORDER = (User.created_at.desc(), User.id.desc())
+DEFAULT_ORDER = (User.created_at.desc(), User.id.desc())  # 默认排序规则
 
 
 @dataclass(frozen=True)
 class EffectivePermissions:
-    """一个用户的权限来源拆分，外加全权判定的基准码集。"""
+    """表示用户的有效权限来源拆分及内置权限基准集合。"""
 
     role_codes: frozenset[str]
     direct_codes: frozenset[str]
-    # 内置码全集。全权判定以它为基准，与前两列同一条语句取回
-    builtin_codes: frozenset[str]
-
-    @property
-    def all_codes(self) -> frozenset[str]:
-        return self.role_codes | self.direct_codes
+    builtin_codes: frozenset[str]  # 全权判定基准码集
 
 
 @dataclass(frozen=True)
 class LoginCredentials:
-    """事务外口令核验所需的账号凭据快照。"""
+    """表示口令核验所需的账号凭据快照。"""
 
     user_id: uuid.UUID
     hashed_password: str
@@ -52,7 +54,7 @@ class LoginCredentials:
 
     @classmethod
     def from_user(cls, user: User) -> "LoginCredentials":
-        """复制账号当前凭据。Args: user。"""
+        """从用户记录提取当前凭据快照。Args: user。"""
         return cls(
             user.id,
             user.hashed_password,
@@ -62,9 +64,10 @@ class LoginCredentials:
 
 
 class UserCrud(CrudBase[User]):
-    """`auth_users` 的数据访问。"""
+    """管理用户账号数据访问。"""
 
     def __init__(self) -> None:
+        """初始化用户账号数据访问对象。"""
         super().__init__(User)
 
     async def get_with_role(
@@ -74,12 +77,7 @@ class UserCrud(CrudBase[User]):
         *,
         should_refresh: bool = False,
     ) -> User | None:
-        """按主键取用户并预加载角色，避免序列化时触发惰性加载。
-
-        ⚠ 单行的多对一用 `joinedload` 而不是 `selectinload`：后者是**另发一条
-        语句**去捞角色，而本方法在 `/verify` 里被每一个请求各走一次——省下的
-        那一次往返乘的是全站请求量。列表面仍用 selectinload（见
-        `build_query`）：那里一条 IN 查询就带回整页的角色。
+        """按主键查询用户记录并加载其关联角色。
 
         Args: session, user_id, should_refresh。
         """
@@ -91,19 +89,51 @@ class UserCrud(CrudBase[User]):
         )
         return result.scalars().one_or_none()
 
+    async def rotate_password_if_matches(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: uuid.UUID,
+        expected_hash: str,
+        replacement: str,
+    ) -> uuid.UUID | None:
+        """按预期旧散列条件原子更新用户密码并返回新刷新代次。
+
+        Args: session, user_id, expected_hash, replacement。
+        """
+        generation = uuid7()
+        updated = await update_matching(
+            session,
+            User,
+            (
+                User.id == user_id,
+                User.hashed_password == expected_hash,
+            ),
+            {
+                "hashed_password": replacement,
+                "refresh_generation": generation,
+            },
+        )
+        return generation if updated > 0 else None
+
     async def rotate_password(
         self, session: AsyncSession, user: User, replacement: str
     ) -> bool:
-        """更新密码并终止旧刷新会话。Args: session, user, replacement。"""
-        statement = (
-            update(User)
-            .where(
-                User.id == user.id, User.hashed_password == user.hashed_password
-            )
-            .values(hashed_password=replacement, refresh_generation=uuid7())
-            .returning(User.id)
+        """更新用户密码并使既有刷新会话失效。
+
+        Args: session, user, replacement。
+        """
+        generation = await self.rotate_password_if_matches(
+            session,
+            user_id=user.id,
+            expected_hash=user.hashed_password,
+            replacement=replacement,
         )
-        return await session.scalar(statement) is not None
+        if generation is not None:
+            set_committed_value(user, "hashed_password", replacement)
+            set_committed_value(user, "refresh_generation", generation)
+            return True
+        return False
 
     async def record_verified_login(
         self,
@@ -112,40 +142,47 @@ class UserCrud(CrudBase[User]):
         at: datetime,
         upgraded_hash: str | None,
     ) -> User | None:
-        """登记已核验且仍有效的凭据。
+        """记录通过核验的登录时间并按需更新口令摘要。
 
         Args: session, credentials, at, upgraded_hash。
         """
-        statement = (
-            update(User)
-            .where(
-                User.id == credentials.user_id,
-                User.is_active.is_(True),
-                User.hashed_password == credentials.hashed_password,
-                User.refresh_generation.is_not_distinct_from(
-                    credentials.refresh_generation
-                ),
-            )
-            .values(last_login_at=at)
+        conditions = (
+            User.id == credentials.user_id,
+            User.is_active.is_(True),
+            User.hashed_password == credentials.hashed_password,
+            User.refresh_generation.is_not_distinct_from(
+                credentials.refresh_generation
+            ),
         )
+        values: dict[str, object] = {"last_login_at": at}
         if upgraded_hash is not None:
-            statement = statement.values(hashed_password=upgraded_hash)
+            values["hashed_password"] = upgraded_hash
+        if dialect_name_of(session) == "postgresql":
+            statement = update(User).where(*conditions).values(**values)
+            return await session.scalar(
+                statement.returning(User).execution_options(
+                    populate_existing=True
+                )
+            )
+        updated = await update_matching(session, User, conditions, values)
+        if updated == 0:
+            return None
         return await session.scalar(
-            statement.returning(User).execution_options(populate_existing=True)
+            select(User)
+            .where(User.id == credentials.user_id)
+            .execution_options(populate_existing=True)
         )
 
     async def get_by_login(
         self, session: AsyncSession, login: str
     ) -> User | None:
-        """按用户名或邮箱取用户（大小写不敏感）。
+        """按用户名或邮箱忽略大小写查询用户。
 
         Args: session, login。
         """
         normalized = login.strip().lower()
         result = await session.execute(
-            select(User)
-            .options(selectinload(User.role))
-            .where(
+            select(User).where(
                 or_(
                     func.lower(User.username) == normalized,
                     func.lower(User.email) == normalized,
@@ -154,26 +191,10 @@ class UserCrud(CrudBase[User]):
         )
         return result.scalars().one_or_none()
 
-    async def exists_username(
-        self, session: AsyncSession, username: str
-    ) -> bool:
-        """用户名是否已被占用（大小写不敏感）。
-
-        Args: session, username。
-        """
-        return await self._exists(session, User.username, username)
-
-    async def exists_email(self, session: AsyncSession, email: str) -> bool:
-        """邮箱是否已被占用（大小写不敏感）。
-
-        Args: session, email。
-        """
-        return await self._exists(session, User.email, email)
-
     async def count_by_role(
         self, session: AsyncSession, role_id: uuid.UUID
     ) -> int:
-        """某个角色下的用户数。
+        """统计指定角色下的用户数量。
 
         Args: session, role_id。
         """
@@ -187,11 +208,7 @@ class UserCrud(CrudBase[User]):
     async def load_authorization(
         self, session: AsyncSession, user: User
     ) -> EffectivePermissions:
-        """一条语句取回角色码、直权码与内置码基准。
-
-        ⚠ 三者合成一条而不是各查一遍：这三次查询原本挂在 `/verify` 上，而
-        `/verify` 是边缘对**每一个**请求都要打的子请求——省下的两次往返乘的
-        是全站请求量。合并不改语义：三列各自独立判定，互不影响。
+        """查询用户的角色权限码、直授权限码及内置权限码基准。
 
         Args: session, user。
         """
@@ -207,7 +224,7 @@ class UserCrud(CrudBase[User]):
         user_id: uuid.UUID,
         permission_ids: frozenset[uuid.UUID],
     ) -> None:
-        """覆盖式重写直权表：先清后写，不做增量合并。
+        """全量替换指定用户的直授权限集合。
 
         Args: session, user_id, permission_ids。
         """
@@ -226,10 +243,7 @@ class UserCrud(CrudBase[User]):
     async def count_direct_permissions(
         session: AsyncSession, user_ids: list[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """一次查出这批用户各自的直权条数。没有直权的用户不在返回里。
-
-        ⚠ 一次 GROUP BY 而不是逐行 count：逐行就是 N+1，
-        页大小 200 时是 200 次往返。
+        """批量统计指定用户的直授权限条数。
 
         Args: session, user_ids。
         """
@@ -249,47 +263,44 @@ class UserCrud(CrudBase[User]):
         is_active: bool | None,
         role_id: uuid.UUID | None,
     ) -> Select[tuple[User]]:
-        """按白名单条件构造列表查询。
+        """按筛选条件构造用户列表查询。
 
         Args: keyword, is_active, role_id。
         """
         statement = select(User).options(selectinload(User.role))
         if keyword:
-            pattern = f"%{keyword.lower()}%"
-            statement = statement.where(
-                or_(
-                    func.lower(User.username).like(pattern),
-                    func.lower(User.email).like(pattern),
-                    func.lower(func.coalesce(User.full_name, "")).like(pattern),
-                )
-            )
+            parsed_id = _try_parse_uuid(keyword)
+            if parsed_id is not None:
+                statement = statement.where(User.id == parsed_id)
+            else:
+                pattern = f"%{escape_like(keyword.lower())}%"
+                predicates: list[ColumnElement[bool]] = [
+                    func.lower(User.username).like(pattern, escape=LIKE_ESCAPE),
+                    func.lower(User.email).like(pattern, escape=LIKE_ESCAPE),
+                    func.lower(func.coalesce(User.full_name, "")).like(
+                        pattern, escape=LIKE_ESCAPE
+                    ),
+                ]
+                statement = statement.where(or_(*predicates))
         if is_active is not None:
             statement = statement.where(User.is_active.is_(is_active))
         if role_id is not None:
             statement = statement.where(User.role_id == role_id)
         return statement
 
-    @staticmethod
-    async def _exists(
-        session: AsyncSession,
-        column: InstrumentedAttribute[str],
-        value: str,
-    ) -> bool:
-        result = await session.execute(
-            select(func.count())
-            .select_from(User)
-            .where(func.lower(column) == value.strip().lower())
-        )
-        return int(result.scalar_one()) > 0
+
+def _try_parse_uuid(raw: str) -> uuid.UUID | None:
+    """尝试将关键词解析为 UUID，非法格式返回空。Args: raw。"""
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError:
+        return None
 
 
 def _authorization_query(
     *, role_id: uuid.UUID, user_id: uuid.UUID
 ) -> Select[tuple[str, bool, bool, bool]]:
-    """选出「该角色的 ∪ 该用户直授的 ∪ 内置的」权限码，并标出各自的来源。
-
-    ⚠ 两条关联表走 `LEFT JOIN` 且把身份条件写进 ON 而不是 WHERE：写进 WHERE
-    会把没被这个人持有的内置码一起筛掉，于是全权判定的基准凭空缩水。
+    """构造查询角色权限、直授权限及内置权限来源的语句。
 
     Args: role_id, user_id。
     """
@@ -321,7 +332,7 @@ def _authorization_query(
 def _split_codes(
     rows: Sequence[tuple[str, bool, bool, bool]],
 ) -> EffectivePermissions:
-    """把带来源标记的行摊成三个码集。
+    """将带来源标记的权限查询结果拆分为有效权限集合。
 
     Args: rows。
     """

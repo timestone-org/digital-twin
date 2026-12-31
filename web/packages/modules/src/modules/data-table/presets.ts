@@ -1,17 +1,9 @@
 /**
- * @fileoverview data-table 的四套配置预设：密集矩阵、台账清单、大屏看板、前 N 名。
- *
- * ⚠ 每套都把观感键写全，且顺序与 `configSchema` 的书写序一致。应用预设是**浅合并**：
- * 少写一个键，上一套留在 configJson 里的那个值就原样残留，而点亮判定做的是子集比较、
- * 照样把按钮点亮——既错了又没有任何提示。
- * ⚠ `precision` 刻意不写：它是数据精度，一套观感不能覆盖用户配置的数值口径。
- * `grouping` 是千分位观感，每套都显式写全，避免切换后残留上一套取值。
- * ⚠ 「前十行」会改变实际可见行数，属性面板会在提示中明确说明内容
- * 覆盖风险。`title` / `nameHeader` / `columns` / `rows` / `emptyText` / `rules`
- * 不由预设修改。
+ * @fileoverview 数据表格外观预设定义，提供密集矩阵、台账清单、大屏看板与前十行配置模板。
  */
 import type { ConfigPreset } from '@dt/contracts'
 
+// 数据表格内置外观预设
 export const DATA_TABLE_PRESETS: ConfigPreset[] = [
   {
     id: 'dense-matrix',

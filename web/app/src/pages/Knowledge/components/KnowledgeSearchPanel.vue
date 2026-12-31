@@ -1,16 +1,12 @@
 <script setup lang="ts">
 /**
- * @fileoverview 检索试验台：输一句话，看这个库召回什么。
- *
- * ⚠ `note` 必须显示出来：「这套部署没接嵌入档，本次只走了关键词那一路」这句话
- * 不显示的话，用户会把一次退化的召回当成「库里就这些」。
- * ⚠ 接没接重排也摆出来（ADR-0042）：没接时召回按融合名次给出，而「质量跟
- * 别处不一样」是查不动的——除非有人先说过这一路在哪一档上。
+ * @fileoverview 知识库检索测试面板：输入检索词并展示重排状态、提示信息与召回结果。
  */
 import {
   DtButton,
   DtCard,
   DtEmpty,
+  DtHelpTip,
   DtIcon,
   DtInput,
   DtNotice,
@@ -26,11 +22,11 @@ import KnowledgeHitCard from './KnowledgeHitCard.vue'
 
 const props = defineProps<{
   query: string
-  /** 上一次真正发出去的那句；高亮按它算，不按输入框里正在改的那句。 */
+  /** 上一次已提交的检索词，用于结果高亮。 */
   searched: string
   result: KnowledgeSearchResult | null
   isSearching: boolean
-  /** 重排那一路此刻接没接；目录还没拉到时是 null。 */
+  /** 当前重排通道状态，未获取时为空。 */
   rerank: KnowledgeRerankLane | null
 }>()
 
@@ -43,8 +39,8 @@ const emit = defineEmits<{
 <template>
   <DtCard
     icon="search"
-    title="检索试验台"
-    subtitle="输一句话，看这个库召回什么"
+    title="检索测试"
+    subtitle="验证当前知识库的检索结果和排序"
     class="flex min-h-0 flex-col"
   >
     <div class="flex min-h-0 flex-1 flex-col gap-3">
@@ -54,8 +50,8 @@ const emit = defineEmits<{
           :model-value="props.query"
           type="search"
           size="sm"
-          placeholder="试着问一句"
-          aria-label="检索试验台"
+          placeholder="输入问题或关键词"
+          aria-label="检索问题或关键词"
           @update:model-value="emit('update:query', $event)"
           @enter="emit('search')"
         >
@@ -75,8 +71,12 @@ const emit = defineEmits<{
 
       <p v-if="props.rerank !== null" class="rerank-lane">
         <DtTag size="sm" :intent="props.rerank.isEnabled ? 'info' : 'neutral'">
-          {{ props.rerank.isEnabled ? '已接重排' : '未接重排' }}
+          {{ props.rerank.isEnabled ? '已启用重排' : '未启用重排' }}
         </DtTag>
+        <DtHelpTip
+          label="重排说明"
+          text="重排模型根据问题与候选片段的相关性重新排序。未启用时，按检索阶段的排序展示结果。"
+        />
         <span class="min-w-0 flex-1 truncate">
           {{
             props.rerank.isEnabled ? props.rerank.model : props.rerank.reason
@@ -92,7 +92,6 @@ const emit = defineEmits<{
         {{ props.result.note }}
       </DtNotice>
 
-      <!-- 下限一截：叠放时它会被压到零高，结果明明回来了却一条都看不见 -->
       <div class="relative min-h-40 flex-1">
         <div class="absolute inset-0 overflow-y-auto">
           <div
@@ -102,12 +101,12 @@ const emit = defineEmits<{
           >
             <KnowledgeMascot scene="search" active />
             <p>正在查找相关资料…</p>
-            <span>从知识库中寻找与你的问题相关的内容</span>
+            <span>正在检索当前知识库中的相关片段</span>
           </div>
           <div v-else-if="props.result === null" class="knowledge-search-state">
             <KnowledgeMascot scene="search" />
-            <p>好问题，是发现知识的开始</p>
-            <span>输入设备名称、操作问题或规程关键词，试试能找到什么。</span>
+            <p>请输入检索内容</p>
+            <span>可按设备名称、操作问题或规程关键词检索。</span>
           </div>
           <div
             v-else-if="props.result.hits.length === 0"
@@ -116,8 +115,8 @@ const emit = defineEmits<{
             <KnowledgeMascot scene="search" />
             <DtEmpty
               size="inline"
-              title="这个库里没查到"
-              hint="换个说法再试一次，或者确认资料已经传进来并且状态是「已就绪」"
+              title="当前知识库未找到匹配内容"
+              hint="请调整检索词，或确认相关文档已上传且状态为「已就绪」。"
             />
           </div>
           <ol

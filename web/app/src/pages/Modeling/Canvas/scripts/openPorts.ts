@@ -1,23 +1,26 @@
-/**
- * @fileoverview 拉线期间「哪些口还接得住」的一张表，卡片照它给接点染色。
- *
- * ⚠ 逐口真判一次而不是只比契约：入口被占、会绕成环这两种也得当场看得出来，
- * 否则用户会一路拖过去、松手才被拒，而那时他已经忘了自己是从哪个口起的手。
- */
+/** @fileoverview 计算拉线过程中画布各节点当前可连接的端口集合。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 
 import type { WireEnd } from './portHits'
 import { isReachableFrom } from './useCanvasWiring'
 
-/** 一个口在这张表里的键。 */
+/**
+ * 生成端口在查找表中的唯一键。
+ *
+ * @param side 端口方向
+ * @param name 端口名称
+ */
 export function portKey(side: 'in' | 'out', name: string): string {
   return `${side}:${name}`
 }
 
 /**
- * 每张卡片上还接得住的那些口。没在拉线时给一张空表。
+ * 计算指定节点上可与起点相连的端口键集合。
  *
- * @param from 手势起点那一端；没在拉线时给 null
+ * @param graph 当前建模图
+ * @param operators 算子定义映射表
+ * @param from 拉线起点端口
+ * @param nodeId 目标节点 ID
  */
 function openOn(
   graph: ModelingGraph,
@@ -43,6 +46,13 @@ function openOn(
   return open
 }
 
+/**
+ * 计算图中所有节点当前可接收连线的端口映射表。
+ *
+ * @param graph 当前建模图
+ * @param operators 算子定义映射表
+ * @param from 拉线起点端口，未拉线时为 null
+ */
 export function openPortsOf(
   graph: ModelingGraph,
   operators: ReadonlyMap<string, ModelingOperator>,

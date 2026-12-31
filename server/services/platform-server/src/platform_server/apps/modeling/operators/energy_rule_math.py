@@ -5,11 +5,11 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from platform_server.apps.modeling.operators.base import OperatorError
 
-MAX_RULE_VALUE = Decimal("1e30")
-MIN_RULE_VALUE = Decimal("1e-30")
-MAX_RULE_INPUT_LENGTH = 128
-DECIMAL_WORK_PRECISION = 96
-PERCENT = Decimal("100")
+MAX_RULE_VALUE = Decimal("1e30")  # 规则计算允许的最大绝对值
+MIN_RULE_VALUE = Decimal("1e-30")  # 规则计算允许的最小非零绝对值
+MAX_RULE_INPUT_LENGTH = 128  # 数值文本最大长度
+DECIMAL_WORK_PRECISION = 96  # 十进制运算有效位数
+PERCENT = Decimal("100")  # 百分比换算系数
 
 
 def number_of(row: Mapping[str, object], key: str) -> Decimal:

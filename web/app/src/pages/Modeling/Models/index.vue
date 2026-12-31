@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型库：已发布的版本、它们绑到哪条台账公式上，以及启停与换绑。
- * 见 docs/MODELING_DESIGN.md §6。
- *
- * 两张表各自成件（`components/`），这一页只做编排、取数与页签切换。
- */
+/** @fileoverview 模型库页面，提供模型版本、公式绑定列表及对应管理操作。 */
 import type {
   ModelingBinding,
   ModelingVersion,
@@ -23,10 +18,12 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useViewMode } from '@/composables/useViewMode'
 
 import BindDialog from './components/BindDialog.vue'
+import type { BindingReplacement } from './scripts/useFormulaBindingChoice'
 import BindingTable from './components/BindingTable.vue'
 import VersionDetailDialog from './components/VersionDetailDialog.vue'
 import VersionTable from './components/VersionTable.vue'
 import VersionNameDialog from './components/VersionNameDialog.vue'
+import VersionFolders from './components/VersionFolders.vue'
 import { useBindingOps } from './scripts/useBindingOps'
 import { useVersionOps } from './scripts/useVersionOps'
 import { useVersionBatch } from './scripts/useVersionBatch'
@@ -36,6 +33,7 @@ import { reloadModelingPage } from '../scripts/reloadModelingPage'
 
 // 初始每页条数
 const PAGE_SIZE = 20
+// 页面分区页签定义
 const TABS = [
   { value: 'versions', label: '模型版本' },
   { value: 'bindings', label: '公式绑定' },
@@ -51,20 +49,48 @@ const runOps = useRunOps(refresh)
 const activeTab = ref('versions')
 const versionView = useViewMode('modeling-versions')
 const bindingView = useViewMode('modeling-bindings')
-// 绑定弹窗要入口契约（签名），列表那份没有——同详情一样现取
 const binding = ref<ModelingVersion | null>(null)
-// 详情要签名与指纹，列表那份没有——点开时按 id 现取一次
 const detail = ref<ModelingVersion | null>(null)
 const renaming = ref<ModelingVersion | null>(null)
 const versionRead = useRacedFetch()
 const toast = useToast()
 const versionQuery = ref('')
+const folderFilter = ref<string | null | undefined>()
+const folderLabel = ref('全部模型')
+const moving = ref<ModelingVersionSummary | null>(null)
+
+/** 生成当前文件夹筛选条件对应的查询参数。 */
+function folderQuery(): modeling.ModelingVersionPageQuery {
+  if (folderFilter.value === null) return { isUnfiled: true }
+  return folderFilter.value === undefined
+    ? {}
+    : { folderId: folderFilter.value }
+}
+
+/**
+ * 按所选文件夹筛选模型版本列表。
+ * @param id 目标文件夹标识
+ * @param label 文件夹显示名称
+ */
+async function filterFolder(
+  id: string | null | undefined,
+  label: string,
+): Promise<void> {
+  folderFilter.value = id
+  folderLabel.value = label
+  await versions.reloadFromFirstPage()
+}
 const bindingQuery = ref('')
 
 const versions = useAsyncList<ModelingVersionSummary>(
   (query, signal) =>
     modeling.listModelingVersions(
-      { ...query, q: versionQuery.value, pipelineId: workflowId.value },
+      {
+        ...query,
+        q: versionQuery.value,
+        pipelineId: workflowId.value,
+        ...folderQuery(),
+      },
       signal,
     ),
   PAGE_SIZE,
@@ -75,17 +101,17 @@ const bindings = useAsyncList<ModelingBinding>(
   PAGE_SIZE,
 )
 
+/** 触发模型版本与公式绑定列表刷新。 */
 function refresh(): void {
   void refreshBatch()
 }
 
 const ops = useBindingOps(refresh)
-// 版本级动作单独一组：下线与注册的对象是版本，爆炸半径也与绑定那几个不同
 const versionOps = useVersionOps(refresh)
 const versionBulk = useVersionBatch(
   () => versions.items.value,
   () =>
-    `${workflowId.value ?? ''}:${versionQuery.value}:${versions.pager.value.page}:${versions.pager.value.size}`,
+    `${workflowId.value ?? ''}:${folderFilter.value ?? folderLabel.value}:${versionQuery.value}:${versions.pager.value.page}:${versions.pager.value.size}`,
   refreshBatch,
   (): boolean => isWriting.value || versions.loading.value,
 )
@@ -106,16 +132,25 @@ const isWriting = computed(
     versionBulk.batch.isBlocked.value ||
     bindingBulk.batch.isBlocked.value,
 )
+/** 刷新模型版本与公式绑定列表。 */
 async function refreshBatch(): Promise<void> {
   await Promise.all([
     reloadModelingPage(versions),
     reloadModelingPage(bindings),
   ])
 }
+/**
+ * 按关键词重新查询模型版本列表。
+ * @param query 搜索关键词
+ */
 async function searchVersions(query: string): Promise<void> {
   versionQuery.value = query.trim()
   await versions.reloadFromFirstPage()
 }
+/**
+ * 按关键词重新查询公式绑定列表。
+ * @param query 搜索关键词
+ */
 async function searchBindings(query: string): Promise<void> {
   bindingQuery.value = query.trim()
   await bindings.reloadFromFirstPage()
@@ -125,10 +160,11 @@ watch(workflowId, () => {
   detail.value = null
   binding.value = null
   renaming.value = null
+  moving.value = null
   void versions.reloadFromFirstPage()
 })
 
-/** 版本 id → 「名称 v版本号」。绑定表里显示它，而不是一串 id。 */
+/** 版本标识到展示名称的映射。 */
 const versionLabels = computed(
   () =>
     new Map(
@@ -139,12 +175,21 @@ const versionLabels = computed(
     ),
 )
 
+/**
+ * 打开指定模型版本的详情弹窗。
+ * @param row 目标模型版本
+ */
 async function openDetail(row: ModelingVersionSummary): Promise<void> {
   await readVersion(row, (version) => {
     detail.value = version
   })
 }
 
+/**
+ * 读取模型版本详情并交给回调处理。
+ * @param row 目标模型版本
+ * @param show 详情读取成功后的处理回调
+ */
 async function readVersion(
   row: ModelingVersionSummary,
   show: (version: ModelingVersion) => void,
@@ -159,6 +204,11 @@ async function readVersion(
   )
 }
 
+/**
+ * 提交当前编辑模型版本的名称与说明。
+ * @param name 新的模型名称
+ * @param description 新的模型说明
+ */
 async function saveName(name: string, description: string): Promise<void> {
   const version = renaming.value
   if (version === null || isWriting.value) return
@@ -166,6 +216,10 @@ async function saveName(name: string, description: string): Promise<void> {
   if (result !== null) renaming.value = null
 }
 
+/**
+ * 将当前查看的模型版本注册为公式。
+ * @param fxCode 目标公式编码
+ */
 async function register(fxCode: string): Promise<void> {
   const version = detail.value
   if (version === null || isWriting.value) return
@@ -173,12 +227,24 @@ async function register(fxCode: string): Promise<void> {
   if (done !== null) detail.value = null
 }
 
-async function submitBind(fxCode: string): Promise<void> {
+/**
+ * 提交当前模型版本与指定公式的绑定。
+ * @param fxCode 目标公式编码
+ * @param replace 已有绑定时的替换参数
+ */
+async function submitBind(
+  fxCode: string,
+  replace?: BindingReplacement,
+): Promise<void> {
   const version = binding.value
   if (version === null || isWriting.value) return
-  if (await ops.bind(fxCode, version.id)) binding.value = null
+  if (await ops.bind(fxCode, version.id, replace)) binding.value = null
 }
 
+/**
+ * 打开指定模型版本的公式绑定弹窗。
+ * @param row 目标模型版本
+ */
 async function openBinding(row: ModelingVersionSummary): Promise<void> {
   if (isWriting.value) return
   await readVersion(row, (version) => {
@@ -186,6 +252,10 @@ async function openBinding(row: ModelingVersionSummary): Promise<void> {
   })
 }
 
+/**
+ * 打开指定模型版本的改名弹窗。
+ * @param row 目标模型版本
+ */
 async function openRename(row: ModelingVersionSummary): Promise<void> {
   if (isWriting.value) return
   await readVersion(row, (version) => {
@@ -204,9 +274,9 @@ onBeforeUnmount(versionRead.cancel)
   <AppShell
     title="训练模型与公式"
     subtitle="成功训练自动保存模型，可直接发布调用或绑定台账公式"
-    back-to="/modeling/pipelines"
+    :back-to="workflowId ? '/modeling/pipelines' : undefined"
+    :compact-navigation-at="1400"
   >
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div
       class="dt-ml-models flex h-full min-h-0 flex-col gap-3 overflow-hidden"
     >
@@ -218,7 +288,6 @@ onBeforeUnmount(versionRead.cancel)
         aria-label="模型分区"
       />
 
-      <!-- ⚠ 用 v-show：搜索词、勾选与进行中的批量状态都在子组件里，切走不能丢 -->
       <section v-show="activeTab === 'versions'" class="dt-ml-models__block">
         <ModelingBatchBar
           v-if="versionBulk.selection.value"
@@ -265,15 +334,16 @@ onBeforeUnmount(versionRead.cancel)
           @update:selected-ids="versionBulk.batch.selectedIds.value = $event"
           @update:page="(page) => void versions.goToPage(page)"
           @update:size="(size) => void versions.setSize(size)"
+          @retry="void versions.reload()"
           @detail="(row) => void openDetail(row)"
           @bind="(row) => void openBinding(row)"
           @retire="(row) => !isWriting && void versionOps.retire(row)"
           @remove="(row) => !isWriting && void versionOps.remove(row)"
           @deploy="(row) => !isWriting && void runOps.publish(row.run_id)"
           @rename="(row) => void openRename(row)"
+          @move="moving = $event"
         >
           <template #toolbar>
-            <!-- 从画布跳来时带着工作流筛选，不摆出来的话用户看不出列表被收窄了 -->
             <DtButton
               v-if="workflowId"
               size="sm"
@@ -284,6 +354,15 @@ onBeforeUnmount(versionRead.cancel)
             >
               仅当前工作流
             </DtButton>
+            <VersionFolders
+              :folder-id="folderFilter"
+              :folder-label="folderLabel"
+              :version="moving"
+              :is-disabled="isWriting"
+              @filter="(id, label) => void filterFolder(id, label)"
+              @moved="refresh"
+              @close-move="moving = null"
+            />
             <ModelSearch
               label="搜索模型版本"
               :disabled="
@@ -354,6 +433,7 @@ onBeforeUnmount(versionRead.cancel)
           @update:selected-ids="bindingBulk.batch.selectedIds.value = $event"
           @update:page="(page) => void bindings.goToPage(page)"
           @update:size="(size) => void bindings.setSize(size)"
+          @retry="void bindings.reload()"
           @toggle="
             (row, isOn) =>
               !isWriting && void ops.update(row.id, { is_enabled: isOn })
@@ -386,7 +466,7 @@ onBeforeUnmount(versionRead.cancel)
     <BindDialog
       :version="binding"
       :is-busy="isWriting"
-      @submit="(code) => void submitBind(code)"
+      @submit="(code, replace) => void submitBind(code, replace)"
       @close="binding = null"
     />
     <VersionNameDialog

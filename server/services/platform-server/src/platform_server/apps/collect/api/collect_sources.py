@@ -1,5 +1,4 @@
-"""数据源面。读用 `collect:view`，增删改用 `collect:manage`，
-测试与浏览用 `collect:operate`。"""
+"""采集数据源 HTTP 路由，提供数据源维护、证书操作与现场调试接口。"""
 
 import uuid
 from typing import Annotated
@@ -7,15 +6,28 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from collectwire.opcua import (
+    CertificateDiscoveryIn,
+    CertificateDiscoveryOut,
+    ClientCertificateIssue,
+)
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.collect.catalog import COLLECT_VIEW
 from platform_server.apps.collect.deps import (
+    CertificateIssueContext,
+    DeleteManageContext,
+    ManageBusContext,
+    ManageContext,
     WriteContext,
+    get_certificate_issue_context,
+    get_delete_manage_context,
+    get_manage_bus_context,
     get_manage_context,
     get_operate_context,
     get_session,
     get_source_context,
+    get_update_manage_context,
     require,
 )
 from platform_server.apps.collect.schemas import (
@@ -28,9 +40,17 @@ from platform_server.apps.collect.schemas import (
     SubtreeIn,
     SubtreeOut,
 )
+from platform_server.apps.collect.schemas.source import (
+    ClientCertificateOut,
+    ClientCertificateReplaceIn,
+)
 from platform_server.apps.collect.services import (
     field_service,
     source_service,
+)
+from platform_server.apps.collect.services.client_certificate import (
+    issue_client_certificate,
+    read_client_certificate,
 )
 from platform_server.apps.collect.services.source_service import SourceContext
 from platform_server.apps.collect.services.topics import declare_source
@@ -44,11 +64,18 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(COLLECT_VIEW))]
 ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+ManageBusDep = Annotated[ManageBusContext, Depends(get_manage_bus_context)]
+CertificateIssueDep = Annotated[
+    CertificateIssueContext, Depends(get_certificate_issue_context)
+]
+UpdateManageDep = Annotated[ManageContext, Depends(get_update_manage_context)]
+DeleteManageDep = Annotated[
+    DeleteManageContext, Depends(get_delete_manage_context)
+]
 ContextDep = Annotated[SourceContext, Depends(get_source_context)]
 OperateDep = Annotated[WriteContext, Depends(get_operate_context)]
 
-# 计划变更的原因，稳定字面量（日志与广播共用）
-REASON_SOURCE_CHANGED = "source_changed"
+REASON_SOURCE_CHANGED = "source_changed"  # 数据源变更通知原因
 
 
 def list_filters(
@@ -56,10 +83,8 @@ def list_filters(
     protocol: str | None = None,
     is_enabled: bool | None = None,
 ) -> tuple[str | None, str | None, bool | None]:
-    """列表页的三个筛选条件。
+    """组合数据源列表筛选条件。
 
-    ⚠ 收成一个依赖而不是三个形参：路由函数的形参上限是 5，而本条路由还要
-    会话、出参上下文、分页与调用者四件。
     Args: q, protocol, is_enabled。
     """
     return q, protocol, is_enabled
@@ -80,15 +105,112 @@ async def list_sources(
     _viewer: ViewDep,
     filters: FilterDep,
 ) -> ApiResponse[Page[SourceOut]]:
-    """分页列出数据源，每行带上采集运行态。
+    """分页列出数据源及运行态。
 
     Args: session, context, page, _viewer, filters。
     """
     return ok(
         await source_service.list_sources(
-            session, context, filters=filters, page=page, sort=None
+            session, context, filters=filters, page=page
         )
     )
+
+
+@router.post(
+    ":discover-certificate",
+    response_model=ApiResponse[CertificateDiscoveryOut],
+    summary="发现 OPC UA 端点公开证书",
+    responses={
+        "4XX": {"description": "Endpoint 不合法或调用方没有采集管理权限"},
+        502: {"description": "端点没有提供可确认的服务端证书"},
+        503: {"description": "采集器暂时无法执行证书发现"},
+    },
+)
+async def discover_certificate(
+    payload: CertificateDiscoveryIn, write: ManageBusDep
+) -> ApiResponse[CertificateDiscoveryOut]:
+    """读取 OPC UA 端点公开证书供核验。Args: payload, write。"""
+    return ok(await write.bus.discover_certificate(payload))
+
+
+@router.post(
+    ":read-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="查看采集器 OPC UA 客户端公钥证书",
+    responses={
+        502: {"description": "客户端证书读取或解析失败"},
+        503: {"description": "采集器不可用或版本不支持"},
+    },
+)
+async def get_client_certificate(
+    response: Response, context: ManageBusDep
+) -> ApiResponse[ClientCertificateOut]:
+    """只读获取采集器客户端公钥证书。Args: response, context。"""
+    response.headers["Cache-Control"] = "no-store"
+    return ok(await read_client_certificate(context.bus))
+
+
+async def _issue(
+    context: CertificateIssueContext,
+    response: Response,
+    change: ClientCertificateReplaceIn | None,
+) -> ApiResponse[ClientCertificateOut]:
+    """执行幂等的客户端证书签发或更换。Args: context, response, change。"""
+    issue = ClientCertificateIssue(
+        actor_id=context.caller.user_id,
+        expected_sha256=change.expected_sha256 if change else None,
+        confirmed=change.confirmed if change else False,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    result = await context.run_once(
+        endpoint=(
+            "replace_client_certificate"
+            if change
+            else "create_client_certificate"
+        ),
+        model=ClientCertificateOut,
+        action=lambda: issue_client_certificate(context.bus, issue),
+    )
+    return ok(result)
+
+
+@router.post(
+    ":create-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="创建 OPC UA 客户端证书",
+    responses={
+        409: {"description": "已有客户端身份"},
+        502: {"description": "签发失败"},
+        503: {"description": "采集器不可用或结果未确认"},
+    },
+)
+async def create_client_certificate(
+    response: Response, context: CertificateIssueDep
+) -> ApiResponse[ClientCertificateOut]:
+    """无客户端身份时创建证书，需幂等键。Args: response, context。"""
+    return await _issue(context, response, None)
+
+
+@router.post(
+    ":replace-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="确认更换 OPC UA 客户端证书",
+    responses={
+        409: {"description": "指纹已变化或证书由外部维护"},
+        502: {"description": "签发失败"},
+        503: {"description": "采集器不可用或结果未确认"},
+    },
+)
+async def replace_client_certificate(
+    payload: ClientCertificateReplaceIn,
+    response: Response,
+    context: CertificateIssueDep,
+) -> ApiResponse[ClientCertificateOut]:
+    """确认当前指纹后更换客户端证书，需幂等键。
+
+    Args: payload, response, context。
+    """
+    return await _issue(context, response, payload)
 
 
 @router.post(
@@ -104,7 +226,7 @@ async def create_source(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[SourceOut]:
-    """建数据源。支持 `Idempotency-Key`。
+    """创建数据源并支持幂等键。
 
     Args: payload, session, context, response, write。
     """
@@ -121,7 +243,7 @@ async def _create_once(
     context: SourceContext,
     write: WriteContext,
 ) -> SourceOut:
-    """带幂等键时只建一次。
+    """在幂等控制下创建数据源。
 
     Args: payload, session, context, write。
     """
@@ -135,7 +257,7 @@ async def _create_once(
 
 
 def _set_location(response: Response, source_id: uuid.UUID) -> None:
-    """201 要带上新资源的地址。
+    """为新建数据源写入 Location 响应头。
 
     Args: response, source_id。
     """
@@ -153,7 +275,7 @@ async def read_source(
     context: ContextDep,
     _viewer: ViewDep,
 ) -> ApiResponse[SourceOut]:
-    """数据源详情，带采集运行态。
+    """获取数据源详情及运行态。
 
     Args: source_id, session, context, _viewer。
     """
@@ -170,9 +292,9 @@ async def update_source(
     payload: SourceUpdateIn,
     session: SessionDep,
     context: ContextDep,
-    write: ManageDep,
+    write: UpdateManageDep,
 ) -> ApiResponse[SourceOut]:
-    """改数据源。
+    """更新指定数据源配置。
 
     Args: source_id, payload, session, context, write。
     """
@@ -195,10 +317,10 @@ async def update_source(
 async def delete_source(
     source_id: uuid.UUID,
     session: SessionDep,
-    write: ManageDep,
+    write: DeleteManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删数据源。下面还有点位时先删点位；`force` 连点位一起删。
+    """删除数据源，可连同下属点位一并删除。
 
     Args: source_id, session, write, is_forced。
     """
@@ -207,6 +329,8 @@ async def delete_source(
         source_id=source_id,
         is_forced=is_forced,
         actor=write.audit_actor,
+        vector_session=write.vector_session,
+        vector_client=write.vector_client,
     )
     await write.plans.notify(reason=REASON_SOURCE_CHANGED)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -220,7 +344,7 @@ async def delete_source(
 async def test_source(
     source_id: uuid.UUID, session: SessionDep, write: OperateDep
 ) -> ApiResponse[ConnectivityOut]:
-    """走命令总线问采集侧能不能连上。不可达也是 200 + 结论。
+    """探测数据源连通性并返回结果。
 
     Args: source_id, session, write。
     """
@@ -242,7 +366,7 @@ async def browse_source(
     session: SessionDep,
     write: OperateDep,
 ) -> ApiResponse[BrowseOut]:
-    """浏览地址空间。**平台侧不建连接**，由持有会话的采集进程执行。
+    """浏览数据源地址空间。
 
     Args: source_id, payload, session, write。
     """
@@ -267,12 +391,8 @@ async def browse_subtree(
     session: SessionDep,
     write: OperateDep,
 ) -> ApiResponse[SubtreeOut]:
-    """勾一个上层节点时用：把它下面的整棵子树一次收齐。
+    """一次获取指定节点下的整棵子树。
 
-    ⚠ 递归在**持有会话的采集进程**里做，不由客户端逐层拉：逐层拉一个几百
-    节点的通道就是几百个串行请求，每一个都要过一遍边缘、总线与设备。
-    ⚠ 受时间与节点预算约束；没走完时 `is_truncated`
-    为真——界面必须说出来。
     Args: source_id, payload, session, write。
     """
     outcome = await field_service.browse_subtree(

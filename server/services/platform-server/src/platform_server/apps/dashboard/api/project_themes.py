@@ -1,9 +1,4 @@
-"""项目自定义主题的增删改查。读用 `dashboard:view`，写用 `dashboard:edit`。
-
-⚠ 前缀是 `dashboard-projects` 而不是 `projects`：项目资源本身就挂在那里，
-而边缘的路由规则按 `platform/dashboard*` 分档。挂到 `projects` 上会掉进按
-方法兜底的那几条去要 `ac:*` 的码，表现是「有大屏权限的人改不了主题」。
-"""
+"""提供项目自定义主题接口；读需 `dashboard:view`，写需 `dashboard:edit`。"""
 
 import uuid
 from typing import Annotated
@@ -13,10 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
+    WriteGate,
+    get_edit_gate,
     get_session,
     require,
 )
@@ -34,7 +32,8 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
+EditGateDep = Annotated[WriteGate, Depends(get_edit_gate)]
 
 
 @router.get(
@@ -45,7 +44,7 @@ EditDep = Annotated[WriteContext, Depends(get_edit_context)]
 async def list_themes(
     project_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[ThemeOut]]:
-    """列出项目下全部自定义主题。
+    """列出指定项目下的全部自定义主题。
 
     Args: project_id, session, _viewer。
     """
@@ -62,14 +61,14 @@ async def create_theme(
     project_id: uuid.UUID,
     payload: ThemeCreateIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[ThemeOut]:
-    """新建一套自定义主题。支持 `Idempotency-Key`。
+    """新建项目自定义主题，支持 `Idempotency-Key` 幂等控制。
 
     Args: project_id, payload, session, write。
     """
     created = await write.run_once(
-        endpoint="create_project_theme",
+        endpoint=f"create_project_theme:{project_id}",
         model=ThemeOut,
         action=lambda: theme_service.create_theme(
             session, project_id=project_id, payload=payload
@@ -88,11 +87,11 @@ async def update_theme(
     theme_id: uuid.UUID,
     payload: ThemeUpdateIn,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[ThemeOut]:
-    """改一套自定义主题。缺省的字段不动。
+    """局部更新指定项目自定义主题。
 
-    Args: project_id, theme_id, payload, session, _write。
+    Args: project_id, theme_id, payload, session, _editor。
     """
     updated = await theme_service.update_theme(
         session, project_id=project_id, theme_id=theme_id, payload=payload
@@ -109,11 +108,11 @@ async def delete_theme(
     project_id: uuid.UUID,
     theme_id: uuid.UUID,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> Response:
-    """删一套自定义主题。引用它的大屏照常渲染，回退到默认配色。
+    """删除指定项目自定义主题（引用该主题的大屏回退默认配色）。
 
-    Args: project_id, theme_id, session, _write。
+    Args: project_id, theme_id, session, _editor。
     """
     await theme_service.delete_theme(
         session, project_id=project_id, theme_id=theme_id

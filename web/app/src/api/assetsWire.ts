@@ -1,35 +1,42 @@
 /**
- * @fileoverview 素材出参的线形（后端 snake_case）与它到载荷（camelCase）的映射。
- *
- * ⚠ 逐字段窄化，不写 `as`：后端与前端各改各的时，断言会让错形状一路流进界面，
- * 最后崩在某个深层组件里，而不是在这里说「形状不对」。
+ * @fileoverview 素材与模型特效接口数据的传输形状定义及前端领域对象映射函数。
  */
-import type { AssetKind, DerivedModelVariant } from '@dt/contracts'
+import type {
+  AssetKind,
+  DerivedModelVariant,
+  ModelEffect,
+  ModelEffectLayer,
+  ModelEffectLayerKind,
+  ModelEffectManifest,
+  ModelEffectScenario,
+  ModelEffectVarKind,
+  ModelEffectVariable,
+} from '@dt/contracts'
 import { ASSET_KINDS, DERIVED_MODEL_VARIANTS } from '@dt/contracts'
 
 import { TransportError } from './client'
 
-/** 一档压缩产物的状态。⚠ 与服务端 `VARIANT_STATUSES` 逐字一致。 */
-export const VARIANT_STATUSES = ['pending', 'ready', 'failed'] as const
+const VARIANT_STATUSES = ['pending', 'ready', 'failed'] as const // 模型压缩产物状态集合
+/** 模型压缩产物状态类型。 */
 export type VariantStatus = (typeof VARIANT_STATUSES)[number]
 
-/** 一个模型素材的一档压缩产物。 */
+/** 模型素材单档压缩产物信息。 */
 export interface AssetVariant {
   variant: DerivedModelVariant
   label: string
   hint: string
   status: VariantStatus
-  /** 未压成时为 null，不是 0——0 会在界面上显示成「0 B」，那是个假事实。 */
+  /** 未生成时为 null。 */
   sizeBytes: number | null
   checksum: string | null
-  /** 失败原因；其余状态是空串。 */
+  /** 失败原因描述，其余状态为空串。 */
   error: string
 }
 
-/** 一个素材。 */
+/** 素材领域对象。 */
 export interface Asset {
   id: string
-  /** 落库用的引用串 `asset:<uuid>`。 */
+  /** 持久化素材引用标识。 */
   ref: string
   kind: AssetKind
   name: string
@@ -38,11 +45,13 @@ export interface Asset {
   checksum: string
   createdAt: string
   createdBy: string
-  /** 压缩档。⚠ 只有模型才有，图片与图标一律空数组。 */
+  /** 模型压缩产物列表，非模型素材为空数组。 */
   variants: AssetVariant[]
+  /** 关联的模型特效数量。 */
+  effectCount?: number
 }
 
-/** 一类素材的登记信息，给文件选择器做 accept 与预检。 */
+/** 素材类型规格信息，用于选择过滤与上传校验。 */
 export interface AssetKindSpec {
   kind: AssetKind
   label: string
@@ -50,16 +59,16 @@ export interface AssetKindSpec {
   maxBytes: number
 }
 
-/** 一次直传的表单凭证。 */
+/** 直传表单凭证。 */
 export interface UploadTicket {
   assetId: string
   url: string
-  /** ⚠ 必须原样按序写进表单，且**文件字段排在最后**（见 uploadAsset）。 */
+  /** 需随上传表单提交的签名字段。 */
   fields: Record<string, string>
   expiresSeconds: number
 }
 
-/** 一个素材的线形。⚠ 键名以 openapi 的 `AssetOut` 为准，由契约用例钉住。 */
+/** 素材传输对象结构。 */
 export interface AssetWire {
   id: string
   ref: string
@@ -70,10 +79,11 @@ export interface AssetWire {
   checksum: string
   created_at: string
   created_by: string
-  variants?: unknown
+  variants?: AssetVariantWire[]
+  effect_count?: number
 }
 
-/** 一档压缩产物的线形。⚠ 键名以 openapi 的 `AssetVariantOut` 为准。 */
+/** 模型压缩产物传输对象结构。 */
 export interface AssetVariantWire {
   variant: string
   label: string
@@ -100,101 +110,274 @@ export interface UploadTicketWire {
   expires_seconds: number
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+/** 枚举型特效变量选项线形。 */
+export interface ModelEffectOptionWire {
+  value: string
+  label: string
 }
 
-function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+/** 模型特效变量摘要传输对象结构。 */
+export interface ModelEffectVariableWire {
+  key: string
+  label: string
+  unit: string
+  kind: string
+  default_value: number | boolean | string
+  min?: number | null
+  max?: number | null
+  step?: number | null
+  description?: string
+  options?: ModelEffectOptionWire[]
 }
 
-function count(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+/** 模型特效主题摘要线形。 */
+export interface ModelEffectThemeWire {
+  key: string
+  label: string
+  swatch: string
 }
 
-/** 后端给的类型串收窄成闭合联合；不认识的一律拒。 */
-function assetKind(value: unknown): AssetKind {
+/** 模型特效图层摘要线形。 */
+export interface ModelEffectLayerWire {
+  key: string
+  label: string
+  kind: string
+  default_enabled: boolean
+}
+
+/** 模型特效推荐视点线形。 */
+export interface ModelEffectCameraPresetWire {
+  key: string
+  label: string
+  position: [number, number, number]
+  target: [number, number, number]
+  fov: number
+}
+
+/** 模型特效自动工况摘要线形。 */
+export interface ModelEffectScenarioWire {
+  key: string
+  label: string
+  color: string
+  description?: string
+  preset_values?: Record<string, number>
+}
+
+/** 模型特效清单传输对象结构。 */
+export interface ModelEffectManifestWire {
+  variables?: ModelEffectVariableWire[]
+  themes?: ModelEffectThemeWire[]
+  layers?: ModelEffectLayerWire[]
+  has_xray?: boolean
+  camera_presets?: ModelEffectCameraPresetWire[]
+  scenarios?: ModelEffectScenarioWire[]
+}
+
+/** 模型特效元信息传输对象结构。 */
+export interface ModelEffectWire {
+  id: string
+  asset_id: string
+  name: string
+  description: string
+  schema_version: number
+  size_bytes: number
+  checksum: string
+  manifest: ModelEffectManifestWire
+  created_at: string
+  updated_at: string
+  created_by: string
+}
+
+/**
+ * 校验并将素材类型标识收窄为支持的素材类型。
+ * @param value 线形素材类型标识
+ */
+function assetKind(value: string): AssetKind {
   const found = ASSET_KINDS.find((kind) => kind === value)
   if (found === undefined) {
-    // ⚠ 不静默回落到某一类：回落的那一类会用错误的对象键去取回，
-    // 表现是 404 而不是「这是个没见过的素材类型」
-    throw new TransportError(0, `未知的素材类型：${text(value)}`)
+    throw new TransportError(0, `未知的素材类型：${value}`)
   }
   return found
 }
 
-/** 后端给的档名收窄成闭合联合；不认识的一律拒。 */
-function variantName(value: unknown): DerivedModelVariant {
+/**
+ * 校验并将压缩档标识收窄为支持的模型压缩档名称。
+ * @param value 线形压缩档标识
+ */
+function variantName(value: string): DerivedModelVariant {
   const found = DERIVED_MODEL_VARIANTS.find((name) => name === value)
   if (found === undefined) {
-    throw new TransportError(0, `未知的压缩档：${text(value)}`)
+    throw new TransportError(0, `未知的压缩档：${value}`)
   }
   return found
 }
 
-/** 状态同理收窄；不认识的当成待压缩，界面上至少不会显示成「已就绪」。 */
-function variantStatus(value: unknown): VariantStatus {
+/**
+ * 将压缩档状态标识收窄为已知状态，未知值视为待处理。
+ * @param value 线形状态标识
+ */
+function variantStatus(value: string): VariantStatus {
   return VARIANT_STATUSES.find((name) => name === value) ?? 'pending'
 }
 
-/** 线形 → 一档。⚠ 大小与校验和保留 null，不折成 0/空串。 */
-function toAssetVariant(raw: unknown): AssetVariant {
-  if (!isRecord(raw)) throw new TransportError(0, '压缩档数据格式不对')
+/**
+ * 将压缩档传输数据映射为领域对象。
+ * @param wire 压缩档线形数据
+ */
+function toAssetVariant(wire: AssetVariantWire): AssetVariant {
   return {
-    variant: variantName(raw.variant),
-    label: text(raw.label),
-    hint: text(raw.hint),
-    status: variantStatus(raw.status),
-    sizeBytes: typeof raw.size_bytes === 'number' ? raw.size_bytes : null,
-    checksum: typeof raw.checksum === 'string' ? raw.checksum : null,
-    error: text(raw.error),
+    variant: variantName(wire.variant),
+    label: wire.label,
+    hint: wire.hint,
+    status: variantStatus(wire.status),
+    sizeBytes: wire.size_bytes,
+    checksum: wire.checksum,
+    error: wire.error,
   }
 }
 
-/** 线形 → 载荷。 */
-export function toAsset(raw: unknown): Asset {
-  const wire = isRecord(raw) ? (raw as unknown as AssetWire) : null
-  if (wire === null) throw new TransportError(0, '素材数据格式不对')
+/**
+ * 将素材传输数据映射为领域对象。
+ * @param wire 素材线形数据
+ */
+export function toAsset(wire: AssetWire): Asset {
   return {
-    id: text(wire.id),
-    ref: text(wire.ref),
+    id: wire.id,
+    ref: wire.ref,
     kind: assetKind(wire.kind),
-    name: text(wire.name),
-    contentType: text(wire.content_type),
-    sizeBytes: count(wire.size_bytes),
-    checksum: text(wire.checksum),
-    createdAt: text(wire.created_at),
-    createdBy: text(wire.created_by),
-    variants: Array.isArray(wire.variants)
-      ? wire.variants.map(toAssetVariant)
-      : [],
+    name: wire.name,
+    contentType: wire.content_type,
+    sizeBytes: wire.size_bytes,
+    checksum: wire.checksum,
+    createdAt: wire.created_at,
+    createdBy: wire.created_by,
+    variants: (wire.variants ?? []).map(toAssetVariant),
+    effectCount: wire.effect_count ?? 0,
   }
 }
 
-/** 线形 → 类型登记。 */
-export function toAssetKindSpec(raw: unknown): AssetKindSpec {
-  if (!isRecord(raw)) throw new TransportError(0, '素材类型数据格式不对')
-  const types = raw.content_types
+/**
+ * 将素材类型传输数据映射为规格对象。
+ * @param wire 素材类型线形数据
+ */
+export function toAssetKindSpec(wire: AssetKindWire): AssetKindSpec {
   return {
-    kind: assetKind(raw.kind),
-    label: text(raw.label),
-    contentTypes: Array.isArray(types) ? types.map(text) : [],
-    maxBytes: count(raw.max_bytes),
+    kind: assetKind(wire.kind),
+    label: wire.label,
+    contentTypes: wire.content_types,
+    maxBytes: wire.max_bytes,
   }
 }
 
-/** 线形 → 直传凭证。 */
-export function toUploadTicket(raw: unknown): UploadTicket {
-  if (!isRecord(raw)) throw new TransportError(0, '直传凭证格式不对')
-  const fields = raw.fields
+/**
+ * 将直传凭证传输数据映射为凭证对象。
+ * @param wire 直传凭证线形数据
+ */
+export function toUploadTicket(wire: UploadTicketWire): UploadTicket {
   return {
-    assetId: text(raw.asset_id),
-    url: text(raw.url),
-    fields: isRecord(fields)
-      ? Object.fromEntries(
-          Object.entries(fields).map(([key, value]) => [key, text(value)]),
-        )
-      : {},
-    expiresSeconds: count(raw.expires_seconds),
+    assetId: wire.asset_id,
+    url: wire.url,
+    fields: wire.fields,
+    expiresSeconds: wire.expires_seconds,
+  }
+}
+
+/**
+ * 将变量类型标识规范化为模型特效变量类型。
+ * @param raw 线形变量类型标识
+ */
+function toVarKind(raw: string): ModelEffectVarKind {
+  return raw === 'boolean' || raw === 'enum' ? raw : 'number'
+}
+
+/**
+ * 将图层类型标识规范化为模型特效图层类型。
+ * @param raw 线形图层类型标识或插件标识
+ */
+function toLayerKind(raw: string): ModelEffectLayerKind {
+  if (raw === 'thermal' || raw === 'builtin.thermal') return 'thermal'
+  if (raw === 'mechanics' || raw === 'builtin.mechanics') return 'mechanics'
+  if (raw === 'holoFloor' || raw === 'builtin.holo-floor') return 'holoFloor'
+  return 'airflow'
+}
+
+/**
+ * 将特效变量线形数据映射为领域对象。
+ * @param wire 变量线形数据
+ */
+function toEffectVariable(wire: ModelEffectVariableWire): ModelEffectVariable {
+  return {
+    key: wire.key,
+    label: wire.label,
+    unit: wire.unit,
+    kind: toVarKind(wire.kind),
+    defaultValue: wire.default_value,
+    min: wire.min ?? null,
+    max: wire.max ?? null,
+    step: wire.step ?? null,
+    description: wire.description ?? '',
+    options: wire.options ?? [],
+  }
+}
+
+/**
+ * 将特效图层线形数据映射为领域对象。
+ * @param wire 图层线形数据
+ */
+function toEffectLayer(wire: ModelEffectLayerWire): ModelEffectLayer {
+  return {
+    key: wire.key,
+    label: wire.label,
+    kind: toLayerKind(wire.kind),
+    defaultEnabled: wire.default_enabled,
+  }
+}
+
+/**
+ * 将自动工况线形数据映射为领域对象。
+ * @param wire 工况线形数据
+ */
+function toEffectScenario(wire: ModelEffectScenarioWire): ModelEffectScenario {
+  return {
+    key: wire.key,
+    label: wire.label,
+    color: wire.color,
+    description: wire.description ?? '',
+    presetValues: wire.preset_values ?? {},
+  }
+}
+
+/**
+ * 将模型特效清单线形数据映射为领域对象。
+ * @param wire 清单线形数据
+ */
+function toEffectManifest(wire: ModelEffectManifestWire): ModelEffectManifest {
+  return {
+    variables: (wire.variables ?? []).map(toEffectVariable),
+    themes: wire.themes ?? [],
+    layers: (wire.layers ?? []).map(toEffectLayer),
+    hasXray: wire.has_xray ?? false,
+    cameraPresets: wire.camera_presets ?? [],
+    scenarios: (wire.scenarios ?? []).map(toEffectScenario),
+  }
+}
+
+/**
+ * 将模型特效传输数据映射为领域对象。
+ * @param wire 模型特效线形数据
+ */
+export function toModelEffect(wire: ModelEffectWire): ModelEffect {
+  return {
+    id: wire.id,
+    assetId: wire.asset_id,
+    name: wire.name,
+    description: wire.description,
+    schemaVersion: wire.schema_version,
+    sizeBytes: wire.size_bytes,
+    checksum: wire.checksum,
+    manifest: toEffectManifest(wire.manifest),
+    createdAt: wire.created_at,
+    updatedAt: wire.updated_at,
+    createdBy: wire.created_by,
   }
 }

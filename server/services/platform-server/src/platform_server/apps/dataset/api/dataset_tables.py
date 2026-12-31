@@ -1,4 +1,4 @@
-"""台账面。读用 `dataset:view`，增删改用 `dataset:manage`。"""
+"""提供台账的列表查询、创建、详情查询、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dataset.catalog import DATASET_VIEW
+from platform_server.apps.dataset.catalog import DATASET_MANAGE, DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
+    get_container,
     get_manage_context,
     get_session,
     require,
@@ -22,6 +23,7 @@ from platform_server.apps.dataset.schemas import (
     TableUpdateIn,
 )
 from platform_server.apps.dataset.services import table_service
+from platform_server.container import Container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -29,8 +31,10 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
+ManageAuthDep = Annotated[CallerContext, Depends(require(DATASET_MANAGE))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 
 
@@ -43,15 +47,11 @@ async def list_tables(
     _viewer: ViewDep,
     q: str | None = None,
 ) -> ApiResponse[Page[TableSummaryOut]]:
-    """分页列出台账。`q` 按名称与编码模糊搜。
+    """分页查询台账列表，支持按关键词筛选。
 
     Args: session, page, _viewer, q。
     """
-    return ok(
-        await table_service.list_tables(
-            session, keyword=q, page=page, sort=None
-        )
-    )
+    return ok(await table_service.list_tables(session, keyword=q, page=page))
 
 
 @router.post(
@@ -63,17 +63,22 @@ async def list_tables(
 async def create_table(
     payload: TableCreateIn,
     session: SessionDep,
+    container: ContainerDep,
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[TableOut]:
-    """建台账。支持 `Idempotency-Key`。
+    """创建一张新台账。
 
-    Args: payload, session, response, write。
+    Args: payload, session, container, response, write。
     """
     created = await write.run_once(
         endpoint="create_dataset_table",
         model=TableOut,
-        action=lambda: table_service.create_table(session, payload=payload),
+        action=lambda: table_service.create_table(
+            session,
+            payload=payload,
+            latest_cache=container.dataset.latest_cache,
+        ),
     )
     response.headers["Location"] = f"{API_PREFIX}/dataset-tables/{created.id}"
     return ok(created, message="台账已创建")
@@ -85,7 +90,7 @@ async def create_table(
 async def read_table(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[TableOut]:
-    """台账详情，连列定义一起给。
+    """查询指定台账的详情及其列定义。
 
     Args: table_id, session, _viewer。
     """
@@ -99,14 +104,18 @@ async def update_table(
     table_id: uuid.UUID,
     payload: TableUpdateIn,
     session: SessionDep,
-    _write: ManageDep,
+    container: ContainerDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[TableOut]:
-    """改台账。`code` 不可改，故不在入参里。
+    """更新指定台账的基本信息。
 
-    Args: table_id, payload, session, _write。
+    Args: table_id, payload, session, container, _caller。
     """
     updated = await table_service.update_table(
-        session, table_id=table_id, payload=payload
+        session,
+        table_id=table_id,
+        payload=payload,
+        dirty=container.dataset.dirty,
     )
     return ok(updated, message="台账已更新")
 
@@ -119,14 +128,18 @@ async def update_table(
 async def delete_table(
     table_id: uuid.UUID,
     session: SessionDep,
-    _write: ManageDep,
+    container: ContainerDep,
+    _caller: ManageAuthDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删除台账。409 列出历史数据和其他台账的公式引用。确认后用 `force` 删除。
+    """删除指定台账，存在历史数据或公式引用时需强制删除。
 
-    Args: table_id, session, _write, is_forced。
+    Args: table_id, session, container, _caller, is_forced。
     """
     await table_service.delete_table(
-        session, table_id=table_id, is_forced=is_forced
+        session,
+        table_id=table_id,
+        is_forced=is_forced,
+        dirty=container.dataset.dirty,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

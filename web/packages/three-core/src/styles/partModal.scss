@@ -1,7 +1,5 @@
 // 部件详情的容器布局与读数适配；不改变场景内信息牌的尺寸。
 .twin-part-modal {
-  --tp-accent: var(--accent-primary);
-  --tp-bg: var(--surface-overlay);
   --tp-font-size: var(--font-size-body);
   --tp-preview-height: min(
     var(--tp-stage-height, 260px),
@@ -38,7 +36,8 @@
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid
+      color-mix(in srgb, var(--tp-accent) 25%, var(--border-subtle));
     border-radius: var(--radius-lg);
     background: var(--surface-sunken);
   }
@@ -59,8 +58,8 @@
     height: var(--tp-preview-height);
     overflow: hidden;
     background: radial-gradient(
-      ellipse at 50% 65%,
-      color-mix(in srgb, var(--tp-accent) 9%, transparent),
+      ellipse at 50% 74%,
+      color-mix(in srgb, var(--tp-accent) 16%, transparent),
       transparent 70%
     );
   }
@@ -95,59 +94,7 @@
       outline-offset: -2px;
     }
 
-    // ⚠ 命令式卡片没有 scoped 属性，必须经宿主 :deep 定位。
-    :deep(.twin-panel) {
-      width: 100%;
-      min-width: 0;
-      max-width: none;
-      padding: 10px;
-    }
-
-    :deep(.twin-panel__body) {
-      grid-template-columns: repeat(
-        auto-fit,
-        minmax(
-          min(
-            100%,
-            max(
-              150px,
-              calc((100% - (var(--tp-cols) - 1) * 10px) / var(--tp-cols))
-            )
-          ),
-          1fr
-        )
-      );
-      gap: 10px;
-    }
-
-    :deep(.twin-panel__row) {
-      padding: 10px;
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      background: color-mix(in srgb, var(--tp-tone) 4%, var(--surface-panel));
-    }
-
-    :deep(.twin-panel__line),
-    :deep(.twin-panel__hero) {
-      min-width: 0;
-      flex-wrap: wrap;
-      gap: 4px 10px;
-    }
-
-    :deep(.twin-panel__label),
-    :deep(.twin-panel__value),
-    :deep(.twin-panel__num),
-    :deep(.twin-panel__unit) {
-      min-width: 0;
-      max-width: 100%;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-
-    :deep(.twin-panel__value) {
-      margin-left: auto;
-      text-align: right;
-    }
+    max-height: none;
   }
 
   &__blank {
@@ -168,5 +115,49 @@
 
   .twin-part-modal__stage {
     height: min(var(--tp-preview-height), 36dvh);
+  }
+}
+
+:global(
+  .dt-modal__panel:has(.twin-part-modal:not(.twin-part-modal--table))
+    > .dt-modal__head
+) {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--tp-accent) 14%, transparent),
+    transparent 74%
+  );
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--tp-accent) 26%,
+    var(--border-subtle)
+  );
+}
+
+.twin-part-modal--table {
+  background: var(--card-bg);
+  .twin-part-modal__detail,
+  .twin-part-modal__grid {
+    gap: 1px;
+  }
+  .twin-part-modal__preview,
+  .twin-part-modal__readings {
+    border: 1px solid var(--card-border, var(--border-default));
+    border-radius: var(--card-radius, 2px);
+    background: transparent;
+  }
+  .twin-part-modal__readings {
+    align-self: stretch;
+  }
+  .twin-part-modal__data {
+    padding: 3px 5px 6px;
+    max-height: none;
+  }
+  .twin-part-modal__stage {
+    background: radial-gradient(
+      ellipse at 50% 70%,
+      var(--surface-raised),
+      transparent 70%
+    );
   }
 }

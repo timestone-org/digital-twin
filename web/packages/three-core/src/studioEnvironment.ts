@@ -1,21 +1,18 @@
-/** @fileoverview Blender 材质预览的环境光、色彩变换与异步资源生命周期。 */
+/** @fileoverview 场景环境光资源加载、输出色彩配置与异步生命周期管理。 */
 import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 
+/** 异步加载环境光贴图的函数签名。 */
 export type EnvironmentLoader = (signal: AbortSignal) => Promise<THREE.Texture>
 
-/** 环境图下载的总时限，毫秒。 */
-const ENVIRONMENT_TIMEOUT_MS = 15_000
+const ENVIRONMENT_TIMEOUT_MS = 15_000 // 环境贴图下载超时毫秒数
 
+/** 解析后的环境贴图像素数据。 */
 type DecodedEnvironment = ReturnType<EXRLoader['parse']>
 
-/**
- * 解好的环境图像素，全应用共用一份；失败时清空，下一次重新加载。
- * ⚠ 不缓存的话每个场景、每开一次详情弹窗都在主线程上解一遍 DWAB，卡顿按场景数叠加。
- */
 let decoded: Promise<DecodedEnvironment> | null = null
 
-/** 下载并解码一次；⚠ 不接调用方的取消信号，一个场景卸载不能作废别人在等的那份。 */
+/** 下载并解析共享环境贴图。 */
 async function fetchAndDecode(): Promise<DecodedEnvironment> {
   const response = await fetch(
     new URL('./assets/forest.exr', import.meta.url),
@@ -25,6 +22,7 @@ async function fetchAndDecode(): Promise<DecodedEnvironment> {
   return new EXRLoader().parse(await response.arrayBuffer())
 }
 
+/** 获取共享的环境贴图解码结果。 */
 function decodedEnvironment(): Promise<DecodedEnvironment> {
   decoded ??= fetchAndDecode().catch((error: unknown) => {
     decoded = null
@@ -33,14 +31,15 @@ function decodedEnvironment(): Promise<DecodedEnvironment> {
   return decoded
 }
 
+/** 构造环境光加载取消异常。 */
 function abortError(): DOMException {
   return new DOMException('环境光加载已取消', 'AbortError')
 }
 
 /**
- * 等共用的那份，但调用方一取消就先撤。
- * @param promise 共用的解码结果
- * @param signal 调用方自己的取消信号
+ * 等待异步结果并在取消信号触发时提前中止。
+ * @param promise 待等待的异步任务
+ * @param signal 调用方取消信号
  */
 function unlessAborted<T>(
   promise: Promise<T>,
@@ -48,6 +47,7 @@ function unlessAborted<T>(
 ): Promise<T> {
   if (signal.aborted) return Promise.reject(abortError())
   return new Promise<T>((resolve, reject) => {
+    /** 响应取消信号并拒绝等待中的任务。 */
     const onAbort = (): void => reject(abortError())
     signal.addEventListener('abort', onAbort, { once: true })
     promise.then(
@@ -63,7 +63,10 @@ function unlessAborted<T>(
   })
 }
 
-/** 加载随应用发布的 CC0 环境图；每次给一张新纹理，调用方各自释放。 */
+/**
+ * 加载环境贴图并生成供调用方独立持有的纹理实例。
+ * @param signal 取消加载信号
+ */
 export const loadStudioEnvironment: EnvironmentLoader = async (signal) => {
   const parsed = await unlessAborted(decodedEnvironment(), signal)
   const texture = new THREE.DataTexture(
@@ -81,12 +84,15 @@ export const loadStudioEnvironment: EnvironmentLoader = async (signal) => {
   return texture
 }
 
-/** 只给测试用：丢掉共用的解码结果。 */
+/** 重置共享环境贴图缓存，仅用于测试隔离。 */
 export function __resetStudioEnvironment(): void {
   decoded = null
 }
 
-/** 装配与 Blender AgX / exposure 0 对应的输出变换。 */
+/**
+ * 配置渲染器的色调映射与输出色彩空间。
+ * @param renderer 目标渲染器配置对象
+ */
 export function configureStudioColor(renderer: {
   toneMapping: THREE.ToneMapping
   toneMappingExposure: number
@@ -97,7 +103,12 @@ export function configureStudioColor(renderer: {
   renderer.outputColorSpace = THREE.SRGBColorSpace
 }
 
-/** 环境图成功后替换补光；取消后的迟到纹理必须立即释放。 */
+/**
+ * 为场景异步挂载环境光并在就绪后切换备用灯光，返回取消函数。
+ * @param scene 目标场景
+ * @param fallback 备用灯光组
+ * @param load 环境贴图加载函数
+ */
 export function attachStudioEnvironment(
   scene: THREE.Scene,
   fallback: THREE.Group,

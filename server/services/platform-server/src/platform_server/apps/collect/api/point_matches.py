@@ -1,4 +1,4 @@
-"""采集点位语义候选只读面，沿用 collect:view。"""
+"""采集点位语义候选只读 HTTP 路由。"""
 
 import uuid
 from typing import Annotated
@@ -19,11 +19,28 @@ router = APIRouter(
 )
 
 
+def point_search(
+    container: Annotated[Container, Depends(get_container)],
+    semantic: Annotated[
+        bool, Query(description="允许使用已部署的语义检索")
+    ] = True,
+) -> PointSearch:
+    """创建点位搜索服务，支持关闭语义检索。Args: container, semantic。"""
+    ai = container.ai if semantic else None
+    vector_client = container.vector_milvus_client
+    if vector_client is not None:
+        return PointSearch(container.database, ai, vector_client=vector_client)
+    vector_database = container.resolved_vector_database
+    if vector_database is container.database:
+        return PointSearch(container.database, ai)
+    return PointSearch(container.database, ai, vector_database=vector_database)
+
+
 @router.get(
     "", response_model=ApiResponse[PointMatchesOut], summary="点位混合搜索"
 )
 async def list_matches(
-    container: Annotated[Container, Depends(get_container)],
+    search: Annotated[PointSearch, Depends(point_search)],
     _viewer: Annotated[CallerContext, Depends(require(COLLECT_VIEW))],
     q: Annotated[str, Query(min_length=1, max_length=300, pattern=r".*\S.*")],
     source_id: uuid.UUID | None = None,
@@ -31,10 +48,6 @@ async def list_matches(
 ) -> ApiResponse[PointMatchesOut]:
     """搜索可绑定点位并回显降级状态。
 
-    Args: container, _viewer, q, source_id, limit。
+    Args: search, _viewer, q, source_id, limit。
     """
-    return ok(
-        await PointSearch(container.database, container.llm.cipher).search(
-            q.strip(), source_id, limit
-        )
-    )
+    return ok(await search.search(q.strip(), source_id, limit))

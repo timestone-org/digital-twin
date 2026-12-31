@@ -1,8 +1,6 @@
 # 业务平台上下文
 
-HTTP 的完整写面须在先行读取兼容版本交付、全部旧读者退出后发布。出参保留
-`ReadableProtocol`，完整版本的输入 `Protocol` 已包括 HTTP；先行版本与安全
-回滚下限见 [ADR-0002](docs/adr/0002-HTTP先兼容读取再开放创建.md)。
+HTTP 采集的发布顺序与回滚下限见[系统 ADR-0057](../../../docs/adr/0057-HTTP采集复用点位管线并限制出站目标.md#发布顺序与回滚下限)。出参保留 `ReadableProtocol`，完整版本的输入 `Protocol` 已包括 HTTP。兼容期写入守卫见[平台 ADR-0002](docs/adr/0002-HTTP先兼容读取再开放创建.md)。
 
 本服务是系统的业务主体，当前承载**全场空调台账**、**空间配置**、**空调数据面**
 （查看现场能源管理系统里的原始数据）、**大屏组态**（项目、大屏、画布节点、
@@ -69,12 +67,12 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 支持幂等键；结果分别报告新增、更新与未改动数量。仅填写寻址串时校验该地址，
 提交成功后通知采集计划更新。选择跳过已有点位时，由服务端再次保证不更新匹配项。
 
-### 1.4 实时发布（`publisher` 角色，两条链路）
+### 1.4 实时发布（`publisher` 角色，三条链路）
 
 | 词 | 指什么 | 不叫什么 |
 | ----------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------ |
-| **链路** `Lane` | 一个对账器 + 一个发布器。眼下两条：大屏、采集配置页 | 不叫角色（两条共用同一个进程与同一把租约） |
-| **主题** `topic` | `dashboard:{dashboard_id}` 或 `collect:{source_id}`，hub 眼里的一个不透明键 | 不叫频道 |
+| **链路** `Lane` | 一个对账器 + 一个发布器。当前三条：大屏、采集配置页、台账变更 | 不叫角色（三条共用同一个进程与同一把租约） |
+| **主题** `topic` | `dashboard:{dashboard_id}`、`collect:{source_id}` 或 `dataset:{table_id}`，hub 眼里的一个不透明键 | 不叫频道 |
 | **观看者** `viewer` | hub 那张订阅表里的一条**连接**，不是一个人 | 不叫用户（一人可以开三个标签页） |
 | **活跃大屏 / 活跃数据源** | 此刻至少有一条连接订着它的主题的那些 | 不叫在线大屏 |
 | **发布计划** `DashboardPlan` / `LivePlan` | 一张大屏 / 一个数据源当前要推的点位身份 | 不叫采集计划（那是下发给 collector 的） |
@@ -82,9 +80,9 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 | **全量帧 / 增量帧** | 带上整份点位清单 / 只带与上一次不同的那些 | 两者形状相同，客户端按 `nodeKey` 合并 |
 | **采集运行态** `SourceRuntime` | collector 写的「这个数据源此刻连没连上」 | 不叫启用态（`is_enabled` 是配置说它该采） |
 
-⚠ 两条链路的**推送方名字必须不同**（`platform-publisher` / `platform-collect`）：
+⚠ 三条链路的**推送方名字必须不同**（`platform-publisher` / `platform-collect` / `platform-dataset`）：
 对账靠「向 hub 要我名下的主题，多出来的注销掉」收敛，同名就会互相注销光。
-⚠ 两条链路**各自兜错**：配置页那条读库失败，不许顺带让全厂大屏这一拍不更新。
+⚠ 三条链路**各自兜错**：配置页或台账链路读库失败，不许顺带让全厂大屏这一拍不更新。
 
 ### 1.5 分析建模
 
@@ -103,6 +101,7 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 | **能管取数** `bdm_source` | 从外部能管系统读取点位、产供用属性或 EMS 公式历史，形成特征帧 | 不是采集运行时，也不代表第三方模型预测 |
 | **定时训练规则** `modeling schedule` | 一个工作流的重复训练周期及训练后是否自动发布的明确选择                                           | 不是浏览器定时器                           |
 | **运行** `run` | 流水线的一次执行。有自己的图快照、状态机与节点级记录，是**过程记录**，有保留期 | 不叫任务 |
+| **观察节点** `observation` | 工作流画布中订阅一个算子具名输出的只读图卡，随工作流快照保存，可在源步骤完成后查看。 | 独立于训练步骤 |
 | **结果摘要** `preview` | 一个输出端口的**有硬上限**的可视表示，进数据库 | —— |
 | **模型版本** `model version` | 一次成功运行产出的、计算行为不可变的可服务表示；名称与说明是可修改的展示元数据 | —— |
 | **建模归档** `modeling archive` | 暂停实例或版本继续参与建模管理的可恢复状态，保留身份与历史 | 不叫删除或退役 |
@@ -118,7 +117,9 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 ⚠ **别名只做展示**：上下文寻址、边的两端、节点级记录一律用节点 `id`。
 ⚠ **一条流水线同时只能有一次在途运行**，这是数据库上的部分唯一索引，不是应用层的锁。
 
-### 1.5 数据面
+### 1.6 数据面
+
+房间配置绑定可编辑的开机或关机工作流。训练产物按冻结版本用于房间试算和 OPC UA 发布，失效时返回无预测。开机与关机的样本边界见[平台 ADR-0016](docs/adr/0016-空调停机建议与受评估的周期重训.md)。
 
 | 词 | 指什么 | 不叫什么 |
 | ------------------------------ | --------------------------------------------------------------- | -------------------- |
@@ -127,6 +128,7 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 | **绑定** `binding` | 「这台空调的这个数据集，读那个对象」这条对应关系 | 不叫关联 / 映射 |
 | **指标** `metric` | 数据集里的一个可读量，例如 `workshop_temp_avg` | 不叫字段 / 列 / 点位 |
 | **达标范围** `metric limit` | 一台空调某个指标的上下限，用于后期判定是否达标 | 不叫阈值 / 报警线 |
+| **停机前实测工况** | 回看窗内同一采样时刻的全房观测。每台空调的运行状态、房间温度和湿度均可核对，且至少一台仍在运行 | 与手动录入的假设工况分开 |
 
 **`dataset` 是数据面唯一的扩展轴。** 要看别的数据（能耗、报警、开停机记录）是往
 `apps/hvac/datasets.py` 的目录里加一项，不是加一个页面。
@@ -163,8 +165,7 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 ### 2.1 大屏组态的不变量（[ADR-0012](../../../docs/adr/0012-大屏组态以节点为可寻址资源而非整文档替换.md)）
 
 13. **节点与绑定的 id 一经创建永不改变**，整树替换也按 id 做三路比对
-    （新增 / 更新 / 删除），不是「删光重插」。实时推送的关联键正是 `binding_id`，
-    重生成会让关联每次保存断一次，Agent 上一步建的绑定下一步也就不可寻址了。
+    （新增 / 更新 / 删除），不是「删光重插」。编辑操作按绑定 id 寻址，实时点位帧按 `nodeKey` 合并。
 14. **`(dashboard_id, client_key)` 唯一**，撞了 `409`。⚠ 不许 `setdefault`
     「先到先得」——那会让第二个节点被安静地并进第一个。
 15. **读出来的顺序是确定的**：节点按 `(parent_id, z_index, id)`、绑定按
@@ -188,7 +189,7 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
 
 ### 2.2 采集配置面的不变量（[ADR-0001](../../../docs/adr/0001-采集运行时独立成服务而配置面留在平台.md)）
 
-⚠ 与 collector 之间的四条线形口径（计划、命令信封、快照键、运行态列名）**不在本服务里声明**，两侧 import `domain/collectwire` 的同一份。本服务只留传输实现与出参映射。
+平台使用 [`domain/collectwire`](../../domain/collectwire/README.md#内容) 定义的计划、命令信封、快照键和运行态列名。本服务维护配置、传输和出参映射，现场驱动由 collector 实现。
 
 22. **平台侧绝不建立任何现场连接**。浏览地址空间、连通性测试、寻址串校验、下发
     写值，四件都经 Redis 命令总线交给持有会话的 collector 执行。自己也开一条连接
@@ -207,10 +208,16 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
     `repr=False`，**不是 `SecretStr`**——遮成星号之后改口令算不出新版本号，
     collector 就永远不会拿新凭据重连（ADR-0001）。
 27. **归档宽表跨 schema 只读**：`collect.point_history` 归 collector 写独占，本服务
-    走独立只读连接池 + `SET TRANSACTION READ ONLY`，**不跨 schema JOIN、不建外键、
-    不共用事务**。
+    走独立只读连接池 + `SET TRANSACTION READ ONLY`（或 `TIMESERIES_ENGINE=tdengine`
+    下的隔离只读客户端 `history_tdengine_client` 与 `StructuredHistoryReader` 结构化读
+    侧，支持单点子表 `LAST_ROW`、多点分区批量最新查询与三档时区/夏令时分桶下推，见
+    [ADR-0072](../../../docs/adr/0072-时序数据库扩展支持TDengine.md)），**不跨 schema JOIN、
+    不建外键、不共用事务**。
 28. **时序集合一律游标分页**，且区间必须双向有界——单边开区间会让计划器扫遍全部
-    分块，而那张表按 6 小时切块。
+    分块，而那张表按 6 小时切块。台账时序记录（`platform.dataset_records`）同样支持
+    经 `DatasetRecordStore` 透明路由至 TDengine（一台账一子表 + 复合主键 `(ts, row_id)`、
+    自适应压缩载荷、单行删除同伴回插、删表 `DROP TABLE` 与流式整列高精度统计），与
+    TimescaleDB 路径保持等价口径且读写池与点位历史只读池彼此隔离。
 
 ### 2.3 大屏实时发布的不变量（[ADR-0005](../../../docs/adr/0005-实时通道与边缘网关的职责分界.md)、[ADR-0049](../../../docs/adr/0049-大屏运行态取数统一走WS.md)）
 
@@ -251,23 +258,17 @@ auth-server 的 `AUTH_EDGE_SIGNING_SECRET` 逐字相同。
   就是超管。任何一步不过一律 401，不做部分信任。
 - ⚠ 权限集超长时边缘只发 `X-Auth-Permissions-Truncated`，此时签名覆盖的是完整
   权限串、无法验签，一律判不可信。正解是回查 auth-server 的 `/internal` 权限
-  端点，本期没做——当前目录只有 9 个权限码，离 3072 字节上限很远。
-- 权限码：`ac:view`（全部读面）/ `ac:manage`（全部写面）；大屏面另有
-  `dashboard:view|edit|manage`；采集面另有 `collect:view|operate|manage`。
-  **目录的唯一真源是 auth-server 的 `apps/auth/catalog.py`**，本服务各
-  `apps/<feature>/catalog.py` 只是闸 2 要判定的字面量复述，两边必须逐字一致。
+  端点。当前实现对截断身份拒绝授权。
+- 业务权限以 [认证目录](../auth-server/src/auth_server/apps/auth/catalog/) 为准，各功能端点使用同一组权限字面量。空调查看与管理、大屏查看与编辑、采集管理与现场操作均需分别核对。
 - ⚠ **采集面的三个码不是「读 / 写」两档而是三档**：`operate` 单列出来，是因为
   `:test` / `:browse` / `:write` 会在**物理设备**上产生一次真实往返，与「改一行
   配置」不是同一类风险。能改配置的人未必该被允许对着 PLC 下发写值。
 - **内部面 `/internal/v1/platform/collect-plan` 不走权限码**，走服务级密钥
   （`X-Service-Key`，逐字 `compare_digest`，未配置即拒绝）：它要挡的是「任何人」，
   而权限码挂在人身上（ADR-0005）。边缘对 `/internal/` 一律 deny。
-- ⚠ **`GET /ac-datasets/{dataset}/source-objects` 要 `ac:manage` 而不是 `ac:view`**：
-  它列的是外库里有哪些对象、列形状如何，暴露的是外部库的结构而不是业务数据。
-  边缘的闸 1 只按方法兜（`GET` → `ac:view`），故这是本服务唯一一处闸 2 严于闸 1
-  的端点。方向是安全的（边缘放行、端点拒绝），但**反过来会是一个静默的越权洞**，
-  所以它登记在 `tests/contract/test_route_matrix.py` 的 `STRICTER_THAN_GATE_ONE`
-  表里，并由两条断言守着：只许收紧到 `ac:manage`，且必须指向真实存在的路由。
+- **`GET /ac-datasets/{dataset}/source-objects` 要 `ac:manage`**，因为它列出外部数据库的对象结构。
+  查看空调预测工作流候选同时要求 `ac:view` 和 `modeling:view`，保存工作流绑定同时要求
+  `ac:manage` 和 `modeling:publish`。边缘与端点对三条路由使用同一组权限码。
 - ⚠ **闸 1 按方法兜住 `/api/v1/platform/*` 整个对外面**，这意味着一个**忘了写闸 2
   的新端点不会被边缘拦下**——任何持 `ac:view` 的人都能打到它。堵住这个洞的是本服务
   `tests/contract/test_route_matrix.py::test_no_public_route_is_left_unguarded`
@@ -334,11 +335,10 @@ apps/hvac/
 `web/packages/contracts/src/{module,binding}.ts` 比对。⚠ 漏了这道测试，Agent 会
 按过期清单生成配置，而配置在前端渲染成空白。
 
-⚠ **点位台账在本模块里是一个注入口而不是一张表**：`services/point_catalog.py`
-只声明 `PointCatalog` 协议，组合根现在装的是空名单 `StaticPointCatalog()`——
-采集配置面（`apps/collect`）落地前本服务没有点位表，故 `opcua` / `archive`
-绑定一律 `400` 并指到字段，而不是静默放行一条永远产不出数据的绑定。接线点是
-`container.build_container`。
+模块目录的条件字段 `when` 默认引用同级配置。`when.scope` 为 `root` 时，
+嵌套字段引用当前模块顶层的键，条件的取值范围由该键的定义给出。
+
+大屏通过 `PointCatalog` 校验点位。组合根注入采集模块的 [DatabasePointCatalog](src/platform_server/apps/collect/services/point_catalog.py)，按数据源 ID 与点位编码批量查询已保存的配置。点位存在性与现场在线状态分别判断。
 
 ⚠ `datasets.py` 是 19 个指标 key 的**唯一真源**：SQL 的列清单、指标白名单、建表
 的 CHECK 约束都从它来。对外模型 `RawSampleOut` 的字段是手写的，两边由
@@ -353,7 +353,7 @@ apps/hvac/
 ```
 apps/collect/
 ├── api/          collect_sources（含 :test / :browse / :browse-subtree）
-│                 · collect_points（含 :write）· collect_runtime_params
+│                 · collect_points（含 :write）
 │                 · point_histories（含 :aggregate）· internal（采集计划）
 ├── services/     事务边界
 │   ├── command_bus          命令总线发起端：信封、traceparent、结论翻译
@@ -363,7 +363,6 @@ apps/collect/
 │   ├── credentials          数据源口令的 Fernet 收发，密钥由配置派生
 │   ├── plan_service         全量计划 + 内容摘要版本
 │   ├── plan_notifier        计划变更广播（加速器，不是保证）
-│   ├── runtime_param_face   采集/归档两组运行参数，复用 apps/runtime_params
 │   ├── history_service      游标分页与分桶聚合
 │   ├── history_source       归档库的只读连接
 │   ├── state_source         采集运行态的只读面（跨 schema 读 collector 写的表，
@@ -390,8 +389,7 @@ HTTP 数据源的协议字面量为 `http`，仅轮询、源周期至少 1 秒�
 身份、Redis 快照、归档参数、点位搜索以及大屏/台账/报告/分析读取面沿用统一契约。
 HTTP 浏览与点位写值返回明确的不支持，且不向命令总线投递请求。
 
-⚠ 计划、命令信封、快照键与运行态列名统一取自 `domain/collectwire`；两个服务
-各自只保留传输、ORM 与事务。运行态 ORM 属性名仍由反射契约测试核对，因为共享列名
+共享数据定义见 §2.2。运行态 ORM 属性名仍由反射契约测试核对，因为共享列名
 常量拦不住属性被单边改名。
 
 ### 4.2 实时发布的解剖（`publisher` 角色，两条链路）
@@ -465,9 +463,10 @@ apps/dashboard/crud/publish   三条只读查询：大屏清单、行版本、�
 - **深翻页很贵**：游标式取一页 5 ms，`OFFSET 400000` 是 594 ms。这把
   [api-contract §5.1](../../../docs/agents/api-contract.md)「时序数据禁止用页码
   分页」从一条规范变成了一条性能约束。表格也因此不返回 `total`。
-- ⚠ 游标只带时刻锚点、不带去重序号，前提是**外库的时刻全表无重复**。这条前提由
-  `tests/unit/test_ac_reading.py` 的契约用例记着；厂商哪天开始写重复时间戳，翻页
-  处会静默漏行。
+- 游标携带完整精度时刻锚点（`ts`，`isoformat()`）与同刻已消费偏移（`skip`，受上限
+  保护），翻页按 `CT >= :anchor` 跳过同刻已返回行，支持亚秒时间戳并在外库出现重复
+  `CT` 跨页时不漏行不重复；旧格式纯 `ts` 游标按同刻已消费 1 行向后兼容（契约由
+  `tests/unit/test_ac_reading.py` 锁定）。
 
 ## 6. 本期有意没做
 
@@ -477,8 +476,7 @@ apps/dashboard/crud/publish   三条只读查询：大屏清单、行版本、�
 - **`archive` 绑定不走推送**：它要的是历史序列，走 `/point-histories` 的读面。
 - **推送侧的观测指标**：只有结构化日志（`dashboard_values_published` /
   `dashboard_frame_dropped` / `publisher_lease_*`），没有 Prometheus 指标。
-- **按点位保留期的执行**：`archive_retention_days` 收在配置里，夜间批处理归
-  `platform-worker`，本期不做（迁移里禁止回填数据）。
+- **点位保留期**。`archive_retention_days` 限制[台账回填](../../../docs/DATASET_DESIGN.md#14-历史回填)，`platform-worker` 的台账清理仅删除台账行，不会自动删除点位历史。压缩策略见[归档表](../../../docs/COLLECT_DESIGN.md#6-归档表)。
 
 - **审计表**：台账 CRUD 不属于「写值 / 授权 / 发布」，只出结构化日志。
 - **软删**：真删 + 删除守卫，比软删简单也更诚实（database-standard §2.2）。
@@ -487,56 +485,35 @@ apps/dashboard/crud/publish   三条只读查询：大屏清单、行版本、�
 - **外库数据不落地、不缓存、不同步**（ADR-0009）。同步方案要额外造增量水位、
   补洞、乱序处理、失败重试与保留期，买回来的是「查询更快」与「厂商库压力更小」，
   而实测这两条收益都不成立。
-- **不做跨空调聚合**（全场达标率之类）：那要逐台查外库 17 次，等有真实需求再说。
+- **原始数据页不提供全场达标率等跨机组聚合**。房间级开关机预测另见[房间预测工作流](../../../docs/AC_MODEL_DESIGN.md)。
 - **不在图表上体现达标范围**，只存不画。
 - **不导入 `KTInfo` 的空调清单**：台账是我们自己的，`KTInfo` 只在绑定下拉框里
   提供一个 `caption` 帮人认位置。
 
 ---
 
-## 模型供应商目录（`apps/llm_providers`，ADR-0041）
+## 模型管理兼容接口与点位检索
 
-| 词 | 指什么 | 不叫什么 |
-| ----------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------ |
-| **供应商** `llm_provider` | 一路模型来源：一种**接入形态** + 它上面登记的几个模型 | 不叫厂商 / 账号 |
-| **接入形态** `kind` | 这一路怎么接：`openai_compat`（地址 + 密钥）或 `codex_oauth`（登录一次），闭合集合 | 不叫厂商——它说的是协议与认证形态 |
-| **模型** `llm_model` | 供应商上登记的一个代号：种类 `chat` / `embedding` / `rerank`、接不接图、嵌入维数 | 不是画布的「模块」 |
-| **重排线形** `rerank_dialect` | 重排端点说哪一套线形（`jina` / `dashscope`），配在**供应商**上 | 不叫厂商——同一套线形有一大把端点在说 |
-| **用途** `purpose` | 消费方的一个取模型的口子（`assistant.chat`、`knowledge.embedding` …），闭合集合 | 不叫场景 / 通道 |
-| **分配** `llm_assignment` | 一个用途指到一路供应商上的一个模型 | 不叫绑定（那是大屏的词） |
-
-三条不变式：
-
-1. **密钥只以密文入库、只以尾巴出门。** 明文只在内部目录（`/internal/v1/platform/llm-catalog`，
-   服务级密钥）上走一跳给两个消费方。
-2. **分配时用途、模型与种类要对齐**：嵌入用途不许指对话模型，看图用途不许指不接图的。
-   留到消费方那一侧才发现的话，表现是「界面上分配了、那一侧还在用环境变量那一档」。
-3. **本服务不调模型。** 目录只是配置；「测试连接」打的是 `GET {base_url}/models`，
-   不产生任何计费调用。真正调模型的是助手与知识库，它们经 `domain/llmcore` 直连端点。
-4. **形态决定要配哪几格、谁接得了它**（`rules.py` 一处判定，写入面与更新面共用），
-   而形态清单经 `GET /llm-provider-kinds` 下发给前端渲染表单。前端另写一份的话，
-   表现是「表单里填了、保存时 422」。
-5. **形态建了不许改**：改形态等于换一路接法，密钥、登录态与模型清单全部作废。
-6. **重排线形跟着端点走，不跟着模型走**（ADR-0041）：它说的是「打哪个路径、
-   什么请求体」。挂在模型上的话，同一路上配两个重排模型就能配出两套互相矛盾的
-   线形，而只有一套打得通。没配这一格时按默认那一路解。
-7. **用途面下发 `has_env_default`**：没分配时那一侧还有没有环境变量兜底。
-   为假的那一路（`knowledge.rerank`）界面上说的是「这套部署不启用这一路」——
-   说成「沿用环境变量」的话，人会去翻一个根本不存在的配置项。
-
-⚠ 用途码在助手（`llm/ports.py`）与知识库（`llm_purposes.py`）各复述一份，形态码在
-助手与 `llmcore` 各一半，重排线形码在 `llmcore/rerank/` 与前端各一份；
-逐字一致由前端 `llm-shapes.contract.spec.ts` 对着源码比。
-加一档用途或一种形态 = 几处字面量 + 一次放宽 CHECK 的迁移，且**一定要有一个消费方
-真接得了它**。
+平台按原权限验证并转交模型管理请求，签名身份和幂等键随请求透传。
+[AI 服务](../ai-server/CONTEXT.md) 负责模型登记、分配、探测、凭据和向量计算。
+平台只保存采集点位和派生索引。平台未配置 `PLATFORM_AI_BASE_URL` 或嵌入失败时，
+保留关键词搜索。无 AI 部署不注册索引任务，调用者也能用 `semantic=false` 关闭本次语义查询。
+只有启用后模型不可用时才显示降级原因。点位调用不传供应商密钥，失效的向量不参与召回。
+当 `PLATFORM_VECTOR_ENGINE=milvus` 且配置独立向量库连接时，点位语义索引透明路由至
+Milvus 2.5（`dt_point_embedding_meta` 元数据集合与按维度分表的
+`dt_point_embeddings_<dim>` 向量集合），保持相同的 CAS 覆盖守卫、60 秒失败冷却、
+`:rebuild` 重建代次与 RRF 混合召回口径；删点位与删数据源提交后尽力清理 Milvus 向量，
+Milvus 超时或不可达自动降级为纯关键词检索并显式标注原因（见
+[ADR-0073](../../../docs/adr/0073-向量数据库扩展支持Milvus.md)）。
 
 ## 报告模板与自动生成
 
-`apps/report` 是台账的表达层：**模板**保存正文、指标和页面设置；**报告期**按业务
-时区限定数据窗口；**生成记录**保存不可变模板快照、执行状态与产物；**定时规则**
-驱动周期出稿。台账取数通过 dataset 的公开服务面读取生效值；第三方业务 API（含能管系统连接与列表型响应）按平台 ADR-0006 在试算与生成时按需读取，不接现场设备和点位历史。
+`apps/report` 统一消费数据台账、采集实时快照与归档历史（`collect:` 前缀，经 `apps/collect/services` 公开面与只读历史连接池）、以及第三方 HTTP/HTTPS 接口（`api:` 前缀，支持环境变量目录与数据库加密凭据在线管理、一键探针识别字段与 `strict/filter/ignore` 时间窗口模式；扩展决策见[平台 ADR-0019](docs/adr/0019-报告扩展采集数据、在线HTTP连接管理与大屏只读预览.md)）。**模板**保存正文、来源、指标和页面设置；**报告期**按业务时区限定数据窗口；**生成记录**保存不可变模板快照、执行状态与产物；**定时规则**经多副本租约驱动周期出稿。
 
-模板采用乐观版本保护。手动与定时生成共用 worker 管线，定时按规则与报告期唯一，
-提交后即时通知加数据库 pending 记录补偿，投递语义见平台 ADR-0007。报告数字对外为字符串，求值同时保留数值类别；截断及陈旧
-数据必须标明。权限分查看、管理模板、生成下载、管理规则四档。
-设计及启用步骤见 `docs/REPORT_TEMPLATE_DESIGN.md`。
+模板与在线 HTTP 连接均采用乐观版本保护。手动与定时生成共用 worker 管线，定时按规则与报告期唯一，提交后即时通知加数据库 pending 记录补偿，投递语义见平台 ADR-0007。大屏与记录页通过 `/report-renders/latest` 与 `/report-renders/{id}/preview-file` 提供 `report:view` 只读预览（不写下载审计）；正式下载 `/files` 维持 `report:render` 与下载审计。编辑器内嵌图片经 `/report-assets:upload` 校验并存对象存储。报告数字对外为字符串，求值同时保留数值类别；截断及陈旧数据必须标明。设计及启用步骤见 `docs/REPORT_TEMPLATE_DESIGN.md`。
+
+## 外部 Agent 接入
+
+API 角色提供受保护的 `/api/v1/platform/mcp`。账号凭据、目标路径鉴权、按需操作目录与已保存大屏的画面预览见 [ADR-0068](../../../docs/adr/0068-外部Agent通过平台MCP操作配置面.md) 和[接入指南](../../../docs/PLATFORM_MCP.md)。
+
+MCP 模块手册、结构读取、临时预览与局部节点写入见[接入指南](../../../docs/PLATFORM_MCP.md#从模块手册到节点修改)。局部写的版本断言及命令回执见[平台 ADR-0018](docs/adr/0018-局部画布编辑和命令回执同事务提交.md)。

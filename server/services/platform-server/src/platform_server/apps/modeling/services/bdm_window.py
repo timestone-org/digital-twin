@@ -1,4 +1,4 @@
-"""能管业务时区、查询边界与日/月/分时请求分段。"""
+"""计算 BDM 查询的业务时区时间窗与请求分段。"""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -14,12 +14,14 @@ from platform_server.apps.modeling.operators.bdm import (
 from platform_server.apps.modeling.services.bdm_client import BdmReadFailed
 from platform_server.apps.modeling.services.frame_source import resolve_moment
 
-MONTH_TEXT_LENGTH = 7
-MAX_FORMULA_PERIODS = 500
+MONTH_TEXT_LENGTH = 7  # 月份文本格式长度
+MAX_FORMULA_PERIODS = 500  # 单段分时公式最大周期数
 
 
 @dataclass(frozen=True)
 class BdmWindow:
+    """带业务时区的左闭右开查询时间窗。"""
+
     since: datetime
     until: datetime
     timezone: ZoneInfo
@@ -28,6 +30,7 @@ class BdmWindow:
 def resolve_window(
     config: BdmSourceConfig, now: datetime, timezone: str
 ) -> BdmWindow:
+    """解析数据源配置生成标准化查询时间窗。Args: config, now, timezone。"""
     try:
         since = resolve_moment(config.since, now, "since")
         until = resolve_moment(config.until, now, "until") or now
@@ -49,6 +52,7 @@ def resolve_window(
 
 
 def is_interval_aligned(value: datetime, minutes: int) -> bool:
+    """判断时刻是否按指定分钟间隔整点对齐。Args: value, minutes。"""
     return (
         value.minute % minutes == 0
         and value.second == 0
@@ -57,7 +61,7 @@ def is_interval_aligned(value: datetime, minutes: int) -> bool:
 
 
 def align_intraday(window: BdmWindow, config: BdmSourceConfig) -> BdmWindow:
-    """严格校验或向内对齐完整周期。Args: window, config。"""
+    """严格校验或向内对齐分时查询时间窗。Args: window, config。"""
     minutes = config.effective_interval_minutes
     since = window.since.astimezone(window.timezone)
     until = window.until.astimezone(window.timezone)
@@ -81,13 +85,14 @@ def align_intraday(window: BdmWindow, config: BdmSourceConfig) -> BdmWindow:
 
 
 def _floor_interval(value: datetime, minutes: int) -> datetime:
+    """将时刻向下取整至指定分钟间隔边界。Args: value, minutes。"""
     return value.replace(
         minute=value.minute - value.minute % minutes, second=0, microsecond=0
     )
 
 
 def history_windows(window: BdmWindow) -> Iterator[dict[str, JsonValue]]:
-    """从最新的七天向前分段。Args: window。"""
+    """将历史查询时间窗按最多七天逆序分段。Args: window。"""
     end = window.until.astimezone(window.timezone)
     if end.microsecond:
         end = end.replace(microsecond=0) + timedelta(seconds=1)
@@ -104,7 +109,7 @@ def history_windows(window: BdmWindow) -> Iterator[dict[str, JsonValue]]:
 def formula_windows(
     window: BdmWindow, granularity: str, interval_minutes: int | None = None
 ) -> Iterator[dict[str, JsonValue]]:
-    """日/月包含结束日，分时左闭右开。
+    """按公式粒度生成查询时间分段序列。
 
     Args: window, granularity, interval_minutes。
     """
@@ -119,6 +124,10 @@ def formula_windows(
 def _intraday_windows(
     window: BdmWindow, granularity: str, interval_minutes: int | None
 ) -> Iterator[dict[str, JsonValue]]:
+    """生成分时公式查询的左闭右开分段。
+
+    Args: window, granularity, interval_minutes。
+    """
     minutes = 60 if granularity == "hour" else interval_minutes or 1
     if minutes not in MINUTE_INTERVALS:
         raise BdmReadFailed("不支持的能管分钟间隔")
@@ -139,6 +148,7 @@ def _intraday_windows(
 def _calendar_windows(
     window: BdmWindow, granularity: str
 ) -> Iterator[dict[str, JsonValue]]:
+    """生成日或月粒度的公式查询分段。Args: window, granularity。"""
     start = window.since.astimezone(window.timezone).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
@@ -167,6 +177,7 @@ def _calendar_windows(
 def _calendar_left(
     start: datetime, last: datetime, granularity: str
 ) -> datetime:
+    """计算日或月分段向前推进的起始日期。Args: start, last, granularity。"""
     if granularity == "day":
         return last - min(last - start, timedelta(days=30))
     count = min((last.year - start.year) * 12 + last.month - start.month, 11)
@@ -174,6 +185,7 @@ def _calendar_left(
 
 
 def sample_time(raw: str, window: BdmWindow) -> datetime:
+    """将样本时间文本解析为带时区 UTC 时刻。Args: raw, window。"""
     text = raw + "-01" if len(raw) == MONTH_TEXT_LENGTH else raw
     try:
         parsed = datetime.fromisoformat(text)
@@ -185,5 +197,6 @@ def sample_time(raw: str, window: BdmWindow) -> datetime:
 
 
 def _shift_month(value: datetime, count: int) -> datetime:
+    """将日期按指定月数平移至目标月初。Args: value, count。"""
     month = value.year * 12 + value.month - 1 + count
     return value.replace(year=month // 12, month=month % 12 + 1, day=1)

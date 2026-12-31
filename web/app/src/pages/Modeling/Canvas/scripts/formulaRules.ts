@@ -3,6 +3,7 @@ import { nameOf, opOf, run, varOf } from './formula'
 import type { FormulaContext, FormulaSpec } from './formulaArgs'
 import { hyperAt, textAt } from './formulaArgs'
 
+// 能源规则类型对应的标题、表达式与说明映射。
 const EXPRESSIONS: Record<
   string,
   { title: string; expression: string; note: string }
@@ -50,6 +51,10 @@ const EXPRESSIONS: Record<
   },
 }
 
+/**
+ * 生成能源业务规则的公式与说明规格。
+ * @param context 当前节点的公式上下文
+ */
 function energyRules(context: FormulaContext): FormulaSpec {
   const kind = hyperAt(context.ports, 'kind') || textAt(context.config, 'kind')
   const rule = EXPRESSIONS[kind]
@@ -71,4 +76,4 @@ function energyRules(context: FormulaContext): FormulaSpec {
   }
 }
 
-export const ENERGY_RULE_FORMULAS = { energy_rules: [energyRules] }
+export const ENERGY_RULE_FORMULAS = { energy_rules: [energyRules] } // 能源规则公式注册表

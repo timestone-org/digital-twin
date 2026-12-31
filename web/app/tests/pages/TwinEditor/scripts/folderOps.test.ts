@@ -1,7 +1,5 @@
 /**
- * @fileoverview 锁住文件夹操作的两条硬契约：一切进出夹都不动七个实体数组
- * （文档序 = 数组绑定的对齐位次），以及「先摘再放」——跨夹去重取先见者，
- * 不摘的话往夹表后面的夹移动会静默失败。
+ * @fileoverview 文件夹操作测试，验证文件夹增删改移不修改实体数组且支持跨夹移动与幂等移入。
  */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinConfig } from '@dt/twin-config'
@@ -17,6 +15,7 @@ import {
 } from '@/pages/TwinEditor/scripts/folderOps'
 import type { TwinEntityKind } from '@/pages/TwinEditor/scripts/types'
 
+// 参与快照校验的实体集合类型列表
 const ENTITY_KINDS: readonly TwinEntityKind[] = [
   'parts',
   'anchors',
@@ -26,6 +25,10 @@ const ENTITY_KINDS: readonly TwinEntityKind[] = [
   'flows',
 ]
 
+/**
+ * 构造包含多类实体与文件夹的测试配置。
+ * @param over 需覆盖的配置字段
+ */
 function makeConfig(over: Record<string, unknown> = {}): TwinConfig {
   return normalizeTwinConfig({
     parts: [{ id: 'p1', name: '主机' }],
@@ -43,12 +46,18 @@ function makeConfig(over: Record<string, unknown> = {}): TwinConfig {
   })
 }
 
-/** 七个实体数组的逐字快照，进出夹前后必须逐字相等。 */
+/**
+ * 生成配置中各实体数组的序列化快照用于不变性校验。
+ * @param config 待提取快照的孪生配置
+ */
 function entitySnapshot(config: TwinConfig): string {
   return JSON.stringify(ENTITY_KINDS.map((kind) => config[kind]))
 }
 
-/** 注入的 id 工厂：可预期的固定序列。 */
+/**
+ * 创建按固定序列返回标识的测试工厂函数。
+ * @param ids 预设的返回标识序列
+ */
 function idFactoryOf(...ids: string[]) {
   let cursor = 0
   return (prefix: string): string => {
@@ -58,7 +67,9 @@ function idFactoryOf(...ids: string[]) {
   }
 }
 
+/** 验证新建文件夹的追加位置、防重名与实体不变性。 */
 describe('addFolder', () => {
+  /** 验证新建空文件夹追加至列表末尾并返回其标识。 */
   it('追加一个空夹在夹表末尾，名字是「新文件夹」，返回夹 id', () => {
     const { config, id } = addFolder(
       makeConfig(),
@@ -75,6 +86,7 @@ describe('addFolder', () => {
     })
   })
 
+  /** 验证生成标识冲突时自动更换未占用标识。 */
   it('id 工厂给出已用的 id 时避开它另铸一个', () => {
     const { config, id } = addFolder(makeConfig(), 'parts', () => 'f1')
 
@@ -85,6 +97,7 @@ describe('addFolder', () => {
     )
   })
 
+  /** 验证新建文件夹不影响各实体数组。 */
   it('建夹不动实体数组', () => {
     const before = makeConfig()
 
@@ -94,7 +107,9 @@ describe('addFolder', () => {
   })
 })
 
+/** 验证文件夹重命名与无变更原引用返回行为。 */
 describe('renameFolder', () => {
+  /** 验证重命名仅更新目标文件夹并去除首尾空白。 */
   it('改名落到那一个夹上，前后空白归一化剥掉', () => {
     const next = renameFolder(makeConfig(), 'f1', ' 进水段 ')
 
@@ -102,13 +117,14 @@ describe('renameFolder', () => {
     expect(next.folders[1]?.name).toBe('后段')
   })
 
+  /** 验证重命名不存在的文件夹时返回原配置引用。 */
   it('夹不存在时原引用返回', () => {
     const config = makeConfig()
 
     expect(renameFolder(config, 'ghost', '随便')).toBe(config)
   })
 
-  // 原引用返回让 doc.commit 不记帧：改名弹框原样确认不该白吃一步撤销
+  /** 验证去除首尾空白后名称未变时返回原配置引用。 */
   it('trim 后名字没变时原引用返回', () => {
     const config = makeConfig()
 
@@ -116,7 +132,9 @@ describe('renameFolder', () => {
   })
 })
 
+/** 验证删除文件夹后的成员回退与实体不变性。 */
 describe('removeFolder', () => {
+  /** 验证删除文件夹仅移除文件夹对象且不改变实体数组。 */
   it('只删夹对象，成员回散行、实体数组逐字不动', () => {
     const before = makeConfig()
 
@@ -126,6 +144,7 @@ describe('removeFolder', () => {
     expect(entitySnapshot(next)).toBe(entitySnapshot(before))
   })
 
+  /** 验证删除不存在的文件夹时返回原配置引用。 */
   it('夹不存在时原引用返回', () => {
     const config = makeConfig()
 
@@ -133,29 +152,32 @@ describe('removeFolder', () => {
   })
 })
 
+/** 验证实体移入文件夹的跨夹移动、校验与幂等行为。 */
 describe('moveIntoFolder', () => {
+  /** 验证未归夹实体移入目标文件夹并追加在末尾。 */
   it('散行移入指定夹，追加在夹内末尾', () => {
     const next = moveIntoFolder(makeConfig(), 'f1', 'a2')
 
     expect(next.folders[0]?.itemIds).toEqual(['a1', 'a2'])
   })
 
-  // 回归靶：归一化的跨夹去重取先见者，不先摘出的话这一步会静默失败
+  /** 验证实体可从靠前的文件夹移动至靠后的文件夹且不影响其他类型文件夹。 */
   it('从前面的夹挪到夹表后面的夹必须成功', () => {
     const next = moveIntoFolder(makeConfig(), 'f2', 'a1')
 
     expect(next.folders[0]?.itemIds).toEqual([])
     expect(next.folders[1]?.itemIds).toEqual(['a1'])
-    // 别的 kind 的夹不受同类去重牵连
     expect(next.folders[2]?.itemIds).toEqual(['p1'])
   })
 
+  /** 验证目标文件夹不存在时返回原配置引用。 */
   it('目标夹不存在时原引用返回', () => {
     const config = makeConfig()
 
     expect(moveIntoFolder(config, 'ghost', 'a1')).toBe(config)
   })
 
+  /** 验证实体类型不匹配或实体不存在时返回原配置引用。 */
   it('实体不属于夹的 kind 时原引用返回', () => {
     const config = makeConfig()
 
@@ -163,12 +185,14 @@ describe('moveIntoFolder', () => {
     expect(moveIntoFolder(config, 'f1', '不存在')).toBe(config)
   })
 
+  /** 验证重复移入所在文件夹保持成员列表无重复。 */
   it('移回已在的夹是幂等的：成员表不重复', () => {
     const next = moveIntoFolder(makeConfig(), 'f1', 'a1')
 
     expect(next.folders[0]?.itemIds).toEqual(['a1'])
   })
 
+  /** 验证移入文件夹不影响各实体数组。 */
   it('进夹不动七个实体数组', () => {
     const before = makeConfig()
 
@@ -178,19 +202,23 @@ describe('moveIntoFolder', () => {
   })
 })
 
+/** 验证实体移出文件夹的行为与实体不变性。 */
 describe('removeFromFolder', () => {
+  /** 验证实体从所在文件夹移除并恢复未归夹状态。 */
   it('从所在夹摘出，回到散行', () => {
     const next = removeFromFolder(makeConfig(), 'a1')
 
     expect(next.folders[0]?.itemIds).toEqual([])
   })
 
+  /** 验证实体不在任何文件夹中时返回原配置引用。 */
   it('不在任何夹里时原引用返回', () => {
     const config = makeConfig()
 
     expect(removeFromFolder(config, 'a3')).toBe(config)
   })
 
+  /** 验证移出文件夹不影响各实体数组。 */
   it('出夹不动七个实体数组', () => {
     const before = makeConfig()
 

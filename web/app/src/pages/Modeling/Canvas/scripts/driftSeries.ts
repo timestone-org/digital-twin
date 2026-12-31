@@ -1,32 +1,28 @@
-/**
- * @fileoverview 按时刻分格的那种 `breakdown`（残差随时间）折成一路序列。
- *
- * ⚠ 这一档必须画成序列而不是横条：横条把每一格的行名印成一串裸 ISO 时刻，且
- * 条与条之间没有时间距离——工况切换造成的整段偏移正是要靠时间轴才看得出来
- * （MODELING_RESULT_VIEW_DESIGN §5-22）。
- * ⚠ 横轴走「距起点的多少个单位」而不是毫秒时间戳：刻度按数字排版，毫秒会印成
- * 一串 1.75e12 那样谁也读不出来的数。起点与单位写在轴名上。
- */
+/** @fileoverview 将按时间分格的明细数据转换为漂移序列视图。 */
 import { formatLocalMinute } from '@dt/ui'
 
 import { grouped } from './numbers'
 import { recordOf } from './reportBlocks'
 import type { ScatterSeries } from './scatterGeometry'
 
+/** 通用明细项记录。 */
 type Item = Record<string, unknown>
 
-/** 逐项那一串；读不成数组就是一项都没有。Args: value。 */
+/**
+ * 将原始值提取为记录数组。
+ * @param value 原始明细值
+ */
 function itemsOf(value: unknown): Item[] {
   return (Array.isArray(value) ? value : []).map((one) => recordOf(one))
 }
 
-/** 一格：这一段时间里的那个数。 */
+/** 单个时间分格的数据点。 */
 interface DriftPoint {
   since: number
   value: number
 }
 
-/** 折好的一张图：一路序列 + 两根轴的名字 + 图下那句口径。 */
+/** 漂移序列图表视图数据。 */
 export interface DriftView {
   series: readonly ScatterSeries[]
   xLabel: string
@@ -34,23 +30,22 @@ export interface DriftView {
   note: string
 }
 
-/** 横轴的档：一格跨得越久，单位越大。 */
+/** 时间跨度换算单位。 */
 interface Unit {
   readonly name: string
   readonly ms: number
 }
 
-const SECOND = 1000
-const MINUTE = 60 * SECOND
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const SECOND = 1000 // 1 秒毫秒数
+const MINUTE = 60 * SECOND // 1 分钟毫秒数
+const HOUR = 60 * MINUTE // 1 小时毫秒数
+const DAY = 24 * HOUR // 1 天毫秒数
 
-// 这一档的每一格都是一段时间里的均值（后端 `evalstats.py::_drift_rows`）
-const Y_LABEL = '每格的均值'
+const Y_LABEL = '每格的均值' // 纵轴标题
 
-const FINEST: Unit = { name: '秒', ms: SECOND }
+const FINEST: Unit = { name: '秒', ms: SECOND } // 最细时间单位
 
-/** 从细到粗；整段跨得下哪一档就用哪一档。 */
+// 可选时间单位列表（从细到粗）
 const UNITS: readonly Unit[] = [
   FINEST,
   { name: '分钟', ms: MINUTE },
@@ -58,7 +53,10 @@ const UNITS: readonly Unit[] = [
   { name: '天', ms: DAY },
 ]
 
-/** 一格上那两个数都读得出来才算数；读不出来的那一格不画，也不折成 0。 */
+/**
+ * 过滤出时间戳与数值均有效的数据点。
+ * @param items 原始明细列表
+ */
 function pointsOf(items: readonly Item[]): DriftPoint[] {
   const kept: DriftPoint[] = []
   for (const item of items) {
@@ -72,11 +70,8 @@ function pointsOf(items: readonly Item[]): DriftPoint[] {
 }
 
 /**
- * 这一块是不是按时刻分格的。
- *
- * ⚠ 认的是逐项带的键而不是标题：标题是给人读的一句话，改一个字就换一张画法的
- * 话，这条接线早晚会哑掉，而哑掉的样子是时间轴退回成一排裸 ISO 串的横条。
- * Args: payload。
+ * 判断块载荷是否为按时间分格的序列数据。
+ * @param payload 块载荷数据
  */
 export function isDrift(payload: Item): boolean {
   const [first] = itemsOf(payload['items'])
@@ -84,7 +79,10 @@ export function isDrift(payload: Item): boolean {
   return typeof first['since'] === 'number' && 'value' in first
 }
 
-/** 整段跨度该用哪一档单位；跨度为 0 时用最细的那一档。Args: span。 */
+/**
+ * 根据时间跨度选择合适的时间单位。
+ * @param span 时间跨度（毫秒）
+ */
 function unitOf(span: number): Unit {
   let picked = FINEST
   for (const unit of UNITS) {
@@ -94,11 +92,9 @@ function unitOf(span: number): Unit {
 }
 
 /**
- * 把一块按时刻分格的数折成一路序列。
- *
- * ⚠ 一格都读不出来时给 null：那时这一块该退回原来的横条画法，画一张空图与
- * 「这一步本来就没有这张图」在屏幕上长得一模一样。
- * Args: payload；name 这一路叫什么。
+ * 构建按时间分格的漂移序列视图；无有效数据点时返回空。
+ * @param payload 块载荷数据
+ * @param name 序列名称
  */
 export function buildDrift(payload: Item, name: string): DriftView | null {
   const points = pointsOf(itemsOf(payload['items']))

@@ -1,23 +1,15 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手的输入区：一个集成输入框——附件、草稿、模型选择、发送/停止
- * 全在同一个框里，壳是共用的 AiInputBox。
- *
- * ⚠ 附件解析完挂成**待发条目**而不是灌进草稿：一张两百行的表摊进输入框，
- * 草稿就没法编辑了。每一条点开能看全文——用户仍然先看见助手将要看到什么，
- * 发送时才并进那句话（features/ai/attachment.ts）。
- *
- * ⚠ 键位判定在 features/ai/composeKeys.ts，这里只接线。
- */
+/** @fileoverview 助手输入区组件，集成草稿编辑、附件管理、模型选择与发送/停止控制。 */
 import { computed, ref, watch } from 'vue'
 import type { AssistantModelProfile } from '@dt/contracts'
-import { DtButton, DtFilePicker, DtNotice, DtTextarea } from '@dt/ui'
+import { DtButton, DtFilePicker, DtIcon, DtNotice, DtTextarea } from '@dt/ui'
 
 import { parseAttachment } from '@/api/assistant'
 import AiAttachmentChip from '@/components/ai/AiAttachmentChip.vue'
 import AiInputBox from '@/components/ai/AiInputBox.vue'
 import AiModelPicker from '@/components/ai/AiModelPicker.vue'
 import type { ComposeState, ModelChoice } from '@/composables/useAiPanel'
+import { useKeyedObjectRows } from '@/composables/useKeyedObjectRows'
 import {
   acceptOf,
   imagesOf,
@@ -30,27 +22,23 @@ import {
 import { composeKeyOf } from '@/features/ai/composeKeys'
 
 const props = defineProps<{
-  /** 草稿与附件。由 useAiPanel 持有：面板收起就卸载，敲了一半的话不能跟着没。 */
+  /** 草稿与待发附件状态。 */
   compose: ComposeState
-  /** 正在跑回合：发送让位给停止。 */
+  /** 是否正在执行回合。 */
   running: boolean
   isPickingModel?: boolean | undefined
   isModelUnconfirmed?: boolean | undefined
-  /**
-   * 助手正等着用户在卡片上回答。
-   * ⚠ 这期间输入框上锁：不锁的话用户的新消息会与正在跑的回合抢同一条时间线，
-   * 两个回合同时往里写，谁后到谁覆盖。要用打字，先点卡片上的「我自己说」。
-   */
+  /** 是否正在等待用户回答提问卡片。 */
   asking?: boolean | undefined
-  /** 摆在输入框上方的一句提醒，各页面自己给。 */
+  /** 输入框上方的提示文案。 */
   hint?: string | undefined
-  /** 草稿为空时按 ↑ 召回的上一句话；null = 没得召回。 */
+  /** 空草稿时按方向键上可召回的上一条消息。 */
   lastSaid?: string | null | undefined
-  /** 这套部署接了哪几路模型。只有一路时下拉整个不渲染（AiModelPicker 管）。 */
+  /** 可选模型列表。 */
   models?: readonly AssistantModelProfile[] | undefined
-  /** 这个会话选了哪一路。 */
+  /** 当前会话选中的模型配置。 */
   choice?: ModelChoice | undefined
-  /** 附件收哪些后缀，服务端下发。空表时退到兜底名单。 */
+  /** 允许上传的附件后缀列表。 */
   attachmentSuffixes?: readonly string[] | undefined
 }>()
 
@@ -73,10 +61,10 @@ const canSend = computed(
 
 const accept = computed(() => acceptOf(props.attachmentSuffixes ?? []))
 
+/** 发送当前草稿与待发附件并清空输入区。 */
 function send(): void {
   if (!canSend.value) return
   const pending = props.compose.attachments.value
-  // 文本类并进那句话，图片类单独走：图要进视觉档的图片块，摊成文字就没了
   const text = withAttachments(props.compose.draft.value, pending)
   const images = imagesOf(pending)
   props.compose.setDraft('')
@@ -84,11 +72,19 @@ function send(): void {
   emit('send', text, images)
 }
 
+/**
+ * 切换当前会话使用的模型配置。
+ * @param value 目标模型选择
+ */
 function pickModel(value: ModelChoice): void {
   if (props.running || props.asking || props.isPickingModel) return
   emit('pick', value)
 }
 
+/**
+ * 处理输入框快捷按键，支持发送与召回上一条消息。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   const action = composeKeyOf(event, props.compose.draft.value.trim() !== '')
   if (action === 'send') {
@@ -104,51 +100,51 @@ function onKeydown(event: KeyboardEvent): void {
 
 const attaching = ref(false)
 const attachError = ref('')
-/** 点开在看全文的那一条附件；null = 都收着。 */
-const previewAt = ref<number | null>(null)
-// 附件被发走或被外部清掉时复位，否则下一条落在同一下标上会一进来就是展开的
-watch(
-  () => props.compose.attachments.value.length,
-  (length) => {
-    if (previewAt.value !== null && previewAt.value >= length) {
-      previewAt.value = null
-    }
-  },
-)
+const attachments = useKeyedObjectRows(() => props.compose.attachments.value)
+const previewKey = ref<symbol | null>(null)
+watch(attachments.rows, (rows) => {
+  if (!rows.some((row) => row.key === previewKey.value)) {
+    previewKey.value = null
+  }
+})
 
+/**
+ * 读取所选文件并加入待发附件列表。
+ * @param files 用户选择的文件列表
+ */
 async function attach(files: File[]): Promise<void> {
   const file = files[0]
   if (file === undefined) return
   attaching.value = true
   attachError.value = ''
   try {
-    // 图不上传去解析：它是几兆字节，上去再原样下来纯属浪费——手里本来就有
-    // 那份字节。收不收由服务端在 :advance 那条路上按字节判
     const base64 = await toBase64(file)
     const one = looksLikeImage(file.name)
       ? toPendingImage(file, base64)
       : toPending(file.name, await parseAttachment(file.name, base64))
     props.compose.setAttachments([...props.compose.attachments.value, one])
   } catch (error) {
-    attachError.value =
-      error instanceof Error ? error.message : '读不了这个文件'
+    attachError.value = error instanceof Error ? error.message : '文件读取失败'
   } finally {
     attaching.value = false
   }
 }
 
+/**
+ * 按索引移除指定的待发附件。
+ * @param at 待移除附件的索引
+ */
 function removeAt(at: number): void {
+  attachments.removeKey(at)
   props.compose.setAttachments(
     props.compose.attachments.value.filter((_, index) => index !== at),
   )
-  previewAt.value = null
+  previewKey.value = null
 }
 
-/** DtTextarea 暴露出来的那一格。⚠ 用结构类型而不是 InstanceType：组件实例
- * 类型 eslint 的 TS 解析不动，focus 那一下会被判成 unsafe call。 */
 const box = ref<{ textareaEl: HTMLTextAreaElement | null } | null>(null)
 
-/** 让外面（开场提示点进来时）能把焦点放回输入框。 */
+/** 将焦点移至输入文本框。 */
 function focusInput(): void {
   box.value?.textareaEl?.focus()
 }
@@ -158,8 +154,15 @@ defineExpose({ focusInput })
 
 <template>
   <form class="ai-compose" @submit.prevent="send">
-    <p v-if="hint" class="ai-compose__hint">{{ hint }}</p>
-    <p v-if="isPickingModel" class="ai-compose__hint" role="status">
+    <p v-if="hint" class="ai-compose__hint">
+      <DtIcon name="shield-check" :size="12" class="ai-compose__hint-icon" />
+      <span>{{ hint }}</span>
+    </p>
+    <p
+      v-if="isPickingModel"
+      class="ai-compose__hint ai-compose__hint--status"
+      role="status"
+    >
       正在确认模型，草稿已保留
     </p>
     <DtNotice v-if="isModelUnconfirmed" intent="warning">
@@ -181,14 +184,13 @@ defineExpose({ focusInput })
       @send="send"
       @stop="emit('stop')"
     >
-      <!-- 有待发附件才给槽：给了空槽壳上也会多出一条空的附件区 -->
       <template v-if="compose.attachments.value.length > 0" #files>
         <AiAttachmentChip
-          v-for="(one, index) in compose.attachments.value"
-          :key="`${index}:${one.name}`"
-          :attachment="one"
-          :expanded="previewAt === index"
-          @toggle="previewAt = previewAt === index ? null : index"
+          v-for="({ item, key }, index) in attachments.rows.value"
+          :key="key"
+          :attachment="item"
+          :expanded="previewKey === key"
+          @toggle="previewKey = previewKey === key ? null : key"
           @remove="removeAt(index)"
         />
       </template>
@@ -200,7 +202,7 @@ defineExpose({ focusInput })
         autosize
         :disabled="asking === true"
         :placeholder="
-          asking === true ? '先回答上面那个问题…' : '说说你想做什么…'
+          asking === true ? '请先回答当前问题…' : '请输入问题或操作需求…'
         "
         aria-label="对助手说"
         @update:model-value="compose.setDraft"
@@ -221,7 +223,7 @@ defineExpose({ focusInput })
               icon="paperclip"
               :loading="attaching"
               aria-label="附一份参考文件"
-              title="附文件或图片：表格附成竖线表，图只这一轮看得见"
+              title="添加文件或图片。表格将转换为竖线分隔的文本，图片仅用于本轮对话。"
               @click="open"
             />
           </template>
@@ -244,12 +246,11 @@ defineExpose({ focusInput })
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.625rem 0.75rem 0.75rem;
-  background: var(--surface-raised);
+  gap: 0.4375rem;
+  padding: 0.5625rem 0.75rem 0.75rem;
+  background: rgba(var(--neutral-fg-rgb), 0.025);
 }
 
-/* 与标题栏同款的发光细线，摆在上沿（--ai-edge 声明在面板根上） */
 .ai-compose::before {
   content: '';
   position: absolute;
@@ -261,9 +262,22 @@ defineExpose({ focusInput })
 }
 
 .ai-compose__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
+}
+
+.ai-compose__hint-icon {
+  flex: none;
+  margin-top: 0.1875rem;
+  color: var(--accent-on-surface);
+}
+
+.ai-compose__hint--status {
+  color: var(--accent-on-surface);
 }
 </style>

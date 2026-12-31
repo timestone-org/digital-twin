@@ -1,10 +1,15 @@
 /** @fileoverview 编辑节点尺寸、对齐与辅助线。 */
 import type { GraphNode } from './types'
 
+/**
+ * 返回编辑画布上节点类型对应的卡片尺寸。
+ * @param node 含类型信息的节点对象
+ */
 export const editorSize = (node: Pick<GraphNode, 'kind'>) => ({
   width: 208,
   height: node.kind === 'junction' ? 56 : 148,
 })
+/** 节点对齐与等距分布操作类型。 */
 export type Alignment =
   | 'left'
   | 'center'
@@ -14,8 +19,14 @@ export type Alignment =
   | 'bottom'
   | 'horizontal'
   | 'vertical'
+/** 参与布局计算的节点位置与类型信息。 */
 export type Positioned = Pick<GraphNode, 'id' | 'kind' | 'position'>
 
+/**
+ * 按指定方式计算一组节点的对齐或等距分布坐标。
+ * @param nodes 待调整的节点集合
+ * @param action 对齐或分布方式
+ */
 export function alignNodes(
   nodes: Positioned[],
   action: Alignment,
@@ -58,10 +69,17 @@ export function alignNodes(
   }))
 }
 
+/** 拖拽吸附时命中的对齐辅助线。 */
 export interface Guide {
   axis: 'x' | 'y'
   value: number
 }
+/**
+ * 计算移动节点相对于静止节点的吸附偏移与对齐辅助线。
+ * @param moving 正在移动的节点集合
+ * @param stationary 静止参考节点集合
+ * @param tolerance 吸附触发容差
+ */
 export function snapGuides(
   moving: Positioned[],
   stationary: Positioned[],
@@ -81,11 +99,19 @@ export function snapGuides(
   return { dx: delta.x, dy: delta.y, guides }
 }
 
+/** 单个坐标轴上记录的最佳吸附候选结果。 */
 interface NearestGuide {
   distance: number
   delta: number
   chosen: number | undefined
 }
+/**
+ * 比对移动节点与参考节点在指定轴上的边缘及中线，更新最近吸附结果。
+ * @param node 移动节点
+ * @param peer 静止参考节点
+ * @param axis 当前检查的坐标轴
+ * @param nearest 当前记录的最佳吸附结果
+ */
 function scanGuides(
   node: Positioned,
   peer: Positioned,

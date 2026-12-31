@@ -1,11 +1,4 @@
-/**
- * @fileoverview 函数目录的取数：函数、分类、运算符、时间窗写法、求值规则，
- * 外加这张台账可引用的列与可跨表引用的台账。
- *
- * ⚠ 目录取不到**不是错误状态**：编辑器退化成一个纯文本域 + 后端校验照常，
- * 绝不把弹窗判成加载失败（docs/DATASET_DESIGN.md §7.13）。所以这里只留一句
- * 说明文案，不往上抛。
- */
+/** @fileoverview 加载台账公式编辑器所需的函数目录、可引用列与跨表引用信息。 */
 
 import { onScopeDispose, ref, type Ref } from 'vue'
 import type { DatasetFormulaCatalog } from '@dt/contracts'
@@ -14,17 +7,18 @@ import * as dataset from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+/** 公式函数目录加载状态与操作。 */
 export interface FormulaCatalogState {
   catalog: Ref<DatasetFormulaCatalog | null>
   loading: Ref<boolean>
-  /** 取不到时的一句说明；有它也照样能写公式。 */
+  /** 目录加载失败时的提示文案。 */
   failure: Ref<string>
   load: () => Promise<void>
 }
 
 /**
- * 装上一份函数目录。
- * @param tableId 取台账 id；它跟着弹窗打开的那张表走，故是个函数
+ * 创建指定台账的公式函数目录加载器。
+ * @param tableId 获取目标台账 ID 的函数
  */
 export function useFormulaCatalog(tableId: () => string): FormulaCatalogState {
   const catalog = ref<DatasetFormulaCatalog | null>(null)
@@ -32,6 +26,7 @@ export function useFormulaCatalog(tableId: () => string): FormulaCatalogState {
   const failure = ref('')
   const raced = useRacedFetch()
 
+  /** 加载当前台账的公式函数目录。 */
   async function load(): Promise<void> {
     loading.value = true
     failure.value = ''

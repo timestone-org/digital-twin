@@ -1,4 +1,4 @@
-"""管理契约所需的实例、成功运行和固定版本数据。"""
+"""提供管理契约测试所需的实例、运行记录与版本数据准备能力。"""
 
 import uuid
 
@@ -16,6 +16,10 @@ from platform_server.apps.modeling.models import (
 async def seed_versions(
     client: httpx.AsyncClient, session: AsyncSession
 ) -> tuple[str, list[str]]:
+    """创建测试实例并预置两条模型版本记录。
+
+    Args: client, session。
+    """
     instance = await make_instance(client)
     identity = uuid.UUID(instance["id"])
     versions: list[str] = []
@@ -52,6 +56,7 @@ async def seed_versions(
 
 
 def signature() -> dict:
+    """构造测试模型版本的输入输出签名。"""
     return {
         "format_version": "1.0",
         "requires_timestamp": False,
@@ -74,6 +79,10 @@ def signature() -> dict:
 
 
 async def seed_rule_versions(session: AsyncSession, instance: str) -> list[str]:
+    """为指定实例预置两条规则版本记录。
+
+    Args: session, instance。
+    """
     identity = uuid.UUID(instance)
     versions: list[str] = []
     for number, kind in enumerate(
@@ -111,6 +120,7 @@ async def seed_rule_versions(session: AsyncSession, instance: str) -> list[str]:
 
 
 def rule_signature() -> dict:
+    """构造测试规则版本的输入输出签名。"""
     return {
         "inputs": [
             {"key": "a", "dtype": "number"},
@@ -121,6 +131,10 @@ def rule_signature() -> dict:
 
 
 def rule_serving(kind: str) -> dict:
+    """构造指定规则类型的服务配置描述。
+
+    Args: kind。
+    """
     fields = (
         {"energy": "a", "output": "b"}
         if kind == "unit_consumption"

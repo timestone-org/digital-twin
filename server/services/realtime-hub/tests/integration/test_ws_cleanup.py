@@ -19,18 +19,20 @@ from lib.db import Database
 from lib.utils.timeutils import utcnow
 
 pytestmark = [pytest.mark.requires_postgres, pytest.mark.usefixtures("_clean")]
-TOPIC = "opcua:cleanup-test"
+TOPIC = "opcua:cleanup-test"  # 测试用订阅主题
 
 
 class SubscribingSocket:
     """先订阅一次，再停在下一帧等待取消。"""
 
     def __init__(self) -> None:
+        """初始化模拟套接字状态。"""
         self.subscribed = asyncio.Event()
         self.connection_id: uuid.UUID | None = None
         self._first = True
 
     async def send_json(self, message: dict[str, object]) -> None:
+        """记录连接标识与订阅确认事件。Args: message。"""
         if message.get("event") == "connected":
             raw = message.get("connection_id")
             if isinstance(raw, str):
@@ -42,6 +44,7 @@ class SubscribingSocket:
             self.subscribed.set()
 
     async def receive(self) -> dict[str, object]:
+        """首次返回订阅帧后阻塞等待取消。"""
         if self._first:
             self._first = False
             return {
@@ -56,12 +59,14 @@ class BlockedCleanup:
     """把真实删除操作停在可观察的等待点。"""
 
     def __init__(self, action: Callable[[uuid.UUID], Awaitable[None]]) -> None:
+        """保存待拦截的清理函数与同步事件。Args: action。"""
         self.action = action
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
         self.finished = asyncio.Event()
 
     async def __call__(self, connection_id: uuid.UUID) -> None:
+        """在放行事件触发后执行真实清理。Args: connection_id。"""
         self.entered.set()
         await self.release.wait()
         try:
@@ -102,7 +107,7 @@ async def serve_with_cancel_scope(
 async def test_cancel_waits_for_real_subscription_cleanup(
     application: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """取消返回后的第一条查询就必须看到订阅已删除。"""
+    """验证取消返回前已完成真实订阅记录清理。Args: application, monkeypatch。"""
     container: Container = application.state.container
     await container.registry.declare(
         topic=TOPIC, required_code="opcua:view", publisher="test"

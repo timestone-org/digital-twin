@@ -12,9 +12,9 @@ from decimal import Decimal
 
 from platform_server.apps.hvac.seasons import Season, WinterPeriod
 
-METRIC_FAN_FREQUENCY = "fan_frequency"
-METRIC_WORKSHOP_TEMP = "workshop_temp_avg"
-METRIC_WORKSHOP_HUMIDITY = "workshop_humidity_avg"
+METRIC_FAN_FREQUENCY = "fan_frequency"  # 风机频率指标
+METRIC_WORKSHOP_TEMP = "workshop_temp_avg"  # 车间平均温度指标
+METRIC_WORKSHOP_HUMIDITY = "workshop_humidity_avg"  # 车间平均湿度指标
 
 
 @dataclass(frozen=True)

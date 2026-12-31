@@ -1,23 +1,19 @@
-/**
- * @fileoverview 画布吸附的纯算术：像素步进/虚拟栅格两种模式、方向键步长、
- * 智能参考线（边线对齐）与栅格导引背景。配置持久化在 `chromeJson.editor` 下，
- * 运行时渲染永不读取——栅格只是编辑器的吸附辅助，不是布局模型。
- */
+/** @fileoverview 画布吸附与参考线的纯计算模块，支持像素步进、虚拟栅格吸附、缩放换算与对齐参考线生成。 */
 import type { DesignSize, ModuleRect, NodeBox } from '@dt/runtime'
 
-/** 吸附配置，持久化于 `chromeJson.editor.snap`。 */
+/** 吸附配置。 */
 export interface SnapConfig {
-  /** `grid` 吸附虚拟栅格线；`px` 吸附固定像素步进。 */
+  /** 吸附模式，支持虚拟栅格或固定像素步进。 */
   mode: 'grid' | 'px'
-  /** `px` 模式的步进；`grid` 模式忽略。 */
+  /** 像素模式下的步进值。 */
   step: number
-  /** 总开关；关掉即自由像素放置。 */
+  /** 吸附总开关。 */
   enabled: boolean
-  /** 智能参考线：命中时优先于步进吸附；按住 Alt 时与步进一并失效。 */
+  /** 智能参考线开关。 */
   guides: boolean
 }
 
-/** 编辑器虚拟栅格，持久化于 `chromeJson.editor.grid`。 */
+/** 编辑器虚拟栅格配置。 */
 export interface EditorGridConfig {
   cols: number
   rows: number
@@ -25,25 +21,28 @@ export interface EditorGridConfig {
   marginY: number
 }
 
-export const DEFAULT_SNAP_STEP = 8
-export const SNAP_STEP_PRESETS: readonly number[] = [1, 5, 8, 10]
+export const DEFAULT_SNAP_STEP = 8 // 默认像素吸附步进
+export const SNAP_STEP_PRESETS: readonly number[] = [1, 5, 8, 10] // 可选像素吸附步进预设
 
-export const GRID_COLS_DEFAULT = 24
-export const GRID_ROWS_DEFAULT = 30
-export const GRID_MARGIN_DEFAULT = 8
-export const GRID_COLS_MIN = 12
-export const GRID_COLS_MAX = 96
-export const GRID_ROWS_MIN = 12
-export const GRID_ROWS_MAX = 120
-export const GRID_MARGIN_MIN = 0
-export const GRID_MARGIN_MAX = 24
+export const GRID_COLS_DEFAULT = 24 // 默认虚拟栅格列数
+export const GRID_ROWS_DEFAULT = 30 // 默认虚拟栅格行数
+export const GRID_MARGIN_DEFAULT = 8 // 默认虚拟栅格边距
+export const GRID_COLS_MIN = 12 // 虚拟栅格最小列数
+export const GRID_COLS_MAX = 96 // 虚拟栅格最大列数
+export const GRID_ROWS_MIN = 12 // 虚拟栅格最小行数
+export const GRID_ROWS_MAX = 120 // 虚拟栅格最大行数
+export const GRID_MARGIN_MIN = 0 // 虚拟栅格最小边距
+export const GRID_MARGIN_MAX = 24 // 虚拟栅格最大边距
+
+export const SMART_SNAP_SCREEN_PX = 6 // 智能吸附屏幕像素阈值
 
 /**
- * 智能吸附的**屏幕**像素阈值；除以舞台缩放才是设计像素阈值。
- * ⚠ 不换算的话，缩得越小吸附圈在屏幕上就越小，缩到 25% 时基本吸不上。
+ * 将未知输入取整并钳制在指定区间内，无效值返回回退值。
+ * @param value 原始输入值
+ * @param fallback 无效时的回退值
+ * @param low 最小值
+ * @param high 最大值
  */
-export const SMART_SNAP_SCREEN_PX = 6
-
 function clampInt(
   value: unknown,
   fallback: number,
@@ -55,7 +54,10 @@ function clampInt(
   return Math.min(high, Math.max(low, n))
 }
 
-/** 归一化吸附配置，容错脏数据；缺省 grid + 步进 8 + 开 + 参考线开。 */
+/**
+ * 归一化吸附配置并对缺失或非法字段应用默认值。
+ * @param raw 原始吸附配置
+ */
 export function normalizeSnapConfig(
   raw?: Partial<SnapConfig> | null,
 ): SnapConfig {
@@ -67,7 +69,10 @@ export function normalizeSnapConfig(
   }
 }
 
-/** 归一化虚拟栅格配置，越界值夹回。 */
+/**
+ * 归一化虚拟栅格配置并钳制越界参数。
+ * @param raw 原始栅格配置
+ */
 export function normalizeEditorGrid(
   raw?: Partial<EditorGridConfig> | null,
 ): EditorGridConfig {
@@ -89,7 +94,11 @@ export function normalizeEditorGrid(
   }
 }
 
-/** 栅格线的像素周期与起始偏移：pitch = (边长 − margin) / 格数。 */
+/**
+ * 计算虚拟栅格线在两轴上的周期与起始偏移。
+ * @param design 画布设计尺寸
+ * @param grid 虚拟栅格配置
+ */
 function gridPitch(
   design: DesignSize,
   grid: EditorGridConfig,
@@ -102,22 +111,32 @@ function gridPitch(
   }
 }
 
-/** 单坐标吸到最近的「offset + k·pitch」栅格线；pitch ≤ 0 时只夹非负。 */
+/**
+ * 将单轴坐标吸附到最近的栅格线。
+ * @param value 原始坐标
+ * @param pitch 栅格周期
+ * @param offset 起始偏移
+ */
 function snapToLine(value: number, pitch: number, offset: number): number {
   if (pitch <= 0) return Math.max(0, value)
   return offset + Math.round((value - offset) / pitch) * pitch
 }
 
-/** 一次吸附要看的三样东西；`free` 为真时整套吸附让位。 */
+/** 单次吸附计算上下文。 */
 export interface SnapContext {
   design: DesignSize
   grid: EditorGridConfig
   snap: SnapConfig
-  /** Alt 拖拽或关吸附：边不吸附，缺省为否。 */
+  /** 是否跳过吸附。 */
   free?: boolean
 }
 
-/** 单坐标按配置吸附；`free`（Alt 拖拽）或总开关关闭时原样返回。 */
+/**
+ * 按当前配置吸附单轴坐标，关闭吸附或处于自由模式时原样返回。
+ * @param value 原始坐标
+ * @param axis 坐标轴
+ * @param ctx 吸附上下文
+ */
 export function snapEdge(
   value: number,
   axis: 'x' | 'y',
@@ -135,7 +154,12 @@ export function snapEdge(
     : snapToLine(value, pitch.py, pitch.offY)
 }
 
-/** 像素点吸附：palette 落点与拖动落点用。 */
+/**
+ * 按当前配置吸附二维坐标点。
+ * @param x 水平坐标
+ * @param y 垂直坐标
+ * @param ctx 吸附上下文
+ */
 export function snapPoint(
   x: number,
   y: number,
@@ -144,7 +168,12 @@ export function snapPoint(
   return { x: snapEdge(x, 'x', ctx), y: snapEdge(y, 'y', ctx) }
 }
 
-/** 方向键微调的步长：grid = 一格、px = 步进、关吸附 = 1px。Alt 精调由调用方走 1px。 */
+/**
+ * 计算方向键微调在两轴上的步长。
+ * @param design 画布设计尺寸
+ * @param grid 虚拟栅格配置
+ * @param snap 吸附配置
+ */
 export function snapStep(
   design: DesignSize,
   grid: EditorGridConfig,
@@ -159,15 +188,15 @@ export function snapStep(
   return { x: pitch.px > 0 ? pitch.px : 1, y: pitch.py > 0 ? pitch.py : 1 }
 }
 
-/** resize 各方向对几何的作用轴：-1 动起始边、1 动结束边、0 不动。 */
+/** 缩放操作对各轴的作用方向。 */
 export interface ResizeDir {
   x: -1 | 0 | 1
   y: -1 | 0 | 1
 }
 
 /**
- * 按方向把**正在移动的那条边**吸附后换算出新几何；不钳越界，调用方再夹。
- * @param free Alt 拖拽或关吸附时为真，边不吸附
+ * 根据缩放方向对移动边执行吸附并计算新几何矩形。
+ * @param input 缩放吸附计算参数
  */
 export function applyResize(input: {
   start: NodeBox
@@ -210,11 +239,11 @@ export function applyResize(input: {
   return { x, y, w, h }
 }
 
-/** 参与比对的三条线开关：[起始边, 中线, 结束边]；resize 时只开正在动的那条。 */
+/** 参与比对的起始边、中线、结束边开关。 */
 export type EdgeMask = [boolean, boolean, boolean]
-export const EDGE_ALL: EdgeMask = [true, true, true]
+export const EDGE_ALL: EdgeMask = [true, true, true] // 三条基准线全部参与吸附比对
 
-/** 命中的参考线（画布绝对坐标）：`v` 的 pos 是 x、跨度是 y，`h` 反之。 */
+/** 命中的对齐参考线。 */
 export interface GuideLine {
   orientation: 'v' | 'h'
   pos: number
@@ -222,26 +251,34 @@ export interface GuideLine {
   to: number
 }
 
-/** 每轴阈值内最近命中的修正量；未命中为 null。 */
+/** 两轴各自在阈值内命中的最近吸附偏移量。 */
 export interface SmartSnapHit {
   dx: number | null
   dy: number | null
 }
 
+/**
+ * 获取矩形水平方向的起始、中心与结束坐标。
+ * @param rect 目标矩形
+ */
 function edgesX(rect: ModuleRect): [number, number, number] {
   return [rect.left, rect.left + rect.width / 2, rect.left + rect.width]
 }
 
+/**
+ * 获取矩形垂直方向的起始、中心与结束坐标。
+ * @param rect 目标矩形
+ */
 function edgesY(rect: ModuleRect): [number, number, number] {
   return [rect.top, rect.top + rect.height / 2, rect.top + rect.height]
 }
 
 /**
- * 单轴上阈值内最近的修正量：移动矩形的三条线与每个候选的三条线两两比对。
+ * 在单轴上查找阈值内绝对值最小的对齐修正量。
  * @param movingEdges 移动矩形在该轴的三条线
- * @param targetEdges 每个候选在该轴的三条线
+ * @param targetEdges 候选矩形在该轴的三条线集合
  * @param mask 参与比对的线开关
- * @param threshold 吸附阈值（设计像素）
+ * @param threshold 吸附阈值
  */
 function nearestDiffOnAxis(
   movingEdges: readonly number[],
@@ -265,8 +302,12 @@ function nearestDiffOnAxis(
 }
 
 /**
- * 智能吸附：把移动矩形的三条线与每个候选的三条线两两比对，
- * 每轴取阈值内绝对值最小的差作修正量。候选集由调用方限定为同父兄弟加本层边界。
+ * 计算移动矩形相对候选矩形集合在两轴上的智能吸附修正量。
+ * @param moving 移动矩形
+ * @param targets 候选目标矩形列表
+ * @param threshold 吸附阈值
+ * @param maskX 水平方向参与比对的线开关
+ * @param maskY 垂直方向参与比对的线开关
  */
 export function smartSnap(
   moving: ModuleRect,
@@ -291,28 +332,34 @@ export function smartSnap(
   }
 }
 
-/** 一条轴的收集口径：比对哪三条线，参考线又该跨多长。 */
+/** 单轴参考线的比对线与跨度提取配置。 */
 interface GuideAxis {
   orientation: 'v' | 'h'
-  /** 参与比对的三条线。 */
+  /** 提取参与比对的三条线坐标。 */
   edgesOf: (rect: ModuleRect) => [number, number, number]
-  /** 参考线要覆盖的跨度，取**另一**轴的起止。 */
+  /** 提取参考线覆盖的另一轴起止跨度。 */
   spanOf: (rect: ModuleRect) => [number, number]
 }
 
+// 垂直参考线轴配置
 const VERTICAL_AXIS: GuideAxis = {
   orientation: 'v',
   edgesOf: edgesX,
   spanOf: (rect) => [rect.top, rect.top + rect.height],
 }
 
+// 水平参考线轴配置
 const HORIZONTAL_AXIS: GuideAxis = {
   orientation: 'h',
   edgesOf: edgesY,
   spanOf: (rect) => [rect.left, rect.left + rect.width],
 }
 
-/** 同位置的多条命中并成一条：位置按半像素取整做键，跨度取并集。 */
+/**
+ * 将参考线合并入映射表，同位置命中时扩展覆盖跨度。
+ * @param lines 参考线映射表
+ * @param guide 新命中的参考线
+ */
 function putGuide(lines: Map<number, GuideLine>, guide: GuideLine): void {
   const key = Math.round(guide.pos * 2)
   const current = lines.get(key)
@@ -324,7 +371,14 @@ function putGuide(lines: Map<number, GuideLine>, guide: GuideLine): void {
   current.to = Math.max(current.to, guide.to)
 }
 
-/** 收集一条轴上「精确共线」的参考线。 */
+/**
+ * 收集单轴上与候选矩形共线的参考线。
+ * @param axis 参考线轴配置
+ * @param rect 当前矩形
+ * @param targets 候选目标矩形列表
+ * @param eps 共线判定容差
+ * @param mask 参与比对的线开关
+ */
 function collectOnAxis(
   axis: GuideAxis,
   rect: ModuleRect,
@@ -355,8 +409,12 @@ function collectOnAxis(
 }
 
 /**
- * 收集吸附后矩形与候选集「精确共线」的参考线用于渲染；
- * 同位置的多条命中并成一条，跨度取移动矩形与全部命中目标的并集。
+ * 收集矩形与候选集合在两轴上共线的全部参考线。
+ * @param rect 当前矩形
+ * @param targets 候选目标矩形列表
+ * @param eps 共线判定容差
+ * @param maskX 水平方向参与比对的线开关
+ * @param maskY 垂直方向参与比对的线开关
  */
 export function collectGuides(
   rect: ModuleRect,
@@ -371,7 +429,12 @@ export function collectGuides(
   ]
 }
 
-/** CSS repeating-gradient 画吸附导引背景用的周期与偏移。 */
+/**
+ * 计算吸附导引背景所需的列行周期与偏移。
+ * @param design 画布设计尺寸
+ * @param grid 虚拟栅格配置
+ * @param snap 吸附配置
+ */
 export function gridGuide(
   design: DesignSize,
   grid: EditorGridConfig,

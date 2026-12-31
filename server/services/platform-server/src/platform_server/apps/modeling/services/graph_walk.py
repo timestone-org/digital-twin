@@ -1,12 +1,9 @@
-"""图上的两趟走查：往下游找切分，以及沿着数据流推算「这一步看得见哪些列」。
-
-拆出来是因为它们是纯拓扑计算，图校验与执行编排都要用
-（docs/MODELING_DESIGN.md §5.3、§6.1）。
-"""
+"""提供流水线图的拓扑排序、下游切分查找与列流推算能力。"""
 
 from collections import defaultdict, deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, cast
 
 from pydantic import ValidationError
@@ -14,53 +11,74 @@ from pydantic import ValidationError
 from platform_server.apps.modeling.operators import (
     ColumnKeys,
     ColumnsByPort,
+    OperatorBase,
+    OperatorConfig,
     PredictionPostprocess,
+    cached_model_json_schema,
     registry,
 )
+from platform_server.apps.modeling.protocols import TRAINED_MODEL_TASKS
 from platform_server.apps.modeling.schemas.graph import GraphNode, PipelineGraph
 
-# 取数算子的列清单参数名。留空表示「取当前全部列」，那时列集合静态未知
-SOURCE_COLUMNS_FIELD = "columns"
-# 参数 schema 上「这是一个台账引用」的标记，与算子侧的 `table_field` 同一个键
-_TABLE_WIDGET = "table"
-_WIDGET_KEY = "x-dt-widget"
+SOURCE_COLUMNS_FIELD = "columns"  # 取数算子的列清单参数名
+_TABLE_WIDGET = "table"  # 台账引用控件标记
+_WIDGET_KEY = "x-dt-widget"  # 参数 schema 控件扩展键
 
 
 def downstream_splits(
-    graph: PipelineGraph, nodes: dict[str, GraphNode], start: str
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode], start: str
 ) -> tuple[list[str], bool]:
-    """从一个节点往下游走，收集切分节点，并回答途中有没有算子改变行数。
+    """查找节点下游切分节点并判断路径中是否会改变行数。
 
     Args: graph, nodes, start。
     """
     following = _following(graph)
     splits: list[str] = []
-    resized = False
     seen = {start}
-    queue = list(following.get(start, ()))
+    parents: dict[str, list[str]] = defaultdict(list)
+    queue = [(start, target) for target in following.get(start, ())]
     while queue:
-        current = queue.pop()
+        parent, current = queue.pop()
+        parents[current].append(parent)
         if current in seen:
             continue
         seen.add(current)
-        operator = registry.get(nodes[current].operator)
-        if operator.PROVIDES_SPLIT_PLAN:
+        if registry.get(nodes[current].operator).PROVIDES_SPLIT_PLAN:
             splits.append(current)
             continue
-        resized = resized or operator.CHANGES_ROW_COUNT
-        queue.extend(following.get(current, ()))
+        queue.extend((current, nxt) for nxt in following.get(current, ()))
+    if not splits:
+        return [], False
+    on_path = _nodes_between(start, splits, parents)
+    resized = any(
+        registry.get(nodes[node_id].operator).CHANGES_ROW_COUNT
+        for node_id in on_path
+    )
     return sorted(splits), resized
 
 
-def split_plan_of(
-    graph: PipelineGraph, nodes: dict[str, GraphNode], start: str
-) -> dict[str, object] | None:
-    """一个带拟合的算子该按哪份切分计划防泄漏；下游没有切分就给 None。
+def _nodes_between(
+    start: str, splits: list[str], parents: Mapping[str, list[str]]
+) -> set[str]:
+    """收集起点与目标切分节点之间的中间节点。Args: start, splits, parents。"""
+    intermediate: set[str] = set()
+    walk = list(splits)
+    visited = set(splits)
+    while walk:
+        current = walk.pop()
+        for parent in parents.get(current, ()):
+            if parent == start or parent in visited:
+                continue
+            visited.add(parent)
+            intermediate.add(parent)
+            walk.append(parent)
+    return intermediate
 
-    ⚠ 计划取的是**校验过的**参数而不是图里那份原始 dict：图里只存用户显式设过
-    的键，直接拿去用会缺 `method` / `test_ratio` 这些有默认值的项。
-    Args: graph, nodes, start。
-    """
+
+def split_plan_of(
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode], start: str
+) -> dict[str, object] | None:
+    """获取节点下游唯一切分节点对应的切分参数。Args: graph, nodes, start。"""
     splits, _ = downstream_splits(graph, nodes, start)
     if len(splits) != 1:
         return None
@@ -73,69 +91,189 @@ def split_plan_of(
 
 @dataclass(frozen=True)
 class NodeColumns:
-    """一个节点各输入 / 输出端口上的列 key 与顺序。`None` = 静态推不出来。"""
+    """单个节点各输入输出端口的静态列键集合。"""
 
     inputs: dict[str, ColumnKeys]
     outputs: dict[str, ColumnKeys]
 
 
-def column_flow(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
-) -> dict[str, NodeColumns]:
-    """沿数据流推算每个节点每个端口上的列。
+@dataclass(frozen=True)
+class ParsedNodeConfig:
+    """保存单个节点的算子解析与配置校验结果。"""
 
-    ⚠ 每一步怎么改列集，**问算子自己**（`describe_columns`）。过去这里写死的是
-    「有上游就原样继承」——那等于假设没有任何算子会增删列，加进第一个时间特征 /
-    独热就整条错，且不报错（docs/MODELING_PLATFORM_DESIGN.md D2）。
-    ⚠ 推不出来时下游一律跟着未知，宁可漏报也不误报：取数没有显式列清单时，
-    列集合要到运行期取完数才知道。
-    Args: graph, nodes。
-    """
+    operator: type[OperatorBase[Any]] | None
+    config: OperatorConfig | None
+    error: ValidationError | None
+
+
+class GraphAnalysis:
+    """为同一张计算图提供不可变的单趟只读分析视图。"""
+
+    __slots__ = (
+        "_flow",
+        "_graph",
+        "_index_by_id",
+        "_nodes",
+        "_parsed",
+        "_topo_order",
+        "_walk_order",
+    )
+
+    def __init__(
+        self,
+        graph: PipelineGraph,
+        *,
+        nodes: Mapping[str, GraphNode] | None = None,
+    ) -> None:
+        """初始化图分析视图。Args: graph, nodes。"""
+        self._graph = graph
+        raw_nodes = graph.node_by_id() if nodes is None else nodes
+        self._nodes: Mapping[str, GraphNode] = MappingProxyType(dict(raw_nodes))
+        self._index_by_id: dict[str, int] = {
+            node.id: index for index, node in enumerate(graph.nodes)
+        }
+        self._topo_order: tuple[str, ...] | None = None
+        self._walk_order: tuple[str, ...] | None = None
+        self._parsed: dict[int, ParsedNodeConfig] = {}
+        self._flow: Mapping[str, NodeColumns] | None = None
+
+    @property
+    def graph(self) -> PipelineGraph:
+        """返回关联的计算图对象。"""
+        return self._graph
+
+    @property
+    def nodes(self) -> Mapping[str, GraphNode]:
+        """返回只读的节点标识映射。"""
+        return self._nodes
+
+    @property
+    def topo_order(self) -> tuple[str, ...]:
+        """返回图的拓扑序节点标识元组。"""
+        if self._topo_order is None:
+            self._topo_order = tuple(topological_order(self._graph))
+        return self._topo_order
+
+    @property
+    def walk_order(self) -> tuple[str, ...]:
+        """返回数据流遍历顺序，成环时退回节点声明顺序。"""
+        if self._walk_order is None:
+            order = self.topo_order
+            self._walk_order = (
+                order
+                if len(order) == len(self._graph.nodes)
+                else tuple(node.id for node in self._graph.nodes)
+            )
+        return self._walk_order
+
+    @property
+    def flow(self) -> Mapping[str, NodeColumns]:
+        """返回只读的整图端口列流推算结果。"""
+        if self._flow is None:
+            self._flow = MappingProxyType(
+                column_flow(self._graph, self._nodes, analysis=self)
+            )
+        return self._flow
+
+    def parsed_config(self, index: int) -> ParsedNodeConfig:
+        """返回指定序号节点的配置校验结果。Args: index。"""
+        cached = self._parsed.get(index)
+        if cached is None:
+            cached = _parse_node(self._graph.nodes[index])
+            self._parsed[index] = cached
+        return cached
+
+    def parsed_config_for(self, node_id: str) -> ParsedNodeConfig:
+        """返回指定节点标识对应的配置校验结果。Args: node_id。"""
+        return self.parsed_config(self._index_by_id[node_id])
+
+    def require_config(self, index: int) -> OperatorConfig:
+        """返回指定序号节点的合法配置对象，不合法时抛出原异常。
+
+        Args: index。
+        """
+        parsed = self.parsed_config(index)
+        if parsed.config is not None:
+            return parsed.config
+        if parsed.error is not None:
+            raise parsed.error
+        return registry.get(
+            self._graph.nodes[index].operator
+        ).CONFIG_MODEL.model_validate(self._graph.nodes[index].config)
+
+
+def _parse_node(node: GraphNode) -> ParsedNodeConfig:
+    """解析单个节点的算子类型并校验其配置参数。Args: node。"""
+    if not registry.has(node.operator):
+        return ParsedNodeConfig(operator=None, config=None, error=None)
+    operator = registry.get(node.operator)
+    try:
+        config = operator.CONFIG_MODEL.model_validate(node.config)
+    except ValidationError as error:
+        return ParsedNodeConfig(operator=operator, config=None, error=error)
+    return ParsedNodeConfig(operator=operator, config=config, error=None)
+
+
+def column_flow(
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> dict[str, NodeColumns]:
+    """沿数据流推算各节点各端口的列键集合。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     incoming = _incoming_ports(graph)
     flow: dict[str, NodeColumns] = {}
-    for node_id in _order(graph):
-        node = nodes[node_id]
+    for node_id in resolved.walk_order:
         inputs = {
             port: _produced(flow, source, source_port)
             for port, (source, source_port) in incoming.get(node_id, {}).items()
         }
         flow[node_id] = NodeColumns(
-            inputs=inputs, outputs=dict(_declared(node, inputs))
+            inputs=inputs,
+            outputs=dict(
+                _declared(resolved.parsed_config_for(node_id), inputs)
+            ),
         )
     return flow
 
 
 def known_keys_by_node(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
 ) -> dict[str, frozenset[str] | None]:
-    """每个节点在自己的输入上看得见哪些列。`None` = 静态推不出来。
-
-    ⚠ 顺序在这一层被丢掉是**故意的**：它的两个消费者（保存期的列存在性校验、
-    前端的列候选）都只问「在不在」。要顺序的地方用 `column_flow`。
-    Args: graph, nodes。
-    """
+    """计算各节点输入可见的列名集合。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     return {
         node_id: _flattened(columns.inputs)
-        for node_id, columns in column_flow(graph, nodes).items()
+        for node_id, columns in resolved.flow.items()
     }
 
 
 def known_columns_by_node(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
 ) -> dict[str, list[str] | None]:
-    """每个节点在自己的输入上看得见哪些列，**保持列序**。`None` = 推不出来。
-
-    ⚠ 前端的列选择器读的就是它。过去前端另写了一份「只按取数节点收窄」的口径，
-    两份各自自洽而真跑起来对不上（docs/MODELING_PLATFORM_DESIGN.md D2）。
-    Args: graph, nodes。
-    """
+    """计算各节点输入可见的有序列名列表。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     return {
         node_id: _ordered(columns.inputs)
-        for node_id, columns in column_flow(graph, nodes).items()
+        for node_id, columns in resolved.flow.items()
     }
 
 
 def _ordered(inputs: dict[str, ColumnKeys]) -> list[str] | None:
+    """按输入顺序合并去重后的列名列表。Args: inputs。"""
     if not inputs:
         return None
     keys: list[str] = []
@@ -146,31 +284,27 @@ def _ordered(inputs: dict[str, ColumnKeys]) -> list[str] | None:
     return keys
 
 
-def _declared(node: GraphNode, inputs: dict[str, ColumnKeys]) -> ColumnsByPort:
-    """问算子：给这些输入列，它各个输出端口会有哪些列。
-
-    ⚠ 参数要过一遍校验再交给算子：图里只存用户显式设过的键，直接拿原始 dict
-    会缺掉有默认值的那些项。参数不合法时当成推不出来，由图校验去报那条。
-    Args: node, inputs。
-    """
-    if not registry.has(node.operator):
+def _declared(
+    parsed: ParsedNodeConfig, inputs: dict[str, ColumnKeys]
+) -> ColumnsByPort:
+    """推算节点在给定输入列下的各输出端口列集合。Args: parsed, inputs。"""
+    if parsed.operator is None:
         return {}
-    operator = registry.get(node.operator)
-    try:
-        config = operator.CONFIG_MODEL.model_validate(node.config)
-    except ValidationError:
-        return {port.name: None for port in operator.OUTPUTS}
-    return operator.describe_columns(config, inputs)
+    if parsed.config is None:
+        return {port.name: None for port in parsed.operator.OUTPUTS}
+    return parsed.operator.describe_columns(parsed.config, inputs)
 
 
 def _produced(
     flow: dict[str, NodeColumns], node_id: str, port: str
 ) -> ColumnKeys:
+    """读取指定上游节点输出端口的列键集合。Args: flow, node_id, port。"""
     known = flow.get(node_id)
     return None if known is None else known.outputs.get(port)
 
 
 def _flattened(inputs: dict[str, ColumnKeys]) -> frozenset[str] | None:
+    """合并各输入端口列键为不可变集合。Args: inputs。"""
     if not inputs:
         return None
     keys: set[str] = set()
@@ -182,6 +316,7 @@ def _flattened(inputs: dict[str, ColumnKeys]) -> frozenset[str] | None:
 
 
 def _following(graph: PipelineGraph) -> dict[str, tuple[str, ...]]:
+    """构建每个节点到其直接下游节点元组的映射。Args: graph。"""
     edges: dict[str, list[str]] = {}
     for edge in graph.edges:
         edges.setdefault(edge.from_node, []).append(edge.to_node)
@@ -191,12 +326,7 @@ def _following(graph: PipelineGraph) -> dict[str, tuple[str, ...]]:
 def _incoming_ports(
     graph: PipelineGraph,
 ) -> dict[str, dict[str, tuple[str, str]]]:
-    """`{下游节点: {入口端口: (上游节点, 出口端口)}}`。
-
-    ⚠ 按端口建键而不是只记上游节点：一个算子的两个输入端口可以接不同上游，
-    只记节点会把两路的列混成一堆（线性回归的训练集与测试集正是这样）。
-    Args: graph。
-    """
+    """构建各节点输入端口到上游出口端口的映射。Args: graph。"""
     edges: dict[str, dict[str, tuple[str, str]]] = {}
     for edge in graph.edges:
         edges.setdefault(edge.to_node, {})[edge.to_port] = (
@@ -207,13 +337,12 @@ def _incoming_ports(
 
 
 def prediction_path(graph: PipelineGraph, model_id: str) -> set[str]:
-    """收集模型的推理上游、模型及打分后的步骤。Args: graph, model_id。"""
+    """收集目标模型的推理路径节点集合。Args: graph, model_id。"""
     nodes = graph.node_by_id()
     operator = registry.get(nodes[model_id].operator)
-    uses_train_input = operator.MODEL_TASK in {
-        "regression",
-        "classification",
-    } and any(port.name == "train" for port in operator.INPUTS)
+    uses_train_input = operator.MODEL_TASK in TRAINED_MODEL_TASKS and any(
+        port.name == "train" for port in operator.INPUTS
+    )
     upstream: dict[str, list[str]] = defaultdict(list)
     postprocess: dict[str, list[str]] = defaultdict(list)
     for edge in graph.edges:
@@ -231,8 +360,13 @@ def prediction_path(graph: PipelineGraph, model_id: str) -> set[str]:
     return _reachable(upstream, model_id) | _reachable(postprocess, model_id)
 
 
-def _reachable(edges: dict[str, list[str]], start: str) -> set[str]:
-    """沿指定方向收集节点。Args: edges, start。"""
+def downstream_of(graph: PipelineGraph, start: str) -> set[str]:
+    """收集从起点沿下游方向可达的全部节点。Args: graph, start。"""
+    return _reachable(_following(graph), start)
+
+
+def _reachable(edges: Mapping[str, Sequence[str]], start: str) -> set[str]:
+    """收集从起点沿指定邻接表可达的全部节点。Args: edges, start。"""
     seen: set[str] = set()
     pending = [start]
     while pending:
@@ -246,10 +380,7 @@ def _reachable(edges: dict[str, list[str]], start: str) -> set[str]:
 def topological_order(
     graph: PipelineGraph, *, precedes: Mapping[str, str] | None = None
 ) -> list[str]:
-    """拓扑序的节点 id。有环时只回环外的那些。
-
-    Args: graph, precedes（另外需要先执行的节点，按消费节点索引）。
-    """
+    """返回图的拓扑排序节点列表。Args: graph, precedes。"""
     indegree = {node.id: 0 for node in graph.nodes}
     outgoing: dict[str, list[str]] = {node.id: [] for node in graph.nodes}
     for edge in graph.edges:
@@ -271,24 +402,8 @@ def topological_order(
     return order
 
 
-def _order(graph: PipelineGraph) -> list[str]:
-    """拓扑序；有环时回退到声明序，让图校验去报那个环。
-
-    Args: graph。
-    """
-    order = topological_order(graph)
-    if len(order) == len(graph.nodes):
-        return order
-    return [node.id for node in graph.nodes]
-
-
 def source_table_codes(graph: PipelineGraph) -> tuple[str, ...]:
-    """这张图用到了哪些台账，去重后按字典序。
-
-    ⚠ 按参数 schema 上的**台账引用标记**去认，不按算子 code 判：那样加第二个
-    取数算子时不必回来改这里（docs/MODELING_DESIGN.md 附录 B）。
-    Args: graph。
-    """
+    """提取图中引用的全部台账编码并排序去重。Args: graph。"""
     codes: set[str] = set()
     for node in graph.nodes:
         if not registry.has(node.operator):
@@ -301,19 +416,15 @@ def source_table_codes(graph: PipelineGraph) -> tuple[str, ...]:
 
 
 def _table_fields(operator_code: str) -> list[str]:
+    """获取算子参数中标记为台账引用的字段名。Args: operator_code。"""
     return fields_with_widget(
-        registry.get(operator_code).CONFIG_MODEL.model_json_schema(),
+        cached_model_json_schema(registry.get(operator_code).CONFIG_MODEL),
         _TABLE_WIDGET,
     )
 
 
 def fields_with_widget(schema: dict[str, Any], widget: str) -> list[str]:
-    """参数 schema 里挂着某个控件标记的字段名。
-
-    ⚠ 列引用与台账引用都靠它认，不靠算子 code 判：加算子时不必回来改校验与
-    反查（docs/MODELING_DESIGN.md 附录 B）。
-    Args: schema, widget。
-    """
+    """提取参数 schema 中包含指定控件标记的字段名。Args: schema, widget。"""
     raw: object = schema.get("properties", {})
     if not isinstance(raw, dict):
         return []

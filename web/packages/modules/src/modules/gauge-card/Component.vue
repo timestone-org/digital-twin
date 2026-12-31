@@ -1,18 +1,9 @@
 <script lang="ts">
 /**
- * @fileoverview gauge-card 的渲染：读一次形态与仪表，摆成一张网格，逐个交给 `GaugeShape`
- * 画表盘、`GaugeReadout` 画读数（MODULE_INFO_CARD_DESIGN §4.2）。取值与档位全在
- * `gauges.ts` / `look.ts` 两个纯函数文件里，本文件只做「读 config → 摆件」。
- *
- * ⚠ 绑定槽键要在本文件里字面读一遍：「声明的槽与渲染侧真读的槽逐一对上」那条闸
- * 只扫模块目录本身、不跟着 import 走，写在 `gauges.ts` 里不算数。
- * ⚠ `title` 同理要在这里读：整个模块只有这一处消费它，漏了就被判成死字段。
- * ⚠ 读数摆图形中央那一档走 `GaugeShape` 的居中插槽，另外两档是 `.gc-cell` 的兄弟节点：
- * 居中层绝对定位在图形上，摆成兄弟会被量程端点那一行顶偏。
+ * @fileoverview 仪表卡片模块渲染组件，用于按配置布局展示仪表图形与读数。
  */
 
-/** 一个仪表都没配时替代整块空白的一句话，与参考仓 entity-gauge 的空态同款。 */
-const EMPTY_NOTE = '未配置仪表'
+const EMPTY_NOTE = '未配置仪表' // 未配置仪表时的空态文案
 </script>
 
 <script setup lang="ts">
@@ -35,7 +26,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
-// 空值不上抛由它兜着；吞不吞冒泡按这一个有没有配联动值分开决定
 const onPick = rowClickEmitter(emit)
 
 const views = computed(() =>
@@ -46,25 +36,21 @@ const views = computed(() =>
   }),
 )
 
-// ⚠ 形态要等仪表个数出来才读得准：`layout: 'auto'` 靠个数在「单个铺满」与「网格」之间二选一
 const look = computed(() => readGaugeLook(props.config, views.value.length))
 
 const title = computed(() => readText(props.config.title))
 
 /**
- * 这一个的读数那一组有没有东西可画。
- * ⚠ 标签与读数**都**空时整组不渲染：`readout: 'none'` 且没配名称的一排纯图形，留一个
- * 空壳会占掉一行行高，图形跟着偏几像素。
- * @param view 这一个仪表要画的全部东西
+ * 判断指定仪表是否包含可展示的读数或标签。
+ * @param view 仪表视图数据
  */
 function hasReadout(view: GaugeView): boolean {
   return view.text !== '' || view.label !== ''
 }
 
 /**
- * 一个仪表的修饰类：整块的档位类原样带上，标签位置只在标签真渲染时才挂。
- * ⚠ 无标签时挂 `label-left` 会多出一列空位与一道列间距，令读数偏移几像素。
- * @param view 这一个仪表要画的全部东西
+ * 计算指定仪表单元格的样式类列表。
+ * @param view 仪表视图数据
  */
 function cellClasses(view: GaugeView): (string | Record<string, boolean>)[] {
   return [
@@ -75,19 +61,17 @@ function cellClasses(view: GaugeView): (string | Record<string, boolean>)[] {
 }
 
 /**
- * 块级变量也摊在每一个仪表上：一个因此能脱开容器单独挂载，观感与在墙上一模一样。
- * @param view 这一个仪表要画的全部东西
+ * 合并整块外观变量与单个仪表变量生成单元格样式。
+ * @param view 仪表视图数据
  */
 function cellStyle(view: GaugeView): CSSProperties {
   return { ...look.value.vars, ...view.vars }
 }
 
 /**
- * 点某一个仪表。
- * ⚠ 吞冒泡是**有条件**的：配了联动值就吞（否则同一次点击会再被「整块可点」兜底
- * 抛一个没有 value 的 click，toggle 类动作当场自我抵消）；没配就放它上去。
- * @param event 原生点击事件
- * @param view 这一个仪表要画的全部东西
+ * 处理仪表点击并派发行级联动事件。
+ * @param event 点击事件对象
+ * @param view 仪表视图数据
  */
 function onCellClick(event: MouseEvent, view: GaugeView): void {
   if (view.emitValue === '') return
@@ -128,7 +112,6 @@ function onCellClick(event: MouseEvent, view: GaugeView): void {
 <style scoped lang="scss">
 @use './variants';
 
-// 网格自身（列模板、仪表间距、整块内边距）由 look.gridStyle 摊成内联样式，这里只管铺满与裁剪
 .gc-grid {
   width: 100%;
   height: 100%;

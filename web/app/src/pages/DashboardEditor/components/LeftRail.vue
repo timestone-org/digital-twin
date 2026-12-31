@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏：模块库与图层树分页签。只做转发，动作判定全在页面层。
+ * @fileoverview 编辑器左栏容器，在模块库与图层树页签之间切换并转发节点操作事件。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
-import type { GetModuleManifest } from '@dt/runtime'
+import type { DesignSize, GetModuleManifest } from '@dt/runtime'
 import { DtSegmented } from '@dt/ui'
 import { ref } from 'vue'
 
@@ -17,18 +17,21 @@ defineProps<{
   nodes: readonly DashboardNodePayload[]
   selectedIds: readonly string[]
   getManifest: GetModuleManifest
+  design?: DesignSize | undefined
 }>()
 
 const emit = defineEmits<{
   add: [manifest: ModuleManifest]
-  select: [nodeId: string, additive: boolean]
+  select: [nodeId: string | null, additive: boolean]
   toggleEditorVisible: [nodeId: string]
+  toggleLock: [nodeId: string]
   remove: [nodeId: string]
   rename: [nodeId: string, name: string]
   move: [nodeId: string, parentId: string | null, at?: number]
   center: [nodeId: string]
 }>()
 
+// 左栏页签选项
 const TABS = [
   { value: 'library', label: '模块库' },
   { value: 'layers', label: '图层' },
@@ -59,8 +62,10 @@ const tab = ref('library')
       :nodes="nodes"
       :selected-ids="selectedIds"
       :get-manifest="getManifest"
+      :design="design"
       @select="(nodeId, additive) => emit('select', nodeId, additive)"
       @toggle-editor-visible="emit('toggleEditorVisible', $event)"
+      @toggle-lock="emit('toggleLock', $event)"
       @remove="emit('remove', $event)"
       @rename="(nodeId, name) => emit('rename', nodeId, name)"
       @move="(nodeId, parentId, at) => emit('move', nodeId, parentId, at)"

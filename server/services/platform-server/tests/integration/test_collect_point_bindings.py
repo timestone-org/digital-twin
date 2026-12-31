@@ -1,8 +1,4 @@
-"""删点位前的引用检查：大屏和台账仍有引用时返回 409。
-
-这条守卫正是配置面必须留在 platform 的理由（ADR-0001 理由一）——绑定表就在
-同一个库里，问一句是进程内调用；配置面跟着采集运行时走就得反向 RPC 回来问。
-"""
+"""验证删除点位前的大屏与台账引用检查及强制删除契约。"""
 
 from dataclasses import dataclass
 
@@ -31,27 +27,27 @@ from platform_server.apps.dashboard.services import dashboards_binding
 
 pytestmark = pytest.mark.requires_postgres
 
-BINDING_SLOT = "anchorValues[0].value"
-BATCH_DELETE = f"{POINTS}:batch-delete"
+BINDING_SLOT = "anchorValues[0].value"  # 默认大屏绑定字段槽位
+BATCH_DELETE = f"{POINTS}:batch-delete"  # 批量删除接口路径
 
 
 @dataclass(frozen=True)
 class AnyPointCatalog:
-    """一份「问什么都在」的点位台账。
-
-    ⚠ 本模块的点位是用例现场建出来的，`source_id` 是库发的 UUIDv7，写不进
-    conftest 那份固定名单；而这里要验的是删除守卫，不是绑定校验本身。
-    """
+    """视所有传入点位键为已知的测试点位目录。"""
 
     async def known_node_keys(
         self, node_keys: frozenset[str]
     ) -> frozenset[str]:
+        """原样返回传入的全部点位键集合。
+
+        Args: node_keys。
+        """
         return node_keys
 
 
 @pytest.fixture
 def point_catalog() -> AnyPointCatalog:
-    """顶掉 conftest 的固定名单，让现场建出来的点位也绑得上。"""
+    """提供接受任意点位键的测试点位目录夹具。"""
     return AnyPointCatalog()
 
 
@@ -62,9 +58,8 @@ async def bind_point(
     name: str,
     source_kind: str = "opcua",
 ) -> tuple[str, str]:
-    """建一张绑着该点位的大屏，返回 `(大屏 id, 节点 id)`。
+    """创建绑定指定点位的大屏与节点并返回其 ID 对。
 
-    ⚠ `archive` 的点位只写在取数说明里、`node_key` 列留空——与前端写法一致。
     Args: client, node_key, name, source_kind。
     """
     project_id = await make_project(client, name=f"{name} 项目")
@@ -95,6 +90,10 @@ async def bind_point(
 async def test_a_bound_point_cannot_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已被大屏实时绑定的点位无法直接删除并返回 409。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -112,6 +111,10 @@ async def test_a_bound_point_cannot_be_deleted(
 async def test_a_point_bound_only_by_history_cannot_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证仅被历史绑定引用的点位同样不能直接删除。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -131,6 +134,10 @@ async def test_a_point_bound_only_by_history_cannot_be_deleted(
 async def test_a_history_binding_blocks_the_batch_delete(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证历史绑定引用会阻断批量删除并返回冲突详情。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -152,6 +159,10 @@ async def test_a_history_binding_blocks_the_batch_delete(
 async def test_import_preserves_existing_dashboard_bindings(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证覆盖导入已有编码的点位不会破坏既有大屏绑定。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     original = (await create_points(app_client, source["id"]))["items"][0]
     _, node_id = await bind_point(
@@ -186,6 +197,10 @@ async def test_import_preserves_existing_dashboard_bindings(
 async def test_the_conflict_lists_every_dashboard_that_binds_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证单点删除冲突响应列出所有引用该点位的大屏。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -202,6 +217,10 @@ async def test_the_conflict_lists_every_dashboard_that_binds_it(
 async def test_a_point_nobody_binds_deletes_cleanly(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未被任何大屏引用的点位可以正常删除。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(
         app_client,
@@ -218,6 +237,10 @@ async def test_a_point_nobody_binds_deletes_cleanly(
 async def test_removing_the_binding_frees_the_point(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证移除大屏节点绑定后关联点位允许被删除。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -232,6 +255,10 @@ async def test_removing_the_binding_frees_the_point(
 async def test_a_bound_point_survives_the_refused_delete(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证被拒绝删除的已绑定点位仍然保留在配置列表中。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -244,14 +271,20 @@ async def test_a_bound_point_survives_the_refused_delete(
 async def test_asking_about_no_points_costs_no_query(
     db_session: AsyncSession,
 ) -> None:
+    """验证传入空点位列表时大屏引用查询直接返回空字典。
+
+    Args: db_session。
+    """
     assert await dashboards_binding(db_session, []) == {}
 
 
 async def test_force_delete_removes_a_bound_point(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ force 是显式跳过绑定守卫：仍绑着它的大屏引用就此失效，
-    # 界面要在二次确认里把这句话说出来
+    """验证启用强制删除选项时可以删除仍被大屏引用的点位。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point = batch["items"][0]
@@ -268,8 +301,10 @@ async def test_force_delete_removes_a_bound_point(
 async def test_one_bound_point_blocks_the_whole_batch(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 整批不删，而不是「删掉能删的那几个」：部分成功之后表上剩下的那一条
-    # 看着像没勾中，用户会再勾一次再删一次
+    """验证批量删除中存在任一已绑定点位时整批取消删除。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(
         app_client,
@@ -293,8 +328,10 @@ async def test_one_bound_point_blocks_the_whole_batch(
 async def test_the_batch_conflict_names_the_points_not_the_dashboards(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 批量删的时候用户要知道「是哪几个点位删不掉」；哪几张屏绑着它，
-    # 单删那一条才列得下
+    """验证批量删除冲突信息按点位汇总受阻原因与引用大屏数。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(
         app_client, source["id"], point_item("outlet_temp", name="出口温度")
@@ -313,6 +350,10 @@ async def test_the_batch_conflict_names_the_points_not_the_dashboards(
 async def test_a_forced_batch_removes_bound_points_too(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证强制批量删除会移除含已绑定项在内的全部目标点位。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     batch = await create_points(
         app_client,
@@ -337,6 +378,10 @@ async def test_a_forced_batch_removes_bound_points_too(
 async def test_a_ledger_column_blocks_single_delete_until_forced(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证台账列引用会阻断单点删除且强制删除不回显台账内部名称。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     point = (await create_points(app_client, source["id"]))["items"][0]
     table = await create_table(app_client, name="内部台账")
@@ -375,7 +420,10 @@ async def test_a_ledger_column_blocks_single_delete_until_forced(
 async def _bind_mixed_references(
     client: httpx.AsyncClient, ledger_key: str, screen_key: str
 ) -> None:
-    """给批删夹具分别建立台账独占引用和大屏加台账的重叠引用。"""
+    """建立台账独占引用以及大屏与台账重叠引用的测试数据。
+
+    Args: client, ledger_key, screen_key。
+    """
     table = await create_table(client)
     for key, point_key in (
         ("均温", ledger_key),
@@ -396,6 +444,10 @@ async def _bind_mixed_references(
 async def test_a_mixed_batch_reports_each_bound_point_and_keeps_all_points(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证混合引用批量删除分别报告各受阻点位并支持强制整批删除。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     ledger, screen, free = (
         await create_points(

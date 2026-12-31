@@ -1,24 +1,23 @@
-/**
- * @fileoverview 大纲文件夹的归一化：铸缺失的夹 id、剔非法 kind、剔悬空成员、
- * 同 kind 跨夹去重取先见者。
- * ⚠ 必须在实体表归一化之后调用：悬空判定拿的是归一化后的实体 id。
- */
+/** @fileoverview 大纲文件夹配置的归一化、缺省标识分配与成员去重清洗。 */
 import { isRecord, stringList, toArray, trimmedString } from './sanitize'
 import { TWIN_FOLDER_KINDS } from './types'
 import type { TwinFolderKind, TwinOutlineFolder } from './types'
 
-/** 悬空判定用的实体表：六类实体各给一份已归一化的 id 载体。 */
+/** 各类已归一化实体表的标识集合映射。 */
 export type TwinFolderHosts = Readonly<
   Record<TwinFolderKind, readonly { id: string }[]>
 >
 
-/** 幸存的夹带着原始下标；铸 id 按它起步，与实体铸 id 的口径一致。 */
+/** 携带原始下标的待分配标识文件夹记录。 */
 interface ParsedFolder {
   folder: TwinOutlineFolder
   rawIndex: number
 }
 
-/** 只收形状，不铸 id：空串 = 待铸，铸 id 要看全表才知道哪些名字已被占。 */
+/**
+ * 解析单个文件夹对象并校验类型合法性。
+ * @param raw 原始文件夹数据
+ */
 function parseFolder(raw: unknown): TwinOutlineFolder | null {
   if (!isRecord(raw)) return null
   const kind = TWIN_FOLDER_KINDS.find((item) => item === raw.kind)
@@ -32,10 +31,8 @@ function parseFolder(raw: unknown): TwinOutlineFolder | null {
 }
 
 /**
- * 给缺 id 的夹铸 `fold-<序号>`：从自身原始下标起，顺延避开已占用的 id。
- * ⚠ 必须避让显式 id 与先铸出的 id：不避让的话，显式叫 `fold-1` 的夹会与铸出的
- * 撞名，下游按夹 id 分组会互抢成员、Vue key 也会重复。铸出的 id 下一遍归一化
- * 就是显式 id 且不再撞，两遍结果逐字相同（幂等），也不引入任何随机。
+ * 为缺失标识的文件夹分配唯一且不冲突的标识。
+ * @param parsed 已解析的文件夹列表
  */
 function mintFolderIds(parsed: readonly ParsedFolder[]): TwinOutlineFolder[] {
   const taken = new Set(
@@ -52,9 +49,9 @@ function mintFolderIds(parsed: readonly ParsedFolder[]): TwinOutlineFolder[] {
 }
 
 /**
- * 归一化文件夹表；幂等，空夹合法。
- * @param raw 落库的 folders 块
- * @param hosts 已归一化的六类实体表，悬空成员按它剔除
+ * 幂等归一化大纲文件夹列表并剔除无效与重复成员。
+ * @param raw 原始文件夹配置
+ * @param hosts 已归一化的各类实体表
  */
 export function normalizeFolders(
   raw: unknown,

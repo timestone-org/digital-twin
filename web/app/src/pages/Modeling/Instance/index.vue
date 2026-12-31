@@ -22,7 +22,7 @@ import {
   useWorkspaceGuard,
 } from '@/features/workspace/useWorkspaceGuard'
 import { useAuthStore } from '@/stores/auth'
-import { runLabel } from '../scripts/instancePresentation'
+import { runIntent, runLabel } from '../scripts/instancePresentation'
 import DeployModelDialog from './components/DeployModelDialog.vue'
 import InstanceHistory from './components/InstanceHistory.vue'
 import InstanceParameters from './components/InstanceParameters.vue'
@@ -48,6 +48,9 @@ const hasChanges = computed(
 const disabled = computed(
   () => !canRun.value || editor.busy.value || editor.training.value,
 )
+const isCancelling = computed(
+  () => editor.instance.value?.latest_run?.status === 'cancelling',
+)
 watch(
   id,
   () => {
@@ -58,6 +61,11 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 在当前实例上下文下执行异步操作，成功后提示并刷新状态。
+ * @param task 待执行的异步操作
+ * @param message 操作成功后的提示文案
+ */
 async function runAction(
   task: () => Promise<unknown>,
   message: string,
@@ -65,6 +73,7 @@ async function runAction(
   if (editor.busy.value || editor.instance.value?.id !== id.value) return
   const modelId = id.value
   const sessionRevision = editor.sessionRevision.value
+  /** 判断当前异步操作返回时页面与实例会话是否仍有效。 */
   const isCurrent = () =>
     !isDisposed &&
     id.value === modelId &&
@@ -82,6 +91,7 @@ async function runAction(
     if (isCurrent()) editor.busy.value = false
   }
 }
+/** 提交当前模型实例的训练任务。 */
 function train(): void {
   if (!hasChanges.value && !editor.training.value)
     void runAction(
@@ -89,10 +99,24 @@ function train(): void {
       '已提交训练，离开页面后仍会继续执行',
     )
 }
-function cancel(): void {
+/** 经二次确认后请求取消当前模型实例正在进行的训练任务。 */
+async function cancel(): Promise<void> {
   const run = editor.instance.value?.latest_run
-  if (run) void runAction(() => cancelModelingRun(run.id), '已请求取消训练')
+  if (!run || editor.busy.value || isCancelling.value) return
+  const accepted = await confirm.ask({
+    title: '取消训练',
+    message:
+      '确定取消当前训练？已提交取消请求后将在当前算子执行完成时停止，本次训练不会产出模型版本。',
+    confirmText: '取消训练',
+    danger: true,
+  })
+  if (!accepted || isDisposed) return
+  await runAction(() => cancelModelingRun(run.id), '已请求取消训练')
 }
+/**
+ * 将指定的成功训练记录发布为模型版本。
+ * @param run 待发布的训练记录摘要
+ */
 function publish(run: ModelingRunSummary): void {
   void runAction(
     () =>
@@ -105,6 +129,10 @@ function publish(run: ModelingRunSummary): void {
   )
 }
 
+/**
+ * 确认后将指定历史训练记录的配置载入当前草稿。
+ * @param run 目标历史训练记录摘要
+ */
 async function optimize(run: ModelingRunSummary): Promise<void> {
   if (disabled.value || editor.loading.value) return
   if (
@@ -121,6 +149,7 @@ async function optimize(run: ModelingRunSummary): Promise<void> {
   await editor.restore(run.id)
 }
 
+/** 确认丢弃未保存修改并重新加载模型配置。 */
 async function discard(): Promise<void> {
   if (
     !hasChanges.value ||
@@ -133,6 +162,7 @@ async function discard(): Promise<void> {
   )
     await editor.load()
 }
+/** 在存在未保存修改时提示用户确认是否离开当前实例。 */
 async function confirmLeaving(): Promise<boolean> {
   return (
     !hasChanges.value ||
@@ -161,6 +191,7 @@ useWorkspaceGuard(
       <PermGuard :codes="[PERMISSION_CODES.modelingManage]">
         <DtButton
           variant="ghost"
+          intent="neutral"
           :disabled="
             hasChanges ||
             editor.loading.value ||
@@ -176,10 +207,12 @@ useWorkspaceGuard(
         <DtButton
           v-if="editor.training.value"
           variant="ghost"
-          :disabled="editor.busy.value"
-          @click="cancel"
+          intent="neutral"
+          :disabled="editor.busy.value || isCancelling"
+          :loading="isCancelling"
+          @click="void cancel()"
         >
-          取消训练
+          {{ isCancelling ? '正在取消…' : '取消训练' }}
         </DtButton>
 
         <DtButton
@@ -197,7 +230,6 @@ useWorkspaceGuard(
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <!-- 还没加载出实例时错误由下面的页面态报，这里不再重复一遍 -->
       <DtNotice
         v-if="editor.error.value && editor.instance.value"
         intent="danger"
@@ -245,13 +277,7 @@ useWorkspaceGuard(
             <strong> r{{ editor.instance.value.revision }} </strong>
           </div>
 
-          <DtTag
-            :intent="
-              editor.instance.value.latest_run?.status === 'succeeded'
-                ? 'success'
-                : 'neutral'
-            "
-          >
+          <DtTag :intent="runIntent(editor.instance.value.latest_run?.status)">
             {{ runLabel(editor.instance.value.latest_run?.status) }}
           </DtTag>
         </div>

@@ -1,6 +1,10 @@
-/** @fileoverview 保留编辑手柄等不做深度测试的前景对象，避免被卡片合成覆盖。 */
+/** @fileoverview 卡片合成前景收集器，保持无深度测试对象显示在信息牌之上。 */
 import * as THREE from 'three'
 
+/**
+ * 判断对象是否属于需置于信息牌之前的前景对象。
+ * @param object 待判断的场景对象
+ */
 function foreground(object: THREE.Object3D): boolean {
   const material: unknown = 'material' in object ? object.material : null
   const materials: unknown[] = Array.isArray(material) ? material : [material]
@@ -16,14 +20,24 @@ function foreground(object: THREE.Object3D): boolean {
   )
 }
 
+/** 管理需叠加在信息牌之上的前景对象副本。 */
 export class PanelForeground {
   readonly scene = new THREE.Scene()
   private copies = new Map<THREE.Object3D, THREE.Object3D>()
   private sources: THREE.Object3D[] = []
   private hidden = false
 
+  /**
+   * 收集场景中需要置于信息牌之上的前景对象。
+   * @param root 场景根节点
+   * @param modelRoot 可选的排除模型根节点
+   */
   collect(root: THREE.Object3D, modelRoot: THREE.Object3D | undefined): void {
     const sources: THREE.Object3D[] = []
+    /**
+     * 收集场景中位于前景的可见对象。
+     * @param object 当前遍历的场景节点
+     */
     const visit = (object: THREE.Object3D): void => {
       if (object === modelRoot || !object.visible) return
       if (foreground(object)) sources.push(object)
@@ -49,16 +63,19 @@ export class PanelForeground {
     }
   }
 
+  /** 临时隐藏已收集的原始前景对象。 */
   hide(): void {
     this.hidden = true
     for (const source of this.sources) source.visible = false
   }
+  /** 恢复已隐藏的原始前景对象可见性。 */
   restore(): void {
     if (!this.hidden) return
     this.hidden = false
     for (const source of this.sources) source.visible = true
   }
 
+  /** 将前景对象副本的变换与属性同步为原对象当前状态。 */
   sync(): boolean {
     for (const [source, copy] of this.copies) {
       copy.matrix.copy(source.matrixWorld)
@@ -72,11 +89,11 @@ export class PanelForeground {
     return this.copies.size > 0
   }
 
+  /** 恢复原始对象并清空前景副本集合。 */
   dispose(): void {
     this.restore()
     this.sources = []
     this.copies.clear()
-    // 副本共享原对象的几何和材质，资源归原场景所有。
     this.scene.clear()
   }
 }

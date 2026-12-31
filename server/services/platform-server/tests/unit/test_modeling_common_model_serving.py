@@ -1,4 +1,4 @@
-"""常用监督模型经真实流水线、封存与发布后保持单行和批量预测一致。"""
+"""验证常用监督模型在执行、封存与发布后单行和批量预测结果一致。"""
 
 from dataclasses import replace
 
@@ -26,6 +26,7 @@ from unit.modeling_fakes import (
     node,
 )
 
+# 回归与分类监督算法用例集合
 MODEL_CASES = [
     *(("regression_model", key) for key in REGRESSION_LABELS),
     *(("classification_model", key) for key in CLASSIFICATION_LABELS),
@@ -33,6 +34,10 @@ MODEL_CASES = [
 
 
 def model_graph(code: str, algorithm: str) -> PipelineGraph:
+    """构造含数据源、切分、模型与重要性节点的流水线图。
+
+    Args: code, algorithm。
+    """
     return PipelineGraph(
         nodes=[
             node(
@@ -64,6 +69,7 @@ def model_graph(code: str, algorithm: str) -> PipelineGraph:
 
 
 def source_frame(code: str) -> Frame:
+    """构造适配回归或分类任务的合成输入帧。Args: code。"""
     frame = linear_frame(120)
     if code == "regression_model":
         return frame
@@ -82,6 +88,7 @@ def source_frame(code: str) -> Frame:
 
 
 def records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
+    """将运行结果转换为发布检查所需的节点记录字典。Args: outcome。"""
     return {
         item.node_id: NodeRecord(
             preview=item.preview,
@@ -103,6 +110,10 @@ def records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
 async def test_model_publish_restores_estimator_and_original_class_mapping(
     code: str, algorithm: str
 ) -> None:
+    """验证监督模型发布恢复后单行与批量预测同训练结果一致。
+
+    Args: code, algorithm。
+    """
     graph = model_graph(code, algorithm)
     outcome = await execute_graph(
         graph,

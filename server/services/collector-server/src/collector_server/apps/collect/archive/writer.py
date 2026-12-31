@@ -1,8 +1,6 @@
-"""Stream → TimescaleDB：读一批、写库、**写成功之后**才删。
+"""归档写入模块：从归档流读取批次并写入历史归档表。
 
-数据流见 COLLECT_DESIGN.md §4.3 的 ⑦。
-⚠ 顺序不可交换：先删后写会在库写失败时丢数据，而反过来最坏只是重投——
-重投由归档表的自然主键去重挡掉。
+数据流见 docs/COLLECT_DESIGN.md §4.3 的 ⑦。
 """
 
 import asyncio
@@ -13,33 +11,64 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from sqlalchemy.exc import DataError, DBAPIError, StatementError
+
 from collector_server.apps.collect import tuning
 from collector_server.apps.collect.tuning import PlanView
 from collector_server.stream import ArchiveStream, StreamEntry, source_of
+from lib.db import TdengineError
 from lib.logging import get_logger
 from timeseries import normalize_quality, split_value
 
 _logger = get_logger("collect.archive.writer")
 
-MS_PER_S = 1000
-# 一次 XRANGE 取多少条目。条目是「一个 flush 窗口的一批行」，取太多会让单轮
-# 要装进内存的行数不可预测
-ENTRIES_PER_READ = 64
-# 一轮 flush 里单条流最多排多少轮，防止一条热流把其余流饿死
-MAX_ROUNDS_PER_FLUSH = 50
-# flush 周期下限，防止把配置写成 0 之后空转打满 CPU
-MIN_FLUSH_INTERVAL_MS = 100
+MS_PER_S = 1000  # 秒转毫秒系数
+ENTRIES_PER_READ = 64  # 单次读取流条目上限
+MAX_ROUNDS_PER_FLUSH = 50  # 单流单轮最大排空轮次
+MIN_FLUSH_INTERVAL_MS = 100  # 最小刷写周期毫秒数
+_DATA_ERROR_TYPES = (  # 不可恢复的数据异常类型
+    DataError,
+    UnicodeError,
+    ValueError,
+    TypeError,
+    OverflowError,
+)
+
+
+def _is_unrecoverable_row_error(error: BaseException) -> bool:
+    """判断异常是否属于不可恢复的单行数据或编码错误。
+
+    Args: error。
+    """
+    if isinstance(error, TdengineError):
+        return error.is_data_error
+    if isinstance(error, DBAPIError) and error.connection_invalidated:
+        return False
+    if isinstance(error, _DATA_ERROR_TYPES):
+        return True
+    if isinstance(error, StatementError) and error.orig is not None:
+        if isinstance(error.orig, _DATA_ERROR_TYPES):
+            return True
+        state = getattr(error.orig, "sqlstate", None)
+        if isinstance(state, str) and state.startswith("22"):
+            return True
+    return False
 
 
 class HistoryStore(Protocol):
-    """归档落库面。真实现是 `PointHistoryService`，测试用进程内假件。"""
+    """历史归档写入接口协议。"""
 
-    async def store(self, rows: Sequence[Mapping[str, Any]]) -> int: ...
+    async def store(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        """批量写入历史归档行并返回实际写入行数。
+
+        Args: rows。
+        """
+        ...
 
 
 @dataclass(frozen=True)
 class WriterOptions:
-    """落库的节奏。"""
+    """归档写入器刷写周期配置。"""
 
     flush_interval_ms: int
 
@@ -47,10 +76,7 @@ class WriterOptions:
 def to_row(
     source_id: UUID, payload: Mapping[str, Any]
 ) -> dict[str, Any] | None:
-    """把 Stream 里的一行编成归档表的一行；形状不对给 None。
-
-    ⚠ 值的两列编码只有 `timeseries.split_value` 一份：写侧与读侧共用它，
-    否则「布尔算不算数值」这类问题会在两侧各答一次。
+    """将归档流条目载荷转换为历史表行字典，格式无效时返回空。
 
     Args: source_id, payload。
     """
@@ -70,12 +96,7 @@ def to_row(
 
 
 def _as_ts(value: object) -> datetime | None:
-    """把毫秒时刻转成 UTC 时刻；不是整数、或超出日历值域就给 None。
-
-    ⚠ 显式挡掉 bool：它是 int 的子类，`True` 会被当成 1970 年的第 1 毫秒。
-    ⚠ 值域也要挡：现场时钟坏掉时回来的毫秒数能落到公元 3 万年，`fromtimestamp`
-    在那里抛异常——抛出去这一条就把整条流永久堵死，而堵死的代价是这个数据源
-    之后的历史**全部**写不进去。
+    """将毫秒时间戳转换为 UTC 时间对象，无效或越界时返回空。
 
     Args: value。
     """
@@ -87,8 +108,22 @@ def _as_ts(value: object) -> datetime | None:
         return None
 
 
+class Leadership(Protocol):
+    """副本主备身份与关停让出状态协议。"""
+
+    @property
+    def is_leader(self) -> bool:
+        """返回本副本当前是否持有主副本租约。"""
+        ...
+
+    @property
+    def has_released_for_shutdown(self) -> bool:
+        """返回本副本是否已因正常关停而释放主副本租约。"""
+        ...
+
+
 class ArchiveWriter:
-    """把归档流排干进 TimescaleDB。一个进程一份。"""
+    """持续消费归档流并写入历史归档存储。"""
 
     def __init__(
         self,
@@ -98,55 +133,57 @@ class ArchiveWriter:
         options: WriterOptions,
         plan: PlanView | None = None,
     ) -> None:
-        """按流、落库面与节奏初始化，构造时不做 IO。
+        """初始化归档写入器。
 
-        `options` 是环境变量给的默认节奏；给了 `plan` 时每一拍先看计划里的
-        运行参数覆盖值（即时档：不必重启就生效）。
         Args: stream, store, options, plan。
         """
         self._stream = stream
         self._store = store
         self._flush_interval_ms = options.flush_interval_ms
         self._plan = plan
+        self._leadership: Leadership | None = None
         self._stopped = asyncio.Event()
-        # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._task: asyncio.Task[None] | None = None
         self._written = 0
         self._dropped = 0
 
     @property
     def written(self) -> int:
-        """累计落库的行数。"""
+        """返回累计写入归档存储的行数。"""
         return self._written
 
     @property
     def dropped(self) -> int:
-        """因形状不对被丢弃的行数。静默丢弃最难查，所以要能读出来。"""
+        """返回因格式无效或不可恢复错误被丢弃的行数。"""
         return self._dropped
 
+    def bind_leadership(self, leadership: Leadership) -> None:
+        """绑定副本主备状态查询对象。
+
+        Args: leadership。
+        """
+        self._leadership = leadership
+
     async def start(self) -> None:
-        """起落库循环。"""
+        """启动归档落库后台循环。"""
         self._stopped.clear()
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
-        """停循环并把流里剩下的行排干。
-
-        ⚠ 本组件**最后停**：它要接住 sink 与归档缓冲在关停时补交的尾帧
-        （runtime-resilience §8）。
-        """
+        """停止落库循环并排空归档流中的剩余条目。"""
         self._stopped.set()
         task, self._task = self._task, None
         if task is not None:
             await task
-        await self.flush_once()
+        await self.flush_once(is_shutdown_drain=True)
 
-    async def flush_once(self) -> int:
-        """把每条流各排一轮，返回本轮落库的行数。
+    async def flush_once(self, *, is_shutdown_drain: bool = False) -> int:
+        """排空当前各条归档流并返回本轮落库行数。
 
-        ⚠ 任何一步失败都只记日志不抛：归档断了是降级，绝不许把采集拖下水
-        （COLLECT_DESIGN.md §4.3）。
+        Args: is_shutdown_drain。
         """
+        if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+            return 0
         try:
             keys = await self._stream.keys()
         except Exception as error:
@@ -158,19 +195,35 @@ class ArchiveWriter:
             return 0
         total = 0
         for key in keys:
-            total += await self._drain(key)
+            if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+                break
+            total += await self._drain(key, is_shutdown_drain=is_shutdown_drain)
         return total
 
-    async def _drain(self, key: str) -> int:
-        """把一条流排到空、或排满这一轮的预算为止。
+    def _can_drain(self, *, is_shutdown_drain: bool = False) -> bool:
+        """判断当前副本是否允许消费归档流。
 
-        Args: key。
+        Args: is_shutdown_drain。
+        """
+        leadership = self._leadership
+        if leadership is None:
+            return True
+        if leadership.is_leader:
+            return True
+        return is_shutdown_drain and leadership.has_released_for_shutdown
+
+    async def _drain(self, key: str, *, is_shutdown_drain: bool = False) -> int:
+        """排空指定归档流直至清空或达到单轮预算。
+
+        Args: key, is_shutdown_drain。
         """
         source_id = source_of(key)
         if source_id is None:
             return 0
         total = 0
         for _ in range(MAX_ROUNDS_PER_FLUSH):
+            if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+                return total
             written, should_continue = await self._drain_once(key, source_id)
             total += written
             if not should_continue:
@@ -184,7 +237,7 @@ class ArchiveWriter:
         return total
 
     async def _drain_once(self, key: str, source_id: UUID) -> tuple[int, bool]:
-        """读一批、写库、删条目，返回实际写入行数与是否继续排流。
+        """读取一批归档条目、完成写库后确认删除。
 
         Args: key, source_id。
         """
@@ -195,9 +248,7 @@ class ArchiveWriter:
                 return written, False
             rows = self._decode(source_id, entries)
             if rows:
-                written = await self._store.store(rows)
-                self._written += written
-            # ⚠ 只有走到这里才删：写库失败时条目留在流里，下一轮重来
+                written = await self._store_rows(source_id, rows)
             await self._stream.delete(
                 key, [entry.entry_id for entry in entries]
             )
@@ -211,13 +262,71 @@ class ArchiveWriter:
             return written, False
         return written, True
 
+    async def _store_rows(
+        self, source_id: UUID, rows: Sequence[Mapping[str, Any]]
+    ) -> int:
+        """批量写入归档行，遇不可恢复错误时隔离丢弃问题行。
+
+        Args: source_id, rows。
+        """
+        try:
+            written = await self._store.store(rows)
+        except Exception as error:
+            if not _is_unrecoverable_row_error(error):
+                raise
+            if len(rows) == 1:
+                self._report_poison(source_id, 1, type(error).__name__)
+                return 0
+            return await self._store_isolated(source_id, rows)
+        self._written += written
+        return written
+
+    async def _store_isolated(
+        self, source_id: UUID, rows: Sequence[Mapping[str, Any]]
+    ) -> int:
+        """逐行写入以保留有效数据并丢弃不可恢复问题行。
+
+        Args: source_id, rows。
+        """
+        written = 0
+        poisoned = 0
+        last_error_type = ""
+        for row in rows:
+            try:
+                count = await self._store.store([row])
+            except Exception as error:
+                if not _is_unrecoverable_row_error(error):
+                    raise
+                poisoned += 1
+                last_error_type = type(error).__name__
+                continue
+            written += count
+            self._written += count
+        if poisoned:
+            self._report_poison(source_id, poisoned, last_error_type)
+        return written
+
+    def _report_poison(
+        self, source_id: UUID, dropped: int, error_type: str
+    ) -> None:
+        """累加并记录被隔离丢弃的问题行数。
+
+        Args: source_id, dropped, error_type。
+        """
+        self._dropped += dropped
+        _logger.error(
+            "archive_poison_row_dropped",
+            "归档行因不可恢复的数据或编码错误被隔离丢弃，其余有效行已落库",
+            source_id=str(source_id),
+            dropped=dropped,
+            dropped_total=self._dropped,
+            error_type=error_type,
+        )
+
     def _decode(
         self, source_id: UUID, entries: Sequence[StreamEntry]
     ) -> list[dict[str, Any]]:
-        """把条目里的行解成库行，形状不对的丢掉并计数。
-
-        ⚠ 丢掉而不是留着：一条解不开的行留在流里会把整条流永久堵死，而堵死
-        的代价是这个数据源之后的历史**全部**写不进去。
+        """将流条目解包为归档表行并丢弃无效条目。
 
         Args: source_id, entries。
         """
@@ -235,7 +344,7 @@ class ArchiveWriter:
         return rows
 
     def _report_broken(self, source_id: UUID, broken: int) -> None:
-        """把丢掉的行数报出来。
+        """累加并记录因格式无效丢弃的归档行数。
 
         Args: source_id, broken。
         """
@@ -249,7 +358,7 @@ class ArchiveWriter:
         )
 
     def _interval_s_now(self) -> float:
-        """此刻的落库周期：计划覆盖值优先，环境变量兜底。"""
+        """返回当前生效的落库周期秒数。"""
         override = tuning.int_param(
             None if self._plan is None else self._plan.current,
             tuning.SECTION_ARCHIVE,
@@ -261,7 +370,7 @@ class ArchiveWriter:
         return max(interval_ms, MIN_FLUSH_INTERVAL_MS) / 1000
 
     async def _loop(self) -> None:
-        """按周期排流，直到被叫停。"""
+        """按配置周期持续排空归档流直至收到停止信号。"""
         while not self._stopped.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(

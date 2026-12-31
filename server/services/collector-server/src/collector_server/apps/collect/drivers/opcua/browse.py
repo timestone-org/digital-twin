@@ -1,4 +1,4 @@
-"""OPC UA 原生续读与有界兼容缓存，游标属于一个现场会话。"""
+"""提供 OPC UA 地址空间分页浏览与游标管理能力。"""
 
 import asyncio
 import contextlib
@@ -18,26 +18,32 @@ from collector_server.clock import Clock
 from collectwire import DEFAULT_BROWSE_LIMIT, MAX_BROWSE_LIMIT
 from lib.logging import get_logger
 
-MAX_BROWSE_CURSORS = 32
-MAX_BUFFERED_REFERENCES = 20_000
-BROWSE_CURSOR_TTL_MS = 60_000
+MAX_BROWSE_CURSORS = 32  # 单会话浏览游标上限
+MAX_BUFFERED_REFERENCES = 20_000  # 单会话缓存引用上限
+BROWSE_CURSOR_TTL_MS = 60_000  # 浏览游标有效期毫秒数
 _logger = get_logger("collect.driver.opcua.browse")
 
 
 class BrowseSession(Protocol):
-    """驱动使用的协议库服务面。"""
+    """定义分页浏览依赖的会话接口。"""
 
     async def browse(
         self, parameters: ua.BrowseParameters
-    ) -> list[ua.BrowseResult]: ...
+    ) -> list[ua.BrowseResult]:
+        """浏览指定节点的首批引用。Args: parameters。"""
+        ...
 
     async def browse_next(
         self, parameters: ua.BrowseNextParameters
-    ) -> list[ua.BrowseResult]: ...
+    ) -> list[ua.BrowseResult]:
+        """续读或释放浏览游标。Args: parameters。"""
+        ...
 
 
 @dataclass(frozen=True)
 class _Cursor:
+    """保存单个浏览游标的状态。"""
+
     parent: str | None
     limit: int
     expires_ms: int
@@ -47,14 +53,14 @@ class _Cursor:
 
 @dataclass(frozen=True)
 class ReferencePage:
-    """一页尚未读取类型的引用描述。"""
+    """表示一页节点引用描述与续读游标。"""
 
     references: Sequence[ua.ReferenceDescription]
     continuation_token: str | None
 
 
 class BrowsePager:
-    """按页取引用，自动回收原生续读点和兼容缓存。"""
+    """管理按页浏览及续读游标生命周期。"""
 
     def __init__(
         self,
@@ -64,6 +70,10 @@ class BrowsePager:
         timeout_s: float,
         release_timeout_s: float,
     ) -> None:
+        """初始化分页浏览管理器。
+
+        Args: client, clock, timeout_s, release_timeout_s。
+        """
         self._session = cast(BrowseSession, client.uaclient)
         self._clock = clock
         self._timeout_s = timeout_s
@@ -78,7 +88,10 @@ class BrowsePager:
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
     ) -> ReferencePage:
-        """取一页，续读不重新浏览父节点。"""
+        """按页获取节点引用并支持续读。
+
+        Args: parent, limit, continuation_token。
+        """
         if not 1 <= limit <= MAX_BROWSE_LIMIT:
             raise ValueError("浏览页大小必须在 1 到 500 之间")
         await self._prune()
@@ -112,6 +125,10 @@ class BrowsePager:
         parent: str | None,
         limit: int,
     ) -> ReferencePage:
+        """校验浏览响应并构造分页结果。
+
+        Args: result, parent, limit。
+        """
         try:
             result.StatusCode.check()
         except Exception as error:
@@ -134,6 +151,10 @@ class BrowsePager:
     def _take(
         self, parent: str | None, limit: int, token: str | None
     ) -> _Cursor | None:
+        """取出并校验与请求参数匹配的游标。
+
+        Args: parent, limit, token。
+        """
         if token is None:
             return None
         cursor = self._cursors.get(token)
@@ -149,6 +170,10 @@ class BrowsePager:
         limit: int,
         point: bytes | None,
     ) -> list[ua.BrowseResult]:
+        """向会话发起浏览或续读请求。
+
+        Args: parent, limit, point。
+        """
         if point:
             return await self._session.browse_next(
                 ua.BrowseNextParameters(
@@ -184,6 +209,10 @@ class BrowsePager:
         cursor: _Cursor,
         references: Sequence[ua.ReferenceDescription],
     ) -> ReferencePage:
+        """切分当前页引用并登记后续游标。
+
+        Args: cursor, references。
+        """
         buffered = sum(len(item.references) for item in self._cursors.values())
         if len(references) + buffered > MAX_BUFFERED_REFERENCES:
             await self._release_points([cursor.point] if cursor.point else [])
@@ -212,17 +241,22 @@ class BrowsePager:
         return ReferencePage(taken, token)
 
     async def _make_room(self) -> None:
+        """在游标数量达上限时回收最早游标。"""
         while len(self._cursors) >= MAX_BROWSE_CURSORS:
             oldest = next(iter(self._cursors))
             await self.release(oldest)
 
     async def release(self, token: str) -> None:
-        """归还调用方不再使用的续读点。"""
+        """释放指定续读游标。
+
+        Args: token。
+        """
         cursor = self._cursors.pop(token, None)
         if cursor is not None and cursor.point:
             await self._release_points([cursor.point])
 
     async def _prune(self) -> None:
+        """清理已过期的游标并释放其资源。"""
         expired = [
             token
             for token, cursor in self._cursors.items()
@@ -234,6 +268,7 @@ class BrowsePager:
         )
 
     async def _expire(self) -> None:
+        """定时清理到期的游标记录。"""
         while self._cursors:
             next_expiry = min(
                 cursor.expires_ms for cursor in self._cursors.values()
@@ -244,6 +279,10 @@ class BrowsePager:
             await self._prune()
 
     async def _release_points(self, points: list[bytes]) -> None:
+        """批量释放远程浏览续读点。
+
+        Args: points。
+        """
         if not points:
             return
         try:
@@ -264,7 +303,7 @@ class BrowsePager:
             )
 
     async def close(self) -> None:
-        """停止回收任务并归还当前会话持有的全部续读点。"""
+        """停止清理并释放会话持有的全部游标。"""
         task, self._cleanup_task = self._cleanup_task, None
         if task is not None:
             task.cancel()

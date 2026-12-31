@@ -1,23 +1,19 @@
 <script setup lang="ts">
 /**
- * @fileoverview 签发一枚 API 密钥。
- *
- * ⚠ 归属账号是这个表单最要紧的一格：密钥的权限**完全等于**该账号的权限。
- * 给一个全权账号发密钥，就是把一把不过期的全权钥匙交出去——所以这里把
- * 「该账号有哪些权限」摆在表单里，而不是让人凭账号名去猜。
- *
- * ⚠ 有效期没有「不填即永久」这一档：`null` 要主动选。
+ * @fileoverview API 密钥签发弹窗，支持选择归属账号、填写用途与有效期并提交签发。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { DtSelectOption, UserListItem } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect, DtTag } from '@dt/ui'
 
+import DirectorySelect from '@/components/directory/DirectorySelect.vue'
+import * as admin from '@/api/admin'
 import { useFormDirty } from '@/composables/useFormDirty'
 
 import * as apiKeys from '@/api/apiKeys'
 import { describeError } from '@/composables/useAsyncList'
 
-/** 有效期档位。`''` 是「未选」，`0` 编码「永不过期」。 */
+// 有效期档位选项
 const TTL_OPTIONS: readonly DtSelectOption[] = [
   { value: '90', label: '90 天' },
   { value: '365', label: '1 年' },
@@ -25,11 +21,10 @@ const TTL_OPTIONS: readonly DtSelectOption[] = [
   { value: '0', label: '永不过期' },
 ]
 
-const NEVER = '0'
+const NEVER = '0' // 永不过期选项值
 
 const props = defineProps<{
   modelValue: boolean
-  users: readonly UserListItem[]
 }>()
 
 const emit = defineEmits<{
@@ -43,33 +38,50 @@ const ttl = ref('365')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([userId, name, ttl], () => props.modelValue)
 
-const userOptions = computed<readonly DtSelectOption[]>(() =>
-  props.users.map((user) => ({
-    value: user.id,
-    label: `${user.username}（${user.role.name}）`,
-  })),
+const picked = shallowRef<UserListItem | null>(null)
+const selectedLabel = computed(() =>
+  picked.value ? userLabel(picked.value) : '',
 )
-
-const picked = computed<UserListItem | null>(
-  () => props.users.find((user) => user.id === userId.value) ?? null,
-)
+/**
+ * 格式化归属账号显示文本。
+ * @param user 账号信息
+ */
+function userLabel(user: UserListItem): string {
+  return `${user.username}（${user.role.name}）`
+}
+/**
+ * 将账号列表转换为下拉选项。
+ * @param users 账号列表
+ */
+function optionsOf(users: UserListItem[]): DtSelectOption[] {
+  return users.map((user) => ({ value: user.id, label: userLabel(user) }))
+}
+/**
+ * 分页查询可选归属账号。
+ * @param q 搜索关键词
+ * @param page 页码
+ * @param signal 请求取消信号
+ */
+function readUsers(q: string, page: number, signal: AbortSignal) {
+  return admin.listUsers({ page, size: 200, q: q || undefined }, signal)
+}
 
 watch(
   () => props.modelValue,
   (open) => {
     if (!open) return
+    picked.value = null
     userId.value = ''
     name.value = ''
     ttl.value = '365'
     error.value = null
   },
-  // 组件在「已经是打开态」时挂载，只监听变化的 watch 一次都不会跑
   { immediate: true },
 )
 
+/** 校验表单并提交签发 API 密钥。 */
 async function onSubmit(): Promise<void> {
   if (!userId.value || !name.value.trim()) {
     error.value = '请选择归属账号并填写用途'
@@ -100,38 +112,50 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     title="签发 API 密钥"
-    description="给第三方接口或嵌入页面用的常驻凭据。权限完全继承所选账号。"
-    @update:model-value="emit('update:modelValue', $event)"
+    description="为第三方接口或嵌入页面签发访问凭据。密钥继承归属账号的权限。"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <div class="flex flex-col gap-3">
-      <DtSelect
+      <DirectorySelect
         v-model="userId"
         label="归属账号"
-        :options="userOptions"
-        :display="{ placeholder: '选择一个账号', searchable: true }"
+        :read-page="readUsers"
+        :options-of="optionsOf"
+        :display="{
+          selectedLabel,
+          placeholder: '请选择归属账号',
+          searchPlaceholder: '搜索账号名称或标识',
+        }"
+        @select="picked = $event"
       />
 
-      <!-- 摆出权限码，而不是让人凭账号名猜这把钥匙能开哪些门 -->
       <DtNotice v-if="picked" intent="warning" icon="shield">
         <p class="m-0">
-          这枚密钥将持有该账号的全部 {{ picked.role.name }} 权限。
+          密钥将继承该账号所属角色「{{ picked.role.name }}」的全部权限。
         </p>
         <p v-if="picked.direct_permission_count > 0" class="m-0 mt-1">
-          该账号另有 {{ picked.direct_permission_count }} 条直权，同样会被继承。
+          该账号另有
+          {{ picked.direct_permission_count }}
+          条直权，密钥也将继承这些单独授予的权限。
         </p>
       </DtNotice>
 
       <DtInput
         v-model="name"
         label="用途"
-        placeholder="例如：XX 系统写点位"
-        hint="只是给人看的标记，日后靠它认出该吊销哪一枚"
+        placeholder="例如：生产系统点位写入"
+        hint="请填写接入系统名称或使用场景，便于后续核对和吊销密钥。"
       />
 
       <DtSelect v-model="ttl" label="有效期" :options="TTL_OPTIONS" />
       <DtTag v-if="ttl === NEVER" intent="warning">
-        永不过期的密钥也可用于嵌入，但泄漏后只能靠吊销收回
+        永久密钥可用于页面嵌入。密钥不会自动过期，泄露后请立即吊销。
       </DtTag>
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
@@ -141,7 +165,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

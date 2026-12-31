@@ -1,9 +1,4 @@
-"""人工修正：写、撤、按列批量撤销。
-
-⚠ 这一层守的是三处分界：只有点位汇总列收得下修正（写错列当场报错而不是静默
-忽略）、「提交为空」是撤销而不是改成空、以及改完修正必须跟着重算——不重算的话
-表格会同时显示「修正后的原始值」与「按修正前的值算出来的公式值」。
-"""
+"""验证人工修正的写入、撤销、按列批量撤销及联动重算契约。"""
 
 import httpx
 import pytest
@@ -21,12 +16,13 @@ from integration.dataset_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
+# 测试用点位节点键
 NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
-MOMENT = "2026-08-23T10:00:00.000Z"
+MOMENT = "2026-08-23T10:00:00.000Z"  # 测试记录基准时刻
 
 
 async def seed(client: httpx.AsyncClient) -> tuple[str, str, str]:
-    """一张带点位汇总列的台账 + 一行数据；回 (表 id, 表 code, 行 id)。"""
+    """创建带点位汇总列的台账及一行数据并返回标识元组。Args: client。"""
     table = await create_table(client)
     await create_column(
         client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -38,6 +34,7 @@ async def seed(client: httpx.AsyncClient) -> tuple[str, str, str]:
 async def test_a_correction_becomes_the_effective_value(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证人工修正写入后成为有效值并保留修正原因。Args: app_client。"""
     table_id, _code, row_id = await seed(app_client)
 
     response = await app_client.put(
@@ -53,7 +50,7 @@ async def test_a_correction_becomes_the_effective_value(
 async def test_a_manual_column_refuses_a_correction(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 静默忽略的话，用户改完看到的还是原值，而界面上没有任何东西说它没生效
+    """验证对人工录入列提交修正返回请求错误。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     created = await create_record(
@@ -71,6 +68,7 @@ async def test_a_manual_column_refuses_a_correction(
 async def test_a_formula_column_refuses_a_correction(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证对公式列提交修正返回请求错误。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -95,6 +93,7 @@ async def test_a_formula_column_refuses_a_correction(
 async def test_an_unknown_column_refuses_a_correction(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证对不存在的列提交修正返回请求错误。Args: app_client。"""
     table_id, _code, row_id = await seed(app_client)
 
     response = await app_client.put(
@@ -108,8 +107,7 @@ async def test_an_unknown_column_refuses_a_correction(
 async def test_submitting_an_empty_value_revokes_and_says_so(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 回执必须把「改了几格」与「撤了几格」分开说：合成一个数的话，用户撤掉
-    # 一格却会看到「已修正 1 格」
+    """验证提交空值会撤销对应列的修正并在回执中列明。Args: app_client。"""
     table_id, _code, row_id = await seed(app_client)
     await app_client.put(
         overrides_url(table_id, row_id, MOMENT), json={"values": {"温度": 25}}
@@ -127,8 +125,7 @@ async def test_submitting_an_empty_value_revokes_and_says_so(
 async def test_a_correction_feeds_the_formula_that_reads_that_column(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 公式吃的是 effective：仪表故障那一格手填了实际值，派生列就必须按手填
-    # 的值算，否则表格上两个数互相矛盾
+    """验证人工修正写入后立即驱动依赖公式重算。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -154,6 +151,7 @@ async def test_a_correction_feeds_the_formula_that_reads_that_column(
 async def test_clearing_a_row_puts_the_formula_back_on_the_raw_value(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证撤销行修正后依赖公式恢复基于原始值计算。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -184,6 +182,7 @@ async def test_clearing_a_row_puts_the_formula_back_on_the_raw_value(
 async def test_clearing_a_row_without_corrections_says_so(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证撤销无修正记录的行返回明确提示。Args: app_client。"""
     table_id, _code, row_id = await seed(app_client)
 
     response = await app_client.delete(overrides_url(table_id, row_id, MOMENT))
@@ -195,6 +194,7 @@ async def test_clearing_a_row_without_corrections_says_so(
 async def test_clearing_only_the_named_keys_leaves_the_others(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证按列名撤销修正时保留其余列的修正值。Args: app_client。"""
     table = await create_table(app_client)
     for key, node in (("温度", NODE_KEY), ("湿度", f"{NODE_KEY}2")):
         await create_column(
@@ -219,6 +219,7 @@ async def test_clearing_only_the_named_keys_leaves_the_others(
 async def test_a_bulk_clear_sweeps_the_named_column_over_a_range(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量撤销按时间范围清除指定列的人工修正。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY
@@ -242,6 +243,7 @@ async def test_a_bulk_clear_sweeps_the_named_column_over_a_range(
 async def test_a_bulk_clear_of_an_unknown_column_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量撤销包含未知列时返回请求错误。Args: app_client。"""
     table_id, _code, _row_id = await seed(app_client)
 
     response = await app_client.post(
@@ -255,6 +257,7 @@ async def test_a_bulk_clear_of_an_unknown_column_is_rejected(
 async def test_writing_a_correction_marks_the_table_dirty(
     app_client: httpx.AsyncClient, dirty_marks: FakeSetSink
 ) -> None:
+    """验证写入人工修正后将所属台账标记为脏。Args: app_client, dirty_marks。"""
     table_id, code, row_id = await seed(app_client)
     dirty_marks.sets.clear()
 
@@ -268,8 +271,7 @@ async def test_writing_a_correction_marks_the_table_dirty(
 async def test_the_bulk_clear_receipt_names_the_rows_it_recomputed(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 撤销之后必须跟着重算：不重算的话表格会同时显示「撤销后的原始值」与
-    # 「按修正值算出来的公式值」，回执要把重算那一段也说出来
+    """验证批量撤销回执包含同步重算的行数说明。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(
         app_client, table["id"], key="温度", source="point", node_key=NODE_KEY

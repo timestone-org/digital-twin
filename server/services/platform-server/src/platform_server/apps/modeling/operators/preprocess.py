@@ -1,8 +1,4 @@
-"""带拟合的预处理算子：填缺失、离群裁剪。
-
-这两个都在训练行上学一份参数、推理时回灌。不学参数的清洗算子在 `cleaning.py`
-——那条线是本模块唯一的分法。
-"""
+"""提供缺失值填充与离群值裁剪两类可拟合预处理算子。"""
 
 import math
 from dataclasses import dataclass
@@ -40,82 +36,74 @@ from platform_server.apps.modeling.operators.frame import (
 from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
-# 少于这么多个取值就定不出上下界——两个点的「标准差」没有意义
-_MIN_BOUND_ROWS = 3
+_MIN_BOUND_ROWS = 3  # 计算离群边界所需的最小样本数
 
 type FillStrategy = Literal["mean", "median", "constant"]
-# 整列全空时的处置。skip 那一档不给这列记填充值，推理时也就跟着不填
+# 全空列的处置策略
 type AllNullAction = Literal["error", "skip"]
 
 
 class FillMissingConfig(OperatorConfig):
-    """填缺失的参数。"""
+    """缺失值填充算子配置。"""
 
     strategy: FillStrategy = Field(
         default="mean",
-        title="填法",
+        title="填充方式",
         description="mean=均值；median=中位数；constant=固定值",
     )
     columns: list[str] = column_field(
-        title="处理哪些列",
+        title="处理列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
     value: float = Field(
         default=0.0,
         title="固定值",
-        description="填法选 constant 时用它",
+        description="仅在填充方式为固定值时生效",
         json_schema_extra={"x-dt-visible-when": {"strategy": ["constant"]}},
     )
     on_all_null: AllNullAction = Field(
         default="error",
-        title="整列全空时",
+        title="全空列处理方式",
         description=(
-            "error=按填法处理（均值/中位数报错，固定值照填）；skip=保留整列空值"
+            "error=按填充方式处理（均值和中位数不可用时报错）；skip=保留整列空值"
         ),
     )
 
 
 @register_operator
-class FillMissing(OperatorBase):
-    """把数值列里的空值填上，填的值在训练时学、推理时回灌。"""
+class FillMissing(OperatorBase[FillMissingConfig]):
+    """使用训练期拟合的统计量或固定值填充数值列缺失值。"""
 
-    CODE = "fill_missing"
-    NAME = "填缺失"
-    DESCRIPTION = "用均值 / 中位数 / 固定值补上数值列里的空值"
-    CATEGORY = "preprocess"
-    ICON = "droplets"
-    CONFIG_MODEL = FillMissingConfig
+    CODE = "fill_missing"  # 算子编码
+    NAME = "缺失值填充"  # 算子显示名称
+    DESCRIPTION = "使用均值、中位数或固定值填充数值列中的缺失值"  # 算子说明
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "droplets"  # 算子图标名
+    CONFIG_MODEL = FillMissingConfig  # 算子配置模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    REQUIRES_FIT = True
-    FILLS_MISSING = True
+    REQUIRES_FIT = True  # 需要拟合阶段
+    FILLS_MISSING = True  # 声明填充缺失值能力
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: FillMissingConfig) -> None:
+        """初始化缺失值填充算子状态。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._fills: dict[str, float] = {}
         self._fit: dict[str, ColumnFit] = {}
         self._ran: FillRun | None = None
 
-    @property
-    def _config(self) -> FillMissingConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, FillMissingConfig):  # pragma: no cover
-            raise OperatorError("填缺失拿到了不匹配的参数")
-        return self.config
-
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """训练时按训练行算填充值，推理时用回灌的那份。
-
-        Args: inputs。
-        """
+        """拟合或复用填充值并替换输入帧中的缺失单元格。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         has_fit = self._is_loaded or bool(self._fills)
         keys = (
             tuple(self._fills)
             if has_fit
-            else fit_columns(frame, self._config.columns, self.split_plan)
+            else fit_columns(frame, self.config.columns, self.split_plan)
         )
         train = None if has_fit else training_frame(frame, self.split_plan)
         if train is not None:
@@ -126,7 +114,7 @@ class FillMissing(OperatorBase):
                 fills=dict(self._fills),
                 fit=dict(self._fit),
                 train_rows=train.row_count,
-                strategy=self._config.strategy,
+                strategy=self.config.strategy,
             )
         filled = frame
         for key in self._fills:
@@ -134,34 +122,34 @@ class FillMissing(OperatorBase):
         return {"frame": filled}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """填缺失的三块：填了多少格、逐列填充表、填充前分布。"""
+        """生成缺失值填充结果报告块。"""
         return () if self._ran is None else fill_blocks(self._ran)
 
+    @classmethod
+    def accepts_empty_fit(cls, config: FillMissingConfig) -> bool:
+        """判断当前配置是否允许空拟合参数。Args: config。"""
+        return config.on_all_null == "skip"
+
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的填充值。"""
+        """导出各列的填充值映射。"""
         return dict(self._fills)
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌填充值。
-
-        Args: params。
-        """
+        """加载已拟合的列填充值。Args: params。"""
         self.validate_fitted(params)
         self._fills = {key: float(value) for key, value in params.items()}
         self._is_loaded = True
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """填充值必须是「列 key → 有限数」。
-
-        Args: params。
-        """
+        """校验各列填充值均为合法数值。Args: params。"""
         for key, value in params.items():
             if not isinstance(value, (int, float)) or isinstance(value, bool):
                 raise OperatorError(f"列「{key}」的填充值不是数")
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
-        config = self._config
+        """在训练数据上计算各目标列的填充值。Args: train, keys。"""
+        config = self.config
         for key in keys:
             present = [
                 value for value in numbers_of(train, key) if value is not None
@@ -174,6 +162,7 @@ class FillMissing(OperatorBase):
             )
 
     def _filled(self, frame: Frame, key: str) -> list[CellValue]:
+        """返回指定列填充缺失后的值列表。Args: frame, key。"""
         fill = self._fills[key]
         return [
             fill if value is None else value for value in numbers_of(frame, key)
@@ -183,10 +172,7 @@ class FillMissing(OperatorBase):
 def _fill_value(
     strategy: FillStrategy, present: list[float], constant: float, key: str
 ) -> float:
-    """一列的填充值。整列皆空时只有固定值填法还能用。
-
-    Args: strategy, present, constant, key。
-    """
+    """计算单列在给定策略下的填充值。Args: strategy, present, constant, key。"""
     if strategy == "constant":
         return constant
     if not present:
@@ -204,88 +190,71 @@ def _fill_value(
 
 
 type OutlierMethod = Literal["zscore", "iqr"]
-# 训练行上算不出上下界时的处置。skip 那一档不给这列记界限，推理时也就不裁
+# 无法确定边界时的处置策略
 type NoBoundAction = Literal["error", "skip"]
 
-# 上下界那两个键，落进拟合参数里
-_LOW = "low"
-_HIGH = "high"
+_LOW = "low"  # 拟合参数中的下界键名
+_HIGH = "high"  # 拟合参数中的上界键名
 
 
 class ClipOutlierConfig(OperatorConfig):
-    """离群裁剪的参数。"""
+    """离群裁剪算子配置。"""
 
     method: OutlierMethod = Field(
         default="zscore",
-        title="怎么定界",
-        description=(
-            "zscore=按均值加减若干倍标准差；iqr=按四分位距向外扩若干倍"
-        ),
+        title="边界计算方法",
+        description=("zscore=标准差法；iqr=四分位距法"),
     )
     threshold: float = Field(
         default=3.0,
         gt=0.0,
-        title="倍数",
-        description="zscore 是几倍标准差，iqr 是几倍四分位距",
+        title="边界倍数",
+        description="标准差法以均值为中心，四分位距法分别从第一和第三四分位数向外延伸",
     )
     columns: list[str] = column_field(
-        title="处理哪些列",
+        title="处理列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
     on_no_bound: NoBoundAction = Field(
         default="error",
-        title="定不出界时",
-        description="error=报错；skip=这一列原样放过不裁",
+        title="无法确定边界时",
+        description="error=报错并停止；skip=保留原值",
     )
 
 
 @register_operator
-class ClipOutlier(OperatorBase):
-    """把离群值按训练期定下的上下界夹回来。
+class ClipOutlier(OperatorBase[ClipOutlierConfig]):
+    """按训练期确定的上下界将数值列离群值裁剪至区间内。"""
 
-    ⚠ 只做**裁剪**，不做「丢掉离群行」也不做「打标记」：那两档一个会改行数、
-    一个会加列，而 `ENABLED_IN_SERVING` / `CHANGES_ROW_COUNT` 是**类变量、看不见
-    参数**。同一个算子按参数在「推理时跑」与「推理时不跑」之间摇摆，只能二选一：
-    要么线上不裁（训练裁了线上不裁，就是一次静默的训练 / 线上偏移），要么整个
-    不可服务。想丢离群行的用条件过滤，打标记那一档等到需要时另立一个算子。
-    """
-
-    CODE = "clip_outlier"
-    NAME = "离群裁剪"
-    DESCRIPTION = "按训练期定下的上下界把离群值夹回区间内"
-    CATEGORY = "preprocess"
-    ICON = "gauge"
-    CONFIG_MODEL = ClipOutlierConfig
+    CODE = "clip_outlier"  # 算子编码
+    NAME = "离群裁剪"  # 算子显示名称
+    DESCRIPTION = "将离群值限制在训练阶段确定的上下界内"  # 算子说明
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "gauge"  # 算子图标名
+    CONFIG_MODEL = ClipOutlierConfig  # 算子配置模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    REQUIRES_FIT = True
+    REQUIRES_FIT = True  # 需要拟合阶段
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ClipOutlierConfig) -> None:
+        """初始化离群裁剪算子状态。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._bounds: dict[str, dict[str, float]] = {}
         self._fit: dict[str, ColumnFit] = {}
         self._ran: ClipRun | None = None
 
-    @property
-    def _config(self) -> ClipOutlierConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, ClipOutlierConfig):  # pragma: no cover
-            raise OperatorError("离群裁剪拿到了不匹配的参数")
-        return self.config
-
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """训练时按训练行定界，推理时用回灌的那份。
-
-        Args: inputs。
-        """
+        """拟合或复用边界并将输入帧各列裁剪至区间内。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         has_fit = self._is_loaded or bool(self._bounds)
         keys = (
             tuple(self._bounds)
             if has_fit
-            else fit_columns(frame, self._config.columns, self.split_plan)
+            else fit_columns(frame, self.config.columns, self.split_plan)
         )
         train = None if has_fit else training_frame(frame, self.split_plan)
         if train is not None:
@@ -299,16 +268,13 @@ class ClipOutlier(OperatorBase):
         return {"frame": clipped}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """离群裁剪的三块：夹了多少格、逐列定界表、裁剪前分布。"""
+        """生成离群裁剪结果报告块。"""
         return () if self._ran is None else clip_blocks(self._ran)
 
     def _recorded(
         self, frame: Frame, train: Frame, keys: tuple[str, ...]
     ) -> ClipRun:
-        """把这一步定界的经过留给 `report()`。
-
-        Args: frame, train, keys。
-        """
+        """构建本次裁剪运行的报告上下文。Args: frame, train, keys。"""
         return ClipRun(
             source=frame,
             train=train,
@@ -318,20 +284,22 @@ class ClipOutlier(OperatorBase):
                 for key, bound in self._bounds.items()
             },
             fit=dict(self._fit),
-            method=self._config.method,
-            threshold=self._config.threshold,
+            method=self.config.method,
+            threshold=self.config.threshold,
             is_split=self.split_plan is not None,
         )
 
+    @classmethod
+    def accepts_empty_fit(cls, config: ClipOutlierConfig) -> bool:
+        """判断当前配置是否允许空拟合参数。Args: config。"""
+        return config.on_no_bound == "skip"
+
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的上下界。"""
+        """导出各列的裁剪上下界映射。"""
         return {key: dict(value) for key, value in self._bounds.items()}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌上下界。
-
-        Args: params。
-        """
+        """加载已拟合的列裁剪上下界。Args: params。"""
         self.validate_fitted(params)
         self._bounds = {
             key: _bound_entry(key, value) for key, value in params.items()
@@ -340,19 +308,15 @@ class ClipOutlier(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """上下界必须是「列 key → {low, high}」且 low ≤ high。
-
-        ⚠ 严格度与 `dump_fitted` 对齐：拟合期定不出界的列压根不记，这里不会比
-        那边更严——校验器更严的话，自己训出来的模型会在发布那一刻被自己拒掉。
-        Args: params。
-        """
+        """校验各列上下界结构合法且下界不大于上界。Args: params。"""
         for key, value in params.items():
             bound = _bound_entry(key, value)
             if bound[_LOW] > bound[_HIGH]:
                 raise OperatorError(f"列「{key}」的下界比上界还大")
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
-        config = self._config
+        """在训练数据上计算各列的裁剪边界。Args: train, keys。"""
+        config = self.config
         for key in keys:
             present = [
                 value for value in numbers_of(train, key) if value is not None
@@ -371,6 +335,7 @@ class ClipOutlier(OperatorBase):
                 )
 
     def _clipped(self, frame: Frame, key: str) -> list[CellValue]:
+        """返回指定列裁剪后的值列表。Args: frame, key。"""
         bound = self._bounds[key]
         return [
             (
@@ -383,10 +348,7 @@ class ClipOutlier(OperatorBase):
 
 
 def _bound_entry(key: str, value: object) -> dict[str, float]:
-    """把落库的一条上下界还原成结构。
-
-    Args: key, value。
-    """
+    """解析单列的裁剪上下界参数。Args: key, value。"""
     if not isinstance(value, dict):
         raise OperatorError(f"列「{key}」的上下界形状不对")
     entry = cast("dict[str, object]", value)
@@ -401,11 +363,7 @@ def _bound_entry(key: str, value: object) -> dict[str, float]:
 
 @dataclass(frozen=True)
 class _Fitted:
-    """一列学出来的上下界，以及界是从哪两个统计量来的。
-
-    ⚠ 统计量跟着界一起回来，不回头重算：重算一份 μ/σ 就是第二个实现，两份早晚
-    会漂，而漂了之后代入式公式算出来的界与真正裁的那条不是同一条。
-    """
+    """单列拟合所得的裁剪边界与来源统计量。"""
 
     bound: dict[str, float]
     stats: dict[str, float]
@@ -414,10 +372,7 @@ class _Fitted:
 def _bound_of(
     method: OutlierMethod, present: list[float], threshold: float
 ) -> _Fitted | None:
-    """一列的上下界与它的统计量；取值太少定不出来时给 `None`。
-
-    Args: method, present, threshold。
-    """
+    """按指定方法计算单列裁剪边界及统计量。Args: method, present, threshold。"""
     if len(present) < _MIN_BOUND_ROWS:
         return None
     if method == "iqr":
@@ -426,10 +381,7 @@ def _bound_of(
 
 
 def _zscore_fit(present: list[float], threshold: float) -> _Fitted:
-    """均值加减若干倍标准差。⚠ 总体口径，除 n。
-
-    Args: present, threshold。
-    """
+    """按标准差法计算裁剪边界与均值标准差。Args: present, threshold。"""
     mean = sum(present) / len(present)
     variance = sum((value - mean) ** 2 for value in present) / len(present)
     deviation = math.sqrt(variance)
@@ -441,10 +393,7 @@ def _zscore_fit(present: list[float], threshold: float) -> _Fitted:
 
 
 def _iqr_fit(present: list[float], threshold: float) -> _Fitted:
-    """四分位距向外扩若干倍。
-
-    Args: present, threshold。
-    """
+    """按四分位距法计算裁剪边界与四分位数。Args: present, threshold。"""
     ordered = sorted(present)
     first = _quantile(ordered, 0.25)
     third = _quantile(ordered, 0.75)
@@ -456,10 +405,7 @@ def _iqr_fit(present: list[float], threshold: float) -> _Fitted:
 
 
 def _quantile(ordered: list[float], ratio: float) -> float:
-    """有序取值上的线性插值分位数。
-
-    Args: ordered, ratio。
-    """
+    """计算有序序列指定分位处的插值结果。Args: ordered, ratio。"""
     position = ratio * (len(ordered) - 1)
     low = math.floor(position)
     high = math.ceil(position)

@@ -1,6 +1,7 @@
-"""按库公式的具名调用追踪直接和间接引用。"""
+"""提供库公式直接与间接引用关系的追踪能力。"""
 
 from collections import defaultdict
+from collections.abc import Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,14 +17,24 @@ _logger = get_logger("platform.dataset.library")
 
 
 async def find_usages(
-    session: AsyncSession, code: str, library: FormulaLibrary | None = None
+    session: AsyncSession,
+    code: str,
+    library: FormulaLibrary | None = None,
+    *,
+    dependents: Sequence[str] | None = None,
 ) -> list[FormulaUsageOut]:
-    """在实际列定义中反查谁调用了此公式或其调用方。
+    """查询引用指定库公式或其调用方的台账列。
 
-    Args: session, code, library。
+    Args: session, code, library, dependents。
     """
-    snapshot = library if library is not None else await load_library(session)
-    codes = {code, *dependent_codes(code, snapshot)}
+    if dependents is None:
+        snapshot = (
+            library if library is not None else await load_library(session)
+        )
+        resolved: Sequence[str] = dependent_codes(code, snapshot)
+    else:
+        resolved = dependents
+    codes = {code, *resolved}
     rows = await session.execute(
         select(DatasetColumn, DatasetTable)
         .join(DatasetTable, DatasetTable.id == DatasetColumn.table_id)
@@ -44,7 +55,7 @@ async def find_usages(
 
 
 def dependent_codes(code: str, library: FormulaLibrary) -> list[str]:
-    """沿库公式的调用关系找出所有受影响的标识。
+    """查询直接或间接依赖指定库公式的其他公式标识。
 
     Args: code, library。
     """
@@ -62,7 +73,7 @@ def dependent_codes(code: str, library: FormulaLibrary) -> list[str]:
 
 
 def _calls(expression: str) -> set[str]:
-    """按解析器的记号规则识别具名调用，保留旧签名已失配的引用。
+    """提取公式表达式中的具名库公式调用标识。
 
     Args: expression。
     """
@@ -77,7 +88,7 @@ def _calls(expression: str) -> set[str]:
 def _usage_of(
     column: DatasetColumn, table: DatasetTable, *, is_direct: bool
 ) -> FormulaUsageOut:
-    """一处已保存的台账引用。
+    """构造台账列对库公式的引用信息。
 
     Args: column, table, is_direct。
     """

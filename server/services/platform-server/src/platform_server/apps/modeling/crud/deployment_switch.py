@@ -14,6 +14,7 @@ from platform_server.apps.modeling.schemas.management import ManagementCursor
 async def get_switch(
     session: AsyncSession, identity: uuid.UUID
 ) -> ModelingDeploymentSwitch | None:
+    """按标识获取部署切换记录。Args: session, identity。"""
     return await session.get(ModelingDeploymentSwitch, identity)
 
 
@@ -23,12 +24,19 @@ async def list_switches(
     limit: int,
     anchor: ManagementCursor | None,
 ) -> list[ModelingDeploymentSwitch]:
+    """按游标分页列出部署切换记录。
+
+    Args: session, identity, limit, anchor。
+    """
     row = ModelingDeploymentSwitch
     statement = select(row).where(row.deployment_id == identity)
     if anchor:
         statement = statement.where(
             tuple_(row.created_at, row.id)
-            < tuple_(literal(anchor.created_at), literal(anchor.identity))
+            < tuple_(
+                literal(anchor.created_at, type_=row.created_at.type),
+                literal(anchor.identity, type_=row.id.type),
+            )
         )
     rows = await session.scalars(
         statement.order_by(row.created_at.desc(), row.id.desc()).limit(
@@ -39,4 +47,5 @@ async def list_switches(
 
 
 def add_switch(session: AsyncSession, row: ModelingDeploymentSwitch) -> None:
+    """登记部署切换记录。Args: session, row。"""
     session.add(row)

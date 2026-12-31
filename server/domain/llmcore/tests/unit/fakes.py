@@ -1,8 +1,4 @@
-"""跑 llmcore 用例要的几个假件。
-
-⚠ 假件只答应**协议里写着的那部分**：多答应一点，用例就会在真实现给不出的
-返回上变绿（本仓吃过这个亏）。
-"""
+"""提供 llmcore 单元测试使用的协议替身与构造辅助。"""
 
 from collections.abc import Sequence
 from typing import Any
@@ -17,18 +13,21 @@ from llmcore.ports import ModelChoice
 def tool_call(
     name: str, arguments: dict[str, Any], call_id: str
 ) -> dict[str, Any]:
-    """一条工具调用的线形，与 langchain 认的那份一致。"""
+    """构造标准工具调用消息结构。
+
+    Args: name, arguments, call_id。
+    """
     return {"name": name, "args": arguments, "id": call_id, "type": "tool_call"}
 
 
 class ScriptedResponder:
-    """按剧本逐条回复的 `Responder`。剧本用完再问就报错。
-
-    ⚠ 用完就报错而不是重复最后一条：重复会让「多转了一圈」这种缺陷静默通过，
-    而那正是回合循环最容易出的错。
-    """
+    """按预设序列返回回复的测试应答器。"""
 
     def __init__(self, replies: Sequence[AIMessage]) -> None:
+        """初始化预设回复序列与调用记录。
+
+        Args: replies。
+        """
         self._replies = list(replies)
         self.asked: list[list[BaseMessage]] = []
         self.tools_seen: list[int] = []
@@ -41,7 +40,10 @@ class ScriptedResponder:
         tools: Sequence[dict[str, Any] | BaseTool],
         on_delta: DeltaSink | None = None,
     ) -> AIMessage:
-        """交出剧本里的下一条。"""
+        """按序返回下一条预设回复并在耗尽时失败。
+
+        Args: choice, messages, tools, on_delta。
+        """
         del choice
         self.asked.append(list(messages))
         self.tools_seen.append(len(tools))

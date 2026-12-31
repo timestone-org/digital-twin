@@ -1,4 +1,4 @@
-"""HTTP 认证及仅驻留会话内存的 OAuth2 client_credentials 令牌。"""
+"""提供 HTTP 采集认证校验与会话级令牌管理能力。"""
 
 import time
 from collections.abc import Callable, Generator
@@ -25,7 +25,7 @@ from collectwire.http import (
 
 
 class OAuthToken(BaseModel):
-    """上游令牌响应边界。"""
+    """表示上游 OAuth2 令牌响应模型。"""
 
     model_config = ConfigDict(extra="ignore")
     access_token: SecretStr = Field(min_length=1)
@@ -34,12 +34,15 @@ class OAuthToken(BaseModel):
 
 
 class BoundedDigestAuth(httpx.DigestAuth):
-    """把不合法或未支持的 Digest 挑战收敛成认证拒绝。"""
+    """收敛异常 Digest 挑战为认证拒绝错误。"""
 
     def auth_flow(
         self, request: httpx.Request
     ) -> Generator[httpx.Request, httpx.Response, None]:
-        """以固定错误口径完成挑战协商。Args: request。"""
+        """执行 Digest 认证挑战协商并统一错误口径。
+
+        Args: request。
+        """
         try:
             yield from super().auth_flow(request)
         except (
@@ -54,7 +57,7 @@ class BoundedDigestAuth(httpx.DigestAuth):
 
 
 class HttpAuthentication:
-    """一个数据源的认证状态。"""
+    """管理单个 HTTP 数据源的认证配置与令牌状态。"""
 
     def __init__(
         self,
@@ -62,6 +65,10 @@ class HttpAuthentication:
         options: HttpOptions,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """初始化数据源认证状态并校验配置。
+
+        Args: connection, options, clock。
+        """
         self._connection = connection
         self._options = options
         self._clock = clock
@@ -70,6 +77,7 @@ class HttpAuthentication:
         self.validate()
 
     def validate(self) -> None:
+        """校验认证方式与凭据配置是否合法。"""
         secret = self._connection.password
         kind = self._options.auth_type
         if kind == "none" and (secret or self._connection.username):
@@ -89,6 +97,7 @@ class HttpAuthentication:
             raise HttpConfigurationInvalid("HTTP 认证凭据不是合法请求头值")
 
     def challenge_auth(self) -> httpx.Auth | None:
+        """构建用于挑战认证的请求认证对象。"""
         username = self._connection.username or ""
         password = self._connection.password or ""
         if self._options.auth_type == "basic":
@@ -98,6 +107,10 @@ class HttpAuthentication:
         return None
 
     async def headers(self, client: httpx.AsyncClient) -> dict[str, str]:
+        """生成当前请求所需的认证请求头。
+
+        Args: client。
+        """
         kind = self._options.auth_type
         if kind == "api_key":
             return {self._options.auth_header: self._connection.password or ""}
@@ -106,18 +119,22 @@ class HttpAuthentication:
                 "Authorization": f"Bearer {self._connection.password or ''}"
             }
         if kind == "oauth2_client_credentials":
-            if self._token is None or self._clock() >= self._expires_at_s:
-                await self._refresh(client)
-            if self._token is None:
-                raise HttpAuthenticationRejected("OAuth2 未返回令牌")
-            return {"Authorization": f"Bearer {self._token.get_secret_value()}"}
+            token = self._token
+            if token is None or self._clock() >= self._expires_at_s:
+                token = await self._refresh(client)
+            return {"Authorization": f"Bearer {token.get_secret_value()}"}
         return {}
 
     def clear(self) -> None:
+        """清除当前会话缓存的认证令牌。"""
         self._token = None
         self._expires_at_s = 0
 
-    async def _refresh(self, client: httpx.AsyncClient) -> None:
+    async def _refresh(self, client: httpx.AsyncClient) -> SecretStr:
+        """向上游令牌端点获取新的访问令牌。
+
+        Args: client。
+        """
         target = await resolve_target(self._options.token_endpoint or "")
         data = {"grant_type": "client_credentials"}
         if self._options.scope:
@@ -145,9 +162,14 @@ class HttpAuthentication:
         self._token = token.access_token
         skew_s = min(30.0, token.expires_in / 10)
         self._expires_at_s = started_s + token.expires_in - skew_s
+        return token.access_token
 
 
 def _is_header_value(value: str) -> bool:
+    """判断字符串是否符合请求头合法字符范围。
+
+    Args: value。
+    """
     return all(
         MIN_HEADER_CHARACTER <= ord(char) <= MAX_HEADER_CHARACTER
         for char in value

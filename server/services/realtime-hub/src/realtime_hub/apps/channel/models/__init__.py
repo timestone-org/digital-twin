@@ -1,4 +1,4 @@
-"""ORM 模型。绑定 `realtime` schema，三张表都不含业务字段。"""
+"""通道域 ORM 模型导出。"""
 
 from realtime_hub.apps.channel.models.base import Base
 from realtime_hub.apps.channel.models.grant import PublicGrant

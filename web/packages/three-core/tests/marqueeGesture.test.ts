@@ -1,6 +1,5 @@
 /**
- * @fileoverview 守框选手势：只有按住 Shift 才接管、太小的框当手抖、
- * 框自己不吃指针事件、取消与卸载都不留残留的方块。
+ * @fileoverview 验证框选手势的按键接管条件、选框绘制规则、抬起结算与中断清理契约。
  */
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -9,6 +8,7 @@ import type { ScreenRect } from '../src/marqueeSelect'
 
 const hosts: HTMLElement[] = []
 
+/** 创建挂载至文档的框选手势测试夹具。 */
 function setup() {
   const host = document.createElement('div')
   document.body.append(host)
@@ -21,6 +21,12 @@ function setup() {
   return { gesture, host, finished }
 }
 
+/**
+ * 构造指定坐标的指针事件。
+ * @param x 指针横坐标
+ * @param y 指针纵坐标
+ * @param init 附加事件初始化选项
+ */
 function pointer(
   x: number,
   y: number,
@@ -34,6 +40,10 @@ function pointer(
   })
 }
 
+/**
+ * 查询宿主容器内当前的选框元素。
+ * @param host 手势宿主容器
+ */
 function boxIn(host: HTMLElement): HTMLElement | null {
   return host.querySelector('[data-test="twin-marquee"]')
 }
@@ -42,7 +52,9 @@ afterEach(() => {
   for (const host of hosts.splice(0)) host.remove()
 })
 
+/** 验证框选手势的按键与修饰键接管条件。 */
 describe('接管条件', () => {
+  /** 验证按住 Shift 时接管手势并进入激活态。 */
   it('按住 Shift 才接管', () => {
     const { gesture } = setup()
 
@@ -50,7 +62,7 @@ describe('接管条件', () => {
     expect(gesture.isActive).toBe(true)
   })
 
-  // 不按 Shift 时这一下要留给轨道相机与点选
+  /** 验证未按 Shift 时不接管指针事件。 */
   it('没按 Shift 时不接管', () => {
     const { gesture } = setup()
 
@@ -58,6 +70,7 @@ describe('接管条件', () => {
     expect(gesture.isActive).toBe(false)
   })
 
+  /** 验证右键按下时不接管手势。 */
   it('右键不接管', () => {
     const { gesture } = setup()
 
@@ -67,7 +80,9 @@ describe('接管条件', () => {
   })
 })
 
+/** 验证拖拽过程中的选框元素绘制与样式规则。 */
 describe('画框', () => {
+  /** 验证拖拽超过阈值后渲染选框元素。 */
   it('拖开之后画出框来', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -77,7 +92,7 @@ describe('画框', () => {
     expect(boxIn(host)).not.toBeNull()
   })
 
-  // ⚠ 框吃了指针事件的话，光标一进框内后续 pointermove 就打在框上，框会停住不动
+  /** 验证选框元素忽略指针事件以保持拖拽连续性。 */
   it('框不吃指针事件', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -87,6 +102,7 @@ describe('画框', () => {
     expect(boxIn(host)?.style.pointerEvents).toBe('none')
   })
 
+  /** 验证极小拖拽位移不显示选框。 */
   it('只动了一两像素时还不画，免得点一下闪一个方块', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -96,6 +112,7 @@ describe('画框', () => {
     expect(boxIn(host)).toBeNull()
   })
 
+  /** 验证反向拖拽也能计算出正确的正尺寸选框。 */
   it('反着拖也画得出来', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(200, 200, { shiftKey: true }))
@@ -106,7 +123,9 @@ describe('画框', () => {
   })
 })
 
+/** 验证指针抬起时的区域回调与清理行为。 */
 describe('松手', () => {
+  /** 验证有效框选松手时回调选区矩形。 */
   it('交出框住的那块区域', () => {
     const { gesture, finished } = setup()
     gesture.down(pointer(10, 20, { shiftKey: true }))
@@ -117,7 +136,7 @@ describe('松手', () => {
     expect(finished).toEqual([{ left: 10, top: 20, width: 100, height: 200 }])
   })
 
-  // 轻轻一动就选中一堆是最难受的那种误操作
+  /** 验证尺寸过小的选框视为抖动且不触发完成回调。 */
   it('太小的框当手抖，不去选一片', () => {
     const { gesture, finished } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -128,6 +147,7 @@ describe('松手', () => {
     expect(finished).toEqual([])
   })
 
+  /** 验证未进入框选态时忽略指针抬起事件。 */
   it('没接管过的松手不当框选', () => {
     const { gesture, finished } = setup()
 
@@ -135,6 +155,7 @@ describe('松手', () => {
     expect(finished).toEqual([])
   })
 
+  /** 验证松手结束后从容器移除选框元素。 */
   it('松手后框从页面上摘掉', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -146,8 +167,9 @@ describe('松手', () => {
   })
 })
 
+/** 验证手势取消、卸载及宿主缺失时的清理与容错行为。 */
 describe('中断', () => {
-  // 指针被系统收走时不收框的话，画面上会留一个删不掉的方块
+  /** 验证取消手势时移除选框并复位激活态。 */
   it('取消时把框收掉', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -159,6 +181,7 @@ describe('中断', () => {
     expect(gesture.isActive).toBe(false)
   })
 
+  /** 验证卸载手势控制器时清理选框元素。 */
   it('卸载时同样收掉', () => {
     const { gesture, host } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -169,6 +192,7 @@ describe('中断', () => {
     expect(boxIn(host)).toBeNull()
   })
 
+  /** 验证取消后的指针抬起不再回调框选区域。 */
   it('取消之后的松手不再交出区域', () => {
     const { gesture, finished } = setup()
     gesture.down(pointer(10, 10, { shiftKey: true }))
@@ -179,6 +203,7 @@ describe('中断', () => {
     expect(finished).toEqual([])
   })
 
+  /** 验证宿主容器缺失时移动不报错且松手仍正常结算选区。 */
   it('宿主没了也不炸，且松手照常交出区域', () => {
     const finished: ScreenRect[] = []
     const gesture = new MarqueeGesture({

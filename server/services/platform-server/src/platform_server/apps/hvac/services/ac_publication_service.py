@@ -1,6 +1,5 @@
-"""发布配置的写侧与读侧：绑点位、解绑、看绑成了什么样。
+"""发布配置服务：提供点位绑定、解绑与发布状态查询能力。
 
-事务边界在这一层，crud 不提交。真正的下发在 `ac_publish_service`。
 口径见 docs/AC_PUBLISH_DESIGN.md §3、§8。
 """
 
@@ -31,12 +30,20 @@ from platform_server.apps.hvac.models import (
     AcModelPublication,
     AcModelSetBinding,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    require_shutdown,
+    require_startup,
+)
 from platform_server.apps.hvac.publications import (
+    ALL_STOPPED_SET,
     DURATION_DATA_TYPES,
     RECOMMENDATION_DATA_TYPE,
 )
 from platform_server.apps.hvac.schemas import PublicationPutIn, SetBindingIn
-from platform_server.apps.hvac.services import ac_model_service
+from platform_server.apps.hvac.services import (
+    ac_model_service,
+    ac_room_model_timeline,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.opcua import NodeWriter, OpcuaCallFailed, ResolvedNode
 
@@ -45,16 +52,13 @@ _logger = get_logger("platform.hvac.ac_publication")
 
 @dataclass(frozen=True)
 class PublicationView:
-    """一份发布配置连同判定「绑齐没有」所需的全部事实。
-
-    ⚠ `room_id` 在这里带出来而不是让调用方回查模型：下发时要用它取实时读数，
-    而那一步跑在事务之外。
-    """
+    """模型的发布配置及绑定完整性视图。"""
 
     publication: AcModelPublication
     bindings: list[AcModelSetBinding]
     serving_keys: tuple[str, ...]
     room_id: uuid.UUID
+    shutdown_binding: AcModelSetBinding | None = None
 
     @property
     def bound_keys(self) -> frozenset[str]:
@@ -64,16 +68,23 @@ class PublicationView:
     @property
     def unbound_set_keys(self) -> list[str]:
         """服务组合里还没绑点位的那些，升序。"""
+        if self.shutdown_only:
+            return []
         return sorted(set(self.serving_keys) - self.bound_keys)
 
     @property
-    def is_fully_bound(self) -> bool:
-        """实例 + 区域点位 + 每一个服务组合都绑齐了。
-
-        ⚠ 空的服务组合不算绑齐：一个组合都没有的模型没什么可下发的，
-        判成「绑齐」会让它每分钟写一次区域点位而底下一个数都没有。
-        """
+    def shutdown_only(self) -> bool:
+        """只启用失标点位的发布配置。"""
         return (
+            self.shutdown_binding is not None
+            and not self.bindings
+            and self.publication.recommendation_node_id is None
+        )
+
+    @property
+    def is_fully_bound(self) -> bool:
+        """判断当前发布配置所需的点位是否已全部绑定。"""
+        return self.shutdown_only or (
             self.publication.recommendation_node_id is not None
             and bool(self.serving_keys)
             and not self.unbound_set_keys
@@ -81,23 +92,32 @@ class PublicationView:
 
 
 async def get_view(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    model: AcModel | None = None,
 ) -> PublicationView:
     """取一个模型的发布配置；没配过就抛。
 
-    Args: session, model_id。
+    Args: session, model_id, model。
     """
-    model = await ac_model_service.get_model(session, model_id)
+    resolved = (
+        model
+        if model is not None
+        else await ac_model_service.get_model(session, model_id)
+    )
     found = await ac_model_publication_crud.find(session, model_id)
     if found is None:
         raise PublicationNotFound("这个模型还没有配过预测下发")
+    rows = await ac_model_set_binding_crud.list_of_model(session, model_id)
     return PublicationView(
         publication=found,
-        bindings=await ac_model_set_binding_crud.list_of_model(
-            session, model_id
+        bindings=[row for row in rows if row.set_key != ALL_STOPPED_SET],
+        shutdown_binding=next(
+            (row for row in rows if row.set_key == ALL_STOPPED_SET), None
         ),
-        serving_keys=serving_keys_of(model),
-        room_id=model.room_id,
+        serving_keys=serving_keys_of(resolved),
+        room_id=resolved.room_id,
     )
 
 
@@ -119,24 +139,14 @@ class SkippedModel:
 
 @dataclass(frozen=True)
 class DueModels:
-    """这一拍该发的与该跳过的。
-
-    ⚠ 跳过的必须带出来单独记一条日志：跳过与发布成功混成一条 event 的话，
-    一个从来没发布过的模型在日志里与正常发布的一模一样。
-    """
+    """单轮调度中待发布与需跳过的模型集合。"""
 
     ready: tuple[uuid.UUID, ...]
     skipped: tuple[SkippedModel, ...]
 
 
 async def due_models(session: AsyncSession) -> DueModels:
-    """这一拍要发哪些模型。
-
-    ⚠ 一次把三张表取全，不逐个模型回查：发布循环每分钟跑一次，N+1 在这里
-    就是每分钟 N 次往返。
-
-    Args: session。
-    """
+    """查询本轮已启用发布配置中待发布及被跳过的模型。Args: session。"""
     rows = await ac_model_publication_crud.list_enabled(session)
     model_ids = [row.model_id for row in rows]
     keys = {
@@ -172,6 +182,8 @@ def _skip_reason(
     if serving is None:
         return "模型已不存在"
     if row.recommendation_node_id is None:
+        if bound.get(row.model_id) == {ALL_STOPPED_SET}:
+            return None
         return "区域推荐点位还没绑"
     if not serving:
         return "模型没有服务组合"
@@ -187,37 +199,48 @@ async def put_publication(
     *,
     model_id: uuid.UUID,
     payload: PublicationPutIn,
+    actor: str = "system",
+    timezone: str | None = None,
 ) -> PublicationView:
-    """整份保存发布配置。
+    """整体保存模型的发布配置及点位绑定。
 
-    ⚠ 整份保存不是补丁：换了实例，底下每一个 node_id 都得跟着换，逐字段
-    PATCH 会让中间态出现「节点属于旧实例」，而那个中间态每分钟往现场写一次。
-
-    Args: sessions, nodes, model_id, payload。
+    Args: sessions, nodes, model_id, payload, actor, timezone。
     """
     async with sessions.session() as read:
         model = await ac_model_service.get_model(read, model_id)
-        _require_known_sets(payload.set_bindings, serving_keys_of(model))
+        _require_publication_scope(model, payload)
     _require_distinct_nodes(payload)
     found = await _require_bindable(nodes, payload=payload)
     async with sessions.session() as write:
         current = await ac_model_crud.lock(write, model_id)
         if current is None:
             raise ModelNotFound("模型不存在")
-        _require_known_sets(payload.set_bindings, serving_keys_of(current))
-        return await _save(write, model=current, payload=payload, found=found)
+        _require_publication_scope(current, payload)
+        return await _save(
+            write,
+            model=current,
+            payload=payload,
+            found=found,
+            actor=actor,
+            timezone=timezone,
+        )
+
+
+def _require_publication_scope(
+    model: AcModel, payload: PublicationPutIn
+) -> None:
+    """按用途核对要写入的点位和组合。Args: model, payload。"""
+    if payload.shutdown_loss_node_id is not None:
+        require_shutdown(model.prediction_mode)
+    if payload.recommendation_node_id is not None or payload.set_bindings:
+        require_startup(model.prediction_mode)
+    _require_known_sets(payload.set_bindings, serving_keys_of(model))
 
 
 def _require_known_sets(
     bindings: Sequence[SetBindingIn], keys: tuple[str, ...]
 ) -> None:
-    """绑的组合必须是这个模型的服务组合，且不重复。
-
-    ⚠ 绑一个不在服务组合里的键不会有任何后果——它永远不会被写——所以必须
-    当场拒绝，而不是存下来让人以为绑上了。
-
-    Args: bindings, keys。
-    """
+    """校验待绑定组合属于模型服务组合且不重复。Args: bindings, keys。"""
     asked = [binding.set_key for binding in bindings]
     if len(asked) != len(set(asked)):
         raise PublicationBindingInvalid("同一个组合绑了不止一个点位")
@@ -229,16 +252,12 @@ def _require_known_sets(
 
 
 def _require_distinct_nodes(payload: PublicationPutIn) -> None:
-    """一份配置里同一个点位不许出现两次。
-
-    ⚠ 库里那两条唯一约束挡的是「跨模型」的双写，同一份配置内部的重复要在
-    这里挡：它落库时会撞上同一条约束，但报出来的原因会指向别的模型。
-
-    Args: payload。
-    """
+    """校验单份发布配置内无重复绑定的点位。Args: payload。"""
     asked = [binding.node_id for binding in payload.set_bindings]
     if payload.recommendation_node_id is not None:
         asked.append(payload.recommendation_node_id)
+    if payload.shutdown_loss_node_id is not None:
+        asked.append(payload.shutdown_loss_node_id)
     if len(asked) != len(set(asked)):
         raise PublicationBindingInvalid("同一个点位被绑给了不止一处")
 
@@ -246,18 +265,15 @@ def _require_distinct_nodes(payload: PublicationPutIn) -> None:
 async def _require_bindable(
     nodes: NodeWriter, *, payload: PublicationPutIn
 ) -> dict[uuid.UUID, ResolvedNode]:
-    """问一遍 opcua-server：这些节点还在不在、类型对不对、可不可写。
-
-    返回解析结果，落库时拿它填标识快照。
-
-    ⚠ 在**绑定的那一刻**问，不是等到每分钟写值时才发现「这个点位是 boolean，
-    塞不进分钟数」——那是每分钟发现一次、永远发现下去。
+    """校验待绑定节点存在、类型匹配且可写，并返回节点解析结果。
 
     Args: nodes, payload。
     """
     wanted = [binding.node_id for binding in payload.set_bindings]
     if payload.recommendation_node_id is not None:
         wanted.append(payload.recommendation_node_id)
+    if payload.shutdown_loss_node_id is not None:
+        wanted.append(payload.shutdown_loss_node_id)
     if not wanted:
         return {}
     found = await _resolve(
@@ -275,6 +291,12 @@ async def _require_bindable(
             allowed=frozenset({RECOMMENDATION_DATA_TYPE}),
             what="区域推荐点位",
         )
+    if payload.shutdown_loss_node_id is not None:
+        _require_type(
+            found.get(payload.shutdown_loss_node_id),
+            allowed=DURATION_DATA_TYPES,
+            what="关机至首次失标点位",
+        )
     return found
 
 
@@ -284,10 +306,7 @@ async def _resolve(
     instance_id: uuid.UUID,
     node_ids: Sequence[uuid.UUID],
 ) -> dict[uuid.UUID, ResolvedNode]:
-    """打 opcua-server 解析一批节点；打不通就抛，不放行。
-
-    ⚠ 问不到却照样保存，等于把一份没校验过的配置存下来——而它看起来与校验过
-    的一模一样。
+    """解析指定实例上的一批节点元数据。
 
     Args: nodes, instance_id, node_ids。
     """
@@ -314,7 +333,6 @@ def _require_type(
         raise PublicationBindingInvalid(
             f"{what}的数据类型是 {found.data_type}，只能绑 {expected}"
         )
-    # ⚠ 不可写的节点绑上去就是每分钟失败一次：AccessLevel 少了 CurrentWrite 位
     if not found.is_writable:
         raise PublicationBindingInvalid(f"{what}的访问级别不允许写入")
 
@@ -325,20 +343,23 @@ async def _save(
     model: AcModel,
     payload: PublicationPutIn,
     found: dict[uuid.UUID, ResolvedNode],
+    actor: str,
+    timezone: str | None = None,
 ) -> PublicationView:
-    """落库：发布配置整行覆盖，组合绑定整体替换。
+    """保存发布配置并替换组合绑定关系。
 
-    ⚠ 顺序不能换——**先删组合绑定，再改实例**：复合外键指着「模型 + 实例」，
-    实例先变会让还没删掉的旧绑定当场违反外键。
-
-    Args: session, model, payload, found。
+    Args: session, model, payload, found, actor, timezone。
     """
+    await ac_model_service.require_no_active_write(session, model.id)
+    await ac_model_set_binding_crud.expire_claims(session)
+    shutdown = await _shutdown_binding(session, model.id, payload, found)
     await ac_model_set_binding_crud.clear(session, model.id)
-    await _upsert(session, model_id=model.id, payload=payload, found=found)
+    publication = await _upsert(
+        session, model_id=model.id, payload=payload, found=found
+    )
     await _flush(session)
-    await ac_model_set_binding_crud.add_all(
-        session,
-        [
+    bindings = sorted(
+        (
             AcModelSetBinding(
                 model_id=model.id,
                 opcua_instance_id=payload.opcua_instance_id,
@@ -347,9 +368,24 @@ async def _save(
                 identifier=_identifier_of(found, binding.node_id),
             )
             for binding in payload.set_bindings
-        ],
+        ),
+        key=lambda row: row.set_key,
+    )
+    await ac_model_set_binding_crud.add_all(
+        session,
+        [*bindings, *([shutdown] if shutdown is not None else [])],
     )
     await _flush(session)
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, model.room_id, actor=actor, timezone=timezone
+    )
+    view = PublicationView(
+        publication=publication,
+        bindings=bindings,
+        shutdown_binding=shutdown,
+        serving_keys=serving_keys_of(model),
+        room_id=model.room_id,
+    )
     await commit_before_receipt(session)
     _logger.info(
         "ac_publication_saved",
@@ -359,19 +395,55 @@ async def _save(
         set_binding_count=len(payload.set_bindings),
         is_enabled=payload.is_enabled,
     )
-    return await get_view(session, model.id)
+    return view
+
+
+async def _shutdown_binding(
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: PublicationPutIn,
+    found: dict[uuid.UUID, ResolvedNode],
+) -> AcModelSetBinding | None:
+    """生成或保留全停失标点位的绑定记录。
+
+    Args: session, model_id, payload, found。
+    """
+    node_id = payload.shutdown_loss_node_id
+    if node_id is not None:
+        identifier = _identifier_of(found, node_id)
+    elif "shutdown_loss_node_id" in payload.model_fields_set:
+        return None
+    else:
+        rows = await ac_model_set_binding_crud.list_of_model(session, model_id)
+        old = next(
+            (
+                row
+                for row in rows
+                if row.set_key == ALL_STOPPED_SET
+                and row.opcua_instance_id == payload.opcua_instance_id
+            ),
+            None,
+        )
+        if old is None:
+            return None
+        node_id, identifier = old.node_id, old.identifier
+        if node_id == payload.recommendation_node_id or any(
+            binding.node_id == node_id for binding in payload.set_bindings
+        ):
+            raise PublicationBindingInvalid("同一个点位被绑给了不止一处")
+    return AcModelSetBinding(
+        model_id=model_id,
+        opcua_instance_id=payload.opcua_instance_id,
+        set_key=ALL_STOPPED_SET,
+        node_id=node_id,
+        identifier=identifier,
+    )
 
 
 def _identifier_of(
     found: dict[uuid.UUID, ResolvedNode], node_id: uuid.UUID
 ) -> str:
-    """点位标识的快照。
-
-    ⚠ 只为页面与日志好读，判等一律用 id。取的是刚刚问回来的真名，不是
-    调用方传来的——传来的那份可能是页面上早已过期的显示值。
-
-    Args: found, node_id。
-    """
+    """提取节点的标识快照字符串。Args: found, node_id。"""
     resolved = found.get(node_id)
     return (resolved.identifier or "") if resolved is not None else ""
 
@@ -416,17 +488,25 @@ async def _flush(session: AsyncSession) -> None:
 
 
 async def delete_publication(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    actor: str = "system",
+    timezone: str | None = None,
 ) -> None:
-    """解绑。没配过也算成功——DELETE 必须幂等。
+    """删除模型的发布配置且保留目标点位当前值。
 
-    ⚠ 只删配置，**不动点位上此刻的值**：解绑之后现场读到的还是最后一次写进去
-    的那个数。要清零得由人显式去写，平台不替他决定「不发布了就该写什么」。
-
-    Args: session, model_id。
+    Args: session, model_id, actor, timezone。
     """
-    await ac_model_service.get_model(session, model_id)
+    model = await ac_model_crud.lock(session, model_id)
+    if model is None:
+        raise ModelNotFound("模型不存在")
+    await ac_model_service.require_no_active_write(session, model_id)
     removed = await ac_model_publication_crud.delete_by_model(session, model_id)
+    if removed:
+        await ac_room_model_timeline.sync_all_room_model_histories(
+            session, model.room_id, actor=actor, timezone=timezone
+        )
     await commit_before_receipt(session)
     if removed:
         _logger.info(

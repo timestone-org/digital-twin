@@ -44,14 +44,20 @@ const offset = computed(
 const rowStyle = { height: `${BROWSE_ROW_HEIGHT}px` }
 let observer: ResizeObserver | null = null
 
+/** 更新视口当前可用高度。 */
 function measure(): void {
   height.value = viewport.value?.clientHeight || BROWSE_INITIAL_HEIGHT
 }
 
+/** 同步视口当前纵向滚动位置。 */
 function onScroll(): void {
   scrollTop.value = viewport.value?.scrollTop ?? 0
 }
 
+/**
+ * 处理视口内的方向键、翻页键与首尾跳转滚动。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.target !== viewport.value) return
   const distances: Record<string, number> = {

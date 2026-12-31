@@ -1,8 +1,4 @@
-/**
- * @fileoverview 右栏四页签要用的那几样：大屏级卡片外观缺省，以及
- * 「改名 / 层序 / 应用预设」三个只作用于当前选中节点的动作。
- * 页面只负责接线，判定全在这里，这样「一次操作 = 一笔撤销」的口径仍只有一处。
- */
+/** @fileoverview 提供大屏编辑器右栏所需的卡片外观缺省与选中节点改名、层序、预设应用操作。 */
 import type { CardChrome, ConfigPreset } from '@dt/contracts'
 import { mergeCardChrome } from '@dt/runtime'
 import { computed, type ComputedRef } from 'vue'
@@ -14,18 +10,20 @@ import type { EditorActions } from './editorActions'
 import type { EditorMeta } from './useEditorMeta'
 import type { EditorSurface } from './useEditorSurface'
 
-/** 层序动作；居中不改文档，只把视口滚过去。 */
+/** 节点层序调整或视口居中动作类型。 */
 export type OrderKind = 'front' | 'forward' | 'backward' | 'back' | 'center'
 
+/** 右栏检查器动作创建依赖。 */
 export interface EditorInspectorDeps {
   editor: DashboardEditor
   actions: EditorActions
   surface: EditorSurface
   meta: EditorMeta
-  /** 把某个节点滚进视口中央，由画布提供。 */
+  /** 将指定节点滚动至视口中央。 */
   centerOn: (nodeId: string) => void
 }
 
+/** 右栏检查器对外暴露的状态与操作。 */
 export interface EditorInspector {
   cardChrome: ComputedRef<CardChrome>
   rename: (name: string) => void
@@ -33,16 +31,16 @@ export interface EditorInspector {
   applyPreset: (preset: ConfigPreset) => void
 }
 
+/**
+ * 创建右栏检查器所需的外观状态与选中节点操作。
+ * @param deps 编辑器状态、动作、画布与元数据依赖
+ */
 export function createEditorInspector(
   deps: EditorInspectorDeps,
 ): EditorInspector {
   const { editor, actions, surface, meta } = deps
 
   return {
-    /**
-     * 画布与预览共用这一份——读的是**草稿**而不是已保存的大屏，
-     * 右栏一改画布当场跟着变。
-     */
     cardChrome: computed(() =>
       mergeCardChrome(meta.draft.value?.chromeJson.card, null),
     ),
@@ -62,12 +60,6 @@ export function createEditorInspector(
       else deps.centerOn(nodeId)
     },
 
-    /**
-     * 配置预设：**浅合并**落库，预设没提到的键原样保留。
-     * 整包替换会静默抹掉它们，而面板上看不出少了什么。
-     * 多选同类型时对全体各自浅合并——每个节点合的是**自己**的 configJson，
-     * 一次 apply 一步撤销。
-     */
     applyPreset: (preset) => {
       const node = editor.selected.value
       if (node === null) return

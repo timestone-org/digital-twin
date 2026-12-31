@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏：计数与样式库入口钉在顶上，大纲与调色板各自滚动。
- *
- * ⚠ 两段共用一个滚动容器的话，节点一多调色板就被挤到最下面，点调色板时计数行与
- * 样式库入口也一起滚出视野。
+ * @fileoverview 左栏容器，顶部展示实体计数与样式库入口，下方分别承载可独立滚动的大纲与节点调色板。
  */
 import type { Twin2dConfig } from '@dt/twin2d'
 import { DtButton } from '@dt/ui'
@@ -25,6 +22,8 @@ const emit = defineEmits<{
   change: [next: Twin2dConfig]
   /** 调色板上点了一份样式。 */
   add: [styleId: string]
+  /** 调色板卡片点编辑键进入样式工作台。 */
+  editStyle: [styleId: string]
   /** 打开样式库。 */
   openLibrary: []
 }>()
@@ -68,7 +67,11 @@ const summary = computed(() => {
       class="max-h-[min(45dvh,420px)] shrink-0 overflow-y-auto overscroll-contain border-t border-border-subtle pt-2"
       data-test="palette-scroll"
     >
-      <NodePalette :styles="config.styles" @add="emit('add', $event)" />
+      <NodePalette
+        :styles="config.styles"
+        @add="emit('add', $event)"
+        @edit-style="emit('editStyle', $event)"
+      />
     </div>
   </aside>
 </template>

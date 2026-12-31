@@ -1,4 +1,4 @@
-"""可信网关的外部操作者声明与平台账号审计。"""
+"""提供可信网关外部操作者声明校验与平台账号审计能力。"""
 
 import uuid
 from collections.abc import Collection
@@ -13,11 +13,13 @@ from platform_server.apps.modeling.models.operator_audit import (
     ModelingOperatorAudit,
 )
 
-MAX_OPERATOR_IDENTIFIER_LENGTH = 128
+MAX_OPERATOR_IDENTIFIER_LENGTH = 128  # 外部操作者标识最大长度
 
 
 @dataclass(frozen=True)
 class OperatorIdentity:
+    """封装经校验的操作者账号与外部身份信息。"""
+
     account_user_id: uuid.UUID
     external_operator_id: str | None
     source_ip: str | None
@@ -25,6 +27,8 @@ class OperatorIdentity:
 
 @dataclass(frozen=True)
 class AuditEvent:
+    """封装待记录的操作者审计事件信息。"""
+
     operation: str
     resource_id: uuid.UUID | None
     command_id: uuid.UUID | None
@@ -37,7 +41,7 @@ def resolve_operator(
     trusted_accounts: Collection[uuid.UUID],
     source_ip: str | None,
 ) -> OperatorIdentity:
-    """只接受专用网关账号的操作者声明。
+    """校验并解析当前调用的操作者身份。
 
     Args: caller, external_operator_id, trusted_accounts, source_ip。
     """
@@ -60,7 +64,7 @@ def resolve_operator(
 def record_operator(
     session: AsyncSession, identity: OperatorIdentity, event: AuditEvent
 ) -> None:
-    """与当前业务事务一起保存审计；Args: session, identity, event。"""
+    """记录当前操作对应的外部操作者审计日志。Args: session, identity, event。"""
     session.add(
         ModelingOperatorAudit(
             account_user_id=identity.account_user_id,

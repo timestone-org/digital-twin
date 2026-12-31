@@ -1,9 +1,4 @@
-"""素材的三步：签发凭证 → 浏览器直传 → 确认落库。
-
-⚠ 字节永远不经过本进程。服务端只做三件事：签一张把键、类型与大小都钉死的
-凭证；确认字节到了并把它从 `staging/` 搬进正式前缀；落一行元信息。
-⚠ 事务边界在本层：crud 只写不提交（database-standard §4）。
-"""
+"""提供素材上传、查询、重命名、重压缩与删除服务。"""
 
 import uuid
 from dataclasses import dataclass
@@ -11,6 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import after_commit
+from lib.logging import get_logger
 from lib.objectstore import (
     ObjectStat,
     ObjectStore,
@@ -55,15 +51,16 @@ from platform_server.apps.assets.services.upload_content import (
     check_upload_content,
 )
 
-# 凭证有效期：给大文件的表单填写与一次重试留足余量，又不至于长期可重放
-UPLOAD_TTL_S = 900
-_SIZE_STEP = 1024
-_SIZE_UNITS = ("B", "KB", "MB", "GB")
+_logger = get_logger("platform.assets")
+
+UPLOAD_TTL_S = 900  # 上传凭证有效时长（秒）
+_SIZE_STEP = 1024  # 字节单位换算步长
+_SIZE_UNITS = ("B", "KB", "MB", "GB")  # 字节容量显示单位
 
 
 @dataclass(frozen=True)
 class UploadRequest:
-    """申请一次直传要的全套。"""
+    """表示申请素材直传凭证的输入参数。"""
 
     kind: str
     content_type: str
@@ -72,7 +69,7 @@ class UploadRequest:
 
 @dataclass(frozen=True)
 class FinalizeRequest:
-    """确认一次直传要的全套。类型与大小不在其中——那两样从存储端读。"""
+    """表示确认素材直传完成的输入参数。"""
 
     name: str
     actor: str
@@ -81,7 +78,7 @@ class FinalizeRequest:
 def checked_upload_spec(
     kind: str, content_type: str, size_bytes: int
 ) -> KindSpec:
-    """按素材类型逐条过闸；过不了当场拒，不签凭证。
+    """校验素材类型、MIME 与大小并返回对应规格。
 
     Args: kind, content_type, size_bytes。
     """
@@ -96,7 +93,7 @@ def checked_upload_spec(
 
 
 def _too_large(spec: KindSpec, size_bytes: int) -> AssetTooLarge:
-    """超限的那句话：上限与这个文件的实际大小都按人读的单位写。
+    """构造文件超限异常信息。
 
     Args: spec, size_bytes。
     """
@@ -107,9 +104,8 @@ def _too_large(spec: KindSpec, size_bytes: int) -> AssetTooLarge:
 
 
 def _size_text(size_bytes: int) -> str:
-    """把字节数写成 B / KB / MB / GB；整数就不带小数。
+    """将字节数格式化为可读容量文本。
 
-    ⚠ 不能一律按 MB 整除：512 KB 的图标上限会被写成「0 MB」。
     Args: size_bytes。
     """
     value = float(size_bytes)
@@ -121,14 +117,17 @@ def _size_text(size_bytes: int) -> str:
 
 
 def _number_text(value: float, unit: str) -> str:
-    """一个数加单位。Args: value, unit。"""
+    """格式化数值及其容量单位。
+
+    Args: value, unit。
+    """
     if value.is_integer():
         return f"{int(value)} {unit}"
     return f"{value:.1f} {unit}"
 
 
 def kind_catalog() -> list[AssetKindOut]:
-    """全部素材类型的登记信息，给前端做选择器与预检。"""
+    """返回全部已登记素材类型的目录信息。"""
     catalog: list[AssetKindOut] = []
     for kind in kinds():
         spec = kind_spec_of(kind)
@@ -148,10 +147,8 @@ def kind_catalog() -> list[AssetKindOut]:
 async def presign_upload(
     store: ObjectStore, request: UploadRequest
 ) -> UploadTicketOut:
-    """铸一个素材 id 并签一张直传凭证。**不落行**。
+    """校验请求并签发素材直传凭证。
 
-    ⚠ id 在这一步就铸好并编进对象键：finalize 只认这个键，客户端没法把字节
-    传到一个 id 下、再拿另一个 id 来确认。
     Args: store, request。
     """
     spec = checked_upload_spec(
@@ -173,6 +170,10 @@ async def _presign(
     request: UploadRequest,
     spec: KindSpec,
 ) -> PresignedPost:
+    """向对象存储申请直传凭证。
+
+    Args: store, asset_id, request, spec。
+    """
     try:
         return await store.presign_post(
             keys.staging_key(request.kind, asset_id),
@@ -192,21 +193,13 @@ async def finalize_upload(
     asset_id: uuid.UUID,
     finalize: FinalizeRequest,
 ) -> AssetOut:
-    """确认字节到了：搬进正式前缀并落行。重复调用返回同一个素材。
+    """确认直传完成并登记素材元信息。
 
-    ⚠ 类型从**对象键里读回来**，不从请求体里收：键是签凭证时定死的，收一个
-    第二来源的 kind 就意味着两者可以对不上，而对不上的那次会把字节搬到错误的
-    前缀下——文件在，但按 id 再也找不到它。
-    ⚠ 元信息也以存储端读到的为准，不信调用方自报的大小：自报的那份与真实字节
-    对不上时，界面上会显示一个与文件本身无关的体积。
     Args: session, store, asset_id, finalize。
     """
     existing = await crud.get(session, asset_id)
     if existing is not None:
-        rows = await crud.asset_variant.list_for_asset(session, asset_id)
-        return _present(existing, rows)
-    # ⚠ 搬字节之前放掉只读事务：GB 级模型的服务端拷贝要几十秒，事务不放就是
-    # 一条连接 idle in transaction 那么久（database-standard：禁事务内外部 IO）
+        return await present_asset(session, existing)
     await session.rollback()
     claim = await _find_or_claim(store, asset_id)
     stat = await publish_original(store, asset_id, claim)
@@ -230,11 +223,8 @@ async def finalize_upload(
 async def _find_or_claim(
     store: ObjectStore, asset_id: uuid.UUID
 ) -> PublicationClaim:
-    """为首次确认选定唯一内容。
+    """查找待确认的上传对象并确定发布内容。
 
-    ⚠ 暂存区没有时还要探一次正式前缀：上一次可能搬完了却没提交成，暂存件已删、
-    库里没有行，不认它的话重试只会得到「没有收到文件」，字节成了匿名可读的孤儿。
-    最坏情况两边各探三类，共六个 HEAD。
     Args: store, asset_id。
     """
     existing = await read_claim(store, asset_id)
@@ -254,10 +244,8 @@ async def _find_or_claim(
 async def _settled(
     session: AsyncSession, asset_id: uuid.UUID, kind: str
 ) -> AssetOut:
-    """落行之后把这个素材读回来。
+    """完成素材落库后的状态初始化并返回详情。
 
-    ⚠ 模型的三行 `pending` 在这一刻就落齐，不是压完才落：界面要能显示
-    「正在压」，而「一行都没有」与「压完了但一档都没成」在界面上一模一样。
     Args: session, asset_id, kind。
     """
     if kind == "model":
@@ -268,15 +256,12 @@ async def _settled(
     saved = await crud.get(session, asset_id)
     if saved is None:  # pragma: no cover - 刚插进去就取不到即数据库错
         raise AssetNotFound("素材落库失败")
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(saved, rows)
+    return await present_asset(session, saved)
 
 
 def needs_compression(asset: AssetOut) -> bool:
-    """这个素材要不要排一次压缩。
+    """判断指定素材是否需要生成压缩档。
 
-    ⚠ 判据放在这里而不是路由里：路由只该转手，而「哪类素材有压缩档」是
-    素材域自己的事。
     Args: asset。
     """
     return asset.kind == "model"
@@ -285,10 +270,9 @@ def needs_compression(asset: AssetOut) -> bool:
 async def _find_staged(
     store: ObjectStore, asset_id: uuid.UUID
 ) -> tuple[str, ObjectStat] | None:
-    """在暂存区找这个 id 的字节，顺带把类型读回来。
+    """在暂存区域查找指定素材对象。
 
-    逐类探而不是让调用方报：素材类型统共三种，暂存区最多三个 HEAD，
-    换来的是「键与类型不可能对不上」。
+    Args: store, asset_id。
     """
     for kind in kinds():
         key = keys.staging_key(kind, asset_id)
@@ -301,7 +285,10 @@ async def _find_staged(
 async def _find_promoted(
     store: ObjectStore, asset_id: uuid.UUID
 ) -> tuple[str, ObjectStat] | None:
-    """在正式前缀找这个 id 的字节，顺带把类型读回来。"""
+    """在正式区域查找指定素材对象。
+
+    Args: store, asset_id。
+    """
     for kind in kinds():
         stat = await _stat(store, keys.object_key(kind, asset_id))
         if stat is not None:
@@ -310,6 +297,10 @@ async def _find_promoted(
 
 
 async def _stat(store: ObjectStore, key: str) -> ObjectStat | None:
+    """查询对象存储中指定键的元信息。
+
+    Args: store, key。
+    """
     try:
         return await store.stat(key)
     except ObjectStoreError as error:
@@ -317,15 +308,14 @@ async def _stat(store: ObjectStore, key: str) -> ObjectStat | None:
 
 
 async def read_asset(session: AsyncSession, asset_id: uuid.UUID) -> AssetOut:
-    """取一个素材；没有即 404。
+    """查询单个素材详情，不存在时抛出异常。
 
     Args: session, asset_id。
     """
     found = await crud.get(session, asset_id)
     if found is None:
         raise AssetNotFound("素材不存在")
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await present_asset(session, found)
 
 
 async def list_assets(
@@ -336,11 +326,9 @@ async def list_assets(
     limit: int,
     offset: int,
 ) -> list[AssetOut]:
-    """按类型与名字关键词列素材，新的在前。
+    """按类型与关键词分页查询素材列表。
 
-    ⚠ 关键词只在这里收敛一次空白：调用方传的 `"  "` 与「没传」是同一个意思，
-    不折叠的话它会变成一次「名字里含两个空格」的搜索，返回空列表且看不出为什么。
-    Args: session, kind（None = 全部）, keyword, limit, offset。
+    Args: session, kind, keyword, limit, offset。
     """
     if kind is not None and kind_spec_of(kind) is None:
         raise AssetKindUnknown(f"没有「{kind}」这类素材")
@@ -352,24 +340,27 @@ async def list_assets(
         limit=limit,
         offset=offset,
     )
-    # ⚠ 一次查完这一页的全部档，不逐行查一遍：一页 50 条就是 50 次往返
-    found = await crud.asset_variant.list_for_assets(
-        session, [row.id for row in rows]
-    )
+    model_ids = [row.id for row in rows if row.kind == "model"]
+    found = await crud.asset_variant.list_for_assets(session, model_ids)
+    effect_counts = await crud.asset_effect.count_for_assets(session, model_ids)
     by_asset: dict[uuid.UUID, list[AssetModelVariant]] = {}
     for item in found:
         by_asset.setdefault(item.asset_id, []).append(item)
-    return [_present(row, by_asset.get(row.id, [])) for row in rows]
+    return [
+        _present(
+            row,
+            by_asset.get(row.id, []),
+            effect_count=effect_counts.get(row.id, 0),
+        )
+        for row in rows
+    ]
 
 
 async def rename_asset(
     session: AsyncSession, asset_id: uuid.UUID, name: str
 ) -> AssetOut:
-    """改显示名；素材不存在即 404。
+    """更新素材显示名并返回最新详情。
 
-    ⚠ 只改库里的显示名，**不碰对象键**：键由 `(kind, id)` 推导，改名要是连着
-    搬字节，存量配置里那些 `asset:<uuid>` 引用会在搬到一半的窗口里取不到，
-    而改名本该是一次纯元信息操作。
     Args: session, asset_id, name。
     """
     found = await crud.get(session, asset_id)
@@ -378,18 +369,14 @@ async def rename_asset(
     await crud.rename(session, asset_id, name)
     await session.flush()
     await session.refresh(found)
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await present_asset(session, found)
 
 
 async def request_recompression(
     session: AsyncSession, asset_id: uuid.UUID
 ) -> AssetOut:
-    """把一个模型的各档打回待压缩；素材不存在即 404，不是模型即 400。
+    """将模型素材的压缩档重置为待处理状态。
 
-    ⚠ 打回的是**行的状态**，不删桶里已经压好的字节：压新的那一份会原地覆盖，
-    而先删后压会留下一个「旧的没了、新的还没来」的窗口——那期间选了这一档的
-    大屏取回 404。
     Args: session, asset_id。
     """
     found = await crud.get(session, asset_id)
@@ -398,46 +385,72 @@ async def request_recompression(
     if found.kind != "model":
         raise AssetNotCompressible("只有三维模型才有压缩档")
     names = variant_catalog.derived()
-    # 先补齐可能缺的行（存量素材建表之前传的，一行都没有），再统一打回
     await crud.asset_variant.seed_pending(session, asset_id, names)
     await crud.asset_variant.reset_for_retry(session, asset_id, names)
     await session.flush()
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await present_asset(session, found)
 
 
 async def delete_asset(
     session: AsyncSession, store: ObjectStore, asset_id: uuid.UUID
 ) -> None:
-    """删素材：先删字节再删行。删不存在的素材不是错误。
+    """删除指定素材元信息并在事务提交后清理其对象存储内容。
 
-    ⚠ 顺序不能反：先删行再删字节时，删字节失败就留下一堆没有任何一行指向的
-    对象——它们再也不会被谁清理，而磁盘占用只涨不落。
-    ⚠ 引用检查刻意不做：素材被哪张大屏引用是跨模块的事，逐一扫描配置 JSON
-    既慢又不完整（引用可以出现在任意嵌套层）。删掉后大屏那边会显示「取不到」，
-    这比让素材库变成只进不出的仓库好。
     Args: session, store, asset_id。
     """
     found = await crud.get(session, asset_id)
     if found is None:
         return
-    # ⚠ 先取出 kind 再放事务：rollback 会让读过的行过期，之后再碰属性就是一次
-    # 异步会话里不许发生的隐式刷新
-    prefix = keys.owned_prefix(found.kind, asset_id)
-    await session.rollback()
+    kind = found.kind
+    prefix = keys.owned_prefix(kind, asset_id)
+    if kind == "model":
+        await crud.asset_variant.remove_for_asset(session, asset_id)
+        await crud.asset_effect.remove_for_asset(session, asset_id)
+    await crud.remove(session, asset_id)
+    after_commit(session, lambda: _cleanup_prefix(store, prefix, asset_id))
+
+
+async def _cleanup_prefix(
+    store: ObjectStore, prefix: str, asset_id: uuid.UUID
+) -> None:
+    """在素材删除提交后清理对应对象存储前缀，失败仅记录告警。
+
+    Args: store, prefix, asset_id。
+    """
     try:
         await store.delete_prefix(prefix)
     except ObjectStoreError as error:
-        raise AssetStoreUnavailable("素材服务暂时不可用") from error
-    # 字节走的是整前缀，档行也要跟着删——留着的话下次同 id 复现时会读到一批
-    # 指向已经不存在的对象的「ready」
-    await crud.asset_variant.remove_for_asset(session, asset_id)
-    await crud.remove(session, asset_id)
+        _logger.warning(
+            "asset_storage_cleanup_failed",
+            "素材删除后清理对象存储失败",
+            asset_id=str(asset_id),
+            prefix=prefix,
+            error=error,
+        )
+
+
+async def present_asset(session: AsyncSession, row: Asset) -> AssetOut:
+    """补齐单条素材的关联信息并构造响应模型。
+
+    Args: session, row。
+    """
+    if row.kind != "model":
+        return _present(row)
+    rows = await crud.asset_variant.list_for_asset(session, row.id)
+    effect_count = await crud.asset_effect.count_for_asset(session, row.id)
+    return _present(row, rows, effect_count=effect_count)
 
 
 def _present(
-    row: Asset, variant_rows: list[AssetModelVariant] | None = None
+    row: Asset,
+    variant_rows: list[AssetModelVariant] | None = None,
+    *,
+    effect_count: int = 0,
 ) -> AssetOut:
+    """将素材记录及其关联信息转换为响应模型。
+
+    Args: row, variant_rows, effect_count。
+    """
     return AssetOut(
         id=row.id,
         ref=asset_ref(row.id),
@@ -448,19 +461,17 @@ def _present(
         checksum=row.checksum,
         created_at=row.created_at,
         created_by=row.created_by,
-        # ⚠ 只有模型才有档。不看 kind 的话，图片与图标会凭空多出三行
-        # 「压缩中」，而它们根本不进压缩队列——那三行会永远停在那儿
         variants=(
             _present_variants(variant_rows or []) if row.kind == "model" else []
         ),
+        effect_count=effect_count if row.kind == "model" else 0,
     )
 
 
 def _present_variants(rows: list[AssetModelVariant]) -> list[AssetVariantOut]:
-    """按目录顺序铺开各档；库里还没有的那一档也要出现。
+    """按目录顺序构造模型压缩档响应列表。
 
-    ⚠ 缺的那档补成 `pending` 而不是整个略过：略过的话界面上少一行，
-    用户读到的是「这个模型只有两档」，而真相是第三档还没排到。
+    Args: rows。
     """
     by_name = {row.variant: row for row in rows}
     found: list[AssetVariantOut] = []

@@ -1,4 +1,4 @@
-"""素材面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""导出素材模块的请求与响应数据模型。"""
 
 from platform_server.apps.assets.schemas.asset import (
     AssetKindOut,
@@ -9,13 +9,57 @@ from platform_server.apps.assets.schemas.asset import (
     PresignUploadIn,
     UploadTicketOut,
 )
+from platform_server.apps.assets.schemas.effect import (
+    ModelEffectCameraPresetOut,
+    ModelEffectCreateIn,
+    ModelEffectDefinitionIn,
+    ModelEffectLayerOut,
+    ModelEffectManifestOut,
+    ModelEffectOption,
+    ModelEffectOut,
+    ModelEffectPluginInstanceIn,
+    ModelEffectScenarioOut,
+    ModelEffectThemeOut,
+    ModelEffectUpdateIn,
+    ModelEffectVariableOut,
+)
+from platform_server.apps.assets.schemas.effect_plugin import (
+    EffectPluginDetailOut,
+    EffectPluginFileOut,
+    EffectPluginImportOut,
+    EffectPluginListOut,
+    EffectPluginManifestIn,
+    EffectPluginOut,
+    EffectPluginRefOut,
+    EffectPluginVersionOut,
+)
 
 __all__ = [
     "AssetKindOut",
     "AssetOut",
     "AssetUpdateIn",
     "AssetVariantOut",
+    "EffectPluginDetailOut",
+    "EffectPluginFileOut",
+    "EffectPluginImportOut",
+    "EffectPluginListOut",
+    "EffectPluginManifestIn",
+    "EffectPluginOut",
+    "EffectPluginRefOut",
+    "EffectPluginVersionOut",
     "FinalizeUploadIn",
+    "ModelEffectCameraPresetOut",
+    "ModelEffectCreateIn",
+    "ModelEffectDefinitionIn",
+    "ModelEffectLayerOut",
+    "ModelEffectManifestOut",
+    "ModelEffectOption",
+    "ModelEffectOut",
+    "ModelEffectPluginInstanceIn",
+    "ModelEffectScenarioOut",
+    "ModelEffectThemeOut",
+    "ModelEffectUpdateIn",
+    "ModelEffectVariableOut",
     "PresignUploadIn",
     "UploadTicketOut",
 ]

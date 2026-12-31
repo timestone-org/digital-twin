@@ -1,14 +1,15 @@
-/**
- * @fileoverview 画布上的放置与批量整形：夹边界、找空位、整理布局、对齐与分布。
- * 全部纯函数，坐标一律是**本层**设计像素——跨父层坐标系不同，
- * 调用方必须保证参与的矩形同父（编辑器约定：仅同父可对齐/分布）。
- */
+/** @fileoverview 画布同层矩形放置与整形的纯函数工具，包括边界钳制、空位查找、布局整理、对齐与等距分布。 */
 import type { DesignSize, NodeBox } from '@dt/runtime'
 
-/** 浮点容差：亚像素抖动不算越界。 */
-const EPS = 0.5
+const EPS = 0.5 // 亚像素浮点容差
 
-/** 夹一个矩形进本层边界，宽高先夹到 [min, 层边长]。 */
+/**
+ * 将矩形尺寸与位置钳制在本层画布边界内。
+ * @param rect 待钳制矩形
+ * @param design 画布设计尺寸
+ * @param minW 最小宽度
+ * @param minH 最小高度
+ */
 export function clampRect(
   rect: NodeBox,
   design: DesignSize,
@@ -28,7 +29,11 @@ export function clampRect(
   return { x, y, w, h }
 }
 
-/** 两矩形是否相交（AABB）。 */
+/**
+ * 判断两个矩形是否相交。
+ * @param a 第一个矩形
+ * @param b 第二个矩形
+ */
 export function rectsOverlap(a: NodeBox, b: NodeBox): boolean {
   return (
     a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
@@ -41,9 +46,8 @@ export interface PlacedRect extends NodeBox {
 }
 
 /**
- * 找一个 w×h 的空位：按步进扫描避开已有矩形。
- * 满布时退到左上、当前最底之下，并用 `inBounds: false` 告知越界——
- * 静默塞出画布外等于把节点弄丢。
+ * 在画布内查找可容纳指定尺寸的空位，满布时返回回退坐标并标记越界状态。
+ * @param input 空位查找参数
  */
 export function findFreeSlot(input: {
   rects: readonly PlacedRect[]
@@ -85,8 +89,11 @@ export function findFreeSlot(input: {
 }
 
 /**
- * 整理布局：按 (y, x) 逐个重新紧凑放置，消重叠并钳回边界。
- * 只动位置，不动宽高与相对先后；返回按入参同序的新数组。
+ * 紧凑整理矩形布局并消除重叠，返回与入参同序的新数组。
+ * @param rects 待整理矩形列表
+ * @param design 画布设计尺寸
+ * @param stepX 水平搜索步进
+ * @param stepY 垂直搜索步进
  */
 export function tidyRects(
   rects: readonly PlacedRect[],
@@ -105,7 +112,7 @@ export function tidyRects(
   return rects.map((rect) => placed.find((p) => p.id === rect.id) ?? rect)
 }
 
-/** 对齐方式：左/水平居中/右 + 顶/垂直居中/底。 */
+/** 支持的对齐方式列表。 */
 export const ALIGN_KINDS = [
   'left',
   'hcenter',
@@ -114,11 +121,13 @@ export const ALIGN_KINDS = [
   'vcenter',
   'bottom',
 ] as const
+/** 对齐方式类型。 */
 export type AlignKind = (typeof ALIGN_KINDS)[number]
 
 /**
- * 对齐一组矩形（≥2）：以选中集的包围盒为基准，返回与入参同序的新数组。
- * 不足两个原样浅拷贝返回。
+ * 以矩形集合包围盒为基准对齐矩形，不足两个时返回浅拷贝。
+ * @param rects 待对齐矩形列表
+ * @param kind 对齐方式
  */
 export function alignRects(
   rects: readonly NodeBox[],
@@ -149,17 +158,29 @@ export function alignRects(
   })
 }
 
-/** 该轴上的起点：x 轴取左边，y 轴取上边。 */
+/**
+ * 读取矩形在指定轴上的起点坐标。
+ * @param rect 目标矩形
+ * @param axis 目标轴
+ */
 function startOf(rect: NodeBox, axis: 'x' | 'y'): number {
   return axis === 'x' ? rect.x : rect.y
 }
 
-/** 该轴上的尺寸：x 轴取宽，y 轴取高。 */
+/**
+ * 读取矩形在指定轴上的尺寸。
+ * @param rect 目标矩形
+ * @param axis 目标轴
+ */
 function sizeOf(rect: NodeBox, axis: 'x' | 'y'): number {
   return axis === 'x' ? rect.w : rect.h
 }
 
-/** 按该轴起点排序后的下标序；入参同序不变，只给遍历次序。 */
+/**
+ * 返回按指定轴起点排序后的下标列表。
+ * @param rects 矩形列表
+ * @param axis 排序轴
+ */
 function orderByAxis(rects: readonly NodeBox[], axis: 'x' | 'y'): number[] {
   const order = rects.map((_, index) => index)
   order.sort((a, b) => {
@@ -171,7 +192,12 @@ function orderByAxis(rects: readonly NodeBox[], axis: 'x' | 'y'): number[] {
   return order
 }
 
-/** 首尾定位：首个的起点，与首尾跨度均分掉各自尺寸后剩下的间隙。 */
+/**
+ * 计算排序后矩形集合在指定轴上的起始位置与均分间距。
+ * @param rects 矩形列表
+ * @param order 排序下标列表
+ * @param axis 目标轴
+ */
 function spanOf(
   rects: readonly NodeBox[],
   order: readonly number[],
@@ -193,8 +219,9 @@ function spanOf(
 }
 
 /**
- * 等间距分布（≥3）：按该轴排序后首尾不动、中间使相邻间隙均等；
- * 重叠时间隙为负仍均等。返回与入参同序的新数组。
+ * 在指定轴上对三个及以上矩形执行等间距分布，保持首尾位置不变。
+ * @param rects 待分布矩形列表
+ * @param axis 目标轴
  */
 export function distributeRects(
   rects: readonly NodeBox[],

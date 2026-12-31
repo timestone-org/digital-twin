@@ -1,7 +1,4 @@
-/**
- * @fileoverview text-block —— 装饰文本块：多行文字加一整套排版旋钮，不取任何数。
- * 大屏上的说明、单位、副标题这类固定文案都由它出。
- */
+/** @fileoverview 装饰文本块模块清单定义，提供无数据绑定的多行文字与排版配置。 */
 import { defineModule } from '../../registry'
 
 export default defineModule({
@@ -13,10 +10,23 @@ export default defineModule({
   icon: 'type',
   keywords: ['text', 'wenben', '文本', '文字', '说明', '标注'],
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' }, padding: 0 },
   hostClickable: true,
   contentKeys: ['title', 'text'],
   defaultSize: { width: 320, height: 72, minWidth: 40, minHeight: 24 },
   configSchema: [
+    {
+      key: 'softness',
+      label: '字形柔化（像素）',
+      type: 'number',
+      span: 'half',
+      min: 0,
+      max: 2,
+      step: 0.1,
+      default: 0,
+      help: '平滑文字边缘。0 使用原生字形。',
+    },
+
     {
       key: 'title',
       label: '标题',
@@ -48,9 +58,10 @@ export default defineModule({
     },
     {
       key: 'lineHeight',
-      label: '行高',
+      label: '行高倍数',
       type: 'range',
-      group: '文本',
+      help: '每行高度等于字号乘以此值。例如 20 px 字号配 1.5 倍行高，每行占 30 px。',
+      group: '排版',
       default: 1.4,
       min: 1,
       max: 3,
@@ -78,9 +89,6 @@ export default defineModule({
       max: 40,
       step: 0.5,
       span: 'half',
-      // ⚠ 0 是哨兵不是零：它表示沿用样式表里的 0.02em（16px 字号下约 0.32px）。
-      //   改成「0 = 真的 0」会把每一张没配过字距的存量大屏一起改窄，而两者的差
-      //   小到看不出来——真正够不着的是负字距，那条路留给日后单开一个字段
       help: '0 表示沿用内置字间距（约为字号的 2%）；正数表示使用指定像素值。',
     },
     {
@@ -114,7 +122,6 @@ export default defineModule({
       label: '颜色',
       type: 'color',
       group: '文本',
-      // 先看画布的「正文字色」，画布也没配才走主题色
       default: 'var(--card-text, var(--text-primary))',
       span: 'half',
     },
@@ -122,7 +129,7 @@ export default defineModule({
       key: 'align',
       label: '水平对齐',
       type: 'enum',
-      group: '文本',
+      group: '排版',
       default: 'left',
       span: 'half',
       options: [
@@ -135,7 +142,7 @@ export default defineModule({
       key: 'vAlign',
       label: '垂直对齐',
       type: 'enum',
-      group: '文本',
+      group: '排版',
       default: 'center',
       span: 'half',
       options: [
@@ -148,7 +155,7 @@ export default defineModule({
       key: 'padding',
       label: '内边距 (px)',
       type: 'range',
-      group: '外观',
+      group: '排版',
       default: 8,
       min: 0,
       max: 48,
@@ -165,8 +172,6 @@ export default defineModule({
       max: 1,
       step: 0.05,
       span: 'half',
-      // ⚠ 量纲是 0–1，与图片块同名字段的 0–100 不是一回事：两边各自锁死，
-      //   改任何一边的取值范围都会改存量大屏的渲染
       help: '取值 0–1，1 表示完全不透明；次要信息可适当降低。',
     },
     {
@@ -182,10 +187,10 @@ export default defineModule({
       key: 'overflow',
       label: '溢出',
       type: 'enum',
-      group: '外观',
+      group: '排版',
       default: 'hidden',
       span: 'half',
-      help: '设置文字超出模块矩形时的裁剪、滚动或逐行省略策略。',
+      help: '裁剪会隐藏越界内容；滚动允许查看超出部分；逐行省略保留手动换行，并给过长的单行添加省略号。',
       options: [
         { value: 'hidden', label: '裁剪' },
         { value: 'scroll', label: '滚动' },
@@ -196,7 +201,7 @@ export default defineModule({
       key: 'glow',
       label: '辉光',
       type: 'boolean',
-      group: '外观',
+      group: '动效与强调',
       default: false,
       span: 'half',
       help: '给文字加一层与文字同色的辉光。',
@@ -205,7 +210,7 @@ export default defineModule({
       key: 'glowRadius',
       label: '辉光半径 (px)',
       type: 'range',
-      group: '外观',
+      group: '动效与强调',
       default: 10,
       min: 0,
       max: 40,
@@ -215,7 +220,6 @@ export default defineModule({
       help: '设置辉光扩散半径；0 表示仅贴合文字轮廓。',
     },
   ],
-  // 装饰文本不取数：要显示读数请用读数类模块，那边才有单位与阈值
   bindings: [],
   preview: { config: { text: '示例文本\n第二行' } },
   component: () => import('./Component.vue'),

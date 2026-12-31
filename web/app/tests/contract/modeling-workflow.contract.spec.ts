@@ -21,6 +21,7 @@ const spec: {
     'utf8',
   ),
 )
+/** 校验定时规则读写字段与后端规范逐一匹配。 */
 it('定时规则读写字段逐一匹配后端Schema', () => {
   const output = {
     pipeline_id: true,
@@ -52,6 +53,7 @@ it('定时规则读写字段逐一匹配后端Schema', () => {
     ).sort(),
   )
 })
+/** 校验工作流模板创建、定时、训练删除与部署均有独立端点。 */
 it('工作流模板创建、定时、训练删除与直接发布都有独立端点', () => {
   expect(Object.keys(spec.paths)).toEqual(
     expect.arrayContaining([

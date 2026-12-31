@@ -6,6 +6,13 @@ import { GAP, MARGIN, TRACK } from './diagramTypes'
 import { required } from './required'
 import type { Drawing, GraphDocument } from './types'
 
+/**
+ * 根据图纸宽度与跨行连接需求准备展示行与通道规划状态。
+ * @param document 层级图文档
+ * @param depth 各节点层级深度映射
+ * @param groups 连线组列表
+ * @param metrics 各节点标注尺寸信息映射
+ */
 export function prepare(
   document: GraphDocument,
   depth: Map<string, number>,
@@ -50,8 +57,14 @@ export function prepare(
     centers: [] as number[],
   }
 }
+/** 标准图分行与放置阶段的汇总状态。 */
 export type Placement = ReturnType<typeof prepare>
 
+/**
+ * 计算单个展示行的起始横坐标与节点间距。
+ * @param state 布局放置状态
+ * @param row 待放置的展示行
+ */
 function rowHorizontal(state: Placement, row: Row) {
   const wrapped = state.rows.some((peer) => peer.rank === row.rank && peer.wrap)
   const available = state.document.paper.width - 2 * MARGIN - state.gutter
@@ -84,6 +97,12 @@ function rowHorizontal(state: Placement, row: Row) {
   return { x, gap }
 }
 
+/**
+ * 计算指定展示行的垂直中心坐标。
+ * @param state 布局放置状态
+ * @param index 展示行索引
+ * @param previous 上一展示行的垂直中心坐标
+ */
 function rowCenter(state: Placement, index: number, previous: number): number {
   if (!index) return previous
   const outgoing = required(state.outgoing[index - 1])
@@ -99,6 +118,13 @@ function rowCenter(state: Placement, index: number, previous: number): number {
   )
 }
 
+/**
+ * 计算并记录单个展示行内全部节点的布局位置与行摘要。
+ * @param state 布局放置状态
+ * @param row 待放置的展示行
+ * @param index 展示行索引
+ * @param center 当前行垂直中心坐标
+ */
 function placeRow(state: Placement, row: Row, index: number, center: number) {
   const horizontal = rowHorizontal(state, row)
   let x = horizontal.x
@@ -130,6 +156,10 @@ function placeRow(state: Placement, row: Row, index: number, center: number) {
     count: row.nodes.length,
   })
 }
+/**
+ * 依次放置所有展示行的节点并记录各行垂直范围。
+ * @param state 布局放置状态
+ */
 export function placeRows(state: Placement) {
   let center = 79
   state.rows.forEach((row, index) => {

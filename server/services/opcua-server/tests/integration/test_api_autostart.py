@@ -1,4 +1,4 @@
-"""开机自启：标了自启的实例会被拉起，且一台起不来不牵连其余。"""
+"""验证实例开机自启行为及单实例故障隔离契约。"""
 
 import socket
 from collections.abc import Callable
@@ -13,17 +13,14 @@ from opcua_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-CREATED = 201
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
+CREATED = 201  # 创建成功状态码
 
 Headers = Callable[..., dict[str, str]]
 
 
 def _container(transport: httpx.ASGITransport) -> Container:
-    """从 ASGI 应用里取回组合根。
-
-    Args: transport。
-    """
+    """从 ASGI 传输层获取应用服务容器。Args: transport。"""
     state = cast(Any, transport.app).state
     return cast(Container, state.container)
 
@@ -35,6 +32,10 @@ async def _create(
     *,
     is_autostart: bool,
 ) -> str:
+    """创建指定自启标志的测试实例。
+
+    Args: client, headers, name, is_autostart。
+    """
     response = await client.post(
         INSTANCES,
         json={
@@ -55,10 +56,7 @@ async def test_autostart_only_starts_flagged_instances(
     app: httpx.ASGITransport,
     sign_headers: Headers,
 ) -> None:
-    """只有标了自启的会被拉起，没标的保持停止。
-
-    Args: client, app, sign_headers。
-    """
+    """验证自启流程仅启动标记为自启的实例。Args: client, app, sign_headers。"""
     wanted = await _create(client, sign_headers, "auto-on", is_autostart=True)
     skipped = await _create(
         client, sign_headers, "auto-off", is_autostart=False
@@ -82,6 +80,10 @@ async def test_autostart_applies_pending_configuration(
     app: httpx.ASGITransport,
     sign_headers: Headers,
 ) -> None:
+    """验证自启流程在实例停止后能应用待重启配置。
+
+    Args: client, app, sign_headers。
+    """
     instance_id = await _create(client, sign_headers, "auto", is_autostart=True)
     path = f"{INSTANCES}/{instance_id}"
     container = _container(app)
@@ -113,10 +115,7 @@ async def test_autostart_survives_a_port_conflict(
     app: httpx.ASGITransport,
     sign_headers: Headers,
 ) -> None:
-    """一台起不来不挡住其余的——自启逐台兜异常。
-
-    ⚠ 不兜的话，某个实例的端口被别人占了会让**整个进程**起不来，
-    而现象是「服务挂了」，跟真正的原因隔得极远。
+    """验证单个实例端口冲突不阻塞其余自启实例启动。
 
     Args: client, app, sign_headers。
     """
@@ -124,7 +123,6 @@ async def test_autostart_survives_a_port_conflict(
     first = await _create(client, sign_headers, "auto-a", is_autostart=True)
     second = await _create(client, sign_headers, "auto-b", is_autostart=True)
 
-    # 先占住其中一台要用的端口，制造真实的 bind 冲突
     detail = await client.get(
         f"{INSTANCES}/{first}", headers=sign_headers(PERM_VIEW)
     )

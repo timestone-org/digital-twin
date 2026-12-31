@@ -1,9 +1,4 @@
-"""模型面的写侧应用服务：建、改、删与重训入队。
-
-推理侧（试算/推荐）在 `ac_model_predictor`，读侧组装在 `ac_model_query`。
-⚠ 建模与重训只入队不训练（API 角色永不跑重任务）；入队沿用
-`request_rebuild` 的先例：**自己提交，之后才投消息**。
-"""
+"""模型管理写侧服务：提供创建、更新、删除与训练入队能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -19,6 +14,8 @@ from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
+    ac_model_set_binding_crud,
+    ac_selection,
     ac_startup_batch_crud,
 )
 from platform_server.apps.hvac.errors import (
@@ -27,6 +24,7 @@ from platform_server.apps.hvac.errors import (
     ModelNameTaken,
     ModelNotFound,
     ModelTrainingInProgress,
+    PublicationNodeTaken,
     RoomNotFound,
 )
 from platform_server.apps.hvac.model_statuses import (
@@ -46,16 +44,33 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    PredictionMode,
+    includes_startup,
+    require_shutdown,
+    require_startup,
+)
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
     AcModelPatchIn,
 )
-from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
+from platform_server.apps.hvac.services import (
+    ac_dispatch,
+    ac_model_queue,
+    ac_room_model_timeline,
+)
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    metrics_to_json,
+from platform_server.apps.hvac.services.ac_model_trainer import metrics_to_json
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    TrainingRejected,
+    require_precomputed_batch,
+    require_precomputed_shutdown_batch,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    is_shutdown_training,
+    training_source,
+)
 
 # 同房间模型名的唯一约束，见 models/ac_model.py
 _NAME_CONSTRAINT = "uq_hvac_ac_models_room_id_name"
@@ -112,90 +127,121 @@ async def get_model(session: AsyncSession, model_id: uuid.UUID) -> AcModel:
     return model
 
 
+async def require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验指定房间存在。Args: session, room_id。"""
+    if await session.get(Room, room_id) is None:
+        raise RoomNotFound("房间不存在")
+
+
+async def _validate_pipeline(
+    session: AsyncSession,
+    pipeline_id: uuid.UUID,
+    room_id: uuid.UUID,
+    mode: PredictionMode | None,
+    groups: list[list[str]],
+) -> bool:
+    """校验训练工作流与房间、预测模式及服务组合的兼容性。
+
+    Args: session, pipeline_id, room_id, mode, groups。
+    """
+    source = await training_source(session, pipeline_id, room_id)
+    if is_shutdown_training(source):
+        require_shutdown(mode)
+        return True
+    require_startup(mode)
+    if source.running_set and not any(
+        sorted(group) == list(source.running_set) for group in groups
+    ):
+        raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
+    return False
+
+
 async def create_model(
     session: AsyncSession, payload: AcModelCreateIn, *, created_by: str
-) -> tuple[AcModel, TrainMessage]:
-    """建模并入队第一次训练。**本函数自己提交**。
+) -> tuple[AcModel, TrainMessage | None]:
+    """创建房间预测配置，启用开机时同时登记首次训练。
 
     Args: session, payload, created_by。
     """
-    room = await session.get(Room, payload.room_id)
-    if room is None:
-        raise RoomNotFound("房间不存在")
+    await require_room(session, payload.room_id)
+    if payload.training_pipeline_id is not None:
+        await _validate_pipeline(
+            session,
+            payload.training_pipeline_id,
+            payload.room_id,
+            payload.prediction_mode,
+            payload.serving_sets,
+        )
+    should_train = payload.training_pipeline_id is not None
     if (
-        await ac_startup_batch_crud.find_current(session, payload.room_id)
+        should_train
+        and includes_startup(payload.prediction_mode)
+        and await ac_startup_batch_crud.find_current(session, payload.room_id)
         is None
     ):
-        raise ModelBatchMissing(
-            "这个房间还没有抽取出来的开机事件，先在开机事件页重算一次"
-        )
+        raise ModelBatchMissing("这个房间还没有开机事件，请先抽取事件")
     serials = await _room_serials(session, payload.room_id)
     serving_sets = _normalized_sets(payload.serving_sets, serials)
-    if await ac_model_crud.get_by_name(
-        session, room_id=payload.room_id, name=payload.name
-    ):
-        raise ModelNameTaken("这个房间里已经有同名模型")
     model = AcModel(
         room_id=payload.room_id,
         name=payload.name,
         description=_description(payload.description),
+        training_pipeline_id=payload.training_pipeline_id,
+        prediction_mode=payload.prediction_mode,
         serving_sets=serving_sets,
         half_life_days=payload.half_life_days,
-        status=MODEL_STATUS_QUEUED,
+        status=(MODEL_STATUS_QUEUED),
         created_by=created_by,
     )
     session.add(model)
     await _flush_named(session)
-    message = _stage_training(session, model)
-    await commit_before_receipt(session)
-    _logger.info(
-        "ac_model_created",
-        "模型已建并入队训练",
-        model_id=str(model.id),
-        room_id=str(payload.room_id),
-    )
+    message = stage_training(session, model) if should_train else None
     return model, message
 
 
 async def patch_model(
-    session: AsyncSession, model_id: uuid.UUID, payload: AcModelPatchIn
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: AcModelPatchIn,
+    *,
+    actor: str = "system",
+    timezone: str | None = None,
 ) -> AcModel:
-    """改名、改描述或改服务组合；改组合就地重汇总评估，不重训。
+    """改名、改描述或改服务组合；改组合就地重汇总评估并同步房间时间线。
 
-    Args: session, model_id, payload。
+    Args: session, model_id, payload, actor, timezone。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
+    has_name_change = False
     if payload.name is not None and payload.name != model.name:
-        if await ac_model_crud.get_by_name(
-            session, room_id=model.room_id, name=payload.name
-        ):
-            raise ModelNameTaken("这个房间里已经有同名模型")
         model.name = payload.name
-    if payload.description is not None:
+        has_name_change = True
+    if "description" in payload.model_fields_set:
         model.description = _description(payload.description)
     if payload.serving_sets is not None:
+        if has_name_change:
+            await _flush_named(session)
+        if not payload.serving_sets and includes_startup(model.prediction_mode):
+            raise ModelConfigInvalid("开机预测至少需要一个服务组合")
         serials = await _room_serials(session, model.room_id)
         model.serving_sets = _normalized_sets(payload.serving_sets, serials)
         await _resummarize(session, model)
     await _flush_named(session)
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, model.room_id, actor=actor, timezone=timezone
+    )
     return model
 
 
 def _description(text: str | None) -> str | None:
-    """纯空白的描述存成 NULL，空态只留一种。
-
-    Args: text。
-    """
+    """将纯空白描述规范化为空值。Args: text。"""
     return text if text is not None and text.strip() else None
 
 
 async def _flush_named(session: AsyncSession) -> None:
-    """落库；同房间重名由唯一约束兜底成 409——先查只挡得住不并发的那次。
-
-    Args: session。
-    """
+    """刷新会话并将同房间重名冲突转换为领域错误。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:
@@ -236,11 +282,17 @@ async def _resummarize(session: AsyncSession, model: AcModel) -> None:
 
 
 async def request_retrain(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    training_pipeline_id: uuid.UUID | None = None,
+    precomputed_batch_id: uuid.UUID | None = None,
+    should_commit: bool = True,
 ) -> tuple[AcModel, TrainMessage]:
-    """重训入队。**本函数自己提交**（同 create_model）。
+    """提交重训请求并登记待派发训练任务。
 
-    Args: session, model_id。
+    Args: session, model_id, training_pipeline_id, precomputed_batch_id,
+        should_commit。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -249,39 +301,102 @@ async def request_retrain(
         raise ModelTrainingInProgress(
             "这个模型已经排队或正在训练，重复触发只会白算一遍"
         )
-    model.status = MODEL_STATUS_QUEUED
-    message = _stage_training(session, model)
-    await session.flush()
-    await commit_before_receipt(session)
-    _logger.info(
-        "ac_model_retrain_requested",
-        "重训已入队",
-        model_id=str(model_id),
+    pipeline = training_pipeline_id or model.training_pipeline_id
+    if pipeline is None:
+        raise ModelConfigInvalid("请先为预测配置绑定训练工作流")
+    is_shutdown = await _validate_pipeline(
+        session,
+        pipeline,
+        model.room_id,
+        model.prediction_mode,
+        model.serving_sets,
     )
+    model.training_pipeline_id = pipeline
+    if precomputed_batch_id is not None:
+        await _check_precomputed_batch(
+            session, model.room_id, precomputed_batch_id, is_shutdown
+        )
+    model.status = MODEL_STATUS_QUEUED
+    message = stage_training(
+        session, model, precomputed_batch_id=precomputed_batch_id
+    )
+    await session.flush()
+    if should_commit:
+        await commit_before_receipt(session)
+        _logger.info(
+            "ac_model_retrain_requested",
+            "重训已入队",
+            model_id=str(model_id),
+        )
     return model, message
 
 
-def _stage_training(session: AsyncSession, model: AcModel) -> TrainMessage:
-    """保存一次训练请求及原始消息。Args: session, model。"""
+async def _check_precomputed_batch(
+    session: AsyncSession,
+    room_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    is_shutdown: bool,
+) -> None:
+    """校验指定的预计算事件批次可用于当前训练任务。
+
+    Args: session, room_id, batch_id, is_shutdown。
+    """
+    try:
+        if is_shutdown:
+            await require_precomputed_shutdown_batch(session, room_id, batch_id)
+        else:
+            await require_precomputed_batch(session, room_id, batch_id)
+    except TrainingRejected as error:
+        raise ModelConfigInvalid(str(error)) from error
+
+
+def stage_training(
+    session: AsyncSession,
+    model: AcModel,
+    *,
+    precomputed_batch_id: uuid.UUID | None = None,
+) -> TrainMessage:
+    """保存训练请求及消息。Args: session, model, precomputed_batch_id。"""
+    if model.training_pipeline_id is None:
+        raise ModelConfigInvalid("请先绑定训练工作流")
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
-    message = ac_model_queue.new_message(model.id, dispatch_id)
+    message = ac_model_queue.new_message(
+        model.id, dispatch_id, precomputed_batch_id=precomputed_batch_id
+    )
     ac_dispatch.stage_dispatch(
         session, dispatch_id, ac_dispatch.TRAINING, message.to_fields()
     )
     return message
 
 
-async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
+async def require_no_active_write(
+    session: AsyncSession, model_id: uuid.UUID
+) -> None:
+    """确认模型当前没有进行中的发布写入。Args: session, model_id。"""
+    if await ac_model_set_binding_crud.has_claim(session, model_id):
+        raise PublicationNodeTaken("预测结果正在写入，请稍后再修改发布配置")
+
+
+async def delete_model(
+    session: AsyncSession, model_id: uuid.UUID, *, actor: str = "system"
+) -> None:
     """删除模型（工件与折外预测级联跟走）。DELETE 必须幂等。
 
-    Args: session, model_id。
+    Args: session, model_id, actor。
     """
-    model = await ac_model_crud.get(session, model_id)
+    if await ac_selection.is_candidate(session, model_id):
+        raise ModelConfigInvalid("该模型被开机择模配置引用，请先解除策略引用")
+    model = await ac_model_crud.lock(session, model_id)
     if model is None:
         return
+    await require_no_active_write(session, model_id)
+    room_id = model.room_id
     await session.delete(model)
     await session.flush()
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, room_id, actor=actor
+    )
 
 
 async def dispatch_training(
@@ -291,10 +406,8 @@ async def dispatch_training(
     target: StreamGroup,
     message: TrainMessage,
 ) -> None:
-    """把训练任务投进队列。**必须在事务提交之后跑**。
+    """派发训练任务消息并在投递失败时标记模型失败。
 
-    ⚠ 投递失败就把模型判失败：否则它会永远停在 queued，页面看起来在排队，
-    其实没有任何一条消息在路上。
     Args: stream, database, target, message。
     """
     if message.dispatch_id is not None:
@@ -309,7 +422,6 @@ async def dispatch_training(
         await ac_model_queue.publish_training(
             stream, target=target, message=message
         )
-    # 队列不可达时不重试：这条链路上没有任何一层在重试，失败要看得见
     except Exception as error:
         _logger.error(
             "ac_model_dispatch_failed",
@@ -321,10 +433,7 @@ async def dispatch_training(
 
 
 async def _open_and_fail(database: Sessions, model_id: uuid.UUID) -> None:
-    """自开一个会话把模型判失败（投递失败时没有请求会话可用）。
-
-    Args: database, model_id。
-    """
+    """在独立会话中将指定模型标记为投递失败。Args: database, model_id。"""
     try:
         async with database.session() as session:
             model = await ac_model_crud.lock(session, model_id)
@@ -341,40 +450,48 @@ async def _open_and_fail(database: Sessions, model_id: uuid.UUID) -> None:
 
 
 def batch_stale_map(
-    models: Sequence[AcModel], current_by_room: dict[uuid.UUID, str]
+    models: Sequence[AcModel],
+    current_by_room: dict[uuid.UUID, tuple[uuid.UUID, str]],
 ) -> dict[uuid.UUID, bool]:
-    """每个模型的「数据已更新」位：训练时的批次指纹 ≠ 房间当前批次指纹。
-
-    没训过或房间没有当前批次都算不过期——没有可比对象时不该闪提示。
-    Args: models, current_by_room。
-    """
+    """计算各模型相对于当前批次的过期状态。Args: models, current_by_room。"""
     found: dict[uuid.UUID, bool] = {}
     for model in models:
         current = current_by_room.get(model.room_id)
-        found[model.id] = (
-            model.batch_fingerprint is not None
-            and current is not None
-            and model.batch_fingerprint != current
-        )
+        if current is None:
+            found[model.id] = False
+        elif model.precomputed_batch_id is not None:
+            found[model.id] = model.precomputed_batch_id != current[0]
+        else:
+            found[model.id] = (
+                model.batch_fingerprint is not None
+                and model.batch_fingerprint != current[1]
+            )
     return found
 
 
-async def current_fingerprints(
+async def current_batch_identities(
     session: AsyncSession, room_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, str]:
-    """一批房间的当前批次指纹，逐房间回查就是 N+1。
+) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
+    """一批房间的当前批次标识和指纹。
 
     Args: session, room_ids。
     """
     if not room_ids:
         return {}
     rows = await session.execute(
-        select(AcStartupBatch.room_id, AcStartupBatch.params_fingerprint).where(
+        select(
+            AcStartupBatch.room_id,
+            AcStartupBatch.id,
+            AcStartupBatch.params_fingerprint,
+        ).where(
             AcStartupBatch.room_id.in_(set(room_ids)),
             AcStartupBatch.is_current.is_(True),
         )
     )
-    return dict(rows.tuples().all())
+    return {
+        room_id: (batch_id, fingerprint)
+        for room_id, batch_id, fingerprint in rows.tuples().all()
+    }
 
 
 async def _room_serials(

@@ -6,5 +6,14 @@ from collector_server.apps.collect.services.history_service import (
 from collector_server.apps.collect.services.state_service import (
     SourceStateService,
 )
+from collector_server.apps.collect.services.tdengine_history_store import (
+    TdengineHistoryClient,
+    TdenginePointHistoryStore,
+)
 
-__all__ = ["PointHistoryService", "SourceStateService"]
+__all__ = [
+    "PointHistoryService",
+    "SourceStateService",
+    "TdengineHistoryClient",
+    "TdenginePointHistoryStore",
+]

@@ -1,8 +1,4 @@
-"""留空选列的带拟合算子不碰已打成目标的列，即便下游没有切分计划。
-
-⚠ 切分之后的帧上目标列已经带着角色：只按切分计划认目标的话，接在切分下游的
-标准化会把目标列一起缩放，预测值不再在原尺度上，结果却看着完全正常。
-"""
+"""默认选列的拟合算子跳过目标角色列测试。"""
 
 from platform_server.apps.modeling.operators import Frame, FrameColumn, registry
 from platform_server.apps.modeling.operators.frame import (
@@ -12,6 +8,7 @@ from platform_server.apps.modeling.operators.frame import (
 
 
 def test_standardize_leaves_a_target_role_column_alone() -> None:
+    """验证未指定列名时标准化跳过目标角色列。"""
     frame = Frame(
         columns=(
             FrameColumn(

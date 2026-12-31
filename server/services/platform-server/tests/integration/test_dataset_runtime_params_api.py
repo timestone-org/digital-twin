@@ -1,9 +1,4 @@
-"""台账采集那一组运行参数：读默认、写覆盖、`:reset` 全组恢复，以及两个码。
-
-⚠ 这条路由挂在 `dataset-tables/` 之下，与 `GET /dataset-tables/{table_id}` 只差
-一个字面量段。登记顺序反了的话 `runtime-params` 会先落到那个 UUID 路径参数上
-并当场 422——而 422 看起来像「客户端传错了」，不像「路由登记反了」。
-"""
+"""验证台账采集运行参数的默认读取、覆盖写入、分组重置与权限校验。"""
 
 from typing import Any
 
@@ -16,16 +11,17 @@ from platform_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
+# 运行参数接口前缀
 RUNTIME_PARAMS_URL = f"{API_PREFIX}/dataset-tables/runtime-params"
-SECTION_URL = f"{RUNTIME_PARAMS_URL}/dataset"
-RESET_URL = f"{RUNTIME_PARAMS_URL}/dataset:reset"
-HTTP_OK = 200
-HTTP_BAD_REQUEST = 400
-HTTP_FORBIDDEN = 403
-RUNTIME_PARAM_UNKNOWN = 41020
-SWITCH_KEY = "dataset_enabled"
-RETENTION_SWITCH_KEY = "dataset_retention_enabled"
-EXPECTED_KEYS = {
+SECTION_URL = f"{RUNTIME_PARAMS_URL}/dataset"  # 台账参数分组接口地址
+RESET_URL = f"{RUNTIME_PARAMS_URL}/dataset:reset"  # 台账参数重置接口地址
+HTTP_OK = 200  # HTTP 成功状态码
+HTTP_BAD_REQUEST = 400  # HTTP 参数错误状态码
+HTTP_FORBIDDEN = 403  # HTTP 无权限状态码
+RUNTIME_PARAM_UNKNOWN = 41020  # 未知运行参数分组错误码
+SWITCH_KEY = "dataset_enabled"  # 采集总开关参数键
+RETENTION_SWITCH_KEY = "dataset_retention_enabled"  # 数据清理开关参数键
+EXPECTED_KEYS = {  # 台账分组应包含的参数键集合
     "dataset_enabled",
     "dataset_interval_s",
     "dataset_recompute_tail_buckets",
@@ -50,7 +46,7 @@ def items_of(response: httpx.Response) -> dict[str, dict[str, Any]]:
 async def test_the_group_lists_exactly_the_collector_knobs(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 这一条同时证明路由没被 `{table_id}` 吞掉：吞掉的话这里是一条 422
+    """验证台账分组接口返回全部且仅返回采集相关参数。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
 
     assert response.status_code == HTTP_OK, response.text
@@ -60,12 +56,7 @@ async def test_the_group_lists_exactly_the_collector_knobs(
 async def test_the_two_switches_are_dangerous_in_opposite_directions(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 采集开关**关掉**才危险，清理开关**打开**才危险。
-
-    照抄另一个开关的取值等于把二次确认弹在安全的那一侧，而用户会因此训练出
-    无脑点确认的肌肉记忆。
-    Args: app_client。
-    """
+    """验证采集开关与清理开关的危险方向相反。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
 
     items = items_of(response)
@@ -76,7 +67,7 @@ async def test_the_two_switches_are_dangerous_in_opposite_directions(
 async def test_the_retention_switch_ships_off_and_says_what_it_deletes(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 默认关：打开它才开始真实删除，而删掉的行找不回来
+    """验证清理开关默认关闭并声明对应元数据。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
 
     switch = items_of(response)[RETENTION_SWITCH_KEY]
@@ -90,7 +81,7 @@ async def test_the_retention_switch_ships_off_and_says_what_it_deletes(
 async def test_the_switch_says_which_direction_is_dangerous(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 危险方向是**关**：关掉之后水位停在原地、完全没有报错
+    """验证采集开关声明关闭为危险方向及权限元数据。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
 
     switch = items_of(response)[SWITCH_KEY]
@@ -103,6 +94,7 @@ async def test_the_switch_says_which_direction_is_dangerous(
 async def test_turning_the_collector_on_sticks(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证开启采集开关后覆盖值持久生效且保留默认值。Args: app_client。"""
     written = await app_client.put(
         SECTION_URL, json={"values": {SWITCH_KEY: True}}
     )
@@ -111,13 +103,13 @@ async def test_turning_the_collector_on_sticks(
     reread = items_of(await app_client.get(RUNTIME_PARAMS_URL))[SWITCH_KEY]
     assert reread["value"] is True
     assert reread["is_overridden"] is True
-    # ⚠ 出厂值仍然是环境变量给的那个：环境变量是永久默认值而不是一次性播种
     assert reread["default_value"] is False
 
 
 async def test_resetting_the_group_puts_it_back_on_the_environment(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重置分组会将参数恢复为默认值。Args: app_client。"""
     await app_client.put(SECTION_URL, json={"values": {SWITCH_KEY: True}})
 
     reset = await app_client.post(RESET_URL)
@@ -131,7 +123,7 @@ async def test_resetting_the_group_puts_it_back_on_the_environment(
 async def test_a_number_is_refused_where_a_switch_is_expected(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 越界与类型不符一律拒绝，**不静默夹到边界**
+    """验证开关参数拒绝非法数值输入。Args: app_client。"""
     response = await app_client.put(
         SECTION_URL, json={"values": {SWITCH_KEY: 1}}
     )
@@ -143,8 +135,7 @@ async def test_a_number_is_refused_where_a_switch_is_expected(
 async def test_another_groups_name_is_not_reachable_from_here(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 分组按写权限码拆在三条路由上：越界的分组名按不存在处理，否则拿台账的
-    # 码就能改大屏的推送节拍
+    """验证台账参数入口拒绝修改其他分组的参数。Args: app_client。"""
     response = await app_client.put(
         f"{RUNTIME_PARAMS_URL}/dashboard",
         json={"values": {"publish_window_ms": 3000}},
@@ -157,6 +148,7 @@ async def test_another_groups_name_is_not_reachable_from_here(
 async def test_reading_the_knobs_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证读取台账运行参数需要查看权限。Args: app_client, sign。"""
     response = await app_client.get(
         RUNTIME_PARAMS_URL, headers=sign([DATASET_MANAGE])
     )
@@ -167,7 +159,7 @@ async def test_reading_the_knobs_needs_the_view_code(
 async def test_the_view_code_alone_cannot_flip_the_switch(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # 看得见节拍不等于能改，故读写分两个码
+    """验证仅有查看权限无法修改运行参数。Args: app_client, sign。"""
     response = await app_client.put(
         SECTION_URL,
         json={"values": {SWITCH_KEY: True}},
@@ -180,6 +172,7 @@ async def test_the_view_code_alone_cannot_flip_the_switch(
 async def test_setting_runtime_parameter_keeps_verified_name_and_account_id(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入参数会记录操作者账号与姓名且提示不含星号。Args: app_client。"""
     actor = app_client.headers["X-Auth-User-Id"]
     written = await app_client.put(
         SECTION_URL, json={"values": {"dataset_interval_s": 65}}
@@ -197,6 +190,7 @@ async def test_setting_runtime_parameter_keeps_verified_name_and_account_id(
 async def test_older_signed_writer_leaves_name_empty(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺少 v2 签名的写入会将更新者姓名置空。Args: app_client。"""
     payload = {"values": {"dataset_interval_s": 65}}
     await app_client.put(SECTION_URL, json=payload)
     del app_client.headers["X-Auth-Sig-V2"]

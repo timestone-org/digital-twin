@@ -1,39 +1,31 @@
-/**
- * @fileoverview 模块展示层的数值格式化。
- * ⚠ 全套函数只有一条铁律：缺值渲染「—」，绝不伪造 0——大屏上「0」与「没数据」
- * 长得一样时，停机与归零就再也分不出来（DASHBOARD_DESIGN §4.3）。
- */
+/** @fileoverview 模块展示层的数值与时刻格式化工具，缺失值统一显示占位符。 */
 
-/** 无数据占位符，全平台统一。 */
-export const NO_DATA = '—'
+export const NO_DATA = '—' // 无数据统一占位符
 
-// Intl 与 toFixed 只接受 [0, 100] 的小数位，越界直接抛 RangeError
-const MIN_DIGITS = 0
-const MAX_DIGITS = 100
-// 压缩到「k」的门槛
-const KILO = 1000
+const MIN_DIGITS = 0 // 允许的最小小数位数
+const MAX_DIGITS = 100 // 允许的最大小数位数
+const KILO = 1000 // 千位缩写阈值
 
 /**
- * 是不是一个能拿来显示的有限数。真实 0 算，NaN / ±Infinity / null 都不算。
- * @param raw 待判定的原值
+ * 判断值是否为可展示的有限数。
+ * @param raw 待判定值
  */
 export function isPresent(raw: unknown): raw is number {
   return typeof raw === 'number' && Number.isFinite(raw)
 }
 
 /**
- * 取有限数，取不到给 null。
- * @param raw 待转换的原值
+ * 将值收敛为有限数，非有限数返回 null。
+ * @param raw 待转换值
  */
 export function toNumOrNull(raw: unknown): number | null {
   return isPresent(raw) ? raw : null
 }
 
 /**
- * 小数位钳到合法区间。
- * ⚠ 位数是配置驱动的，用户填个负数或 200 都合法地存得下来，不钳就是运行时抛错。
- * @param digits 配置里来的小数位
- * @param fallback 非有限数时的回退
+ * 将小数位数限制在允许区间内，非有限数使用回退值。
+ * @param digits 待限制的小数位数
+ * @param fallback 非有限数时的回退值
  */
 function clampDigits(digits: number, fallback: number): number {
   return Number.isFinite(digits)
@@ -42,27 +34,26 @@ function clampDigits(digits: number, fallback: number): number {
 }
 
 /**
- * ⚠ 舍入成零的负数去掉负号：不归一的话大屏上会显出「-0」，看着像个坏值。
- * 要在成文之后判：`-0.04` 只有舍入完才知道是不是零。
- * @param text 已按位数舍入的数值文本
+ * 移除舍入为零的负数文本前的负号。
+ * @param text 已舍入的数值文本
  */
 function unsignZero(text: string): string {
   return /^-0(?:\.0+)?$/.test(text) ? text.slice(1) : text
 }
 
 /**
- * 定点小数，缺值给「—」。
- * @param raw 待格式化的原值
- * @param digits 小数位
+ * 格式化为定点小数文本，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param digits 小数位数
  */
 export function fmtFixed(raw: unknown, digits = 0): string {
   return isPresent(raw) ? raw.toFixed(clampDigits(digits, 0)) : NO_DATA
 }
 
 /**
- * 千分位数值，缺值给「—」。
- * @param raw 待格式化的原值
- * @param precision 最多几位小数，≤0 时先四舍五入到整数
+ * 格式化为带千分位的数值文本，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param precision 最多保留的小数位数，不大于 0 时取整
  */
 export function fmtNumber(raw: unknown, precision = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -75,9 +66,9 @@ export function fmtNumber(raw: unknown, precision = 2): string {
 }
 
 /**
- * 去尾随零、不带千分位的数值，缺值给「—」。坐标与轴标签用这一档。
- * @param raw 待格式化的原值
- * @param max 最多几位小数
+ * 格式化为去除尾随零且无千分位的数值文本，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param max 最多保留的小数位数
  */
 export function fmtTrim(raw: unknown, max = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -90,11 +81,9 @@ export function fmtTrim(raw: unknown, max = 2): string {
 }
 
 /**
- * 电量读数：绝对值取整后 ≥1000 压成「x.xxk」，否则显整数，缺值给「—」。
- * ⚠ 判档用的是**取整后**的绝对值：999.6 与 1000 因此同显「1k」，
- * 否则同一屏上会并排出现「1000」和「1k」两种写法。
- * @param raw 待格式化的原值
- * @param precision 压缩档保留几位小数
+ * 格式化电量读数，取整绝对值达千及以上缩写为 k 单位，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param precision 千位缩写档保留的小数位数
  */
 export function fmtKwh(raw: unknown, precision = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -106,13 +95,10 @@ export function fmtKwh(raw: unknown, precision = 2): string {
 }
 
 /**
- * 定点小数，位数固定；`grouping` 决定要不要千分位。缺值给「—」。
- * ⚠ 与 `fmtNumber` 的分工是刻意的：那一档是「最多几位」，尾随零会被抹掉，
- * 于是同一列里 63.40 与 63.4 并排出现，看着像两个精度不同的表。仪表读数要的是
- * 逐行对齐，故这一档补零。
- * @param raw 待格式化的原值
- * @param digits 小数位
- * @param grouping 整数部分要不要千分位
+ * 格式化为固定小数位数的数值文本，可选千分位，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param digits 固定小数位数
+ * @param grouping 是否启用千分位分隔
  */
 export function fmtDecimal(raw: unknown, digits = 1, grouping = false): string {
   if (!isPresent(raw)) return NO_DATA
@@ -126,17 +112,17 @@ export function fmtDecimal(raw: unknown, digits = 1, grouping = false): string {
   )
 }
 
+/**
+ * 将整数补零为两位字符串。
+ * @param value 待补零数值
+ */
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
 
 /**
- * 采样时刻 → 本地时的 `HH:mm:ss`，缺值给「—」。
- * ⚠ 到**秒**而不是到分：本仓的点位周期低到 10 秒，按分钟显示时「还在动」与
- * 「一分钟前就停了」是同一个字样，而这一列存在的全部意义就是分开这两件事。
- * ⚠ 只格式化、不判新旧：值有多旧由看的人决定，不在这里降档
- * （DASHBOARD_DESIGN §4.3）。
- * @param epochMs 采样时刻，UTC 毫秒
+ * 将 UTC 毫秒时间戳格式化为本地 HH:mm:ss 文本，缺值或非法值返回占位符。
+ * @param epochMs UTC 毫秒时间戳
  */
 export function fmtClock(epochMs: unknown): string {
   if (!isPresent(epochMs)) return NO_DATA

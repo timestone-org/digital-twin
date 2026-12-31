@@ -1,41 +1,51 @@
 <script setup lang="ts">
-/**
- * @fileoverview 右区的对话面板：标题栏（当前对话与回合状态）、时间线、输入区。
- * 与助手面板同一形态，时间线与输入框的壳都是共用件。
- *
- * ⚠ `--ai-edge` 在这里的根上再声明一遍：助手把它声明在 `.ai-panel` 上，
- * 这一页不套那层壳，标题栏与输入区的两条发光线引的都是这一份。
- */
-import { computed, onScopeDispose, provide } from 'vue'
+/** @fileoverview 对话主面板，汇总当前对话标题状态、消息时间线与输入区。 */
+import { computed, ref, onScopeDispose, provide } from 'vue'
 import { LIVE_SOURCES, createLiveSources } from '../scripts/liveSources'
 import { livePointOfStep } from '@/features/knowledgeChat/liveTools'
-import ChatToolStep from './ChatToolStep.vue'
+import {
+  chartOfStep,
+  diagramOfStep,
+  type ChartArtifact,
+  type DiagramArtifact,
+} from '@/features/knowledgeChat/visualTools'
+import type { EffortSelection } from '@/features/knowledgeChat/reasoningEffort'
+import ChatChartCard from './ChatChartCard.vue'
+import ChatDiagramCard from './ChatDiagramCard.vue'
 import ChatLivePoint from './ChatLivePoint.vue'
+import ChatStepGroup from './ChatStepGroup.vue'
+import { groupChatSteps } from '../scripts/chatStepGroups'
 import { liveCardRows } from '../scripts/liveCardRows'
 import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
-import type { KnowledgeChatScopeBase } from '@dt/contracts'
-import { DtButton, DtCard, DtTag } from '@dt/ui'
+import type {
+  KnowledgeChatReasoningEffort,
+  KnowledgeChatScopeBase,
+} from '@dt/contracts'
+import { DtCard, DtTag } from '@dt/ui'
 
 import type { KnowledgeBase } from '@/api/knowledge'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
 import AiTimeline from '@/components/ai/AiTimeline.vue'
 import type { KnowledgeConversation } from '@/composables/useKnowledgeConversation'
+import { resolveAiMood } from '@/features/ai/aiMood'
 import KnowledgeWelcome from './KnowledgeWelcome.vue'
 import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue'
 import KnowledgeChatComposer from './KnowledgeChatComposer.vue'
 
 const props = defineProps<{
-  /** 这一页的那段对话，由页面持有；面板只把它接到时间线与输入区上。 */
+  /** 当前页持有的对话会话对象。 */
   chat: KnowledgeConversation
-  /** 当前对话的显示名；没选中时 null，标题栏写「新对话」。 */
+  /** 当前对话标题，未选中时为 null。 */
   title: string | null
-  /** 空态里可点的几句开场。 */
+  /** 空态可点击的快捷开场提问。 */
   starters: readonly string[]
-  /** 这套部署接了语音识别：输入区多一枚麦克风键。 */
+  /** 是否启用语音输入能力。 */
   speechEnabled: boolean
-  /** 范围选择器能选的库。 */
+  /** 允许自动订阅的活跃实时卡片上限。 */
+  liveCardLimit?: number | undefined
+  /** 可供选择的知识库列表。 */
   bases: readonly KnowledgeBase[]
-  /** 这次对话的检索范围；null = 全部知识库。 */
+  /** 当前对话的检索范围，null 表示全部知识库。 */
   scope: readonly KnowledgeChatScopeBase[] | null
 }>()
 
@@ -43,22 +53,66 @@ const sources = createLiveSources()
 provide(LIVE_SOURCES, sources)
 onScopeDispose(sources.dispose)
 const cardRows = computed(() => liveCardRows(props.chat.entries.value))
+const visualCards = computed(() => {
+  const diagrams = new Map<string, readonly DiagramArtifact[]>()
+  const charts = new Map<string, readonly ChartArtifact[]>()
+  for (const entry of cardRows.value.entries) {
+    if (entry.step === undefined) continue
+    const diagram = diagramOfStep(entry.step)
+    if (diagram !== null) {
+      diagrams.set(entry.id, [diagram])
+      continue
+    }
+    const chart = chartOfStep(entry.step)
+    if (chart !== null) charts.set(entry.id, [chart])
+  }
+  return { diagrams, charts }
+})
+const grouped = computed(() => {
+  const pinned = new Set<string>([
+    ...cardRows.value.rows.keys(),
+    ...visualCards.value.diagrams.keys(),
+    ...visualCards.value.charts.keys(),
+  ])
+  return groupChatSteps(cardRows.value.entries, pinned)
+})
+const effectiveLiveCardLimit = computed(() =>
+  props.liveCardLimit !== undefined && props.liveCardLimit > 0
+    ? props.liveCardLimit
+    : MAX_ACTIVE_LIVE_CARDS,
+)
+
 const activeCards = computed(
   () =>
     new Set(
       props.chat.entries.value
         .filter((one) => one.step && livePointOfStep(one.step))
-        .slice(-MAX_ACTIVE_LIVE_CARDS)
+        .slice(-effectiveLiveCardLimit.value)
         .map((one) => one.id),
     ),
 )
 
-defineEmits<{
-  send: [text: string]
+const chatMood = computed(() =>
+  resolveAiMood({
+    isAsking: props.chat.isAsking.value,
+    isRunning: props.chat.isRunning.value,
+    entries: props.chat.entries.value,
+  }),
+)
+
+const effort = ref<EffortSelection>('default')
+const emit = defineEmits<{
+  send: [text: string, effort?: KnowledgeChatReasoningEffort | undefined]
   scope: [ids: string[] | null]
-  /** 开一段新对话：只清屏的话下一句仍带着这一段的服务端上下文，与「清空」字面不符。 */
-  restart: []
 }>()
+/**
+ * 发送消息并重置当次选择的思考强度。
+ * @param text 待发送的问题文本
+ */
+function send(text: string): void {
+  emit('send', text, effort.value === 'default' ? undefined : effort.value)
+  effort.value = 'default'
+}
 </script>
 
 <template>
@@ -66,40 +120,30 @@ defineEmits<{
     padding="none"
     class="chat-panel flex min-h-0 flex-1 flex-col overflow-hidden"
   >
-    <div class="chat-panel__bar">
-      <AiCoreIcon :size="22" />
-      <span class="chat-panel__name">知识库对话</span>
-      <span class="chat-panel__where">{{ title ?? '新对话' }}</span>
-      <!-- 反问期间回合也还跑着，先认「等你选择」：那才是此刻要用户做的事 -->
+    <header class="chat-panel__bar">
+      <span class="chat-panel__badge" aria-hidden="true">
+        <AiCoreIcon :size="24" :mood="chatMood" />
+      </span>
+      <span class="chat-panel__where" :title="title ?? '新对话'">{{
+        title ?? '新对话'
+      }}</span>
       <DtTag v-if="chat.isAsking.value" intent="warning" size="sm">
-        等你选择
+        等待选择
       </DtTag>
       <DtTag v-else-if="chat.isRunning.value" intent="info" size="sm">
         回答中
       </DtTag>
-      <DtButton
-        variant="ghost"
-        size="xs"
-        icon="plus"
-        aria-label="开新对话"
-        title="开新对话（这一段仍留在左栏，可以回来接着问）"
-        :disabled="chat.entries.value.length === 0"
-        @click="$emit('restart')"
-      />
-    </div>
+    </header>
 
     <AiTimeline
-      :entries="cardRows.entries"
+      :entries="grouped.entries"
       :starters="starters"
-      empty-title="查资料，也能查看实时数据"
-      @starter="$emit('send', $event)"
+      empty-title="知识检索、点位分析与流程图绘制"
+      @starter="send"
       @answer="chat.answerAsk"
     >
       <template #empty>
-        <KnowledgeWelcome
-          :starters="starters"
-          @starter="$emit('send', $event)"
-        />
+        <KnowledgeWelcome :starters="starters" @starter="send" />
       </template>
       <template #tool="{ step, entryId }">
         <li v-if="cardRows.rows.has(entryId)" class="chat-panel__card-row">
@@ -108,11 +152,26 @@ defineEmits<{
               v-for="card in cardRows.rows.get(entryId)"
               :key="card.id"
               :point="card.point"
+              :limit="effectiveLiveCardLimit"
               :enabled="activeCards.has(card.id)"
             />
           </ul>
         </li>
-        <ChatToolStep v-else :step="step" :enabled="false" />
+        <template v-else-if="visualCards.diagrams.has(entryId)">
+          <ChatDiagramCard
+            v-for="diagram in visualCards.diagrams.get(entryId)"
+            :key="`${entryId}-${diagram.title}`"
+            :diagram="diagram"
+          />
+        </template>
+        <template v-else-if="visualCards.charts.has(entryId)">
+          <ChatChartCard
+            v-for="chart in visualCards.charts.get(entryId)"
+            :key="`${entryId}-${chart.title}`"
+            :chart="chart"
+          />
+        </template>
+        <ChatStepGroup v-else :steps="grouped.groups.get(entryId) ?? [step]" />
       </template>
     </AiTimeline>
 
@@ -122,16 +181,17 @@ defineEmits<{
       role="status"
     >
       <KnowledgeMascot scene="search" compact active />
-      <span>正在处理你的问题…</span>
+      <span>正在处理问题…</span>
     </div>
 
     <KnowledgeChatComposer
+      v-model:effort="effort"
       :running="chat.isRunning.value"
       :asking="chat.isAsking.value"
       :speech-enabled="speechEnabled"
       :bases="bases"
       :scope="scope"
-      @send="$emit('send', $event)"
+      @send="send"
       @stop="chat.stop"
       @scope="$emit('scope', $event)"
     />
@@ -142,32 +202,40 @@ defineEmits<{
 .chat-panel {
   background:
     radial-gradient(
-      ellipse at 50% 15%,
-      rgba(var(--accent-primary-rgb), 0.065),
-      transparent 60%
+      92% 36% at 50% 0%,
+      rgba(var(--accent-primary-rgb), 0.085),
+      rgba(var(--accent-secondary-rgb), 0.03) 48%,
+      transparent 74%
     ),
     var(--surface-panel);
-  /* 两条发光分隔线共用的一笔。⚠ 用强调色的 rgb 伴生变量拼出来，
-     换主题时跟着全局强调色走，不携带任何一种固定色相 */
   --ai-edge: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--accent-primary-rgb), 0.55),
-    rgba(var(--accent-secondary-rgb), 0.35),
+    rgba(var(--accent-primary-rgb), 0.52),
+    rgba(var(--accent-secondary-rgb), 0.32),
     transparent
   );
 }
 
 .chat-panel__working {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   gap: 0.5rem;
   flex-shrink: 0;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.9375rem 0.25rem 0.5rem;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.28);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--accent-on-surface);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 var(--fx-sheen);
+
   :deep(.knowledge-mascot) {
-    width: 3rem;
+    width: 2.5rem;
   }
 }
 
@@ -175,9 +243,10 @@ defineEmits<{
   min-width: 0;
   list-style: none;
 }
+
 .chat-panel__cards {
   display: flex;
-  gap: 0.625rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0.25rem 0 0.5rem;
   margin: 0;
@@ -189,13 +258,10 @@ defineEmits<{
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  /* 标题栏压一层更实的底，滚动内容从它下面过时不会糊在一起 */
-  background: var(--surface-raised);
+  padding: 0.625rem 0.875rem;
+  background: rgba(var(--neutral-fg-rgb), 0.03);
 }
 
-/* 底边那条发光细线。⚠ 用伪元素而不是 border-bottom：border 只能是实色，
-   而这条要中间亮两头淡，才不至于把面板横切成两段。 */
 .chat-panel__bar::after {
   content: '';
   position: absolute;
@@ -206,26 +272,31 @@ defineEmits<{
   background: var(--ai-edge);
 }
 
-.chat-panel__name {
-  color: var(--text-title);
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  text-shadow: 0 0 12px var(--fx-glow-title);
+.chat-panel__badge {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(var(--accent-primary-rgb), 0.1);
 }
 
 .chat-panel__where {
-  flex: 1;
+  max-width: 32rem;
+  margin-right: auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
+  color: var(--text-title);
+  font-family: var(--font-display);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  letter-spacing: 0.015em;
 }
 
-/* 消息列钉在可读的宽度上居中：铺满整块面板时一行有一千多像素，读起来要甩头 */
 .chat-panel :deep(.ai-stream__list) {
   max-width: 56rem;
   margin-inline: auto;

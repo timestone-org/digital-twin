@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import { runBounded } from '@/pages/Collect/scripts/runBounded'
 
+/** 验证并发数不超上限、结果保序且单项失败不影响其余任务。 */
 it('同时在跑的不超过上限，结果按输入顺序给回', async () => {
   const pending: (() => void)[] = []
   let running = 0
@@ -40,6 +41,7 @@ it('同时在跑的不超过上限，结果按输入顺序给回', async () => {
   expect(results[9]).toEqual({ status: 'fulfilled', value: 18 })
 })
 
+/** 验证空输入直接返回空数组。 */
 it('空输入直接给空结果', async () => {
   expect(await runBounded([], () => Promise.resolve(1))).toEqual([])
 })

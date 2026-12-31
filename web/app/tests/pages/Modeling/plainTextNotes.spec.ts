@@ -1,14 +1,14 @@
-/**
- * @fileoverview 讲解与提示句是纯文本渲染的：里面写 Markdown 的 `**加粗**` 会把星号原样
- * 印到界面上。
- */
+/** @fileoverview 校验建模页面面向用户的提示文本不包含未解析的 Markdown 加粗标记。 */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 
-const ROOT = join(process.cwd(), 'app', 'src', 'pages', 'Modeling')
+const ROOT = join(process.cwd(), 'app', 'src', 'pages', 'Modeling') // 建模页面源码根目录
 
-/** 目录下全部 .ts / .vue 源文件。 */
+/**
+ * 递归收集目录下全部源码文件路径。
+ * @param dir 待遍历的目录路径
+ */
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
@@ -17,7 +17,10 @@ function sources(dir: string): string[] {
   })
 }
 
-/** 不在注释里的那些行。 */
+/**
+ * 提取文本中去除注释后的代码行。
+ * @param text 原始源码文本
+ */
 function codeLines(text: string): string[] {
   return text
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -26,6 +29,7 @@ function codeLines(text: string): string[] {
     .filter((line) => !/^\s*\/\//.test(line))
 }
 
+/** 验证源码文本中不存在面向用户的 Markdown 加粗星号。 */
 it('给人看的句子里没有 Markdown 加粗星号', () => {
   const offenders = sources(ROOT).flatMap((path) =>
     codeLines(readFileSync(path, 'utf8'))

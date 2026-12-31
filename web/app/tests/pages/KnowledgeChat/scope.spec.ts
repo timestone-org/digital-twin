@@ -1,6 +1,5 @@
 /**
- * @fileoverview 这一页怎么用检索范围：默认全部、改了写回会话、切对话跟着恢复、
- * 还没建会话时先攒着、冲突时说清而不是默默覆盖（ADR-0044）。
+ * @fileoverview 知识库对话页面对检索范围的初始化、回写、恢复、暂存与冲突处理测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +40,11 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造示例知识库对象。
+ * @param id 知识库标识
+ * @param name 知识库名称
+ */
 function baseOf(id: string, name: string): KnowledgeBase {
   return {
     id,
@@ -54,6 +58,7 @@ function baseOf(id: string, name: string): KnowledgeBase {
   }
 }
 
+/** 构造示例知识库能力响应。 */
 function capability(): KnowledgeCapability {
   return {
     isEmbeddingEnabled: true,
@@ -68,6 +73,12 @@ function capability(): KnowledgeCapability {
   }
 }
 
+/**
+ * 构造示例对话会话对象。
+ * @param id 会话标识
+ * @param scope 会话检索范围
+ * @param rowVersion 行版本号
+ */
 function sessionOf(
   id: string,
   scope: KnowledgeChatSession['base_scope'],
@@ -86,11 +97,12 @@ function sessionOf(
   }
 }
 
+/** 设置当前测试会话为已登录状态。 */
 function signIn(): void {
   const auth = useAuthStore()
   auth.user = {
     id: 'u1',
-    username: 'heyufan',
+    username: 'demo-user',
     permissions: ['knowledge:use'],
     role_permissions: ['knowledge:use'],
   } as never
@@ -116,6 +128,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载知识库对话页面并等待异步初始化完成。 */
 async function render() {
   signIn()
   const wrapper = mount(KnowledgeChatPage, { attachTo: document.body })
@@ -123,12 +136,17 @@ async function render() {
   return wrapper
 }
 
+/** 获取范围选择器触发按钮。 */
 function trigger(): HTMLButtonElement {
   const found = document.querySelector('button.chat-scope__trigger')
   if (!(found instanceof HTMLButtonElement)) throw new Error('没有范围选择器')
   return found
 }
 
+/**
+ * 展开范围选择器并点击指定标签对应的复选框。
+ * @param label 知识库标签文本
+ */
 async function pick(label: string): Promise<void> {
   trigger().click()
   await flushPromises()
@@ -140,6 +158,10 @@ async function pick(label: string): Promise<void> {
   await flushPromises()
 }
 
+/**
+ * 在会话列表中选择指定标识的会话。
+ * @param id 会话标识
+ */
 async function selectSession(id: string): Promise<void> {
   const found = [...document.querySelectorAll('button')].find(
     (node) => node.getAttribute('title') === id,
@@ -148,13 +170,16 @@ async function selectSession(id: string): Promise<void> {
   await flushPromises()
 }
 
+/** 页面级检索范围联动相关测试。 */
 describe('范围选择器', () => {
+  /** 验证新对话默认使用全部知识库范围。 */
   it('新对话默认全部知识库', async () => {
     await render()
 
     expect(trigger().textContent).toContain('全部知识库')
   })
 
+  /** 验证修改范围时携带当前行版本写回会话。 */
   it('改了就写回这条会话，带上手上那份的行版本', async () => {
     api.setSessionScope.mockResolvedValue(
       sessionOf(
@@ -172,6 +197,7 @@ describe('范围选择器', () => {
     expect(trigger().textContent).toContain('规程库')
   })
 
+  /** 验证切换会话时范围选择器同步恢复对应会话的范围。 */
   it('切到另一条对话，选择器跟着恢复那一条的范围', async () => {
     api.listSessions.mockResolvedValue([
       sessionOf('s1', null),
@@ -184,6 +210,7 @@ describe('范围选择器', () => {
     expect(trigger().textContent).toContain('手册库')
   })
 
+  /** 验证未创建会话前暂存所选范围并在首次创建会话时一并提交。 */
   it('⚠ 还没有对话时先攒着，建会话那一刻带上去，不空打一次接口', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(
@@ -212,16 +239,39 @@ describe('范围选择器', () => {
     expect(api.createSession).toHaveBeenCalledWith('', ['b2'])
   })
 
+  /** 验证更新范围发生版本冲突时提示错误并重新拉取会话列表。 */
   it('⚠ 别处刚改过时说清并重新载入，而不是默默盖掉他划的范围', async () => {
     api.setSessionScope.mockRejectedValue(
-      new BizError(KNOWLEDGE_CHAT_CONFLICT_CODE, '在别处改过了', 409, 't'),
+      new BizError(
+        KNOWLEDGE_CHAT_CONFLICT_CODE,
+        '其他会话已更新检索范围',
+        409,
+        't',
+      ),
     )
     const wrapper = await render()
     await selectSession('s1')
 
     await pick('手册库')
 
-    expect(wrapper.text()).toContain('在别处改过了')
+    expect(wrapper.text()).toContain('其他会话已更新检索范围')
     expect(api.listSessions).toHaveBeenCalledTimes(2)
+  })
+
+  /** 验证存在 22 个知识库时从全部范围勾选首个库仅提交单库范围避免超限。 */
+  it('存在 22 个知识库时从全部收窄仅提交选中的单个知识库', async () => {
+    const bases22 = Array.from({ length: 22 }, (_, index) =>
+      baseOf(`b${index}`, `库${index}`),
+    )
+    knowledgeApi.listBases.mockResolvedValue(bases22)
+    api.setSessionScope.mockResolvedValue(
+      sessionOf('s1', [{ base_id: 'b0', name: '库0', is_missing: false }], 2),
+    )
+    await render()
+    await selectSession('s1')
+
+    await pick('库0')
+
+    expect(api.setSessionScope).toHaveBeenCalledWith('s1', ['b0'], 1)
   })
 })

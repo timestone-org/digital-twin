@@ -1,5 +1,5 @@
 /**
- * @fileoverview DtEmpty 的展示：图标、标题、提示与插槽里的补救动作。
+ * @fileoverview 空态组件（DtEmpty）的展示场景，涵盖最简标题、带补救动作、常见空态场景及卡片内嵌展示。
  */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtCard, DtEmpty } from '../src'
@@ -32,6 +32,7 @@ const meta = {
 } satisfies Meta<typeof DtEmpty>
 
 export default meta
+/** 空态组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {

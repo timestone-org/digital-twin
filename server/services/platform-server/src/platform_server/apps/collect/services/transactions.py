@@ -1,27 +1,18 @@
-"""跨进程调用之前把只读事务放掉。
+"""提供只读事务释放与数据库完整性约束名称提取能力。"""
 
-⚠ **事务里禁止外部 IO**（database-standard §6）：命令总线要往返一趟现场设备，
-握着数据库连接等它，等于把连接与锁一起长期占住。而工控网的往返是秒级的。
-"""
-
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.db import classify_db_error, paired_sessions_of
 
 
 async def release_read_transaction(session: AsyncSession) -> None:
-    """结束当前这个**只读**事务，让连接回到空闲。
-
-    ⚠ 用 rollback 不用 commit：调用点之前只读过，没有任何要保留的写。用
-    commit 会让「这里其实写过东西」这类错误静默落库。
-    Args: session。
-    """
+    """结束当前主会话及附属配对会话的只读事务以归还连接。Args: session。"""
     await session.rollback()
+    for secondary in paired_sessions_of(session):
+        await secondary.rollback()
 
 
-def violated_constraint(error: IntegrityError) -> str | None:
-    """这次完整性错误撞的是哪条约束；驱动没给就是 `None`。
-
-    Args: error。
-    """
-    cause = getattr(error.orig, "__cause__", None)
-    return getattr(cause, "constraint_name", None)
+def violated_constraint(error: DBAPIError) -> str | None:
+    """提取数据库异常关联的约束名称。Args: error。"""
+    return classify_db_error(error).constraint_name

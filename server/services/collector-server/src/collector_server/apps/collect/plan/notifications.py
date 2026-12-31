@@ -1,4 +1,4 @@
-"""监听采集计划变更通知，唤醒 supervisor 全量重拉。"""
+"""监听采集计划变更通知并触发计划刷新回调。"""
 
 import asyncio
 from collections.abc import Callable
@@ -9,26 +9,30 @@ from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 
 _logger = get_logger("collect.plan.notifications")
-RESUBSCRIBE_DELAY_S = 1.0
+RESUBSCRIBE_DELAY_S = 1.0  # 订阅不可用后的重连等待秒数
 
 
 class PlanNotifications:
-    """监听配置面广播，订阅短暂断开时仍由定时拉取兜底。"""
+    """管理采集计划变更通知的订阅生命周期。"""
 
     def __init__(
         self, *, pubsub: PubSub, channel: str, refresh: Callable[[], None]
     ) -> None:
+        """初始化采集计划通知监听器。
+
+        Args: pubsub, channel, refresh。
+        """
         self._pubsub = pubsub
         self._channel = channel
         self._refresh = refresh
         self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
-        """启动监听任务。"""
+        """启动变更通知监听。"""
         self._task = asyncio.create_task(self._listen())
 
     async def stop(self) -> None:
-        """停止监听并关闭连接池。"""
+        """停止监听并释放订阅资源。"""
         task, self._task = self._task, None
         try:
             if task is not None:
@@ -39,6 +43,7 @@ class PlanNotifications:
             await self._pubsub.close()
 
     async def _listen(self) -> None:
+        """持续监听通知频道并在收到消息时触发刷新。"""
         while True:
             try:
                 async for _, _ in self._pubsub.listen((self._channel,)):

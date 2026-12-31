@@ -41,3 +41,5 @@ class DataNodeSpec(BaseModel):
     limit: int = Field(default=100, ge=1, le=1000)
     summary: Literal["none", "avg", "sum", "min", "max", "count"] = "none"
     render: Literal["native", "raster"] = "native"
+    is_time_shown: bool = True
+    node_id: str | None = Field(default=None, max_length=64)

@@ -19,13 +19,17 @@ from platform_server.apps.modeling.services.workflow_publication import (
     complete_training,
 )
 
-RUNS = "/api/v1/platform/modeling-runs"
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
+RUNS = "/api/v1/platform/modeling-runs"  # 建模运行接口路径
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 建模部署接口路径
 
 
 async def test_workflow_runs_deploy_to_one_stable_endpoint(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证同一工作流的不同运行复用同一部署入口。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     first = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     second = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
@@ -45,6 +49,7 @@ async def test_workflow_runs_deploy_to_one_stable_endpoint(
 async def test_second_workflow_endpoint_is_rejected(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证禁止为同一工作流创建第二个部署入口。Args: app_client, db_session。"""
     _, versions = await seed_versions(app_client, db_session)
     payload = {"code": "first", "name": "首个", "model_version_id": versions[0]}
     assert (await app_client.post(DEPLOYMENTS, json=payload)).status_code == 201
@@ -56,6 +61,10 @@ async def test_second_workflow_endpoint_is_rejected(
 async def test_delete_training_removes_unreferenced_model_atomically(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证删除未部署的训练记录时一并删除关联模型版本。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     version = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
     assert version is not None
@@ -72,6 +81,10 @@ async def test_delete_training_removes_unreferenced_model_atomically(
 async def test_delete_deployed_training_is_rejected_without_partial_deletion(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证拒绝删除已部署训练记录且不产生部分删除。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     version = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert version is not None
@@ -87,6 +100,7 @@ async def test_delete_deployed_training_is_rejected_without_partial_deletion(
 async def test_delete_active_training_is_rejected(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证拒绝删除仍处于待执行状态的训练记录。Args: app_client, db_session。"""
     identity, _ = await seed_versions(app_client, db_session)
     row = ModelingRun(
         pipeline_id=uuid.UUID(identity),
@@ -104,6 +118,10 @@ async def test_auto_publication_reuses_one_version_and_one_endpoint(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证重复自动发布复用同一版本与同一部署入口。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert model is not None
@@ -134,6 +152,10 @@ async def test_auto_publication_preserves_a_deployment_modified_during_training(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证训练期间部署被修改时自动发布失败且保留原部署。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     _, versions = await seed_versions(app_client, db_session)
     first = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     second = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
@@ -166,6 +188,10 @@ async def test_auto_publication_refuses_changed_signature_until_confirmation(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证签名变更时拒绝自动发布直至人工确认。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     _, versions = await seed_versions(app_client, db_session)
     first = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     second = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
@@ -199,6 +225,10 @@ async def test_training_with_auto_publication_requires_publish_permission(
     db_session: AsyncSession,
     sign: SignHeaders,
 ) -> None:
+    """验证开启自动发布的训练请求需要发布权限。
+
+    Args: app_client, db_session, sign。
+    """
     identity, _ = await seed_versions(app_client, db_session)
     headers = sign(codes=["modeling:run", "modeling:view"])
     refused = await app_client.post(
@@ -214,6 +244,10 @@ async def test_successful_training_freezes_model_without_publishing(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证未请求自动发布时训练仅冻结模型不创建部署。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     run = await _trained(app_client, db_session, worker_sessions)
     result = data_of(await app_client.get(f"{RUNS}/{run['id']}"))
     assert result["published_version_id"] is not None
@@ -226,6 +260,10 @@ async def test_finished_run_redelivery_completes_pending_publication(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证重投递已完成运行可补完待处理的自动发布。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     _, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert model is not None
@@ -246,6 +284,7 @@ async def test_pending_model_publication_blocks_the_next_training(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证存在待发布模型时拒绝发起下一次训练。Args: app_client, db_session。"""
     identity, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert model is not None
@@ -265,6 +304,10 @@ async def test_legacy_multiple_deployments_require_explicit_cleanup(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证存在历史多部署入口时拒绝自动切换部署。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert model is not None

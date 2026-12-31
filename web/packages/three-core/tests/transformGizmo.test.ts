@@ -1,7 +1,4 @@
-/**
- * @fileoverview 守坐标轴手柄的口径：拖动时锁住轨道控制、拖动中不许重挂、
- * 程序摆位不触发回写、朝向来回换算不失真、松手发一次结束信号。
- */
+/** @fileoverview 坐标轴手柄的挂载收起、拖动锁控、变更回写、朝向旋转换算与资源释放测试。 */
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +12,7 @@ import {
 
 const living: TransformGizmo[] = []
 
+/** 创建挂载了无头场景与坐标轴手柄的测试环境。 */
 function setup() {
   const container = document.createElement('div')
   document.body.append(container)
@@ -33,21 +31,34 @@ function setup() {
   return { gizmo, core, changes, ends }
 }
 
-/** 手柄内部靠 three 的事件驱动；测试直接派发它监听的那两个。 */
+/**
+ * 向手柄内部控制器派发拖动状态变化事件。
+ * @param gizmo 目标坐标轴手柄实例
+ * @param value 是否处于拖动状态
+ */
 function emitDragging(gizmo: TransformGizmo, value: boolean): void {
   const controls = Reflect.get(gizmo, 'controls') as THREE.EventDispatcher
   controls.dispatchEvent({ type: 'dragging-changed', value } as never)
 }
 
+/**
+ * 向手柄内部控制器派发对象变更事件。
+ * @param gizmo 目标坐标轴手柄实例
+ */
 function emitObjectChange(gizmo: TransformGizmo): void {
   const controls = Reflect.get(gizmo, 'controls') as THREE.EventDispatcher
   controls.dispatchEvent({ type: 'objectChange' } as never)
 }
 
+/**
+ * 获取手柄绑定用于同步变换的替身对象。
+ * @param gizmo 目标坐标轴手柄实例
+ */
 function proxyOf(gizmo: TransformGizmo): THREE.Object3D {
   return Reflect.get(gizmo, 'proxy') as THREE.Object3D
 }
 
+// 测试用锚点手柄目标
 const ANCHOR: GizmoTarget = {
   kind: 'anchors',
   id: 'a1',
@@ -56,6 +67,7 @@ const ANCHOR: GizmoTarget = {
   rotation: null,
 }
 
+// 测试用箭头手柄目标
 const ARROW: GizmoTarget = {
   kind: 'arrows',
   id: 'r1',
@@ -64,6 +76,7 @@ const ARROW: GizmoTarget = {
   rotation: null,
 }
 
+// 测试用信息牌手柄目标
 const PANEL: GizmoTarget = {
   kind: 'panels',
   id: 'n1',
@@ -76,7 +89,9 @@ afterEach(() => {
   for (const gizmo of living.splice(0)) gizmo.dispose()
 })
 
+/** 验证坐标轴手柄的挂载显示与收起行为。 */
 describe('挂与收', () => {
+  /** 验证挂载目标后手柄可见且替身移动到目标位置。 */
   it('挂上之后手柄画出来，替身摆到实体位置', () => {
     const { gizmo } = setup()
 
@@ -86,6 +101,7 @@ describe('挂与收', () => {
     expect(proxyOf(gizmo).position.toArray()).toEqual([1, 2, 3])
   })
 
+  /** 验证传入空目标时隐藏并收起手柄。 */
   it('给 null 就收起', () => {
     const { gizmo } = setup()
     gizmo.attach(ANCHOR)
@@ -95,19 +111,20 @@ describe('挂与收', () => {
     expect(gizmo.isShown).toBe(false)
   })
 
+  /** 验证替身对象仅作为无几何体的活动变换节点。 */
   it('替身自己不可见，只借它的位置给手柄', () => {
     const { gizmo } = setup()
 
     gizmo.attach(ANCHOR)
 
     expect(proxyOf(gizmo).visible).toBe(true)
-    // 它没有几何，可见与否都画不出东西；这里断言的是它确实被当成活动对象
     expect(proxyOf(gizmo).children).toHaveLength(0)
   })
 })
 
+/** 验证拖动期间轨道控制锁定、结束信号与重挂保护。 */
 describe('拖动', () => {
-  // ⚠ 不关的话拖手柄会同时把镜头转走，手感是「越拖越跑偏」
+  /** 验证拖动期间禁用轨道控制并在结束时恢复启用。 */
   it('拖动时关掉轨道控制，松手再打开', () => {
     const { gizmo, core } = setup()
     gizmo.attach(ANCHOR)
@@ -119,7 +136,7 @@ describe('拖动', () => {
     expect(core.controls.enabled).toBe(true)
   })
 
-  // ⚠ 游戏档的轨道控制本该一直关着：松手无条件开回来，滚轮又能推拉镜头
+  /** 验证宿主禁止启用轨道控制时拖动结束仍保持禁用。 */
   it('宿主说不许开时，松手也不开回轨道控制', () => {
     const container = document.createElement('div')
     document.body.append(container)
@@ -143,6 +160,7 @@ describe('拖动', () => {
     expect(core.controls.enabled).toBe(false)
   })
 
+  /** 验证正常拖动结束时仅触发一次结束回调。 */
   it('松手时发一次结束信号，供宿主合并撤销', () => {
     const { gizmo, ends } = setup()
     gizmo.attach(ANCHOR)
@@ -153,6 +171,7 @@ describe('拖动', () => {
     expect(ends).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证未进入拖动状态时收到结束事件不触发结束回调。 */
   it('没拖过就收到 false 时不发结束信号', () => {
     const { gizmo, ends } = setup()
     gizmo.attach(ANCHOR)
@@ -162,7 +181,7 @@ describe('拖动', () => {
     expect(ends).not.toHaveBeenCalled()
   })
 
-  // ⚠ 重挂会把替身摆回拖动前的位置，手感是「拖一下弹回去」
+  /** 验证拖动进行中忽略重新挂载以保持当前拖动位置。 */
   it('拖动中不许重挂', () => {
     const { gizmo } = setup()
     gizmo.attach(ANCHOR)
@@ -175,7 +194,9 @@ describe('拖动', () => {
   })
 })
 
+/** 验证手柄变换变更回传给宿主的过滤与映射行为。 */
 describe('回写', () => {
+  /** 验证用户移动替身后按新坐标触发变更回调。 */
   it('用户拖出来的位置原样回传', () => {
     const { gizmo, changes } = setup()
     gizmo.attach(ANCHOR)
@@ -194,7 +215,7 @@ describe('回写', () => {
     ])
   })
 
-  // ⚠ 程序摆位也会触发 objectChange，不抑制就是一个写回—重挂—再写回的死循环
+  /** 验证程序挂载设置替身位置时不会触发回写回调。 */
   it('程序摆替身那一下不回传', () => {
     const { gizmo, changes } = setup()
 
@@ -203,6 +224,7 @@ describe('回写', () => {
     expect(changes).toEqual([])
   })
 
+  /** 验证未挂载目标时对象变更事件被忽略。 */
   it('没挂任何东西时的 objectChange 被忽略', () => {
     const { gizmo, changes } = setup()
 
@@ -211,6 +233,7 @@ describe('回写', () => {
     expect(changes).toEqual([])
   })
 
+  /** 验证无方向属性实体回传的方向字段为空值。 */
   it('没有朝向的实体回传 direction 为 null', () => {
     const { gizmo, changes } = setup()
     gizmo.attach(ANCHOR)
@@ -221,7 +244,9 @@ describe('回写', () => {
   })
 })
 
+/** 验证箭头方向与手柄姿态之间的往返换算。 */
 describe('箭头朝向', () => {
+  /** 验证箭头方向在挂载与读取后保持一致。 */
   it('挂上时把朝向换成替身的姿态，再读回来不失真', () => {
     const { gizmo, changes } = setup()
 
@@ -234,7 +259,7 @@ describe('箭头朝向', () => {
     expect(direction?.[2]).toBeCloseTo(0)
   })
 
-  // ⚠ 与 +Y 完全相反时叉积是零向量，不特判会得到一个随机方向
+  /** 验证负 Y 方向箭头能够稳定完成姿态往返换算。 */
   it('朝向正好是 -Y 时也能稳定换算回来', () => {
     const { gizmo, changes } = setup()
 
@@ -245,6 +270,7 @@ describe('箭头朝向', () => {
     expect(direction?.[1]).toBeCloseTo(-1)
   })
 
+  /** 验证零方向向量按未配置处理并保持单位姿态。 */
   it('零向量当没配，替身保持单位姿态', () => {
     const { gizmo } = setup()
 
@@ -254,7 +280,9 @@ describe('箭头朝向', () => {
   })
 })
 
+/** 验证信息牌欧拉旋转角与手柄姿态之间的往返换算。 */
 describe('信息牌旋转', () => {
+  /** 验证信息牌欧拉角在挂载与读取后保持一致。 */
   it('挂上时把欧拉角换成替身的姿态，再读回来不失真', () => {
     const { gizmo, changes } = setup()
 
@@ -267,6 +295,7 @@ describe('信息牌旋转', () => {
     expect(rotation?.[2]).toBeCloseTo(0)
   })
 
+  /** 验证用户旋转信息牌后按角度制回传完整变更记录。 */
   it('用户转出来的姿态按度写回', () => {
     const { gizmo, changes } = setup()
     gizmo.attach({ ...PANEL, rotation: [0, 0, 0] }, 'rotate')
@@ -277,10 +306,10 @@ describe('信息牌旋转', () => {
     emitObjectChange(gizmo)
 
     expect(changes[0]?.rotation?.[2]).toBeCloseTo(90)
-    // 位置那一半照常带上，宿主永远收到一份完整的改动
     expect(changes[0]?.position).toEqual([0, 0, 0])
   })
 
+  /** 验证非信息牌实体回传的旋转字段恒为空值。 */
   it('锚点与箭头的改动里旋转恒为 null', () => {
     const { gizmo, changes } = setup()
     gizmo.attach(ARROW, 'rotate')
@@ -291,7 +320,9 @@ describe('信息牌旋转', () => {
   })
 })
 
+/** 验证手柄释放时的场景节点清理行为。 */
 describe('释放', () => {
+  /** 验证释放手柄后从场景移除手柄与替身对象。 */
   it('卸载后手柄与替身都从场景里摘走', () => {
     const { gizmo, core } = setup()
     gizmo.attach(ANCHOR)

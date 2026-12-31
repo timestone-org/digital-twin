@@ -3,6 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type { KnowledgeChatSession } from '@dt/contracts'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+/** 创建管理对话清单、当前选中项与待发布会话的状态容器。 */
 export function createChatSessionState() {
   const sessions = shallowRef<KnowledgeChatSession[]>([])
   const selectedId = ref<string | null>(null)
@@ -14,6 +15,11 @@ export function createChatSessionState() {
       ? pendingSession.value
       : (sessions.value.find((one) => one.id === selectedId.value) ?? null),
   )
+  /**
+   * 就地更新当前会话的标题与版本号。
+   * @param title 新的会话标题
+   * @param rowVersion 最新的数据版本号
+   */
   const renameInPlace = (title: string, rowVersion: number): void => {
     const one = current.value
     if (one === null) return
@@ -23,6 +29,7 @@ export function createChatSessionState() {
       each.id === one.id ? updated : each,
     )
   }
+  /** 将当前选中的待发布会话纳入已保存对话清单。 */
   const publishPending = (): void => {
     const one = pendingSession.value
     if (one === null || one.id !== selectedId.value) return
@@ -32,6 +39,7 @@ export function createChatSessionState() {
     ]
     pendingSession.value = null
   }
+  /** 取消进行中的会话创建请求并复位创建状态。 */
   const cancelCreation = (): void => {
     creationRace.cancel()
     isCreating.value = false

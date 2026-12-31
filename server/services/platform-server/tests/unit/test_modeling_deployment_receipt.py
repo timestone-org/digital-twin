@@ -1,4 +1,4 @@
-"""旧部署回执补齐调用地址，保留首次任务和已有字段。"""
+"""验证历史部署回执补齐调用地址并保留既有任务与已保存字段。"""
 
 import pytest
 from pydantic import JsonValue
@@ -10,6 +10,7 @@ from platform_server.apps.modeling.services.task_replay import payload_with_task
 
 
 def _receipt(task: ModelTask) -> dict[str, JsonValue]:
+    """构造指定任务类型的部署回执字典。Args: task。"""
     return {
         "id": "01900000-0000-7000-8000-000000000001",
         "code": "original-service",
@@ -43,6 +44,7 @@ def _receipt(task: ModelTask) -> dict[str, JsonValue]:
 async def test_deployment_receipt_urls_follow_its_frozen_task(
     task: ModelTask, action: str
 ) -> None:
+    """验证补齐后的部署调用地址匹配回执冻结的任务类型。Args: task, action。"""
     receipt = _receipt(task)
     async with AsyncSession() as session:
         payload = await payload_with_task(session, ModelDeploymentOut, receipt)
@@ -63,6 +65,7 @@ async def test_deployment_receipt_urls_follow_its_frozen_task(
 async def test_deployment_receipt_preserves_saved_urls(
     existing_field: str,
 ) -> None:
+    """验证回执中已保存的地址字段不会被默认地址覆盖。Args: existing_field。"""
     receipt = _receipt("regression")
     receipt[existing_field] = "/saved-original-path"
     async with AsyncSession() as session:

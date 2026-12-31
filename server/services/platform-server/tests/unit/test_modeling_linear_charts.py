@@ -1,9 +1,4 @@
-"""线性回归 ③ 区那三张图：残差对预测、真值对预测、每一列的系数。
-
-⚠ 这一组反复验的是「点摆的是不是那两个量」：残差图与真值图的横轴同一个数，
-只有纵轴不同，两者写反了图还是画得出来、字节也一样多，只有逐点核对才认得出来
-（docs/MODELING_RESULT_VIEW_DESIGN.md §5-17）。
-"""
+"""验证线性回归结果图表的数据映射、抽样与体积预算。"""
 
 from collections.abc import Sequence
 from dataclasses import replace
@@ -36,14 +31,11 @@ from unit.test_modeling_linear_report import (
     wide_columns,
 )
 
-# 造数用的行数：切三成之后测试段刚好过 200 行，抽样那条路才走得到
-LONG_ROWS = 800
-LONG_TEST_ROWS = 240
-# 测试段整体抬高这么多：残差与真值因此绝不相等，两张图写反了当场分得出来
-LIFT = 40.0
-# 短夹具：40 行按三成切，测试段 12 行
-SHORT_ROWS = 40
-SHORT_TEST_ROWS = 12
+LONG_ROWS = 800  # 抽样场景总行数
+LONG_TEST_ROWS = 240  # 抽样场景测试段行数
+LIFT = 40.0  # 测试段目标值抬高偏移量
+SHORT_ROWS = 40  # 常规场景总行数
+SHORT_TEST_ROWS = 12  # 常规场景测试段行数
 
 
 def charts_of(blocks: Sequence[ReportBlock]) -> list[ReportBlock]:
@@ -65,10 +57,8 @@ def cloud_of(blocks: Sequence[ReportBlock], title: str) -> dict[str, Any]:
 
 
 def trained_of(train: Frame, test: Frame) -> Trained:
-    """手拼一次「已经拟合过」的样子。
+    """构造已拟合的线性回归训练结果对象。
 
-    ⚠ 走这条路而不是跑算子：打分那一步在真值有空值时直接抛（`model.py` 的
-    `scored_frame`），而块要在那道闸松掉之后仍然不许把空值补成 0。
     Args: train, test。
     """
     coef = {WARM: 2.0, LOAD: 3.0}
@@ -103,11 +93,7 @@ def lifted_columns(rows: int) -> dict[str, list[float]]:
 
 
 def test_the_least_squares_report_draws_three_pictures() -> None:
-    """③ 区摆三张，两张散点标主体图、系数条标辅图。
-
-    ⚠ 两张散点都标主体：辅图那一格只有半幅宽，而两轴刻度随画幅等比缩，摆进去
-    刻度字会掉到 10px 上（规格 §3.2 的辅图网格）。
-    """
+    """验证线性回归图表区输出两张主体散点图与一张辅图系数条。"""
     charts = charts_of(
         blocks_of("linear_regression", frame_of(lifted_columns(SHORT_ROWS)))
     )
@@ -125,10 +111,7 @@ def test_the_least_squares_report_draws_three_pictures() -> None:
 
 
 def test_the_residual_picture_plots_the_residual_not_the_truth() -> None:
-    """残差图的纵轴是真值减预测值。
-
-    ⚠ 这里的夹具特意让测试段整体抬高：真值与残差因此差着 40，写成真值当场红。
-    """
+    """验证残差散点图纵轴展示真值与预测值之差。"""
     blocks = blocks_of(
         "linear_regression", frame_of(lifted_columns(SHORT_ROWS))
     )
@@ -146,7 +129,7 @@ def test_the_residual_picture_plots_the_residual_not_the_truth() -> None:
 
 
 def test_the_truth_picture_plots_the_truth_against_the_prediction() -> None:
-    """真值图的两个坐标就是预测值与真值，画法是两轴同尺的 pairs。"""
+    """验证真值散点图以预测值为横轴、真值为纵轴。"""
     cloud = cloud_of(
         blocks_of("linear_regression", frame_of(lifted_columns(SHORT_ROWS))),
         "真值对预测值",
@@ -159,7 +142,7 @@ def test_the_truth_picture_plots_the_truth_against_the_prediction() -> None:
 
 
 def test_the_pictures_name_their_axes_with_the_target_unit() -> None:
-    """两根轴都带目标列的单位：没有单位的「预测值」读不出量级。"""
+    """验证散点图坐标轴标签携带目标列单位。"""
     blocks = blocks_of(
         "linear_regression", frame_of(lifted_columns(SHORT_ROWS))
     )
@@ -172,12 +155,7 @@ def test_the_pictures_name_their_axes_with_the_target_unit() -> None:
 
 
 def test_the_pictures_sample_evenly_instead_of_taking_the_head() -> None:
-    """点多了等距抽，不是头切。
-
-    ⚠ 头切在时序数据上等于只画测试段最早的那一截，而这两张图要答的是「整段
-    测试集上准不准」。夹具里真值随行号一路走高，头切的话最后一个点会停在
-    半路上。
-    """
+    """验证散点超出上限时采用均匀抽样覆盖整段测试集。"""
     columns = linear_columns(LONG_ROWS)
     columns[TARGET] = [float(seat) for seat in range(LONG_ROWS)]
     blocks = blocks_of("linear_regression", frame_of(columns))
@@ -189,11 +167,7 @@ def test_the_pictures_sample_evenly_instead_of_taking_the_head() -> None:
 
 
 def test_the_pictures_leave_out_the_rows_whose_truth_is_missing() -> None:
-    """真值是空的那一行整行不进图。
-
-    ⚠ 补 0 顶上去的话，那一行会在零附近落一个点，而残差正好等于负的预测值——
-    图上看着完全正常，读起来却是「有一行错到离谱」（规格 §2-P4）。
-    """
+    """验证真值缺失的测试行不进入散点图。"""
     columns = lifted_columns(SHORT_ROWS)
     truth: list[float | None] = list(columns[TARGET])
     truth[SHORT_ROWS - 1] = None
@@ -208,7 +182,7 @@ def test_the_pictures_leave_out_the_rows_whose_truth_is_missing() -> None:
 
 
 def test_the_weight_picture_keeps_the_sign_of_every_coefficient() -> None:
-    """系数条一列一根，负的照原样留着负号——零线居中就靠它。"""
+    """验证系数图保留各特征系数的正负号。"""
     columns = linear_columns()
     columns[TARGET] = [
         2.0 * one - 3.0 * other
@@ -225,7 +199,7 @@ def test_the_weight_picture_keeps_the_sign_of_every_coefficient() -> None:
 
 
 def test_the_weight_picture_says_when_the_bars_are_not_comparable() -> None:
-    """各列量纲差过十倍才提醒「条长不是重要性」，差得不多时不啰嗦。"""
+    """验证仅在特征量纲差异显著时提示条长不代表重要性。"""
     wide = blocks_of("linear_regression", frame_of(linear_columns()))
     even = linear_columns()
     even[LOAD] = [warm_of(seat) + 1.0 for seat in range(len(even[WARM]))]
@@ -252,11 +226,7 @@ def test_the_weight_picture_says_when_the_bars_are_not_comparable() -> None:
 
 
 def test_the_worst_chart_load_still_fits_the_report_budget() -> None:
-    """60 列宽帧 × 366 天逐时：三张图连同别的块一起装得下，一块都不丢。
-
-    ⚠ 断言的是**整串**块：按区归成字典的话，③ 区三块只剩最后那一块进账，图
-    越大它越量不到。
-    """
+    """验证宽表大行数回归图表符合报告体积预算且不丢块。"""
     blocks = blocks_of("linear_regression", frame_of(wide_columns(YEAR_ROWS)))
     report = report_budget.fit_report(blocks)
 
@@ -276,11 +246,7 @@ def test_the_worst_chart_load_still_fits_the_report_budget() -> None:
 
 
 def test_a_prediction_list_out_of_step_with_the_frame_draws_nothing() -> None:
-    """预测值与测试帧对不上号时一张散点都不画。
-
-    ⚠ 不许按短的那一边截着画：两串错位之后每个点都落在别人的横坐标上，而图看
-    着完全正常——那比没有这张图坏得多（规格 §2-P4）。
-    """
+    """验证预测值与测试帧长度不一致时不绘制散点图。"""
     columns = lifted_columns(SHORT_ROWS)
     train = frame_of(columns)
     seen = trained_of(train, train)
@@ -290,7 +256,7 @@ def test_a_prediction_list_out_of_step_with_the_frame_draws_nothing() -> None:
 
 
 def test_a_run_with_no_usable_rows_draws_no_scatter_at_all() -> None:
-    """测试段一行真值都没有时不摆空图，系数条照旧。"""
+    """验证测试段无有效真值时不绘制散点图但保留系数图。"""
     columns = lifted_columns(SHORT_ROWS)
     blank: list[float | None] = [None] * SHORT_ROWS
     blocks = linear_blocks(

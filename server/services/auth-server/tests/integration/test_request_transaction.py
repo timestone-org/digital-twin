@@ -1,4 +1,4 @@
-"""认证管理接口在发送成功响应前提交事务。"""
+"""验证认证管理接口在返回成功响应前完成数据库事务提交。"""
 
 import uuid
 
@@ -20,6 +20,10 @@ pytestmark = [
 async def test_role_creation_reports_a_database_commit_failure(
     container: Container, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证创建角色遇到提交失败时返回错误且不落库。
+
+    Args: container, settings, monkeypatch。
+    """
     app = build_app(settings)
     app.state.container = container
     original = container.database.session

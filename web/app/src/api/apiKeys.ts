@@ -1,29 +1,32 @@
-/**
- * @fileoverview API 密钥管理面的接口封装（ADR-0013）。
- *
- * ⚠ 这里管的是**发给第三方系统的凭据**，不是普通前端会话自己的凭据。唯一例外
- * 是 ADR-0051 的受控嵌入首航：API Key 只在内存里换短期令牌，绝不落 storage。
- */
+/** @fileoverview API 密钥管理面的接口封装。 */
 
 import type { ApiKey, ApiKeyFilters, ApiKeySecret, Page } from '@dt/contracts'
 
 import type { PageQuery } from './admin'
 import { requestData } from './client'
 
+/**
+ * 分页查询 API 密钥列表。
+ * @param query 筛选条件与分页参数
+ */
 export async function listApiKeys(
   query: ApiKeyFilters & PageQuery = {},
 ): Promise<Page<ApiKey>> {
   return await requestData<Page<ApiKey>>('/api-keys', { query })
 }
 
+/** 签发 API 密钥的请求载荷。 */
 export interface ApiKeyCreateInput {
   user_id: string
   name: string
-  /** ⚠ 必填，`null` 才是「永不过期」——它得是有人主动选的，不能是漏填。 */
+  /** 有效天数；传入 null 表示永不过期。 */
   expires_in_days: number | null
 }
 
-/** 签发。⚠ 回参里的 `secret` 是明文且**只此一次**，调用方必须当场展示。 */
+/**
+ * 签发新的 API 密钥，返回仅本次可见的明文密钥。
+ * @param input 密钥归属、名称与有效期配置
+ */
 export async function issueApiKey(
   input: ApiKeyCreateInput,
 ): Promise<ApiKeySecret> {
@@ -33,7 +36,10 @@ export async function issueApiKey(
   })
 }
 
-/** 吊销。立刻生效，且不删行——审计要留痕。重复调用无副作用。 */
+/**
+ * 吊销指定 API 密钥。
+ * @param keyId 密钥 ID
+ */
 export async function revokeApiKey(keyId: string): Promise<ApiKey> {
   return await requestData<ApiKey>(`/api-keys/${keyId}:revoke`, {
     method: 'POST',

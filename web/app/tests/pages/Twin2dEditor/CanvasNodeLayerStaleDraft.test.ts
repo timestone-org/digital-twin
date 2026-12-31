@@ -1,14 +1,4 @@
-/**
- * @fileoverview 契约：手势中途**文档被换掉**（拖着不放按 ⌘Z）时，松手不把陈旧草稿
- * 写回去；中途换掉之后又接着拖的，按新文档重算并照常落一次 commit。
- *
- * ⚠ 草稿是照起手那一刻的文档算出来的，`EditorStage.commitNodes` 又把它铺在**当前**
- * 配置上。中途撤销之后原样落下去，那一步撤销会被静默撤回；撤销的若是「删节点」，
- * `edges` 留着而 `nodes` 被换回去，图上就多出一条两端都不在的悬空连线，而
- * `commit` 这条路不过归一化，一处都不报错。
- * ⚠ 「接着又拖了一下」必须照常落 commit：一律作废的话，中途手滑碰了一下撤销键就
- * 再也拖不动了，而画面上看不出为什么。
- */
+/** @fileoverview CanvasNodeLayer 组件在手势中途文档变更时的草稿放弃与重算契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dNode, Twin2dNodeStyle } from '@dt/twin2d'
 import { mount } from '@vue/test-utils'
@@ -20,14 +10,14 @@ import CanvasNodeLayer from '@/pages/Twin2dEditor/components/CanvasNodeLayer.vue
 import { TWIN_2D_DEFAULT_SNAP } from '@/pages/Twin2dEditor/scripts/snapping'
 import { useCanvasPointer } from '@/pages/Twin2dEditor/scripts/useCanvasPointer'
 
-/** 夹具坏了要当场炸，不能悄悄退化成一个空样式。 */
+/** 夹具归一化失败时抛出错误。 */
 function throwMissing(): never {
   throw new Error('夹具没通过归一化')
 }
 
-/** 关掉吸附：位移原样落地，断言里不必再算网格。 */
-const FREE = { ...TWIN_2D_DEFAULT_SNAP, enabled: false }
+const FREE = { ...TWIN_2D_DEFAULT_SNAP, enabled: false } // 禁用吸附的测试配置
 
+// 含两个节点的基础测试文档
 const DOC = normalizeTwin2dConfig({
   styles: [{ id: 's1', name: '方块', size: { w: 40, h: 20 }, prims: [] }],
   nodes: [
@@ -36,25 +26,26 @@ const DOC = normalizeTwin2dConfig({
   ],
 })
 
-const STYLE: Twin2dNodeStyle = DOC.styles[0] ?? throwMissing()
+const STYLE: Twin2dNodeStyle = DOC.styles[0] ?? throwMissing() // 测试用节点样式
 
-/** 撤销之后的那一份文档：少了一个节点，于是必然是**另一个**数组引用。 */
+// 模拟撤销后替换的节点列表引用
 const AFTER_UNDO: readonly Twin2dNode[] = DOC.nodes.filter(
   (node) => node.id !== 'b',
 )
 
+/** 节点层测试挂载句柄接口。 */
 interface Harness {
   wrapper: VueWrapper
-  /** 换它 = 文档在手势中途被换掉。 */
   nodes: { value: readonly Twin2dNode[] }
   changes: (readonly Twin2dNode[])[]
 }
 
-/** 装一层节点层；手势状态机装在外层，与画布壳同形。 */
+/** 挂载节点层组件并返回测试句柄。 */
 function mountLayer(): Harness {
   const nodes = ref<readonly Twin2dNode[]>(DOC.nodes)
   const changes: (readonly Twin2dNode[])[] = []
   const host = defineComponent({
+    /** 初始化节点层宿主组件并绑定指针手势。 */
     setup() {
       const pointer = useCanvasPointer({
         toDesign: (at) => ({ x: at.clientX, y: at.clientY }),
@@ -80,9 +71,9 @@ function mountLayer(): Harness {
 }
 
 /**
- * 在一个节点上按下去。
- * @param wrapper 挂好的那一层
- * @param id 节点 id
+ * 在指定节点上派发 pointerdown 事件。
+ * @param wrapper 组件挂载包装器
+ * @param id 节点标识
  */
 function down(wrapper: VueWrapper, id: string): void {
   wrapper.get(`[data-test="node"][data-id="${id}"]`).element.dispatchEvent(
@@ -95,8 +86,8 @@ function down(wrapper: VueWrapper, id: string): void {
 }
 
 /**
- * 发一下指针事件到 window 上。
- * @param type 事件名
+ * 在 window 上派发指针事件。
+ * @param type 事件类型名称
  * @param x 横坐标
  * @param y 纵坐标
  */
@@ -106,7 +97,9 @@ function fire(type: 'pointermove' | 'pointerup', x: number, y: number): void {
   )
 }
 
+/** 验证手势进行中外部文档变更时的草稿处理契约。 */
 describe('手势中途文档被换掉', () => {
+  /** 验证中途文档更新后松手不提交陈旧草稿。 */
   it('拖到一半撤销，松手不把陈旧草稿写回去', async () => {
     const harness = mountLayer()
     down(harness.wrapper, 'a')
@@ -114,7 +107,6 @@ describe('手势中途文档被换掉', () => {
     await nextTick()
     expect(harness.changes).toHaveLength(0)
 
-    // 这一步就是拖着不放按了 ⌘Z：文档换了一份新的
     harness.nodes.value = AFTER_UNDO
     await nextTick()
     fire('pointerup', 40, 0)
@@ -123,6 +115,7 @@ describe('手势中途文档被换掉', () => {
     expect(harness.changes).toHaveLength(0)
   })
 
+  /** 验证文档未变时拖动松手正常提交一次变更。 */
   it('文档没被动过的那一拖照常落一次 commit', async () => {
     const harness = mountLayer()
     down(harness.wrapper, 'a')
@@ -135,6 +128,7 @@ describe('手势中途文档被换掉', () => {
     expect(harness.changes[0]?.find((node) => node.id === 'a')?.x).toBe(140)
   })
 
+  /** 验证文档更新后继续拖动按新文档重新计算并提交。 */
   it('中途换掉之后又拖了一下，按新文档重算并照常落地', async () => {
     const harness = mountLayer()
     down(harness.wrapper, 'a')

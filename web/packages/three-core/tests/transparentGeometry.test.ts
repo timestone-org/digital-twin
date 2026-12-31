@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { TransparentGeometry } from '../src/transparentGeometry'
 
+/**
+ * 创建包含两个前后三角面的测试缓冲几何。
+ * @param indexed 是否生成索引缓冲区
+ */
 function geometry(indexed = true): THREE.BufferGeometry {
   const result = new THREE.BufferGeometry()
   result.setAttribute(
@@ -17,13 +21,22 @@ function geometry(indexed = true): THREE.BufferGeometry {
   return result
 }
 
-/** 只认渲染目标的假渲染器；`target` 非 null 表示这一趟画进离屏目标（如镜面反射）。 */
+/**
+ * 创建仅返回指定渲染目标的假渲染器。
+ * @param target 模拟的渲染目标
+ */
 function rendererDrawingInto(
   target: THREE.WebGLRenderTarget | null,
 ): THREE.WebGLRenderer {
   return { getRenderTarget: () => target } as unknown as THREE.WebGLRenderer
 }
 
+/**
+ * 触发网格的渲染前回调以执行一次透明面排序。
+ * @param mesh 待渲染的测试网格
+ * @param camera 当前视口相机
+ * @param renderer 渲染器实例
+ */
 function render(
   mesh: THREE.Mesh,
   camera = new THREE.PerspectiveCamera(),
@@ -45,7 +58,9 @@ function render(
   )
 }
 
+/** 验证半透明三角面的深度排序、缓存跳过、材质组边界与资源回收。 */
 describe('透明三角形排序', () => {
+  /** 验证按距离重排索引且不影响原始顶点与共享几何。 */
   it('从远到近重排索引，不改顶点且不污染共享几何', () => {
     const original = geometry()
     const mesh = new THREE.Mesh(original)
@@ -67,6 +82,7 @@ describe('透明三角形排序', () => {
     expect(mesh.geometry).toBe(original)
   })
 
+  /** 验证非索引几何生成顺序索引后完成排序且保留原几何。 */
   it('非索引几何生成顺序索引后排序，不移动属性', () => {
     const original = geometry(false)
     const mesh = new THREE.Mesh(original)
@@ -81,6 +97,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证相机与模型旋转后均按当前视向重新排序。 */
   it('相机旋转与模型旋转都按当帧视向重新排序', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -101,6 +118,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证视向与属性未变化时跳过索引重传。 */
   it('视向与属性未变时跳过索引上传，相机纯平移也跳过', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -115,7 +133,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
-  // ⚠ 底座镜面每帧从镜像机位再画一遍场景：两个视向交替，缓存永远不中，静止也每帧排两趟
+  /** 验证离屏渲染趟沿用主视图排序结果而不重新排序。 */
   it('画进离屏目标的那一趟沿用主视图的顺序，不重排', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -133,6 +151,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证位置属性更新后重新计算三角形中心并排序。 */
   it('位置属性版本改变时重新计算三角形中心', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -149,6 +168,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证交错顶点属性被深克隆且能识别其缓冲区更新。 */
   it('深克隆交错属性且识别交错缓冲区的更新版本', () => {
     const original = geometry()
     const position = original.getAttribute('position')
@@ -177,6 +197,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证单材质网格在完整绘制范围内排序并保留面组信息。 */
   it('单材质忽略几何面组，在完整绘制范围内排序', () => {
     const original = geometry()
     original.addGroup(0, 3, 0)
@@ -193,6 +214,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证多材质网格仅在各面组内部排序并保留归属与范围。 */
   it('多材质只在各面组内排序，保留材质归属和绘制范围', () => {
     const original = geometry()
     original.addGroup(0, 3, 0)
@@ -213,6 +235,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证多个材质组各自独立按远到近排序且不跨组移动。 */
   it('多个材质组分别由远到近，不把远三角形移入其他材质组', () => {
     const original = geometry().setIndex([0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5])
     original.addGroup(0, 6, 0)
@@ -232,6 +255,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证绘制范围之外的三角面不会被移入可见绘制范围。 */
   it('部分绘制范围之外的三角形不移入可见范围', () => {
     const original = geometry()
     original.setDrawRange(0, 3)
@@ -247,6 +271,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证包装原渲染前回调时保持上下文与参数并在释放后恢复。 */
   it('调用旧回调时保持网格this与全部渲染参数，释放后恢复回调', () => {
     const mesh = new THREE.Mesh(geometry(), new THREE.MeshBasicMaterial())
     const previous = vi.fn(function (this: THREE.Mesh) {
@@ -279,6 +304,7 @@ describe('透明三角形排序', () => {
     expect(mesh).toHaveProperty('onBeforeRender', previous)
   })
 
+  /** 验证释放时先还原原始几何且仅销毁克隆几何一次。 */
   it('释放克隆一次且先还原几何，不释放共享原件', () => {
     const original = geometry()
     const mesh = new THREE.Mesh(original)
@@ -296,6 +322,7 @@ describe('透明三角形排序', () => {
     expect(originalRelease).not.toHaveBeenCalled()
   })
 
+  /** 验证同深度三角面保持原顺序且替换属性后重新计算。 */
   it('相同深度保留原三角形顺序，属性替换也能重新计算', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -316,6 +343,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证法线、纹理坐标与颜色等附加顶点属性逐项深克隆。 */
   it('顶点附加属性逐项深克隆，不改法线与纹理数据', () => {
     const original = geometry()
     original.setAttribute(
@@ -346,6 +374,7 @@ describe('透明三角形排序', () => {
     sorter.dispose()
   })
 
+  /** 验证释放时不会覆盖外部已替换的新几何或回调。 */
   it('外部更换几何或回调时不覆盖外部的新资源', () => {
     const mesh = new THREE.Mesh(geometry())
     const sorter = new TransparentGeometry(mesh)
@@ -362,7 +391,13 @@ describe('透明三角形排序', () => {
   })
 })
 
+/** 验证支持排序的几何边界条件与不支持用例的跳过行为。 */
 describe('排序范围', () => {
+  /**
+   * 验证不受支持的几何或网格类型保持原几何与原渲染回调。
+   * @param _name 测试用例名称
+   * @param create 测试网格工厂函数
+   */
   it.each([
     [
       '非整数位置数量',
@@ -519,6 +554,7 @@ describe('排序范围', () => {
     expect(mesh.geometry).toBe(original)
   })
 
+  /** 验证处于上限阈值的静态三角形几何允许参与排序。 */
   it('恰好两万完整静态三角形可以排序', () => {
     const result = new THREE.BufferGeometry().setAttribute(
       'position',
@@ -528,6 +564,7 @@ describe('排序范围', () => {
     expect(TransparentGeometry.supports(new THREE.Mesh(result))).toBe(true)
   })
 
+  /** 验证材质组与部分绘制范围按交集排序且保留范围外三角形。 */
   it('材质组与部分绘制范围取交集，非绘制三角形保留', () => {
     const original = geometry()
     original.addGroup(0, 6, 0)

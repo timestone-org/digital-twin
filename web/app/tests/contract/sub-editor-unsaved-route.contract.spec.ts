@@ -17,16 +17,22 @@ import Twin2dEditor from '@/pages/Twin2dEditor/index.vue'
 vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({ subscribe: () => () => undefined }),
 }))
-// 助手是独立的进程外装配；这里只测试编辑草稿与路由。
 vi.mock('@/pages/Twin2dEditor/scripts/useTwin2dAi', () => ({
   TWIN_2D_AI_STARTERS: [],
   useTwin2dAi: () => ({}),
 }))
 
-const KINDS = ['card', 'twin-2d'] as const
+const KINDS = ['card', 'twin-2d'] as const // 受测子编辑器类型
+/** 受测子编辑器类型标识。 */
 type Kind = (typeof KINDS)[number]
 const wrappers: VueWrapper[] = []
 
+/**
+ * 构造测试用大屏节点数据。
+ * @param id 所属大屏标识
+ * @param nodeId 节点标识
+ * @param kind 子编辑器类型
+ */
 function node(id: string, nodeId: string, kind: Kind): DashboardNodePayload {
   return {
     id: nodeId,
@@ -57,6 +63,11 @@ function node(id: string, nodeId: string, kind: Kind): DashboardNodePayload {
   }
 }
 
+/**
+ * 构造包含两个可编辑节点的测试大屏数据。
+ * @param id 大屏标识
+ * @param kind 子编辑器类型
+ */
 function dashboard(id: string, kind: Kind): DashboardPayload {
   return {
     id,
@@ -76,10 +87,20 @@ function dashboard(id: string, kind: Kind): DashboardPayload {
   }
 }
 
+/**
+ * 生成指定子编辑器的测试路由路径。
+ * @param kind 子编辑器类型
+ * @param id 大屏标识
+ * @param nodeId 节点标识
+ */
 function path(kind: Kind, id: string, nodeId = 'n1'): string {
   return `/dashboards/${id}/edit/${kind}/${nodeId}`
 }
 
+/**
+ * 挂载带路由视图与确认弹窗宿主的测试环境并导航至初始节点。
+ * @param kind 子编辑器类型
+ */
 async function render(
   kind: Kind,
 ): Promise<{ wrapper: VueWrapper; router: Router }> {
@@ -124,12 +145,22 @@ async function render(
   return { wrapper, router }
 }
 
+/**
+ * 查找子编辑器工具栏中的保存按钮。
+ * @param wrapper 测试组件包装器
+ * @param kind 子编辑器类型
+ */
 function saveButton(wrapper: VueWrapper, kind: Kind) {
   return wrapper.get(
     kind === 'card' ? '[data-test="save-card"]' : '[data-test="save"]',
   )
 }
 
+/**
+ * 修改表单字段使当前编辑器进入未保存状态。
+ * @param wrapper 测试组件包装器
+ * @param kind 子编辑器类型
+ */
 async function dirty(wrapper: VueWrapper, kind: Kind): Promise<void> {
   if (kind === 'card') {
     await wrapper.get('[data-test="pick-cell:0"]').trigger('click')
@@ -142,6 +173,11 @@ async function dirty(wrapper: VueWrapper, kind: Kind): Promise<void> {
   expect(saveButton(wrapper, kind).attributes('disabled')).toBeUndefined()
 }
 
+/**
+ * 读取当前编辑草稿输入框的值。
+ * @param wrapper 测试组件包装器
+ * @param kind 子编辑器类型
+ */
 function draftValue(wrapper: VueWrapper, kind: Kind): string {
   const selector =
     kind === 'card' ? '.ce-fields input' : '[data-test="canvas-width"]'
@@ -151,6 +187,11 @@ function draftValue(wrapper: VueWrapper, kind: Kind): string {
   return input.value
 }
 
+/**
+ * 点击确认对话框中指定文案的按钮。
+ * @param wrapper 测试组件包装器
+ * @param label 目标按钮文案
+ */
 async function answer(wrapper: VueWrapper, label: string): Promise<void> {
   const button = wrapper
     .get('[role="dialog"]')
@@ -172,7 +213,9 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+/** 校验子编辑器实例在路由参数切换时的未保存确认与资源隔离。 */
 describe.each(KINDS)('%s 子编辑器同实例路由', (kind) => {
+  /** 校验后退触发确认且取消后保留原路由与可保存草稿。 */
   it('后退先确认，取消保留原地址、输入和可保存的原资源草稿', async () => {
     const { wrapper, router } = await render(kind)
     await dirty(wrapper, kind)
@@ -198,6 +241,7 @@ describe.each(KINDS)('%s 子编辑器同实例路由', (kind) => {
     expect(vi.mocked(dashboardApi.replaceLayout).mock.calls[0]?.[0]).toBe('A')
   })
 
+  /** 校验确认离开后才请求目标资源且加载失败时禁用保存。 */
   it('确认后才读取目标，目标加载失败时不可保存已离开的资源', async () => {
     const { wrapper, router } = await render(kind)
     await dirty(wrapper, kind)
@@ -216,6 +260,7 @@ describe.each(KINDS)('%s 子编辑器同实例路由', (kind) => {
     expect(dashboardApi.replaceLayout).not.toHaveBeenCalled()
   })
 
+  /** 校验同屏切换节点前弹出确认且保存时仅更新当前节点。 */
   it('同屏换节点也先确认，确认后新草稿只保存到当前节点', async () => {
     const { wrapper, router } = await render(kind)
     await dirty(wrapper, kind)
@@ -244,6 +289,7 @@ describe.each(KINDS)('%s 子编辑器同实例路由', (kind) => {
     )
   })
 
+  /** 校验仅变更查询参数时不触发确认且保留草稿。 */
   it('只改查询参数保留草稿且无需离开确认', async () => {
     const { wrapper, router } = await render(kind)
     await dirty(wrapper, kind)
@@ -254,6 +300,7 @@ describe.each(KINDS)('%s 子编辑器同实例路由', (kind) => {
     expect(saveButton(wrapper, kind).attributes('disabled')).toBeUndefined()
   })
 
+  /** 校验无未保存草稿时路由切换直接加载目标资源。 */
   it('无草稿时参数切换直接加载目标', async () => {
     const { wrapper, router } = await render(kind)
     await router.push(path(kind, 'B'))

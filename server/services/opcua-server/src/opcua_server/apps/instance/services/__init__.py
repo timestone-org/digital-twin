@@ -1,4 +1,4 @@
-"""业务与事务边界。CRUD 不提交，事务由这一层持有。"""
+"""导出 OPC UA 实例模块的对外业务服务与数据转换接口。"""
 
 from opcua_server.apps.instance.services.instance_service import (
     InstanceService,

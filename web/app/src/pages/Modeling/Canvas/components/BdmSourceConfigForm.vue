@@ -105,12 +105,23 @@ const status = computed<ConfigStatus>(() => {
 })
 watch(status, (value) => emit('status', value), { immediate: true })
 
+/**
+ * 更新指定配置区域的校验与草稿状态。
+ * @param key 配置区域标识
+ * @param value 最新状态
+ */
 function setStatus(key: string, value: ConfigStatus): void {
   drafts.value = { ...drafts.value, [key]: value }
 }
+/**
+ * 向上传递指定配置项的值变更。
+ * @param key 配置项键名
+ * @param value 更新后的值
+ */
 function change(key: string, value: unknown): void {
   if (!props.isReadonly) emit('change', key, value)
 }
+/** 读取能管数据源的连接与能力配置。 */
 async function loadCapabilities(): Promise<void> {
   isCapabilityLoading.value = true
   capabilityError.value = ''

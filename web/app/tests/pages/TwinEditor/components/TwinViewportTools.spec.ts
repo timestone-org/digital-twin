@@ -1,8 +1,9 @@
-/** @fileoverview 不适用的视口操作禁用，允许的定位动作分别发出意图。 */
+/** @fileoverview 验证视口工具栏按当前状态启用或禁用操作并正确发出定位意图。 */
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinViewportTools from '@/pages/TwinEditor/components/TwinViewportTools.vue'
 
+/** 验证五个视口操作均采用等尺寸图标按钮并具备可访问中文名称。 */
 it('五个视口操作全部使用同尺寸图标并保留中文名称', () => {
   const wrapper = mount(TwinViewportTools, {
     props: { isolated: false, canIsolate: true, canBack: true },
@@ -25,6 +26,7 @@ it('五个视口操作全部使用同尺寸图标并保留中文名称', () => {
   wrapper.unmount()
 })
 
+/** 验证隔离按钮准确反映按压状态与切换后的提示文案。 */
 it('隔离操作显示按压状态，切换后提示退出隔离', async () => {
   const wrapper = mount(TwinViewportTools, {
     props: { isolated: false, canIsolate: true, canBack: true },
@@ -43,10 +45,15 @@ it('隔离操作显示按压状态，切换后提示退出隔离', async () => {
   wrapper.unmount()
 })
 
+/** 验证无历史视角或未选部件时禁用后退与隔离并转发允许的操作事件。 */
 it('无历史、未选部件时不能后退或隔离', async () => {
   const wrapper = mount(TwinViewportTools, {
     props: { isolated: false, canIsolate: false, canBack: false },
   })
+  /**
+   * 按可访问名称查找视口工具按钮。
+   * @param name 目标按钮文本
+   */
   const button = (name: string) => {
     const item = wrapper.findAll('button').find((item) => item.text() === name)
     if (!item) throw new Error(name)

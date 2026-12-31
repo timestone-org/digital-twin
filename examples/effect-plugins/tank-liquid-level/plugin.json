@@ -1,0 +1,150 @@
+{
+  "apiVersion": 1,
+  "slug": "industrial.tank-liquid-level",
+  "name": "工业储罐液位与高液位告警着色器",
+  "version": "1.0.0",
+  "category": "fluid",
+  "runtime": "shader",
+  "entry": "shader.json",
+  "author": "DigitalTwin Examples",
+  "license": "MIT",
+  "description": "纯 GLSL 着色器三维液位柱：支持实时液位高度联动、水面波浪起伏、上升微气泡以及超阈值脉冲变色告警。",
+  "tags": ["液位", "储罐", "GLSL", "告警"],
+  "capabilities": {
+    "supportsXray": false,
+    "modifiesModelMaterials": false,
+    "usesModelNodes": false
+  },
+  "preview": {
+    "stageGeometry": "cylinder",
+    "stageSize": [2.1, 2.4, 2.1],
+    "camera": {
+      "position": [3.2, 2.5, 4.2],
+      "target": [0.0, 1.15, 0.0],
+      "fov": 42
+    }
+  },
+  "variables": [
+    {
+      "key": "level",
+      "label": "实时液位",
+      "unit": "%",
+      "kind": "number",
+      "defaultValue": 62,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "description": "储罐当前液位百分比（0–100%）"
+    }
+  ],
+  "configSchema": {
+    "groups": [
+      { "key": "geometry", "label": "几何尺寸与定位" },
+      { "key": "visual", "label": "液体外观与波动" },
+      { "key": "alarm", "label": "变量联动与高液位告警" }
+    ],
+    "fields": [
+      {
+        "key": "position",
+        "label": "液柱中心位置",
+        "group": "geometry",
+        "type": "vec3",
+        "default": [0.0, 1.15, 0.0]
+      },
+      {
+        "key": "radius",
+        "label": "液柱半径",
+        "group": "geometry",
+        "type": "number",
+        "default": 0.88,
+        "min": 0.1,
+        "max": 10.0,
+        "step": 0.05,
+        "unit": "m"
+      },
+      {
+        "key": "height",
+        "label": "满液位高度",
+        "group": "geometry",
+        "type": "number",
+        "default": 2.1,
+        "min": 0.2,
+        "max": 20.0,
+        "step": 0.1,
+        "unit": "m"
+      },
+      {
+        "key": "liquidColor",
+        "label": "正常液体主色",
+        "group": "visual",
+        "type": "color",
+        "default": "#00d2ff"
+      },
+      {
+        "key": "waveHeight",
+        "label": "液面波动幅度",
+        "group": "visual",
+        "type": "number",
+        "default": 0.05,
+        "min": 0.0,
+        "max": 0.25,
+        "step": 0.01
+      },
+      {
+        "key": "waveSpeed",
+        "label": "波动速度",
+        "group": "visual",
+        "type": "number",
+        "default": 2.4,
+        "min": 0.1,
+        "max": 8.0,
+        "step": 0.2
+      },
+      {
+        "key": "levelVar",
+        "label": "液位绑定变量",
+        "group": "alarm",
+        "type": "varRef",
+        "default": "level"
+      },
+      {
+        "key": "alarmThreshold",
+        "label": "高液位告警阈值",
+        "group": "alarm",
+        "type": "number",
+        "default": 85,
+        "min": 10,
+        "max": 100,
+        "step": 1,
+        "unit": "%"
+      },
+      {
+        "key": "alarmColor",
+        "label": "告警脉冲色",
+        "group": "alarm",
+        "type": "color",
+        "default": "#ff3b5c"
+      }
+    ]
+  },
+  "presets": [
+    {
+      "key": "normal",
+      "label": "正常液位（62%）",
+      "config": { "liquidColor": "#00d2ff", "waveHeight": 0.05 },
+      "variableValues": { "level": 62 }
+    },
+    {
+      "key": "high-alarm",
+      "label": "高液位告警（92%）",
+      "config": { "alarmColor": "#ff3b5c", "waveHeight": 0.08 },
+      "variableValues": { "level": 92 }
+    },
+    {
+      "key": "amber",
+      "label": "化工溶液琥珀色",
+      "config": { "liquidColor": "#f59e0b", "waveSpeed": 1.6 },
+      "variableValues": { "level": 74 }
+    }
+  ]
+}

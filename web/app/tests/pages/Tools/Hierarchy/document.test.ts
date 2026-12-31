@@ -9,6 +9,7 @@ afterEach(() => {
   useToast().clear()
   vi.restoreAllMocks()
 })
+/** 验证编辑、连线、属性草稿、撤销重做与级联断线行为。 */
 it('编辑、连线、属性草稿、撤销与级联断线保持内容', () => {
   const { state: editor, wrapper } = harness(useHierarchyDocument)
   editor.install(blank('测试'))
@@ -65,6 +66,7 @@ it('编辑、连线、属性草稿、撤销与级联断线保持内容', () => {
   expect(required(editor.document.value).edges).toHaveLength(1)
   wrapper.unmount()
 })
+/** 验证无项目时的操作无副作用，且非法关系会保留文档并提示。 */
 it('无项目动作无副作用，非法关系保留现有文档并提示', () => {
   const { state: editor, wrapper } = harness(useHierarchyDocument)
   editor.add('meter', { x: 0, y: 0 })
@@ -88,6 +90,7 @@ it('无项目动作无副作用，非法关系保留现有文档并提示', () =
   wrapper.unmount()
 })
 
+/** 验证缺少 randomUUID 时仍能创建节点与连线。 */
 it('纯 HTTP 环境缺少 randomUUID 时仍能创建节点与连线', () => {
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
     throw new Error('仅安全上下文可用')
@@ -100,5 +103,19 @@ it('纯 HTTP 环境缺少 randomUUID 时仍能创建节点与连线', () => {
   const target = required(editor.selected.value).id
   editor.connect(source, target)
   expect(editor.document.value?.edges).toHaveLength(1)
+  wrapper.unmount()
+})
+
+/** 验证节点 order 达到上限后继续新增节点不越界。 */
+it('已有节点 order 达到上限 99999 时仍能继续新增节点不越界', () => {
+  const { state: editor, wrapper } = harness(useHierarchyDocument)
+  editor.install(blank('上限边界'))
+  editor.add('meter', { x: 0, y: 0 })
+  editor.patchDraft({ order: 99999 })
+  editor.applyDrafts()
+
+  editor.add('meter', { x: 300, y: 0 })
+  expect(editor.document.value?.nodes).toHaveLength(2)
+  expect(editor.document.value?.nodes[1]?.order).toBe(99999)
   wrapper.unmount()
 })

@@ -1,4 +1,4 @@
-/** @fileoverview 历史训练及步骤结果的独立读取与竞态隔离。 */
+/** @fileoverview 历史训练及各步骤结果的查询与状态管理。 */
 import type {
   ModelingNodeRun,
   ModelingNodeRunSummary,
@@ -14,11 +14,21 @@ import {
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+import {
+  hasSampleSplit,
+  readRunSamples,
+  type RunSamples,
+} from '../../scripts/runSamples'
+
+/** 创建训练结果查询所需的响应式状态集合。 */
 function createState() {
   return {
     run: shallowRef<ModelingRun | null>(null),
     node: shallowRef<ModelingNodeRun | null>(null),
     nodeId: ref(''),
+    samples: shallowRef<RunSamples | null>(null),
+    sampleError: ref(''),
+    sampleRead: useRacedFetch(),
     operators: shallowRef<readonly ModelingOperator[]>([]),
     loading: ref(false),
     error: ref(''),
@@ -30,12 +40,22 @@ function createState() {
     catalogRead: useRacedFetch(),
   }
 }
+/** 训练结果查询状态集合类型。 */
 type State = ReturnType<typeof createState>
+/**
+ * 按步骤序号升序排列节点摘要列表。
+ * @param nodes 待排序的步骤摘要列表
+ */
 function ordered(
   nodes: readonly ModelingNodeRunSummary[],
 ): ModelingNodeRunSummary[] {
   return [...nodes].sort((left, right) => left.ordinal - right.ordinal)
 }
+/**
+ * 选择训练结果默认展示的步骤 ID。
+ * @param run 训练详情
+ * @param preferred 期望优先选中的步骤 ID
+ */
 function preferredNode(run: ModelingRun, preferred: string): string {
   const nodes = ordered(run.nodes)
   if (nodes.some((node) => node.node_id === preferred)) return preferred
@@ -46,8 +66,15 @@ function preferredNode(run: ModelingRun, preferred: string): string {
     ''
   )
 }
+/**
+ * 清空当前训练及步骤相关的查询状态。
+ * @param state 查询状态集合
+ */
 function clearRun(state: State): void {
   state.runRead.cancel()
+  state.sampleRead.cancel()
+  state.samples.value = null
+  state.sampleError.value = ''
   state.nodeRead.cancel()
   state.run.value = null
   state.node.value = null
@@ -57,12 +84,45 @@ function clearRun(state: State): void {
   state.error.value = ''
   state.nodeError.value = ''
 }
+/**
+ * 清空训练结果与算子目录的全部查询状态。
+ * @param state 查询状态集合
+ */
 function clearAll(state: State): void {
   clearRun(state)
   state.catalogRead.cancel()
   state.operators.value = []
   state.catalogError.value = ''
 }
+/**
+ * 加载本次训练的样本数量统计。
+ * @param state 查询状态集合
+ * @param run 训练详情
+ * @param node 当前步骤结果详情
+ */
+function loadSamples(
+  state: State,
+  run: ModelingRun,
+  node: ModelingNodeRun,
+): void {
+  if (state.samples.value || !hasSampleSplit(run)) return
+  state.sampleError.value = ''
+  void state.sampleRead.run((signal) => readRunSamples(run, signal, node), {
+    ok: (counts) => {
+      state.samples.value = counts
+    },
+    fail: (cause) => {
+      state.sampleError.value = describeError(cause)
+    },
+    settled: () => {},
+  })
+}
+
+/**
+ * 读取指定步骤的运行结果详情。
+ * @param state 查询状态集合
+ * @param nodeId 目标步骤 ID
+ */
 async function loadNode(state: State, nodeId: string): Promise<void> {
   state.nodeRead.cancel()
   state.node.value = null
@@ -77,6 +137,7 @@ async function loadNode(state: State, nodeId: string): Promise<void> {
     {
       ok: (result) => {
         state.node.value = result
+        loadSamples(state, run, result)
       },
       fail: (caught) => {
         state.nodeError.value = describeError(caught)
@@ -87,6 +148,12 @@ async function loadNode(state: State, nodeId: string): Promise<void> {
     },
   )
 }
+/**
+ * 读取指定训练的详情并加载默认步骤结果。
+ * @param state 查询状态集合
+ * @param runId 目标训练 ID
+ * @param preferred 期望优先选中的步骤 ID
+ */
 async function loadRun(
   state: State,
   runId: string,
@@ -109,6 +176,10 @@ async function loadRun(
     },
   })
 }
+/**
+ * 加载算子说明目录。
+ * @param state 查询状态集合
+ */
 async function loadOperators(state: State): Promise<void> {
   state.catalogError.value = ''
   await state.catalogRead.run((signal) => listModelingOperators(signal), {
@@ -121,6 +192,10 @@ async function loadOperators(state: State): Promise<void> {
     settled: () => {},
   })
 }
+/**
+ * 提供历史训练及步骤结果的查询、切换与刷新能力。
+ * @param runId 当前目标训练 ID 读取函数
+ */
 export function useRunResults(runId: () => string | null) {
   const state = createState()
   const nodes = computed(() => ordered(state.run.value?.nodes ?? []))

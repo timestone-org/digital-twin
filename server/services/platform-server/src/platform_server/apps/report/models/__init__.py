@@ -2,6 +2,7 @@
 
 from platform_server.apps.report.models.base import Base
 from platform_server.apps.report.models.entities import (
+    ReportApiConnectionRecord,
     ReportAudit,
     ReportRender,
     ReportSchedule,
@@ -10,6 +11,7 @@ from platform_server.apps.report.models.entities import (
 
 __all__ = [
     "Base",
+    "ReportApiConnectionRecord",
     "ReportAudit",
     "ReportRender",
     "ReportSchedule",

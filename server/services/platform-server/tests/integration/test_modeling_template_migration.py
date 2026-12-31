@@ -17,7 +17,7 @@ from integration.test_modeling_templates import TEMPLATES, make_template
 from platform_server.apps.modeling.models import ModelingPipeline
 
 pytestmark = pytest.mark.requires_postgres
-REVISION = "modeling_template_src_20261105"
+REVISION = "modeling_template_src_20261105"  # 模板来源扩展迁移版本。
 
 
 class LegacyTemplateSource(BaseModel):
@@ -38,6 +38,10 @@ def apply_migration(connection: Connection, direction: str) -> None:
 async def test_expansion_keeps_existing_templates_and_legacy_readers_working(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证扩展迁移后既有模板可读且旧格式写入保持兼容。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     connection = await db_session.connection()
     await connection.run_sync(apply_migration, "downgrade")
@@ -58,6 +62,10 @@ async def test_expansion_keeps_existing_templates_and_legacy_readers_working(
 async def test_detached_snapshot_prevents_contract_shrinking(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证存在已脱离源设计的独立模板快照时拒绝收缩回滚。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     deleted = await app_client.delete(f"{PIPELINES}/{template['pipeline_id']}")
     assert deleted.status_code == 204, deleted.text
@@ -71,6 +79,10 @@ async def test_detached_snapshot_prevents_contract_shrinking(
 async def test_source_foreign_key_still_rejects_implicit_cascade(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证来源外键仍拒绝隐式级联删除流水线并保留模板。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     with pytest.raises(IntegrityError):
         async with db_session.begin_nested():

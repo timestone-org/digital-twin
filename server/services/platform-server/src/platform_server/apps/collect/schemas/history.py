@@ -1,8 +1,4 @@
-"""点位历史读侧的入参与出参。
-
-时序集合一律游标分页：页码分页在持续写入的表上会静默重复与漏行
-（api-contract §5.1）。
-"""
+"""定义点位历史数据与聚合查询的请求与响应模型。"""
 
 from datetime import datetime
 from typing import Annotated, Any
@@ -17,11 +13,9 @@ from platform_server.apps.collect.schemas.common import (
 )
 from timeseries import Quality
 
-# 一次查询最多问多少个点位。⚠ 上限不是为了省内存：谓词是字面量数组，太长会让
-# 计划器放弃索引扫描
-MAX_NODE_KEYS = 50
+MAX_NODE_KEYS = 50  # 单次查询允许的最大点位数
 
-# 聚合窗口，字符串枚举（禁数字枚举）。取值直接进 `time_bucket` 的 interval
+# 聚合时间窗口格式
 AggregateInterval = Annotated[
     str,
     StringConstraints(
@@ -29,10 +23,10 @@ AggregateInterval = Annotated[
     ),
 ]
 
-# 聚合函数的白名单。⚠ 拼进 SQL 之前必须过它——这是唯一一处标识符不是绑定参数
+# 支持的聚合函数
 AGGREGATES: tuple[str, ...] = ("avg", "count", "max", "min", "sum")
 
-AGGREGATE_SQL: dict[str, str] = {
+AGGREGATE_SQL: dict[str, str] = {  # 聚合函数与 SQL 表达式映射
     "avg": "avg(value_num)",
     "count": "count(value_num)",
     "max": "max(value_num)",
@@ -42,11 +36,7 @@ AGGREGATE_SQL: dict[str, str] = {
 
 
 class HistoryPointOut(OutputModel):
-    """一条历史读数。
-
-    ⚠ `value` 是测量值走 JSON number，不包 string：传感器精度本来就低于
-    float64，包一层是纯负担（api-contract §6）。
-    """
+    """单条历史读数响应模型。"""
 
     node_key: str
     ts: Utc
@@ -55,7 +45,7 @@ class HistoryPointOut(OutputModel):
 
 
 class AggregateBucketOut(OutputModel):
-    """一个聚合桶。`bucket_start` 是桶的左端点，按业务时区对齐。"""
+    """单个时间聚合桶响应模型。"""
 
     node_key: str
     bucket_start: Utc
@@ -64,12 +54,7 @@ class AggregateBucketOut(OutputModel):
 
 
 class AggregateIn(InputModel):
-    """一次聚合查询。
-
-    ⚠ `timezone` 会回显在出参里：不带时区的 `time_bucket` 按 UNIX 纪元对齐，
-    东八区的日桶会从当地 08:00 开始，07:00 的数据落进前一天
-    （docs/COLLECT_DESIGN.md §6）。
-    """
+    """历史数据聚合查询请求模型。"""
 
     node_keys: list[NodeKey] = Field(min_length=1, max_length=MAX_NODE_KEYS)
     range_start: Utc
@@ -81,10 +66,8 @@ class AggregateIn(InputModel):
     @field_validator("range_start", "range_end")
     @classmethod
     def _aware(cls, moment: datetime) -> datetime:
-        """不接受没有时区的时刻，与列表那条同一口径。
+        """校验时刻必须包含时区信息。
 
-        ⚠ 没有时区的时刻一旦落进查询，就再也说不清它是哪个时区的了
-        （api-contract §6）。
         Args: moment。
         """
         if moment.tzinfo is None or moment.utcoffset() is None:
@@ -93,12 +76,7 @@ class AggregateIn(InputModel):
 
 
 class AggregateOut(OutputModel):
-    """一次聚合的结果，回显它用的口径。
-
-    ⚠ `is_truncated` 不是装饰：桶数上限拦的是「窗口除以桶宽算出几十万格」，
-    而被拦掉的那一截在图上就是曲线**到某处戛然而止**——不说破的话，那与
-    「那之后设备停了」长得一模一样（DATASET_DESIGN §6.2 的同一条口径）。
-    """
+    """历史数据聚合查询响应模型。"""
 
     items: list[AggregateBucketOut]
     interval: str

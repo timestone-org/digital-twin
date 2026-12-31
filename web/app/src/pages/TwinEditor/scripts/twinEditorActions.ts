@@ -1,10 +1,4 @@
-/**
- * @fileoverview 大纲树与检查器发上来的动作，落到文档态上。
- *
- * ⚠ 所有写入都经 `doc.commit`，它会顺带把数组绑定搬到新的行号上。绕开它直接
- * 改配置的话，删一个实体就会让它后面每一条绑定改喂前一个实体——界面上完全
- * 看不出来（见 `remapTwinBindings`）。
- */
+/** @fileoverview 孪生编辑器的文档动作集，处理实体、文件夹与变换的增删改操作。 */
 import type { GizmoChange } from '@dt/three-core'
 import type { TwinConfig, Vec3 } from '@dt/twin-config'
 
@@ -29,40 +23,37 @@ import type { OutlinePlacement } from './outlinePlacement'
 import type { TwinDoc } from './twinDoc'
 import type { TwinEntityKind, TwinPlaceableKind, TwinSelection } from './types'
 
+/** 孪生编辑器的全部文档操作入口。 */
 export interface TwinEditorActions {
   add: (kind: TwinEntityKind, folderId?: string) => void
   place: (placement: OutlinePlacement) => void
-  /** 按视口拾取的世界坐标新建实体，落点与归夹合为一次撤销。 */
+  /** 按指定位置新建实体并可选归入文件夹。 */
   addAt: (kind: TwinPlaceableKind, position: Vec3, folderId?: string) => void
-  /** 按模型节点名批量建部件；选中最后建出来的那个。 */
+  /** 按模型节点名批量创建部件并选中末项。 */
   addParts: (nodeNames: readonly string[]) => void
   remove: (kind: TwinEntityKind, id: string) => void
   duplicate: (kind: TwinEntityKind, id: string) => void
   move: (kind: TwinEntityKind, id: string, delta: number) => void
-  /** 换掉配置里的某个单例段（模型、视点切换控件）。 */
+  /** 更新配置中的单例段。 */
   patchConfig: (patch: Partial<TwinConfig>) => void
-  /** 检查器的写入：同一个实体的同一组字段连续改合成一次撤销。 */
+  /** 更新检查器字段并按组记录变更。 */
   patchInspector: (patch: Partial<TwinConfig>) => void
-  /** 在某段下新建一个空夹；返回夹 id，供上层立刻进入就地重命名。 */
+  /** 在指定实体集合下新建空文件夹并返回其 id。 */
   addFolder: (kind: TwinEntityKind) => string
   renameFolder: (id: string, name: string) => void
-  /** 删夹不删成员：成员回散行。 */
+  /** 删除文件夹并释放成员。 */
   removeFolder: (id: string) => void
   moveIntoFolder: (folderId: string, itemId: string) => void
   removeFromFolder: (itemId: string) => void
-  /** 新建夹并把一个实体移进去，一笔撤销；返回夹 id。 */
+  /** 新建文件夹并移入指定实体，返回新建夹 id。 */
   addFolderWithItem: (kind: TwinEntityKind, itemId: string) => string
-  /**
-   * 坐标轴手柄拖出来的位置 / 朝向。
-   * ⚠ 走合并写入：一次拖动逐帧来几十条，各记一条撤销的话，
-   * 撤销一次只退回一帧。
-   */
+  /** 提交实体变换改动。 */
   transformEntity: (change: GizmoChange) => void
-  /** 手柄松手了；下一次拖动重新开一帧撤销。 */
+  /** 结束当前连续变换操作。 */
   endTransform: () => void
 }
 
-/** 文件夹的六个动作：纯展示分组的增删改与成员进出，单独收一处。 */
+/** 文件夹增删改与成员移动动作集合。 */
 type TwinFolderActions = Pick<
   TwinEditorActions,
   | 'addFolder'
@@ -73,6 +64,10 @@ type TwinFolderActions = Pick<
   | 'addFolderWithItem'
 >
 
+/**
+ * 创建文件夹相关动作集合。
+ * @param doc 孪生文档态
+ */
 function createFolderActions(doc: TwinDoc): TwinFolderActions {
   return {
     addFolder: (kind) => {
@@ -98,7 +93,6 @@ function createFolderActions(doc: TwinDoc): TwinFolderActions {
     },
 
     addFolderWithItem: (kind, itemId) => {
-      // 建夹 + 移入只 commit 一次：撤销一步就该回到「没这个夹」的状态
       const created = addFolder(doc.config.value, kind)
       doc.commit(moveIntoFolder(created.config, created.id, itemId))
       return created.id
@@ -107,9 +101,8 @@ function createFolderActions(doc: TwinDoc): TwinFolderActions {
 }
 
 /**
- * 把手柄拖出来的位置 / 朝向落进配置。
- * ⚠ 走合并写入：一次拖动逐帧来几十条，各记一条撤销的话撤销一次只退回一帧。
- * @param doc 文档态
+ * 将手柄变换结果写入配置。
+ * @param doc 孪生文档态
  * @param change 手柄回传的改动
  */
 function applyTransform(doc: TwinDoc, change: GizmoChange): void {
@@ -132,9 +125,9 @@ function applyTransform(doc: TwinDoc, change: GizmoChange): void {
 }
 
 /**
- * 装上动作集。
- * @param doc 文档态
- * @param select 动作产生新实体时把选中挪过去
+ * 创建孪生编辑器动作集合。
+ * @param doc 孪生文档态
+ * @param select 选中目标变更回调
  */
 export function createTwinEditorActions(
   doc: TwinDoc,
@@ -188,10 +181,21 @@ export function createTwinEditorActions(
   }
 }
 
+/**
+ * 创建实体添加与定点放置动作。
+ * @param doc 孪生文档态
+ * @param select 选中目标变更回调
+ */
 function createAddAction(
   doc: TwinDoc,
   select: (selection: TwinSelection) => void,
 ): Pick<TwinEditorActions, 'add' | 'addAt'> {
+  /**
+   * 在指定集合中新增实体，可选归入文件夹并设置初始位置。
+   * @param kind 实体集合类型
+   * @param folderId 目标文件夹 id
+   * @param position 初始世界坐标
+   */
   function add(kind: TwinEntityKind, folderId?: string, position?: Vec3): void {
     if (
       folderId !== undefined &&

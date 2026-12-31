@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 四档「没有」，一档都不许合并（结果展示规格 §2-P5）。
- *
- * ⚠ 合成一句「数据不全」之后，用户分不出该去调取数范围、还是这一屏本来就
- * 少画了一块，也分不出这次运行到底该不该重跑。
- */
+/** @fileoverview 结果截断与信息缺失提示组件，按取数上限、容量上限、上游截断及历史缺失四类场景展示说明。 */
 import type { DtIntent } from '@dt/contracts'
 import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
@@ -13,41 +8,41 @@ import type { TruncationKind } from '../scripts/reportBlocks'
 
 const props = defineProps<{
   kind: TruncationKind
-  /** 被降档丢掉的那些块的标题。只有 `budget` 那一档摆它。 */
+  /** 被容量上限省略的内容标题列表。 */
   dropped?: readonly string[] | undefined
   scope?: 'preview' | 'report'
 }>()
 
+/** 截断提示展示配置。 */
 interface Wording {
   intent: DtIntent
   icon: string
   text: string
 }
 
-// ⚠ 取数是反扫取最新的 limit 行（`dataset/services/record_read.py::scan_window`），
-// 触顶时丢的是**更早**那批。方向指反了，用户会往错的一头缩时间范围
+// 不同截断或缺失类型对应的提示文案与语义配置
 const WORDINGS: Record<TruncationKind, Wording> = {
   source: {
     intent: 'warning',
     icon: 'alert-triangle',
     text:
-      '取数触了行数上限：只留下了最新的那一批，更早的那些数据根本没有取进来。' +
-      '要么把「行数上限」调大，要么把时间范围的起点往后挪。',
+      '取数已达行数上限，仅保留最新记录。更早的数据未参与本次计算。' +
+      '请提高「行数上限」或缩短查询时段。',
   },
   budget: {
     intent: 'warning',
     icon: 'alert-triangle',
-    text: '这一步讲的话太长，有几块没能存下来。数据本身没受影响，只是这一屏少画了几块。',
+    text: '结果摘要达到容量上限，部分说明未保存。本次计算结果不受影响。',
   },
   upstream: {
     intent: 'warning',
     icon: 'alert-triangle',
-    text: '上一步的摘要被预算削掉了，这里的前后对比只剩一半。查看上游结果；需要完整数据时，开启“留全量结果”后重新运行流水线。',
+    text: '上游步骤的摘要已截断，前后对比信息不完整。请查看上游结果，或启用「保留完整结果」后重新训练工作流。',
   },
   missing: {
     intent: 'neutral',
     icon: 'circle-question',
-    text: '这次运行没有记下这一项——它跑在结果面上线之前。重跑一次这一步就有了。',
+    text: '此历史记录缺少该项信息。如需查看，请重新运行工作流。',
   },
 }
 
@@ -60,16 +55,14 @@ const wording = computed(() => {
   }
 })
 
-/** 丢掉的块照它们的标题明示，不写「若干块」。 */
+/** 被省略内容标题组成的提示文案。 */
 const droppedText = computed(() => {
   const names = props.dropped ?? []
-  return names.length === 0 ? '' : `省掉的是：${names.join('、')}`
+  return names.length === 0 ? '' : `未保存的内容包括${names.join('、')}`
 })
 </script>
 
 <template>
-  <!-- ⚠ 铺一层底色与边：DtNotice 本身只是一行彩色文字，在一屏数字里会被略过,
-       而这四句正是「不许被略过」的那几句 -->
   <div class="dt-ml-trunc" :class="`dt-ml-trunc--${props.kind}`">
     <DtNotice :intent="wording.intent" :icon="wording.icon">
       {{ wording.text }}
@@ -85,7 +78,6 @@ const droppedText = computed(() => {
   border-radius: var(--radius-md);
   background: rgba(var(--state-warning-rgb), 0.08);
 
-  // 老运行没记这一项不是警示：它不用改什么，只是重跑一次才有
   &--missing {
     border-color: rgba(var(--neutral-fg-rgb), 0.25);
     background: rgba(var(--neutral-fg-rgb), 0.06);

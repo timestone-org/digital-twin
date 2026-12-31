@@ -4,7 +4,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,6 +17,7 @@ from platform_server.apps.hvac.datasets import DATASET_RAW_MINUTE
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcMetricLimit,
+    AcModel,
     AcStartupBatch,
     AcUnit,
 )
@@ -32,7 +33,6 @@ from platform_server.apps.hvac.seasons import WinterPeriod
 from platform_server.apps.hvac.services.ac_startup_rules import (
     LOGIC_VERSION,
     ExtractionRules,
-    fingerprint_logic_version,
 )
 from platform_server.apps.hvac.startup_assessment import (
     ColdStartAssessment,
@@ -57,24 +57,42 @@ class RoomConfiguration:
     timezone: str
     rules_fingerprint: str
     rules: ExtractionRules
+    # 实时台账定位键，不参与已冻结的计算配置。
+    member_ids: Mapping[str, uuid.UUID] = field(
+        default_factory=dict[str, uuid.UUID],
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
 
     def snapshot(self) -> dict[str, object]:
+        """将当前房间配置序列化为快照字典。"""
         return RoomConfigurationSnapshot(
-            units=[_unit_snapshot(bound) for bound in self.units],
+            units=[unit_snapshot(bound) for bound in self.units],
             members=list(self.members),
             timezone=self.timezone,
             rules_fingerprint=self.rules_fingerprint,
             rules=asdict(self.rules),
         ).model_dump(mode="json")
 
+    def snapshot_and_fingerprint(self) -> tuple[dict[str, object], str]:
+        """一次序列化产出当前房间配置快照及其稳定指纹。"""
+        snap = self.snapshot()
+        return snap, snapshot_fingerprint(snap)
+
     def fingerprint(self) -> str:
-        encoded = json.dumps(
-            self.snapshot(), sort_keys=True, separators=(",", ":")
-        )
-        return hashlib.sha256(encoded.encode()).hexdigest()
+        """计算当前房间配置快照的稳定指纹。"""
+        return self.snapshot_and_fingerprint()[1]
+
+
+def snapshot_fingerprint(snapshot: Mapping[str, object]) -> str:
+    """计算已序列化配置快照的稳定摘要指纹。Args: snapshot。"""
+    encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def _limits(bands: Mapping[str, MetricBand]) -> list[MetricLimitIn]:
+    """将指标上下限映射转换为排序后的输入列表。Args: bands。"""
     return [
         MetricLimitIn(
             metric=metric,
@@ -86,10 +104,12 @@ def _limits(bands: Mapping[str, MetricBand]) -> list[MetricLimitIn]:
 
 
 def _decimal(value: Decimal | None) -> Decimal | None:
+    """将数值量化为两位小数，空值保持不变。Args: value。"""
     return value.quantize(Decimal("0.01")) if value is not None else None
 
 
-def _unit_snapshot(bound: BoundUnit) -> BoundUnitSnapshot:
+def unit_snapshot(bound: BoundUnit) -> BoundUnitSnapshot:
+    """将已绑定机组配置转换为可持久化快照模型。Args: bound。"""
     unit = bound.unit
     period = unit.winter_period
     winter = (
@@ -171,6 +191,25 @@ def read_batch_configuration(batch: AcStartupBatch) -> RoomConfiguration | None:
     return restored
 
 
+def model_matches_configuration(
+    model: AcModel, configuration: RoomConfiguration
+) -> bool:
+    """核对标签指纹或复用时冻结的推理配置。Args: model, configuration。"""
+    snapshot = model.configuration_snapshot
+    if snapshot is None:
+        return False
+    current = configuration.fingerprint()
+    if model.precomputed_batch_id is None:
+        return model.batch_fingerprint == current
+    try:
+        return restore_configuration(snapshot).fingerprint() == current
+    except ValueError:
+        return False
+
+
+_LEGACY_UNASSESSED_VERSION = 3  # 支持旧事件投影的最低逻辑版本
+
+
 def legacy_startup_assessment(
     batch: AcStartupBatch, configuration: RoomConfiguration | None
 ) -> ColdStartAssessment | None:
@@ -179,8 +218,9 @@ def legacy_startup_assessment(
         configuration is None
         or not configuration.rules.is_cold_start_required
         or not configuration.units
-        or fingerprint_logic_version(batch.logic_version)
-        != fingerprint_logic_version(LOGIC_VERSION)
+        or not (
+            _LEGACY_UNASSESSED_VERSION <= batch.logic_version <= LOGIC_VERSION
+        )
         or configuration.fingerprint() != batch.params_fingerprint
     ):
         return None
@@ -194,7 +234,9 @@ async def _room_data(
     room_ids: Sequence[uuid.UUID],
     *,
     should_lock_units: bool = False,
-) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, list[BoundUnit]]]:
+) -> tuple[
+    dict[uuid.UUID, dict[str, uuid.UUID]], dict[uuid.UUID, list[BoundUnit]]
+]:
     """单次查询读完整配置，避免两次查询夹入一次配置提交。
 
     Args: session, room_ids, should_lock_units。
@@ -235,11 +277,14 @@ async def _room_data(
 def _group_units(
     units: Mapping[uuid.UUID, tuple[AcUnit, str | None]],
     limits: Mapping[uuid.UUID, Mapping[str, MetricBand]],
-) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, list[BoundUnit]]]:
-    members: dict[uuid.UUID, list[str]] = {}
+) -> tuple[
+    dict[uuid.UUID, dict[str, uuid.UUID]], dict[uuid.UUID, list[BoundUnit]]
+]:
+    """按房间归并机组标识映射与已绑定计算配置。Args: units, limits。"""
+    members: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     bound: dict[uuid.UUID, list[BoundUnit]] = {}
     for unit, source in units.values():
-        members.setdefault(unit.room_id, []).append(unit.serial)
+        members.setdefault(unit.room_id, {})[unit.serial] = unit.id
         if source is not None:
             winter = (
                 None
@@ -271,19 +316,21 @@ async def load_configurations(
     rules: ExtractionRules,
     should_lock_units: bool = False,
 ) -> dict[uuid.UUID, RoomConfiguration]:
-    """批量建立房间配置，查询次数与房间数无关。
+    """批量构建指定房间集合的配置对象。
 
-    Args: session, room_ids, timezone, rules。"""
+    Args: session, room_ids, timezone, rules, should_lock_units。
+    """
     members, bound = await _room_data(
         session, room_ids, should_lock_units=should_lock_units
     )
     return {
         room_id: RoomConfiguration(
             tuple(bound.get(room_id, [])),
-            tuple(members.get(room_id, [])),
+            tuple(members.get(room_id, {})),
             timezone,
             rules.fingerprint(),
             rules,
+            member_ids=members.get(room_id, {}),
         )
         for room_id in room_ids
     }
@@ -297,9 +344,10 @@ async def load_configuration(
     rules: ExtractionRules,
     should_lock_units: bool = False,
 ) -> RoomConfiguration:
-    """读取一个房间的完整计算配置。
+    """读取单个房间的完整计算配置。
 
-    Args: session, room_id, timezone, rules。"""
+    Args: session, room_id, timezone, rules, should_lock_units。
+    """
     found = await load_configurations(
         session,
         [room_id],

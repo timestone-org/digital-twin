@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 连接参数的键值编辑器：驱动特有的旁路配置。
- *
- * ⚠ 值一律按字符串下发：库里是 jsonb，塞进数字或对象也存得下，但驱动只认
- * 字符串——静默传过去会在协议库里炸成一个与配置毫无关系的异常。
- * ⚠ 键为空的行直接丢掉，不提交一个空键：后端会以 422 拒整个请求，而用户
- * 只会看到「参数不合法」而不知道是哪一行。
- */
+/** @fileoverview 连接参数键值编辑器，支持增删编辑并检测重复参数名。 */
 import { computed, ref, watch } from 'vue'
 import {
   DtButton,
@@ -20,10 +13,12 @@ import {
 const props = defineProps<{ modelValue: Record<string, string> }>()
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, string>]
+  'update:duplicated': [keys: string[]]
 }>()
 
+/** 连接参数编辑行模型。 */
 interface Row {
-  /** 行身份：删中间一行时其余行的输入框不被挪用。 */
+  /** 行唯一标识。 */
   id: number
   key: string
   value: string
@@ -31,6 +26,11 @@ interface Row {
 
 const rows = ref<Row[]>([])
 let lastId = 0
+/**
+ * 创建带唯一标识的键值编辑行。
+ * @param key 参数名
+ * @param value 参数值
+ */
 function rowOf(key: string, value: string): Row {
   lastId += 1
   return { id: lastId, key, value }
@@ -43,7 +43,6 @@ watch(
       key,
       value,
     }))
-    // 只在真的不一样时重建：每次 emit 都回灌会把正在输入的那一行重置掉
     if (JSON.stringify(incoming) !== JSON.stringify(toEntries(rows.value))) {
       rows.value = incoming.map((one) => rowOf(one.key, one.value))
     }
@@ -51,13 +50,16 @@ watch(
   { immediate: true, deep: true },
 )
 
+/**
+ * 过滤空键并将编辑行转换为键值条目列表。
+ * @param current 当前编辑行列表
+ */
 function toEntries(current: Row[]): { key: string; value: string }[] {
   return current
     .filter((row) => row.key.trim() !== '')
     .map((row) => ({ key: row.key.trim(), value: row.value }))
 }
 
-/** 写了不止一次的参数名。⚠ 合成对象时后写的会静默顶掉先写的。 */
 const duplicated = computed(() => {
   const seen = new Set<string>()
   const twice = new Set<string>()
@@ -68,6 +70,15 @@ const duplicated = computed(() => {
   return [...twice]
 })
 
+watch(
+  duplicated,
+  (next) => {
+    emit('update:duplicated', [...next])
+  },
+  { immediate: true },
+)
+
+/** 无重复键时向上游同步连接参数对象。 */
 function publish(): void {
   if (duplicated.value.length > 0) return
   const out: Record<string, string> = {}
@@ -75,10 +86,15 @@ function publish(): void {
   emit('update:modelValue', out)
 }
 
+/** 追加一行空白参数编辑项。 */
 function add(): void {
   rows.value = [...rows.value, rowOf('', '')]
 }
 
+/**
+ * 移除指定标识的参数行并同步结果。
+ * @param id 目标行标识
+ */
 function remove(id: number): void {
   rows.value = rows.value.filter((row) => row.id !== id)
   publish()
@@ -89,9 +105,9 @@ const isEmpty = computed(() => rows.value.length === 0)
 
 <template>
   <div class="flex flex-col gap-2">
-    <DtEmpty v-if="isEmpty" size="inline" title="还没有连接参数。" />
+    <DtEmpty v-if="isEmpty" size="inline" title="暂无连接参数" />
     <DtNotice v-if="duplicated.length > 0" intent="danger" icon="alert-circle">
-      参数名「{{ duplicated.join('、') }}」重复，改掉之前这里的改动不会生效。
+      参数名「{{ duplicated.join('、') }}」重复。请修正参数名称后再应用修改。
     </DtNotice>
     <div v-for="row in rows" :key="row.id" class="flex items-center gap-2">
       <DtInput

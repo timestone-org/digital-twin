@@ -68,6 +68,10 @@ const actionItems = computed<DtMenuItem[]>(() => [
       : '预演远距动作（未启用分界）',
   },
 ])
+/**
+ * 触发选中的近距或远距动作预演。
+ * @param item 菜单项
+ */
 function previewAction(item: DtMenuItem): void {
   if (item.value === 'near' || item.value === 'far') emit('action', item.value)
 }

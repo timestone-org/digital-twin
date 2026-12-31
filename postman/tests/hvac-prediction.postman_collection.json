@@ -1,0 +1,110 @@
+{
+  "info": {
+    "name": "空调首次失标预测验收",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "在隔离实例中填写模型、房间机组、实测读数和已知分钟数，执行只读试算。"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "model_id",
+      "value": ""
+    },
+    {
+      "key": "shutdown_at",
+      "value": "2026-06-06T14:00:00+08:00"
+    },
+    {
+      "key": "running_set",
+      "value": "[]"
+    },
+    {
+      "key": "readings",
+      "value": "{}"
+    },
+    {
+      "key": "expected_minutes",
+      "value": ""
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "按已知工况复核失标时长",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/platform/ac-models/{{model_id}}:predict-shutdown-loss",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"at\": \"{{shutdown_at}}\", \"running_set\": {{running_set}}, \"readings\": {{readings}}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('预测请求成功', () => pm.response.to.have.status(200))",
+              "const result = pm.response.json().data",
+              "pm.test('有可用预测', () => pm.expect(result.status).to.equal('predicted'))",
+              "pm.test('与验收样本时长一致', () => pm.expect(result.predicted_loss_minutes).to.be.closeTo(Number(pm.variables.get('expected_minutes')), 0.001))",
+              "pm.test('失标时刻与分钟数相符', () => pm.expect(Date.parse(result.predicted_loss_at) - Date.parse(result.shutdown_at)).to.be.closeTo(result.predicted_loss_minutes * 60000, 1))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "拒绝房间外机组",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/platform/ac-models/{{model_id}}:predict-shutdown-loss",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"running_set\":[\"external-unit-for-validation\"],\"readings\":{}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('拒绝未知机组', () => pm.response.to.have.status(422))",
+              "pm.test('返回业务错误', () => pm.expect(pm.response.json().code).not.to.equal(0))"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

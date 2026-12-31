@@ -1,9 +1,4 @@
-/**
- * @fileoverview 折线图那条取数路径。
- *
- * ⚠ 自持一个竞态序号，与表格那条分开：换区间会同时触发两条，共用序号会让它们
- * 互相判成过期，表现是「切时间后有一半没数据」。
- */
+/** @fileoverview 管理空调原始数据聚合曲线的加载状态、序列数据与错误状态。 */
 import { ref, type Ref } from 'vue'
 import type { AcMetric, RawSeries } from '@dt/contracts'
 import type { DtChartSeries } from '@dt/ui'
@@ -12,15 +7,16 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { toChartSeries } from './acDataQuery'
 import { describeAcDataError, type AcDataProblem } from './acDataError'
 
+/** 原始数据聚合曲线视图状态与加载入口。 */
 export interface RawSeriesView {
   series: Ref<DtChartSeries[]>
-  /** 服务端挑的桶宽；不显示出来的话图上的疏密无从解释。 */
   intervalMinutes: Ref<number>
   loading: Ref<boolean>
   problem: Ref<AcDataProblem | null>
   load: (metrics: readonly AcMetric[]) => Promise<void>
 }
 
+/** 聚合曲线内部共享状态容器。 */
 interface SeriesState {
   fetcher: () => Promise<RawSeries>
   series: Ref<DtChartSeries[]>
@@ -31,7 +27,8 @@ interface SeriesState {
 }
 
 /**
- * @param fetcher 按当前区间与勾选的指标取一次聚合序列
+ * 创建聚合曲线加载状态管理对象。
+ * @param fetcher 获取聚合序列的异步函数
  */
 export function useRawSeries(fetcher: () => Promise<RawSeries>): RawSeriesView {
   const state: SeriesState = {
@@ -51,6 +48,11 @@ export function useRawSeries(fetcher: () => Promise<RawSeries>): RawSeriesView {
   }
 }
 
+/**
+ * 执行一次聚合曲线加载并更新视图状态。
+ * @param state 聚合曲线状态容器
+ * @param metrics 指标目录
+ */
 async function load(
   state: SeriesState,
   metrics: readonly AcMetric[],

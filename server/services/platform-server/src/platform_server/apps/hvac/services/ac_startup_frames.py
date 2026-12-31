@@ -4,8 +4,10 @@
 抽取引擎只看 `Frame` 上算好的判定位。达标口径见同文档 §3.5。
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 
 from platform_server.apps.hvac.rooms import (
     METRIC_FAN_FREQUENCY,
@@ -35,7 +37,7 @@ DECISION_METRICS = (
 
 # 车间温度的合理区间，超出即判为尖峰（实测有 273305 这类值）
 MIN_PLAUSIBLE_CELSIUS = -20.0
-MAX_PLAUSIBLE_CELSIUS = 60.0
+MAX_PLAUSIBLE_CELSIUS = 60.0  # 车间温度合理上限（℃）
 
 
 def build_frames(
@@ -51,9 +53,7 @@ def build_frames(
     Args: units, rows（serial → 该台按时刻升序的源行）。
     """
     by_serial = {
-        unit.serial: {
-            row.ts: numeric_values(row) for row in rows.get(unit.serial, ())
-        }
+        unit.serial: _index_unit_rows(unit.serial, rows.get(unit.serial, ()))
         for unit in units
     }
     moments = sorted({ts for found in by_serial.values() for ts in found})
@@ -63,6 +63,21 @@ def build_frames(
         )
         for ts in moments
     ]
+
+
+def _index_unit_rows(
+    serial: str, unit_rows: Sequence[SourceRow]
+) -> dict[datetime, dict[str, float | None]]:
+    """按时刻索引单台机组的源行；同台同刻重复行显式拒绝，绝不静默覆盖。
+
+    Args: serial, unit_rows。
+    """
+    indexed: dict[datetime, dict[str, float | None]] = {}
+    for row in unit_rows:
+        if row.ts in indexed:
+            raise ValueError(f"{serial} 存在重复采样时刻：{row.ts.isoformat()}")
+        indexed[row.ts] = numeric_values(row)
+    return indexed
 
 
 def _at(
@@ -78,15 +93,26 @@ def _at(
     }
 
 
+def to_finite_float(value: object) -> float | None:
+    """把单个源读数收敛成有限浮点数；布尔、非数与 NaN/Inf 一律给 None。
+
+    Args: value。
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def numeric_values(row: SourceRow) -> dict[str, float | None]:
-    """把一行源值收敛成「指标 → 数」。非数一律当作缺测。
+    """把一行源值收敛成「指标 → 数」。布尔、非数与非有限数一律当作缺测。
 
     Args: row。
     """
-    return {
-        name: float(value) if isinstance(value, int | float) else None
-        for name, value in row.values.items()
-    }
+    return {name: to_finite_float(value) for name, value in row.values.items()}
 
 
 def _to_frame(
@@ -104,7 +130,6 @@ def _to_frame(
         running=frozenset(
             serial
             for serial, values in readings.items()
-            # 频率缺测（未知）在帧上按未运行处理；那一帧另有 is_valid 拦着
             if running_state(values) is True
         ),
         is_valid=is_valid,

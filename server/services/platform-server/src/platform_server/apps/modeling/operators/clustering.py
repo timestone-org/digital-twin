@@ -48,36 +48,40 @@ from platform_server.apps.modeling.operators.unsupervised_data import (
     scaled,
 )
 
-MIN_CLUSTER_ROWS = 2
-MAX_CLUSTER_FEATURES = 32
-MAX_OUTPUT_COLUMNS = 256
-MAX_MIXTURE_CELLS = 10_000_000
+MIN_CLUSTER_ROWS = 2  # 聚类最少样本行数
+MAX_CLUSTER_FEATURES = 32  # 聚类最多特征列数
+MAX_OUTPUT_COLUMNS = 256  # 输出数据帧最大列数
+MAX_MIXTURE_CELLS = 10_000_000  # 混合模型最大计算规模上限
 
 
 @register_operator
 class ClusteringAnalysis(OperatorBase):
-    CODE = "clustering_analysis"
-    NAME = "批量聚类分析"
+    """批量聚类分析算子，输出聚类标签与质量指标。"""
+
+    CODE = "clustering_analysis"  # 算子唯一编码
+    NAME = "批量聚类分析"  # 算子显示名称
+    # 算子功能描述
     DESCRIPTION = (
         "K均值、混合、密度、层次等八种批量聚类；"
         "输出标签与质量指标，不发布单行模型"
     )
-    CATEGORY = "model"
-    ICON = "network"
-    CONFIG_MODEL = ClusteringConfig
-    INPUTS = (
+    CATEGORY = "model"  # 算子所属分类
+    ICON = "network"  # 算子图标标识
+    CONFIG_MODEL = ClusteringConfig  # 算子配置模型
+    INPUTS = (  # 输入端口定义
         PortSpec(name="frame", contract=CONTRACT_FRAME, label="分析样本"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(
             name="frame", contract=CONTRACT_FRAME, label="带聚类标签的数据"
         ),
         PortSpec(name="metrics", contract=CONTRACT_METRICS, label="聚类概况"),
     )
-    ENABLED_IN_SERVING = False
-    REQUIRES_FIT = True
+    ENABLED_IN_SERVING = False  # 禁用于在线推理
+    REQUIRES_FIT = True  # 需要拟合阶段
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化批量聚类分析算子。Args: config。"""
         super().__init__(config)
         self._clustering = ClusteringConfig.model_validate(config.model_dump())
         self._summary: ClusterSummary | None = None
@@ -86,6 +90,7 @@ class ClusteringAnalysis(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推断聚类算子的输出列名。Args: config, inputs。"""
         parsed = ClusteringConfig.model_validate(config.model_dump())
         known = inputs.get("frame")
         return {
@@ -93,6 +98,7 @@ class ClusteringAnalysis(OperatorBase):
         }
 
     def run(self, inputs: dict[str, object]) -> dict[str, object]:
+        """执行批量聚类并返回带标签数据与质量指标。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = self._clustering
         rows = self._matrix(frame)
@@ -131,6 +137,7 @@ class ClusteringAnalysis(OperatorBase):
         }
 
     def _matrix(self, frame: Frame) -> Matrix:
+        """校验输入帧并提取待聚类特征矩阵。Args: frame。"""
         config = self._clustering
         if self.split_plan is not None:
             raise OperatorError(
@@ -178,6 +185,7 @@ class ClusteringAnalysis(OperatorBase):
         )
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """返回最近一次聚类运行的报告块。"""
         return (
             ()
             if self._summary is None

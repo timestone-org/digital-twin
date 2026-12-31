@@ -1,35 +1,47 @@
-"""整屏模板表：以一份大屏导出包为载体，全局可见、可实例化到任意项目。
-
-⚠ `source_project_id` 只是出处记录，**刻意不建外键**：模板要活得比来源项目久，
-建了外键就会出现「删来源项目，级联把模板一起带走」——而模板本就是拿来跨项目复用的。
-"""
+"""定义跨项目复用的整屏模板数据表模型。"""
 
 import uuid
 from typing import Any
 
 from sqlalchemy import CheckConstraint, Index, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
+
+_CATEGORY_MAX_LENGTH = 64  # 模板分类索引键最大长度
+_THUMBNAIL_TEXT = (  # 模板缩略图跨方言长文本列类型
+    Text()
+    .with_variant(mysql_dialect.MEDIUMTEXT(), "mysql")
+    .with_variant(mysql_dialect.MEDIUMTEXT(), "mariadb")
+)
 
 
 class DashboardTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一份整屏模板。`payload_json` 即导出端点的产出整包。"""
+    """表示可实例化到任意项目的整屏模板记录。"""
 
     __tablename__ = "dashboard_templates"
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    category: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # 缩略图 data URL，建模板时从源屏拷一份；源屏之后改版不回溯
-    thumbnail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str | None] = mapped_column(
+        portable_key_string(_CATEGORY_MAX_LENGTH), nullable=True
+    )
+    thumbnail: Mapped[str | None] = mapped_column(
+        _THUMBNAIL_TEXT, nullable=True
+    )
     payload_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     source_project_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
 
     __table_args__ = (

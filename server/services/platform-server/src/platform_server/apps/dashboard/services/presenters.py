@@ -1,4 +1,4 @@
-"""ORM 模型 → 对外模型。转换只在这一处发生，HTTP 层拿不到 ORM 对象。"""
+"""提供大屏领域模型到对外响应模型的转换函数。"""
 
 from collections.abc import Sequence
 
@@ -18,7 +18,7 @@ from platform_server.apps.dashboard.schemas import (
 
 
 def to_binding_out(binding: DashboardBinding) -> BindingOut:
-    """一条绑定的对外形态。
+    """将绑定记录转换为对外响应模型。
 
     Args: binding。
     """
@@ -28,7 +28,7 @@ def to_binding_out(binding: DashboardBinding) -> BindingOut:
 def to_node_out(
     node: DashboardNode, *, bindings: Sequence[DashboardBinding]
 ) -> NodeOut:
-    """一个节点的对外形态。绑定由调用方按 `(field_key, id)` 备好。
+    """将节点记录及其绑定列表转换为对外响应模型。
 
     Args: node, bindings。
     """
@@ -54,7 +54,7 @@ def to_node_out(
 def to_project_out(
     project: DashboardProject, *, dashboard_count: int
 ) -> ProjectOut:
-    """一个项目的对外形态。
+    """将项目记录及其大屏数量转换为对外响应模型。
 
     Args: project, dashboard_count。
     """
@@ -73,7 +73,7 @@ def to_project_out(
 def to_dashboard_summary_out(
     dashboard: Dashboard, *, node_count: int, has_thumbnail: bool
 ) -> DashboardSummaryOut:
-    """列表页的大屏条目。
+    """将大屏记录转换为列表摘要响应模型。
 
     Args: dashboard, node_count, has_thumbnail。
     """
@@ -97,7 +97,7 @@ def to_dashboard_summary_out(
 def to_dashboard_out(
     dashboard: Dashboard, *, nodes: Sequence[NodeOut]
 ) -> DashboardOut:
-    """一张完整的大屏。`nodes` 是扁平数组，树由 `parent_id` 重建。
+    """将大屏记录及其节点列表转换为完整详情响应模型。
 
     Args: dashboard, nodes。
     """

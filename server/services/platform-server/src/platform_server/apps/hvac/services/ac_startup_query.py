@@ -1,18 +1,16 @@
-"""开机事件面的读侧：事件列表、批次摘要与组合覆盖度。
+"""开机事件查询服务，提供事件列表、批次摘要与组合覆盖度查询。
 
-写侧与生命周期在 `ac_startup_service.py`。口径见 docs/AC_STARTUP_DESIGN.md §7。
+写侧与生命周期见 `ac_startup_service.py`，口径见 docs/AC_STARTUP_DESIGN.md §7。
 """
 
-import asyncio
 import uuid
+from dataclasses import replace
 from datetime import datetime
+from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.errors import FieldError, ValidationFailed
-from lib.logging import get_logger
-from lib.utils.timeutils import format_rfc3339
-from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
+from lib.web import CursorPage, CursorParams
 from platform_server.apps.hvac.crud import (
     EpisodePage,
     ac_startup_batch_crud,
@@ -21,35 +19,39 @@ from platform_server.apps.hvac.crud import (
     ac_startup_shard_crud,
     room_crud,
 )
-from platform_server.apps.hvac.errors import RoomNotFound, SourceUnavailable
+from platform_server.apps.hvac.errors import RoomNotFound
 from platform_server.apps.hvac.models import (
     AcStartupBatch,
     AcStartupEpisode,
     AcStartupExclusion,
 )
 from platform_server.apps.hvac.schemas import (
-    MAX_FILTER_SERIALS,
     CombinationCoverageOut,
-    SourceRangeOut,
     StartupBatchesOut,
     StartupBatchOut,
     StartupEpisodeOut,
+)
+from platform_server.apps.hvac.services._episode_common import (
+    CURSOR_TIME_FIELD,
+    EpisodeFilterQuery,
+    anchor_of,
+    encode_next_cursor,
+    parse_episode_filters,
 )
 from platform_server.apps.hvac.services.ac_compliance_service import (
     effective_compliance,
 )
 from platform_server.apps.hvac.services.ac_room_configuration import (
-    BoundUnit,
     RoomConfiguration,
     legacy_startup_assessment,
     load_configuration,
     read_batch_configuration,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.hvac.services.ac_startup_extract import (
-    merge_extents,
-)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_startup_sources import (
+    check_source_ranges,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import ColdStartAssessment
 from platform_server.apps.hvac.startups import (
@@ -60,13 +62,18 @@ from platform_server.apps.hvac.startups import (
     SHARD_STATUS_DONE,
 )
 
-_logger = get_logger("platform.hvac.ac_startup_query")
+SOURCE_RANGE_BUDGET_S = 3.0  # 查询外部数据范围超时预算（秒）
 
-# 游标里锚点字段的名字，客户端不许解析
-CURSOR_TIME_FIELD = "before"
-# 批次页问外库数据跨度的预算。⚠ 远小于前端 20 s 的请求预算：外库连不上时
-# 登录与查询超时加起来正好 20 s，不另设上限整页就跟着等到前端先放弃
-SOURCE_RANGE_BUDGET_S = 3.0
+_anchor_of = anchor_of
+
+__all__ = [
+    "CURSOR_TIME_FIELD",
+    "SOURCE_RANGE_BUDGET_S",
+    "EpisodeFilterQuery",
+    "list_batches",
+    "list_episodes",
+    "parse_filters",
+]
 
 
 async def list_episodes(
@@ -76,10 +83,8 @@ async def list_episodes(
     cursor: CursorParams,
     filters: EpisodePage,
 ) -> CursorPage[StartupEpisodeOut]:
-    """当前批次里的开机事件，最新的在前，游标翻页。
+    """分页查询房间当前批次的开机事件。
 
-    ⚠ 房间还没有当前批次是**合法的空状态**而不是错误：抽取还没跑过的房间，
-    页面该显示「还没算过」，而不是一个红色的 404。
     Args: session, room_id, cursor, filters。
     """
     await _require_room(session, room_id)
@@ -88,11 +93,8 @@ async def list_episodes(
         return CursorPage[StartupEpisodeOut](
             items=[], next=None, has_more=False
         )
-    window = EpisodePage(
-        limit=cursor.limit,
-        before=_anchor_of(cursor.after),
-        outcome=filters.outcome,
-        running_set=filters.running_set,
+    window = replace(
+        filters, limit=cursor.limit, before=_anchor_of(cursor.after)
     )
     configuration = read_batch_configuration(current)
     assessment = legacy_startup_assessment(current, configuration)
@@ -109,57 +111,23 @@ async def list_episodes(
     )
 
 
-def parse_filters(outcome: str | None, running_set: str | None) -> EpisodePage:
-    """把两个 query 参数收成过滤条件；取值不在目录内直接 422。
+def parse_filters(
+    outcome: str | None,
+    running_set: str | None,
+    *,
+    extra: EpisodeFilterQuery | None = None,
+) -> EpisodePage:
+    """解析并校验开机事件筛选参数。
 
-    ⚠ 组合按 serial 升序归一：入参写成什么顺序都对得上库里那份排好序的数组，
-    否则「K12,K11」会一条都查不到而看起来像没有数据。
-    Args: outcome, running_set。
+    Args: outcome, running_set, extra。
     """
-    if outcome is not None and outcome not in OUTCOMES:
-        raise _rejected("outcome", "结果取值不在目录内")
-    serials = _parse_serials(running_set)
-    return EpisodePage(limit=0, outcome=outcome, running_set=serials)
-
-
-def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
-    if raw is None:
-        return None
-    serials = [item.strip() for item in raw.split(",") if item.strip()]
-    if not serials:
-        raise _rejected("running_set", "运行组合不能为空")
-    if len(serials) > MAX_FILTER_SERIALS:
-        raise _rejected("running_set", "运行组合里的空调台数超出上限")
-    return tuple(sorted(set(serials)))
-
-
-def _rejected(field: str, message: str) -> ValidationFailed:
-    return ValidationFailed(
-        message,
-        details=(
-            FieldError(field=field, code="invalid_filter", message=message),
-        ),
+    return parse_episode_filters(
+        outcome,
+        running_set,
+        valid_outcomes=OUTCOMES,
+        invalid_outcome_message="结果取值不在目录内",
+        extra=extra,
     )
-
-
-def _anchor_of(after: str | None) -> datetime | None:
-    """游标解回锚点时刻；首页没有锚点。
-
-    ⚠ 游标是客户端可以随手改的入参，任何一条解析失败的路径漏成异常就是 500。
-    Args: after。
-    """
-    if after is None:
-        return None
-    payload = decode_cursor(after)
-    moment = payload.get(CURSOR_TIME_FIELD)
-    if moment is None:
-        raise _rejected("after", "游标不可解析，请从上一页响应里原样带回")
-    try:
-        return datetime.fromisoformat(moment)
-    except ValueError as error:
-        raise _rejected(
-            "after", "游标不可解析，请从上一页响应里原样带回"
-        ) from error
 
 
 def _to_page(
@@ -170,25 +138,20 @@ def _to_page(
     configuration: RoomConfiguration | None = None,
     assessment: ColdStartAssessment | None = None,
 ) -> CursorPage[StartupEpisodeOut]:
-    """多取的那一行只用来判断还有没有下一页。
+    """将事件行列表封装为游标分页结果。
 
     Args: rows, limit, excluded, configuration, assessment。
     """
     has_more = len(rows) > limit
     visible = rows[:limit]
-    next_cursor = (
-        encode_cursor(
-            {CURSOR_TIME_FIELD: format_rfc3339(visible[-1].started_at)}
-        )
-        if has_more and visible
-        else None
-    )
     return CursorPage[StartupEpisodeOut](
         items=[
             _to_episode(row, excluded, configuration, assessment)
             for row in visible
         ],
-        next=next_cursor,
+        next=encode_next_cursor(
+            visible[-1].started_at if visible else None, has_more=has_more
+        ),
         has_more=has_more,
     )
 
@@ -199,7 +162,7 @@ def _to_episode(
     configuration: RoomConfiguration | None = None,
     assessment: ColdStartAssessment | None = None,
 ) -> StartupEpisodeOut:
-    """事件行 → 对外模型，顺带套上人工排除。
+    """将事件行转换为对外响应模型。
 
     Args: row, excluded, configuration, assessment。
     """
@@ -228,6 +191,14 @@ def _to_episode(
                 configuration.timezone,
             )
         ),
+        predicted_duration_minutes=row.predicted_duration_minutes,
+        predicted_model_id=row.predicted_model_id,
+        predicted_model_version_id=row.predicted_model_version_id,
+        prediction_source=(
+            cast(Literal["recorded", "backfilled"], row.prediction_source)
+            if row.prediction_source is not None
+            else None
+        ),
     )
 
 
@@ -237,10 +208,11 @@ async def list_batches(
     *,
     room_id: uuid.UUID,
     rules: ExtractionRules,
+    should_include_source_range: bool = True,
 ) -> StartupBatchesOut:
-    """批次列表、当前批次、组合覆盖度、数据范围与「该不该重算」。
+    """查询房间批次列表、当前批次及组合覆盖度。
 
-    Args: sessions, reader, room_id, rules。
+    Args: sessions, reader, room_id, rules, should_include_source_range。
     """
     async with sessions.session() as read:
         await _require_room(read, room_id)
@@ -252,63 +224,51 @@ async def list_batches(
             read, room_id, timezone=reader.timezone, rules=rules
         )
         expected = configuration.fingerprint()
-        items = [await _to_batch(read, row) for row in rows]
-        active = await _to_batch(read, current) if current is not None else None
+        all_ids = list(
+            dict.fromkeys(
+                [row.id for row in rows]
+                + ([current.id] if current is not None else [])
+            )
+        )
+        counts_by_batch = await ac_startup_shard_crud.count_by_status_many(
+            read, all_ids
+        )
+        items = [
+            _to_batch(row, counts_by_batch.get(row.id, {})) for row in rows
+        ]
+        by_id = {item.id: item for item in items}
+        if current is None:
+            active = None
+        elif current.id in by_id:
+            active = by_id[current.id]
+        else:
+            active = _to_batch(current, counts_by_batch.get(current.id, {}))
         coverage = await _coverage(read, current)
         is_stale = (
             current is not None and current.params_fingerprint != expected
         )
+    extent, checks = (
+        await check_source_ranges(
+            reader, room_id, configuration, SOURCE_RANGE_BUDGET_S
+        )
+        if should_include_source_range
+        else (None, None)
+    )
     return StartupBatchesOut(
         items=items,
         current=active,
         coverage=coverage,
         expected_fingerprint=expected,
         is_stale=is_stale,
-        source_range=await _source_range(reader, room_id, configuration.units),
+        source_range=extent,
+        source_checks=checks,
     )
-
-
-async def _source_range(
-    reader: AcSourceReader, room_id: uuid.UUID, units: tuple[BoundUnit, ...]
-) -> SourceRangeOut | None:
-    """外库里实际有数据的那一段；没绑或外库不可达都给 None。
-
-    ⚠ 外库抖一下不该让整页 503：这一页的主体是我们自己的批次数据，只有这一个
-    字段依赖厂商库（CONTEXT §5）。取不到就说不知道，不返回陈旧值。
-    ⚠ 限时只罩外库那一段：罩住会话上的查询的话，超时取消会把这个请求的连接
-    留在半截状态。
-    Args: reader, room_id, units。
-    """
-    try:
-        async with asyncio.timeout(SOURCE_RANGE_BUDGET_S):
-            extent = await merge_extents(reader, units)
-    except TimeoutError:
-        _logger.warning(
-            "ac_startup_source_range_timeout",
-            "外库响应超时，批次页不预设抽取范围",
-            room_id=str(room_id),
-        )
-        return None
-    except SourceUnavailable as error:
-        _logger.warning(
-            "ac_startup_source_range_unavailable",
-            "外库不可达，批次页不预设抽取范围",
-            room_id=str(room_id),
-            error=error,
-        )
-        return None
-    if extent is None:
-        return None
-    return SourceRangeOut(start=extent.start, end=extent.end)
 
 
 async def _coverage(
     session: AsyncSession, current: AcStartupBatch | None
 ) -> list[CombinationCoverageOut]:
-    """当前批次里每个运行组合攒了多少条可用样本。
-
-    Args: session, current。
-    """
+    """统计当前批次中各运行组合的可用样本数。Args: session, current。"""
     if current is None:
         return []
     assessment = legacy_startup_assessment(
@@ -323,16 +283,8 @@ async def _coverage(
     ]
 
 
-async def _to_batch(
-    session: AsyncSession, row: AcStartupBatch
-) -> StartupBatchOut:
-    """批次行 → 对外模型。进度由分片行数出来，不信批次上的计数器。
-
-    ⚠ 计数器可能落后：最后一片刚落库、批次还没收尾时，页面该看到 3/3 而不是
-    2/3，否则进度条会停在 99% 不动。
-    Args: session, row。
-    """
-    counts = await ac_startup_shard_crud.count_by_status(session, row.id)
+def _to_batch(row: AcStartupBatch, counts: dict[str, int]) -> StartupBatchOut:
+    """将批次行与分片状态统计转换为对外摘要模型。Args: row, counts。"""
     return StartupBatchOut(
         id=row.id,
         status=row.status,
@@ -351,5 +303,6 @@ async def _to_batch(
 
 
 async def _require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验房间存在，不存在时抛出未找到异常。Args: session, room_id。"""
     if await room_crud.get(session, room_id) is None:
         raise RoomNotFound("房间不存在")

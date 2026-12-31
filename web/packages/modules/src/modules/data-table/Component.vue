@@ -1,20 +1,20 @@
 <script setup lang="ts">
 /**
- * @fileoverview data-table 的渲染：读一次形态与表，摆成一行表头加 N 行数据。
- * 表头与数据行共用同一份列宽模板（`--dtb-cols-tpl`），逐格四档由 `cells.ts` 定好、
- * 这里只按 `state` 挂修饰类，见 docs/MODULE_DATA_TABLE_DESIGN.md §5。
- *
- * ⚠ 顶层配置键在本文件里字面读一遍：判「声明了没人读」的那道闸认的是 `config.<键>`
- * 这种写法，而绑定槽键那条闸只扫模块目录本身。
- * ⚠ 行的 `key` 是行名签名加出现序，不是下标：用下标做键会让「删掉中间一行」
- * 变成「最后一行消失、其余全部错位」。
+ * @fileoverview 数据表格模块渲染组件，用于展示表头、数据行、单元格状态与行依据入口。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
-import { computed } from 'vue'
+import { DtIcon } from '@dt/ui'
+import { computed, inject, ref } from 'vue'
+import { TABLE_EVIDENCE, type TableEvidence } from '../../shared/tableEvidence'
 
 import { readText } from '../../shared/config'
 import ModulePanel from '../../shared/ModulePanel.vue'
-import { buildTableView, CELL_SLOT_KEY, type TableRowView } from './cells'
+import {
+  buildTableView,
+  cellFieldKey,
+  CELL_SLOT_KEY,
+  type TableRowView,
+} from './cells'
 import { readTableLook, type TableVars } from './look'
 
 const props = defineProps<{
@@ -25,6 +25,33 @@ const props = defineProps<{
 
 const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
+const showEvidence = inject<((row: TableEvidence) => void) | null>(
+  TABLE_EVIDENCE,
+  null,
+)
+const activeRow = ref('')
+/**
+ * 打开指定行的依据查看视图。
+ * @param row 选中的表格行数据
+ */
+function inspectRow(row: TableRowView) {
+  if (!showEvidence || !props.meta?.nodeId) return
+  activeRow.value = row.key
+  showEvidence({
+    nodeId: props.meta.nodeId,
+    name: row.name,
+    clear: () => {
+      activeRow.value = ''
+    },
+    cells: row.cells.map((cell) => ({
+      fieldKey: cellFieldKey(row.index, cell.key),
+      label:
+        view.value.columns.find((col) => col.key === cell.key)?.name ||
+        cell.key,
+      text: cell.text,
+    })),
+  })
+}
 const title = computed(() => readText(props.config.title))
 
 const look = computed(() => readTableLook(props.config))
@@ -37,21 +64,15 @@ const view = computed(() =>
   }),
 )
 
-/**
- * 整块的 CSS 变量：外观那一半来自 `look`，列宽模板来自数据侧算出的那一份。
- * ⚠ 列宽模板只在这里落一次，表头与数据行都读同一个变量——两处各拼一份就会错列。
- */
 const vars = computed<TableVars>(() => ({
   ...look.value.vars,
   '--dtb-cols-tpl': view.value.columnsTemplate,
 }))
 
 /**
- * 点这一行。
- * ⚠ 吞冒泡是**有条件**的：配了行名就吞（否则同一次点击会再被「整块可点」兜底抛一个
- * 没有 value 的 click，toggle 类动作当场自我抵消）；没配就放它上去。
- * @param row 被点的那一行
- * @param event 原生点击事件
+ * 处理行点击并向上派发行联动事件。
+ * @param row 被点击的行数据
+ * @param event 点击事件对象
  */
 function onPick(row: TableRowView, event: MouseEvent): void {
   if (row.emitValue === '') return
@@ -87,12 +108,25 @@ function onPick(row: TableRowView, event: MouseEvent): void {
           :class="{
             'dtb-row--pick': row.emitValue !== '',
             'dtb-row--alt': at % 2 === 1,
+            'dtb-row--active': activeRow === row.key,
           }"
           role="row"
           @click="onPick(row, $event)"
         >
           <span class="dtb-name" role="rowheader" :title="row.name">
-            {{ row.name }}
+            <span class="dtb-name-text">{{ row.name }}</span>
+            <button
+              v-if="showEvidence && meta?.nodeId"
+              type="button"
+              class="dtb-evidence"
+              data-test="table-evidence"
+              title="查看依据"
+              :aria-label="row.name + ' 查看依据'"
+              @click.stop="inspectRow(row)"
+              @keydown.stop
+            >
+              <DtIcon name="scan-eye" :size="12" aria-hidden="true" />
+            </button>
           </span>
           <span
             v-for="cell in row.cells"
@@ -108,6 +142,12 @@ function onPick(row: TableRowView, event: MouseEvent): void {
             :title="cell.title === '' ? undefined : cell.title"
           >
             {{ cell.text }}
+            <span
+              v-if="cell.percentRail !== null"
+              class="dtb-percent-rail"
+              :style="{ backgroundSize: cell.percentRail + '% 100%' }"
+              aria-hidden="true"
+            />
           </span>
         </div>
       </div>
@@ -118,4 +158,58 @@ function onPick(row: TableRowView, event: MouseEvent): void {
 
 <style scoped lang="scss">
 @use './variants';
+
+.dtb-evidence {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+  color: var(--accent-on-surface);
+  box-shadow: -0.375rem 0 0.5rem var(--surface-base);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition:
+    opacity 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.dtb-row:hover .dtb-evidence,
+.dtb-row:focus-within .dtb-evidence,
+.dtb-row--active .dtb-evidence {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dtb-evidence:hover,
+.dtb-evidence:focus-visible {
+  border-color: var(--accent-primary);
+}
+
+.dtb-row.dtb-row--active {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+@media (hover: none) {
+  .dtb-evidence {
+    opacity: 0.72;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtb-evidence {
+    transition: none;
+  }
+}
 </style>

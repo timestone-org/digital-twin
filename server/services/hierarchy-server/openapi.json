@@ -182,7 +182,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -219,6 +219,7 @@
         "type": "object"
       },
       "HierarchyCapabilities": {
+        "description": "表示层级图编辑器能力与上限模型。",
         "properties": {
           "history_limit": {
             "title": "History Limit",
@@ -247,6 +248,7 @@
         "type": "object"
       },
       "HierarchyCreate": {
+        "description": "表示创建层级图项目的请求模型。",
         "properties": {
           "document": {
             "$ref": "#/components/schemas/HierarchyDocument"
@@ -259,6 +261,7 @@
         "type": "object"
       },
       "HierarchyDocument": {
+        "description": "表示完整的层级图文档及其结构约束。",
         "properties": {
           "edges": {
             "items": {
@@ -312,6 +315,7 @@
         "type": "object"
       },
       "HierarchyEdge": {
+        "description": "表示层级图节点间的有向连接。",
         "properties": {
           "id": {
             "maxLength": 100,
@@ -341,6 +345,7 @@
         "type": "object"
       },
       "HierarchyHistory": {
+        "description": "表示项目历史版本游标分页模型。",
         "properties": {
           "has_more": {
             "title": "Has More",
@@ -374,6 +379,7 @@
         "type": "object"
       },
       "HierarchyNode": {
+        "description": "表示层级图中的计量或汇流节点。",
         "properties": {
           "code": {
             "maxLength": 40,
@@ -429,6 +435,7 @@
         "type": "object"
       },
       "HierarchyPage": {
+        "description": "表示层级图项目分页结果模型。",
         "properties": {
           "items": {
             "items": {
@@ -460,6 +467,7 @@
         "type": "object"
       },
       "HierarchyPaper": {
+        "description": "表示画布纸张尺寸配置。",
         "properties": {
           "width": {
             "maximum": 12000.0,
@@ -475,6 +483,7 @@
         "type": "object"
       },
       "HierarchyPosition": {
+        "description": "表示节点或视口的二维坐标。",
         "properties": {
           "x": {
             "maximum": 100000.0,
@@ -497,6 +506,7 @@
         "type": "object"
       },
       "HierarchyProject": {
+        "description": "表示含完整文档的层级图项目详情模型。",
         "properties": {
           "document": {
             "$ref": "#/components/schemas/HierarchyDocument"
@@ -536,6 +546,7 @@
         "type": "object"
       },
       "HierarchyRestore": {
+        "description": "表示恢复历史版本的请求模型。",
         "properties": {
           "revision": {
             "maximum": 2147483646.0,
@@ -558,6 +569,7 @@
         "type": "object"
       },
       "HierarchySave": {
+        "description": "表示保存层级图项目的请求模型。",
         "properties": {
           "document": {
             "$ref": "#/components/schemas/HierarchyDocument"
@@ -577,6 +589,7 @@
         "type": "object"
       },
       "HierarchySummary": {
+        "description": "表示层级图项目列表摘要模型。",
         "properties": {
           "id": {
             "format": "uuid",
@@ -612,6 +625,7 @@
         "type": "object"
       },
       "HierarchyVersion": {
+        "description": "表示项目历史版本摘要模型。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -631,6 +645,7 @@
         "type": "object"
       },
       "HierarchyViewport": {
+        "description": "表示画布视口位置与缩放倍率。",
         "properties": {
           "x": {
             "maximum": 100000.0,
@@ -709,7 +724,7 @@
   "paths": {
     "/api/v1/hierarchy/capabilities": {
       "get": {
-        "description": "报出编辑器要遵守的上限。Args: _caller。",
+        "description": "查询层级图编辑器能力与上限配置。Args: _caller。",
         "operationId": "capabilities_api_v1_hierarchy_capabilities_get",
         "responses": {
           "200": {
@@ -731,6 +746,7 @@
     },
     "/api/v1/hierarchy/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_hierarchy_health_get",
         "responses": {
           "200": {
@@ -750,7 +766,7 @@
     },
     "/api/v1/hierarchy/projects": {
       "get": {
-        "description": "分页列出当前账号的项目。Args: service, caller, page, size, q。",
+        "description": "分页查询当前账号的层级图项目。Args: service, caller, page, size, q。",
         "operationId": "list_projects_api_v1_hierarchy_projects_get",
         "parameters": [
           {
@@ -817,7 +833,7 @@
         ]
       },
       "post": {
-        "description": "新建项目。Args: body, response, service, caller, key。",
+        "description": "创建层级图项目。Args: body, response, service, caller, key。",
         "operationId": "create_project_api_v1_hierarchy_projects_post",
         "parameters": [
           {
@@ -878,7 +894,7 @@
     },
     "/api/v1/hierarchy/projects/{project_id}": {
       "delete": {
-        "description": "删除项目。Args: project_id, service, caller。",
+        "description": "删除指定层级图项目。Args: project_id, service, caller。",
         "operationId": "delete_project_api_v1_hierarchy_projects__project_id__delete",
         "parameters": [
           {
@@ -913,7 +929,7 @@
         ]
       },
       "get": {
-        "description": "读一个项目。Args: project_id, service, caller。",
+        "description": "查询指定层级图项目详情。Args: project_id, service, caller。",
         "operationId": "get_project_api_v1_hierarchy_projects__project_id__get",
         "parameters": [
           {
@@ -955,7 +971,7 @@
         ]
       },
       "put": {
-        "description": "按乐观版本号保存。Args: project_id, body, service, caller。",
+        "description": "按当前版本号保存层级图项目。Args: project_id, body, service, caller。",
         "operationId": "save_project_api_v1_hierarchy_projects__project_id__put",
         "parameters": [
           {
@@ -1009,7 +1025,7 @@
     },
     "/api/v1/hierarchy/projects/{project_id}/versions": {
       "get": {
-        "description": "列出历史版本。Args: project_id, service, caller, after, limit。",
+        "description": "分页查询项目历史版本列表。\n\nArgs: project_id, service, caller, after, limit。",
         "operationId": "history_api_v1_hierarchy_projects__project_id__versions_get",
         "parameters": [
           {
@@ -1082,7 +1098,7 @@
     },
     "/api/v1/hierarchy/projects/{project_id}:restore": {
       "post": {
-        "description": "恢复到某个历史版本。Args: project_id, body, service, caller。",
+        "description": "将项目恢复至指定历史版本。Args: project_id, body, service, caller。",
         "operationId": "restore_api_v1_hierarchy_projects__project_id__restore_post",
         "parameters": [
           {
@@ -1136,6 +1152,7 @@
     },
     "/api/v1/hierarchy/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_hierarchy_ready_get",
         "responses": {
           "200": {

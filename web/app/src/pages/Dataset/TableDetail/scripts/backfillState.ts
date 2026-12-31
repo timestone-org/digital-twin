@@ -1,30 +1,29 @@
-/** @fileoverview 历史桶回填的状态形状，以及写失败时怎么落到状态上。 */
+/** @fileoverview 历史桶回填面板状态定义及写操作异常映射。 */
 import type { Ref } from 'vue'
 import type { DatasetBackfillJob } from '@dt/contracts'
 import { ERROR_CODES } from '@dt/contracts'
 import { BizError, TransportError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
-/** 回填面板的状态；读与写两半共用这一份。 */
+/** 历史桶回填面板的读写共享状态。 */
 export interface BackfillState {
   isOpen: Ref<boolean>
   job: Ref<DatasetBackfillJob | null>
   since: Ref<string>
   until: Ref<string>
   loading: Ref<boolean>
-  /** 正在等确认或写请求在飞。 */
+  /** 是否正在等待确认或执行写请求。 */
   busy: Ref<boolean>
-  /** 上一次写或读的结果不明：此时禁止再发写，免得重复启动。 */
+  /** 最近一次操作结果是否尚未确认。 */
   uncertain: Ref<boolean>
   error: Ref<string | null>
   notice: Ref<string | null>
 }
 
 /**
- * 写失败的落点。409 冲突返回 true，调用方据此去读实际任务；超时、5xx 与传输错误
- * 结果未知，置 `uncertain` 锁写，不许用户再点一次重复启动。
+ * 将写操作异常写入回填状态，并返回是否需要重新查询任务进度。
  * @param state 回填状态
- * @param caught 写请求抛出的错误
+ * @param caught 写操作抛出的异常
  */
 export function applyWriteError(
   state: BackfillState,

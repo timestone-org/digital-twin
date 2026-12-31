@@ -1,11 +1,12 @@
+/** @fileoverview UTC RFC3339 与本地分钟表示之间的时刻换算与格式化工具。 */
+
+const LOCAL_MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/ // 本地分钟输入格式规则
+
 /**
- * @fileoverview 时刻的换算与格式化面：对外口径一律 UTC RFC3339，
- * 显示与原生控件一律本地时。散落着各写一遍是 8 小时偏差的来源。
+ * 将数值格式化为左侧补零的固定宽度字符串。
+ * @param value 待格式化数值
+ * @param width 目标字符串宽度
  */
-
-// `<input type="datetime-local">` 的取值形状：到分钟，不带秒与时区
-const LOCAL_MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
-
 function pad(value: number, width = 2): string {
   return String(value).padStart(width, '0')
 }
@@ -36,8 +37,6 @@ export function toLocalMinuteInput(iso: string): string {
  */
 export function fromLocalMinuteInput(local: string): string {
   if (!LOCAL_MINUTE.test(local)) return ''
-  // ⚠ 不带时区的 date-time 字面量按**本地时**解析（带 Z 的才按 UTC）：
-  // 这一条就是本模块存在的理由，就地各写一遍必然静默差出一个时区
   const at = new Date(local)
   if (Number.isNaN(at.getTime())) return ''
   return at.toISOString()

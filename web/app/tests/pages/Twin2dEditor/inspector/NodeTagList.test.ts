@@ -1,10 +1,5 @@
 /**
- * @fileoverview 契约：节点的 `tags` 是自由字符串键值对——**不做白名单**（做了就等于
- * 把子类重新钉死成枚举），值逐键写回并成一帧撤销，键是身份不许就地改。
- *
- * ⚠ 值逐键写回时不许 trim：trim 了再回填 DOM，空格键就永远打不出来。
- * ⚠ 键与值都截到 `TWIN_2D_MAX_TAG_LENGTH`：超出的那截在归一化那一步会被无声砍掉，
- * 面板上先砍才看得见。
+ * @fileoverview 节点标签列表契约测试，覆盖自由键值对的增改删、长度截断与合并段事件。
  */
 import { TWIN_2D_MAX_TAG_LENGTH } from '@dt/twin2d'
 import { DtButton } from '@dt/ui'
@@ -13,13 +8,21 @@ import { describe, expect, it } from 'vitest'
 
 import NodeTagList from '@/pages/Twin2dEditor/components/inspector/NodeTagList.vue'
 
+/**
+ * 挂载节点标签列表组件。
+ * @param tags 初始标签字典
+ */
 function mountList(tags: Readonly<Record<string, string>> = {}) {
   return mount(NodeTagList, { props: { modelValue: tags } })
 }
 
+/** 节点标签列表挂载包装类型。 */
 type Wrapper = ReturnType<typeof mountList>
 
-/** 最后一次写回的标签表与合并键。 */
+/**
+ * 获取最后一次提交的标签表与合并键。
+ * @param wrapper 挂好的面板
+ */
 function lastUpdate(
   wrapper: Wrapper,
 ): [Readonly<Record<string, string>>, string | null] {
@@ -32,11 +35,14 @@ function lastUpdate(
   ]
 }
 
+/** 验证既有标签的编辑、截断与删除行为。 */
 describe('改与删', () => {
+  /** 验证无标签时显示空态提示。 */
   it('没有标签时给一行空态', () => {
     expect(mountList().find('[data-test="tag-empty"]').exists()).toBe(true)
   })
 
+  /** 验证全部已有标签键逐条展示。 */
   it('在册的键逐条摆出来', () => {
     const wrapper = mountList({ subtype: 'solar', line: 'A' })
 
@@ -44,6 +50,7 @@ describe('改与删', () => {
     expect(wrapper.find('[data-test="tag-row-line"]').exists()).toBe(true)
   })
 
+  /** 验证修改标签值携带对应合并键。 */
   it('改值逐键并成一帧，键钉在这一条标签上', async () => {
     const wrapper = mountList({ subtype: 'sol' })
 
@@ -52,7 +59,7 @@ describe('改与删', () => {
     expect(lastUpdate(wrapper)).toEqual([{ subtype: 'solar' }, 'tag:subtype'])
   })
 
-  // ⚠ trim 了再回填 DOM，空格键就永远打不出来
+  /** 验证修改标签值保留首尾空白。 */
   it('改值不 trim', async () => {
     const wrapper = mountList({ line: 'A' })
 
@@ -61,6 +68,7 @@ describe('改与删', () => {
     expect(lastUpdate(wrapper)[0]).toEqual({ line: 'A ' })
   })
 
+  /** 验证标签值超过上限时自动截断。 */
   it('值截到长度上限', async () => {
     const wrapper = mountList({ line: '' })
 
@@ -71,6 +79,7 @@ describe('改与删', () => {
     expect(lastUpdate(wrapper)[0]['line']).toHaveLength(TWIN_2D_MAX_TAG_LENGTH)
   })
 
+  /** 验证删除标签仅移除目标并保持其余顺序。 */
   it('删一条只删那一条，其余顺序不变', async () => {
     const wrapper = mountList({ subtype: 'solar', line: 'A', zone: 'B' })
 
@@ -81,6 +90,7 @@ describe('改与删', () => {
     expect(mergeKey).toBeNull()
   })
 
+  /** 验证标签行失焦触发断段事件。 */
   it('焦点离开就断段', async () => {
     const wrapper = mountList({ line: 'A' })
 
@@ -90,7 +100,9 @@ describe('改与删', () => {
   })
 })
 
+/** 验证新增标签的校验、格式化与提交行为。 */
 describe('新增一条', () => {
+  /** 验证空键名时禁用新增按钮。 */
   it('键空着时加不了', async () => {
     const wrapper = mountList()
 
@@ -101,6 +113,7 @@ describe('新增一条', () => {
     ).toBeDefined()
   })
 
+  /** 验证键名重复时禁用新增按钮。 */
   it('键与在册的重名时加不了', async () => {
     const wrapper = mountList({ subtype: 'solar' })
 
@@ -111,7 +124,7 @@ describe('新增一条', () => {
     ).toBeDefined()
   })
 
-  // ⚠ `'toString' in obj` 对任何对象都为真：拿它判重名会让这个键永远加不进去
+  /** 验证原型属性同名键名可正常新增。 */
   it('键叫 toString 也加得进去', async () => {
     const wrapper = mountList()
 
@@ -121,6 +134,7 @@ describe('新增一条', () => {
     expect(lastUpdate(wrapper)[0]).toEqual({ toString: '' })
   })
 
+  /** 验证新增键名去除首尾空白并按上限截断。 */
   it('键落地时 trim 并截到长度上限', async () => {
     const wrapper = mountList()
 
@@ -134,7 +148,7 @@ describe('新增一条', () => {
     expect(keys).toEqual(['k'.repeat(TWIN_2D_MAX_TAG_LENGTH)])
   })
 
-  // ⚠ 原生 disabled 只挡用户点击，程序派发的 click 照样会走到处理函数里
+  /** 验证禁用状态下程序派发点击不提交变更。 */
   it('加不了的时候程序派发一次点击也不写回', () => {
     const wrapper = mountList()
     const add = wrapper
@@ -147,6 +161,7 @@ describe('新增一条', () => {
     expect(wrapper.emitted('update')).toBeUndefined()
   })
 
+  /** 验证新增完成后清空输入框。 */
   it('加完清空那两个框', async () => {
     const wrapper = mountList()
 
@@ -160,6 +175,7 @@ describe('新增一条', () => {
     expect(keyBox.element.value).toBe('')
   })
 
+  /** 验证新增操作独立提交不带合并键。 */
   it('新增落成一步一帧，不并进任何一段', async () => {
     const wrapper = mountList({ subtype: 'solar' })
 

@@ -2,6 +2,11 @@
 import type { ModelingBuiltinTemplate, Page } from '@dt/contracts'
 import { PIPELINE_TEMPLATES } from '@/pages/Modeling/Pipelines/scripts/templates'
 
+/**
+ * 构造内置模板分页响应测试夹具。
+ * @param keys 需要包含的模板标识列表
+ * @param category 模板所属类别
+ */
 export function builtinTemplatePage(
   keys: readonly string[] = PIPELINE_TEMPLATES.map((row) => row.key),
   category: ModelingBuiltinTemplate['category'] = 'prediction',

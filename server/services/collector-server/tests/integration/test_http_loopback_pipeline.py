@@ -34,6 +34,10 @@ pytestmark = [pytest.mark.requires_postgres, pytest.mark.requires_redis]
 
 
 def _driver(plan: CollectPlan, clock: ManualClock) -> HttpDriver:
+    """按采集计划与测试时钟构建 HTTP 驱动并加载点位。
+
+    Args: plan, clock。
+    """
     source = plan.sources[0]
     url = urlsplit(source.endpoint)
     driver = HttpDriver(
@@ -53,6 +57,10 @@ def _driver(plan: CollectPlan, clock: ManualClock) -> HttpDriver:
 async def _record_round(
     driver: HttpDriver, pipeline: HttpPipeline, codes: Sequence[str]
 ) -> None:
+    """执行一轮点位轮询并将采样结果送入测试管道。
+
+    Args: driver, pipeline, codes。
+    """
     await PollLoop(
         driver=driver,
         sink=pipeline.sink,
@@ -61,6 +69,7 @@ async def _record_round(
 
 
 def _many_points() -> tuple[PlanPoint, ...]:
+    """返回覆盖多种数据类型与缺失字段的测试点位集合。"""
     return (
         PlanPoint(
             point_code="temperature",
@@ -90,6 +99,10 @@ def _many_points() -> tuple[PlanPoint, ...]:
 
 
 async def _assert_snapshots(pipeline: HttpPipeline) -> None:
+    """断言测试管道中多点位实时快照与预期一致。
+
+    Args: pipeline。
+    """
     raw = await pipeline.raw.hgetall(snapshot_key(pipeline.source_id))
     assert {code: json.loads(value) for code, value in raw.items()} == {
         "temperature": {"value": 21.5, "ts_ms": BASE_MS, "quality": "good"},
@@ -102,6 +115,10 @@ async def _assert_snapshots(pipeline: HttpPipeline) -> None:
 async def test_http_response_reaches_snapshot_stream_and_database(
     redis_url: str, database: Database
 ) -> None:
+    """验证 HTTP 多点位采样可完整写入快照、归档流与历史表。
+
+    Args: redis_url, database。
+    """
     payload = {
         "data": {"temperature": 21.5, "running": True, "labels": ["运行"]}
     }
@@ -176,6 +193,10 @@ async def test_http_samples_obey_the_same_archive_policy_as_other_drivers(
     policy: dict[str, object],
     expected: list[tuple[float | None, str]],
 ) -> None:
+    """验证 HTTP 采样遵循统一的归档开关、死区、心跳与质量变化策略。
+
+    Args: redis_url, database, payloads, policy, expected。
+    """
     point = PlanPoint.model_validate(
         {
             "point_code": "temperature",
@@ -213,6 +234,10 @@ async def test_http_samples_obey_the_same_archive_policy_as_other_drivers(
 async def test_redelivered_http_archive_batch_is_stored_once(
     redis_url: str, database: Database
 ) -> None:
+    """验证重复投递的 HTTP 归档批次在历史表中仅保存一次。
+
+    Args: redis_url, database。
+    """
     point = PlanPoint(
         point_code="temperature",
         address="/value",
@@ -248,6 +273,10 @@ async def test_redelivered_http_archive_batch_is_stored_once(
 async def test_http_source_session_runs_through_the_existing_poller(
     redis_url: str, database: Database
 ) -> None:
+    """验证 HTTP 采集源会话可通过统一轮询链路完成采样与关停。
+
+    Args: redis_url, database。
+    """
     point = PlanPoint(
         point_code="temperature",
         address="/value",

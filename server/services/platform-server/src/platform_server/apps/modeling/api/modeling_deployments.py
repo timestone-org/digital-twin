@@ -9,15 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, ok
 from platform_server.apps.modeling.catalog import MODELING_VIEW
-from platform_server.apps.modeling.configuration_deps import (
-    ConfigurationWriteContext,
-    get_instance_publish,
-)
 from platform_server.apps.modeling.deps import (
-    WriteGate,
     get_publish_context,
     get_session,
     require,
+    require_modeling_publish,
 )
 from platform_server.apps.modeling.schemas import (
     ModelApiKeyCreateIn,
@@ -31,9 +27,11 @@ from platform_server.apps.modeling.schemas import (
 from platform_server.apps.modeling.schemas.command import CommandResourceOut
 from platform_server.apps.modeling.schemas.management import DeploymentListQuery
 from platform_server.apps.modeling.services import (
-    Actor,
     deployment_service,
     management_queries,
+)
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
 )
 from platform_server.settings import API_PREFIX
 
@@ -43,7 +41,8 @@ deployments = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-PublishDep = Annotated[WriteGate, Depends(get_publish_context)]
+PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
+PublishCallerDep = Annotated[CallerContext, Depends(require_modeling_publish)]
 
 
 @deployments.get(
@@ -58,10 +57,7 @@ async def list_deployments(
     _viewer: ViewDep,
     query: Annotated[DeploymentListQuery, Query()],
 ) -> ApiResponse[list[ModelDeploymentOut] | Page[ModelDeploymentOut]]:
-    """全部对外服务。
-
-    Args: session, _viewer。
-    """
+    """分页或全量查询对外服务列表。Args: session, _viewer, query。"""
     return ok(await management_queries.list_deployments(session, query))
 
 
@@ -73,19 +69,15 @@ async def list_deployments(
 )
 async def create_deployment(
     payload: ModelDeploymentCreateIn,
-    session: SessionDep,
     response: Response,
     write: PublishDep,
 ) -> ApiResponse[ModelDeploymentOut]:
-    """把一个模型版本开成一个第三方可调的服务。
-
-    Args: payload, session, response, write。
-    """
+    """创建对外模型服务。Args: payload, response, write。"""
     created = await write.run_once(
         endpoint="modeling.create_deployment",
         model=ModelDeploymentOut,
         action=lambda: deployment_service.create_deployment(
-            session, payload=payload, actor=_actor(write)
+            write.session, payload=payload, actor=write.actor
         ),
     )
     response.headers["Location"] = f"{deployments.prefix}/{created.id}"
@@ -100,10 +92,7 @@ async def create_deployment(
 async def get_deployment(
     deployment_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelDeploymentOut]:
-    """一个对外服务的详情。
-
-    Args: deployment_id, session, _viewer。
-    """
+    """查询单个对外服务详情。Args: deployment_id, session, _viewer。"""
     return ok(await deployment_service.get_deployment(session, deployment_id))
 
 
@@ -115,19 +104,21 @@ async def get_deployment(
 async def update_deployment(
     deployment_id: uuid.UUID,
     payload: ModelDeploymentUpdateIn,
-    session: SessionDep,
-    write: Annotated[ConfigurationWriteContext, Depends(get_instance_publish)],
+    write: PublishDep,
     response: Response,
 ) -> ApiResponse[ModelDeploymentOut]:
-    """修改部署；Args: deployment_id, payload, session, write, response。"""
+    """更新对外服务配置。
+
+    Args: deployment_id, payload, write, response。
+    """
     if payload.expected_revision is None:
         response.headers["Deprecation"] = "true"
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.update_deployment.{deployment_id}",
             model=ModelDeploymentOut,
             action=lambda: deployment_service.update_deployment(
-                session, deployment_id, payload, write.actor
+                write.session, deployment_id, payload, write.actor
             ),
         )
     )
@@ -140,22 +131,19 @@ async def update_deployment(
 )
 async def delete_deployment(
     deployment_id: uuid.UUID,
-    session: SessionDep,
-    response: Response,
     write: PublishDep,
 ) -> None:
-    """删掉一个对外服务，连同它的密钥与调用记录。
+    """删除对外服务及其关联记录。
 
-    Args: deployment_id, session, response, write。
+    Args: deployment_id, write。
     """
     await write.run_once(
         endpoint=f"modeling.delete_deployment.{deployment_id}",
         model=CommandResourceOut,
         action=lambda: deployment_service.delete_deployment_command(
-            session, deployment_id
+            write.session, deployment_id, actor=write.actor
         ),
     )
-    response.status_code = status.HTTP_204_NO_CONTENT
 
 
 @deployments.get(
@@ -167,10 +155,7 @@ async def delete_deployment(
 async def list_keys(
     deployment_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[ModelApiKeyOut]]:
-    """一个服务下的全部密钥。⚠ 回执里没有明文。
-
-    Args: deployment_id, session, _viewer。
-    """
+    """查询服务下的历史部署密钥列表。Args: deployment_id, session, _viewer。"""
     return ok(await deployment_service.list_keys(session, deployment_id))
 
 
@@ -186,11 +171,11 @@ async def create_key(
     deployment_id: uuid.UUID,
     _payload: ModelApiKeyCreateIn,
     session: SessionDep,
-    _write: PublishDep,
+    _caller: PublishCallerDep,
 ) -> ApiResponse[ModelApiKeyMintedOut]:
-    """签发已停用，返回 410 并提示使用用户 APIKey。
+    """停用独立部署密钥签发并返回提示。
 
-    Args: deployment_id, _payload, session, _write。
+    Args: deployment_id, _payload, session, _caller。
     """
     await deployment_service.create_key(session, deployment_id=deployment_id)
 
@@ -205,11 +190,11 @@ async def revoke_key(
     deployment_id: uuid.UUID,
     key_id: uuid.UUID,
     session: SessionDep,
-    _write: PublishDep,
+    _caller: PublishCallerDep,
 ) -> ApiResponse[ModelApiKeyOut]:
-    """撤销一把钥匙，立刻生效。
+    """撤销指定的历史部署密钥。
 
-    Args: deployment_id, key_id, session, _write。
+    Args: deployment_id, key_id, session, _caller。
     """
     return ok(
         await deployment_service.revoke_key(
@@ -226,12 +211,8 @@ async def revoke_key(
 async def call_stats(
     deployment_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[ModelCallStatOut]]:
-    """近一个月按天的调用量与出错量。
+    """查询对外服务近一月每日调用统计。
 
     Args: deployment_id, session, _viewer。
     """
     return ok(await deployment_service.daily_stats(session, deployment_id))
-
-
-def _actor(write: WriteGate) -> Actor:
-    return Actor(user_id=str(write.caller.user_id), name=write.caller.username)

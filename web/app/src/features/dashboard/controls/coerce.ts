@@ -1,20 +1,17 @@
-/**
- * @fileoverview 配置控件的取值归一：清单声明是什么类型，控件就按什么类型读，
- * 读不出来就回落到该档的空值。
- * ⚠ 脏值回落而不是抛：一份手写的（或旧版本的）配置里出现类型不对的键是常事，
- * 抛出去会让整个属性面板打不开，而用户要的只是把那一个字段改回来。
- */
+/** @fileoverview 配置控件的值归一化与子键读写辅助函数。 */
 import type { ConfigField, DtNumberRange, DtSelectOption } from '@dt/contracts'
 
-/** 数组字段的行，非数组一律空表。 */
+/**
+ * 读取数组字段的行集合，非数组时返回空数组。
+ * @param value 待读取的字段值
+ */
 export function asRows(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
 /**
- * 选项取值 → 下拉用的字符串键。
- * ⚠ 只认原始值：对象直接给空串，不许走默认字符串化——`[object Object]` 会让
- * 两个不同的对象选项共用一个键，选了 A 回显成 B。
+ * 将原始选项值转换为下拉选择器使用的字符串键，非原始值返回空串。
+ * @param value 选项原始值
  */
 export function optionKey(value: unknown): string {
   if (typeof value === 'string') return value
@@ -24,7 +21,10 @@ export function optionKey(value: unknown): string {
   return ''
 }
 
-/** `enum` 字段的选项。取值一律转成字符串键，`DtSelect` 只吃字符串。 */
+/**
+ * 提取枚举字段的下拉选项列表。
+ * @param field 配置字段定义
+ */
 export function optionsOf(field: ConfigField): DtSelectOption[] {
   return (field.options ?? []).map((option) => ({
     value: optionKey(option.value),
@@ -32,7 +32,11 @@ export function optionsOf(field: ConfigField): DtSelectOption[] {
   }))
 }
 
-/** 按字符串键回找原始取值：选项的 value 可以是数字或布尔。 */
+/**
+ * 根据字符串键查找对应的枚举原始值，未命中时返回原字符串。
+ * @param field 配置字段定义
+ * @param raw 下拉选项的字符串键
+ */
 export function optionValueOf(field: ConfigField, raw: string): unknown {
   const hit = (field.options ?? []).find(
     (option) => optionKey(option.value) === raw,
@@ -40,7 +44,10 @@ export function optionValueOf(field: ConfigField, raw: string): unknown {
   return hit === undefined ? raw : hit.value
 }
 
-/** 数值字段的上下限与步长。 */
+/**
+ * 提取数值字段的上下限与步长范围。
+ * @param field 配置字段定义
+ */
 export function rangeOf(field: ConfigField): DtNumberRange {
   const range: DtNumberRange = {}
   if (field.min !== undefined) range.min = field.min
@@ -49,15 +56,19 @@ export function rangeOf(field: ConfigField): DtNumberRange {
   return range
 }
 
+/**
+ * 判断给定值是否为普通键值对象。
+ * @param value 待判断的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
- * 改多键值形状（字体、样式槽）里的一个子键：给了值就写，没设置就把这个键**删掉**。
- * ⚠ 删而不是留 `undefined`：`{ size: undefined }` 落库后是一个存在的键，
- * 而这些形状的渲染端按「键在不在」决定跟不跟随主题，物化出来的空键会被
- * 认成「配过了」，主题再怎么换这一项都不动。
+ * 更新对象中的指定子键，传入空值时移除该键。
+ * @param base 原始对象
+ * @param key 目标子键名
+ * @param next 新的子键值
  */
 export function patchKey(
   base: Record<string, unknown>,
@@ -73,16 +84,20 @@ export function patchKey(
   return merged
 }
 
-/** 值形状上某个子键的字符串，读不出来给空串。 */
+/**
+ * 读取对象中指定子键的字符串值，非字符串时返回空串。
+ * @param value 目标对象
+ * @param key 子键名
+ */
 export function subText(value: Record<string, unknown>, key: string): string {
   const raw = value[key]
   return typeof raw === 'string' ? raw : ''
 }
 
 /**
- * 值形状上某个子键的有限数。
- * ⚠ 读不出来给 `undefined` 而不是 0：0 是合法字号与合法不透明度，
- * 拿它冒充「没配」会让数值框把一个空键显示成实配的 0。
+ * 读取对象中指定子键的有限数值，无效时返回 undefined。
+ * @param value 目标对象
+ * @param key 子键名
  */
 export function subNumber(
   value: Record<string, unknown>,
@@ -92,7 +107,12 @@ export function subNumber(
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined
 }
 
-/** 一行数组项的标题：优先取 `itemLabelKey` 指的那个子字段。 */
+/**
+ * 生成数组项的显示标题。
+ * @param field 配置字段定义
+ * @param row 数组项数据
+ * @param at 数组项索引
+ */
 export function rowLabel(field: ConfigField, row: unknown, at: number): string {
   const key = field.itemLabelKey
   if (key !== undefined && isRecord(row)) {

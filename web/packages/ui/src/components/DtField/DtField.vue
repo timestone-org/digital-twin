@@ -1,19 +1,17 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtField —— 表单字段外壳：标签、提示、错误与 a11y 关联。
- * 默认插槽拿到 id / describedby / invalid，由具体控件绑到自己的元素上。
- */
+/** @fileoverview 表单字段外壳组件，提供标签、提示、错误展示与无障碍关联。 */
 import { computed, useId } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import DtHelpTip from '../DtHelpTip/DtHelpTip.vue'
 
 const props = withDefaults(
-  // ⚠ 显式写出 `| undefined`：开着 exactOptionalPropertyTypes 时
-  // 「没有这个属性」与「属性值是 undefined」是两回事，透传方传下来的是后者。
   defineProps<{
+    controlId?: string | undefined
+    group?: boolean
+    inline?: boolean
     label?: string | undefined
-    /** 标签旁的按需说明；需要常驻显示的短提示仍用 hint。 */
+    /** 标签旁的按需说明文案。 */
     help?: string | undefined
     hint?: string | undefined
     error?: string | undefined
@@ -23,12 +21,14 @@ const props = withDefaults(
   { required: false, size: DT_CONTROL_DEFAULT_SIZE },
 )
 
-const controlId = useId()
-const hintId = `${controlId}-hint`
-const errorId = `${controlId}-error`
+const uid = useId()
+const inputId = computed(() => props.controlId ?? uid)
+const labelId = `${uid}-label`
+const hintId = `${uid}-hint`
+const errorId = `${uid}-error`
 
 const invalid = computed(() => Boolean(props.error))
-/** error 与 hint 同传时只渲染 error，否则 describedby 会指向未渲染的节点。 */
+/** 同时提供错误与提示时仅展示错误信息。 */
 const shownHint = computed(() => (props.error ? undefined : props.hint))
 const describedby = computed(() => {
   if (props.error) return errorId
@@ -39,22 +39,37 @@ const describedby = computed(() => {
 <template>
   <div
     class="dt-field"
-    :class="[`dt-field--${size}`, { 'dt-field--actions': !!$slots.actions }]"
+    :role="group ? 'group' : undefined"
+    :aria-labelledby="group && label ? labelId : undefined"
+    :class="[
+      `dt-field--${size}`,
+      { 'dt-field--actions': !!$slots.actions, 'dt-field--inline': inline },
+    ]"
   >
-    <div v-if="label || help" class="dt-field__label-row">
-      <label v-if="label" class="dt-field__label" :for="controlId">
+    <div
+      v-if="label || help || $slots['label-extra']"
+      class="dt-field__label-row"
+    >
+      <component
+        :is="group ? 'span' : 'label'"
+        v-if="label"
+        :id="labelId"
+        class="dt-field__label"
+        :for="group ? undefined : inputId"
+      >
         {{ label }}
         <span v-if="required" class="dt-field__required" aria-hidden="true">
           *
         </span>
-      </label>
+      </component>
       <DtHelpTip
         v-if="help"
         :text="help"
         :label="label ? `${label}说明` : '字段说明'"
       />
+      <slot name="label-extra" />
     </div>
-    <slot :id="controlId" :describedby="describedby" :invalid="invalid" />
+    <slot :id="inputId" :describedby="describedby" :invalid="invalid" />
     <div v-if="$slots.actions" class="dt-field__actions">
       <slot name="actions" />
     </div>
@@ -72,6 +87,13 @@ const describedby = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+
+  &--inline {
+    flex-direction: row;
+    min-height: var(--ctl-h-sm);
+    align-items: center;
+    justify-content: space-between;
+  }
 
   &--actions {
     display: grid;
@@ -104,13 +126,25 @@ const describedby = computed(() => {
     min-width: 0;
   }
 
+  &__label,
+  &__hint,
+  &__error {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   &__label {
     color: var(--text-secondary);
+    transition: color var(--motion-fast) ease;
     line-height: var(--line-height-body);
   }
 
+  &:focus-within > .dt-field__label-row .dt-field__label {
+    color: var(--accent-on-surface);
+  }
+
   &__required {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 
   &__hint,
@@ -124,7 +158,9 @@ const describedby = computed(() => {
   }
 
   &__error {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
+    --dt-overlay-y: -2px;
+    animation: dt-overlay-enter var(--motion-fast) var(--motion-ease-enter);
   }
 }
 

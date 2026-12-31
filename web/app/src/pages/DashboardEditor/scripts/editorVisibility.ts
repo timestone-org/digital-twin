@@ -1,10 +1,13 @@
 /**
- * @fileoverview 图层树眼睛的设计态显隐覆盖；生成画布专用节点，永远不写回
- * 持久化节点的「初始可见」。
+ * @fileoverview 图层设计态显隐覆盖逻辑，用于生成仅供编辑器画布使用的节点视图，不修改持久化可见性。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 
-/** 翻转一个节点的设计态显隐，返回新集合供 Vue 按引用追踪。 */
+/**
+ * 切换指定节点的设计态显隐并返回新集合。
+ * @param hidden 当前已隐藏的节点标识集合
+ * @param nodeId 需要切换显隐的节点标识
+ */
 export function toggleEditorNodeVisibility(
   hidden: ReadonlySet<string>,
   nodeId: string,
@@ -15,9 +18,9 @@ export function toggleEditorNodeVisibility(
 }
 
 /**
- * 生成只供图层树与设计画布使用的节点：默认全部显示，图层眼睛关掉的才隐藏。
+ * 应用设计态显隐覆盖，生成供图层树与设计画布使用的节点列表。
  * @param nodes 持久化文档节点
- * @param hidden 图层眼睛关掉的节点 id
+ * @param hidden 设计态下隐藏的节点标识集合
  */
 export function withEditorNodeVisibility(
   nodes: readonly DashboardNodePayload[],

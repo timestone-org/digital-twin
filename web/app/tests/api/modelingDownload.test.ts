@@ -1,4 +1,4 @@
-/** @fileoverview 全量帧下载经统一字节客户端携带认证，不把令牌放进地址。 */
+/** @fileoverview 建模帧下载的认证请求头测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { configureApiClient } from '@/api/client'
@@ -21,7 +21,9 @@ afterEach(() => {
   configureApiClient({ getToken: () => null })
 })
 
+/** 建模帧认证下载测试。 */
 describe('建模帧的认证下载', () => {
+  /** 验证下载请求通过请求头携带认证令牌而非查询参数。 */
   it('从 platform 取 CSV 字节，认证只在请求头中', async () => {
     fetcher.mockResolvedValue(
       new Response('功率,能耗\n1,2\n', {

@@ -1,12 +1,4 @@
-/**
- * @fileoverview 「模型内部长什么样」那一块里的散点图算料：后端逐点给的一张图
- * 折成散点件要的形状。
- *
- * ⚠ 画法认 `mode` 不认标题：残差图要一条零线、真值对预测要一条理想对角线，两者
- * 共用一副点位形状而参考几何不同——认标题的话，改一个字整张图的参照物就没了。
- * ⚠ 认不出的画法整张不画，不退回默认那一档：默认那一档会给残差图配上一条
- * 「理想线」，而残差图上根本没有这条线的意思（规格 §2-P4）。
- */
+/** @fileoverview 将散点云载荷转换为前端散点图面板配置。 */
 import type {
   ScatterMode,
   ScatterPoint,
@@ -14,14 +6,15 @@ import type {
 } from './scatterGeometry'
 import { recordOf } from './reportBlocks'
 
+/** 通用键值记录对象。 */
 type Item = Record<string, unknown>
 
-/** 走这条路来的两种画法。⚠ 与后端 `linearreport.py` 的 `Cloud.mode` 逐字对齐。 */
-const CLOUD_MODES = ['pairs', 'residual'] as const
+const CLOUD_MODES = ['pairs', 'residual'] as const // 支持的散点图模式
 
+/** 散点图绘制模式。 */
 type CloudMode = (typeof CLOUD_MODES)[number]
 
-/** 一张散点图折出来的样子，组件里不再做判断。 */
+/** 散点图面板配置。 */
 export interface CloudPanel {
   readonly key: string
   readonly mode: ScatterMode
@@ -30,15 +23,26 @@ export interface CloudPanel {
   readonly series: readonly ScatterSeries[]
 }
 
+/**
+ * 提取字符串值，非字符串返回空串。
+ * @param value 待提取的值
+ */
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 校验字符串是否为受支持的散点图模式。
+ * @param value 待校验的模式名称
+ */
 function isCloudMode(value: string): value is CloudMode {
   return CLOUD_MODES.some((mode) => mode === value)
 }
 
-/** 一串 `[x, y]`。⚠ 两个数缺一个就整点不要：补 0 会在轴上落一个假点。 */
+/**
+ * 提取有效的有限数值坐标点列表。
+ * @param value 原始点位数据
+ */
 function pointsOf(value: unknown): ScatterPoint[] {
   const kept: ScatterPoint[] = []
   for (const one of Array.isArray(value) ? value : []) {
@@ -52,9 +56,8 @@ function pointsOf(value: unknown): ScatterPoint[] {
 }
 
 /**
- * 这一块上的几张散点图。
- *
- * Args: payload。
+ * 构建当前载荷包含的全部有效散点图面板配置。
+ * @param payload 报告块载荷对象
  */
 export function cloudPanels(payload: Item): CloudPanel[] {
   const raw = payload['clouds']

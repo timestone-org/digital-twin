@@ -1,9 +1,4 @@
-"""公式面。函数目录用 `dataset:view`，校验与试算用 `dataset:manage`。
-
-⚠ 校验与试算是 POST，但它们**不写库**——`POST` 是动作端点的形状要求
-（末段带 `:` 的路径全部方法必须是 POST），不是「有副作用」的标记。故它们只挂
-权限判定，不走写上下文，也不收 `Idempotency-Key`：没有东西可重放。
-"""
+"""提供公式函数目录查询、公式校验与试算接口。"""
 
 import uuid
 from typing import Annotated
@@ -42,7 +37,7 @@ ManageDep = Annotated[CallerContext, Depends(require(DATASET_MANAGE))]
 async def list_formula_functions(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[FormulaFunctionsOut]:
-    """函数目录 + 这张台账可引用的列与表 + 库公式。
+    """查询公式函数目录及指定台账可引用的列、表与库公式。
 
     Args: table_id, session, _viewer。
     """
@@ -60,7 +55,7 @@ async def validate_formula(
     session: SessionDep,
     _manager: ManageDep,
 ) -> ApiResponse[FormulaValidateOut]:
-    """校验一条公式。⚠ 公式写错回 200 + `is_ok=false`，不是 HTTP 错误。
+    """校验公式并返回校验结果。
 
     Args: table_id, payload, session, _manager。
     """
@@ -82,7 +77,7 @@ async def preview_formula(
     session: SessionDep,
     _manager: ManageDep,
 ) -> ApiResponse[FormulaPreviewOut]:
-    """用一组样例值试算一条公式。
+    """使用给定样例值试算公式并返回计算结果。
 
     Args: table_id, payload, session, _manager。
     """

@@ -1,4 +1,4 @@
-/** @fileoverview 新建工作流时默认从能管取数的内置模板；见 docs/MODELING_DESIGN.md。 */
+/** @fileoverview 新建工作流时默认从能管取数的内置模板集合。 */
 import type { PipelineTemplate } from './templateGraph'
 import { chain } from './templateGraph'
 import { MODEL_FAMILY_TEMPLATES } from './familyTemplates'
@@ -6,9 +6,11 @@ export type { PipelineTemplate } from './templateGraph'
 
 import { deviceAnomalyGraph } from './anomalyTemplates'
 import { dailyEnergyGraph } from './energyTemplates'
+import { HVAC_TEMPLATES } from './hvacTemplates'
 import { shortTermLoadGraph } from './loadTemplates'
 import { ENERGY_RULE_TEMPLATES } from './ruleTemplates'
 
+// 新建工作流可选的内置模板集合
 export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'blank',
@@ -17,6 +19,7 @@ export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
     build: () => ({ format_version: '1.0', nodes: [], edges: [] }),
   },
   ...MODEL_FAMILY_TEMPLATES,
+  ...HVAC_TEMPLATES,
   {
     key: 'daily_energy',
     label: '每日能耗预测（同源）',
@@ -45,7 +48,7 @@ export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'regression',
     label: '回归预测',
-    hint: '从能管选择指标并设置实际目标列 → 填缺失 → 标准化 → 切分 → 线性回归 → 回归评估。预测一个连续量（能耗、产量）。',
+    hint: '从能管选择指标并设置实际目标列 → 缺失值填充 → 标准化 → 切分 → 线性回归 → 回归评估。适用于能耗、产量等连续值预测。',
     build: () =>
       chain(
         [
@@ -61,7 +64,7 @@ export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'tree',
     label: '非线性回归',
-    hint: '从能管选择指标并设置实际目标列 → 填缺失 → 切分 → 树回归 → 回归评估。关系不是直线时用它（低负荷段的能耗几乎是台阶）。⚠ 树不外推，训练区间之外一律给边界值。',
+    hint: '从能管选择指标并设置实际目标列 → 缺失值填充 → 切分 → 树回归 → 回归评估。适用于非线性关系。树模型对训练范围之外的样本外推能力有限。',
     build: () =>
       chain(
         [
@@ -76,7 +79,7 @@ export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'classification',
     label: '分类判别',
-    hint: '从能管选择指标并设置实际类别目标列 → 填缺失 → 标准化 → 切分 → 逻辑回归 → 分类评估。判两档（合格 / 不合格）。',
+    hint: '从能管选择指标并设置实际类别目标列 → 缺失值填充 → 标准化 → 切分 → 逻辑回归 → 分类评估。用于合格与不合格等二分类任务。',
     build: () =>
       chain(
         [

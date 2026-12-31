@@ -1,0 +1,389 @@
+[
+  {
+    "id": "01a24188-dd0c-7700-85b3-b05a1467b0ec",
+    "name": "大屏组态演示 · wind-nacelle-v2.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "wind-nacelle-v2.glb",
+    "size_bytes": 1820016,
+    "sha256": "4cbdfb557a6069c9d1a63ba7891ba2f8a9746bef65b6f6ac0b7ca6bb6c9d10e3"
+  },
+  {
+    "id": "01a2418b-371f-769e-8795-840750784166",
+    "name": "大屏组态演示 · port-terminal.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "port-terminal.glb",
+    "size_bytes": 1904924,
+    "sha256": "3364f4c05e68fc02f8d255a09a8f18559d7637c69be6d987127c3b5a3980ce4c"
+  },
+  {
+    "id": "01a2418d-fbbd-7e63-b686-691c2b40d11e",
+    "name": "大屏组态演示 · airport-operations.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "airport-operations.glb",
+    "size_bytes": 845628,
+    "sha256": "4b2dfc93fa0ca177c62c55806d8cf74e0724a49bd18fdc2f1097a2848ad1b7fb"
+  },
+  {
+    "id": "01a2418e-7b96-7ceb-95e9-0dddd418f390",
+    "name": "大屏组态演示 · city-grid.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "city-grid.glb",
+    "size_bytes": 120768,
+    "sha256": "2389d6338fd73f777bcde2d5b8c485c929f9b437f23eac53d6eede4cf35dbe53"
+  },
+  {
+    "id": "01a24193-e7a1-76be-9342-424a8a01dc74",
+    "name": "大屏组态演示 · utilities-cutaway.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "utilities-cutaway.glb",
+    "size_bytes": 1283512,
+    "sha256": "193f586bd708793e8e09abf3d52d2de341060e7ee778e3777f8f3001cf8b0c84"
+  },
+  {
+    "id": "01a24195-d5f2-72e4-a680-457e83298d13",
+    "name": "大屏组态演示 · water-pretreatment-soft.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "water-pretreatment-soft.glb",
+    "size_bytes": 2917304,
+    "sha256": "740d6f855bc664b19e7b2cdb27f3c1cc989127eb3c7cdfdac2db4df399072ae3"
+  },
+  {
+    "id": "01a2419e-dda2-7d66-9e88-bbf3213a9aa5",
+    "name": "大屏组态演示 · wind-instrument-ring.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "wind-instrument-ring.svg",
+    "size_bytes": 2397,
+    "sha256": "a29e8f7bb30fc848cecbe688d190fe0d3e124b36e4b354b55c722b0186b45a41"
+  },
+  {
+    "id": "01a2419e-e08f-7030-b4a7-d9c146791633",
+    "name": "大屏组态演示 · ship-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "ship-light.svg",
+    "size_bytes": 1520,
+    "sha256": "795d75cdd73f13f9e6d439857a707e6115b7d3e7406429aab05eae3ee15b49c1"
+  },
+  {
+    "id": "01a2419e-e367-739b-8412-91c7adde44b9",
+    "name": "大屏组态演示 · bell-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "bell-light.svg",
+    "size_bytes": 1370,
+    "sha256": "73fa748dae843256af0f7d33088aaad2435d82c2359daa648c6d4daac43bb93b"
+  },
+  {
+    "id": "01a2419e-e589-7ebf-a45d-30e5d9ff0c97",
+    "name": "大屏组态演示 · search-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "search-light.svg",
+    "size_bytes": 1252,
+    "sha256": "b46d28574ea03f4d50b9bf632a8e845bf18e5049ebaca21cd98e9d76f20e4a7d"
+  },
+  {
+    "id": "01a2419e-e5ce-7930-b741-732989a68142",
+    "name": "大屏组态演示 · layers-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "layers-light.svg",
+    "size_bytes": 1489,
+    "sha256": "988090d1c4edf42d7118eb9f2820c844eea57dd57f44aa2db23486333b2489f2"
+  },
+  {
+    "id": "01a2419f-b336-747e-992f-5bd00e50b986",
+    "name": "大屏组态演示 · network-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "network-light.svg",
+    "size_bytes": 1425,
+    "sha256": "33347662765531bd42695239647506c6aa2e10f7f77f49b73a8d499a067da7c8"
+  },
+  {
+    "id": "01a2419f-b4bd-7120-831f-f630b52c015a",
+    "name": "大屏组态演示 · warehouse-cyber-final.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "warehouse-cyber-final.glb",
+    "size_bytes": 4043996,
+    "sha256": "f3dced74adf21c7c20c866a86ffb739f896dd49c630df381f19ef9f7cf6ba625"
+  },
+  {
+    "id": "01a241a1-e527-7aa0-86ca-14e6e3ea1c66",
+    "name": "大屏组态演示 · factory-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "factory-light.svg",
+    "size_bytes": 1358,
+    "sha256": "7d5ec3fc53561962ffe0124319fdfb2ba124cb5b7ba83055daed8a3744e48f6b"
+  },
+  {
+    "id": "01a241a1-e69d-714f-9a8e-5ec0dd870bab",
+    "name": "大屏组态演示 · wind-screen-outline.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "wind-screen-outline.svg",
+    "size_bytes": 1143,
+    "sha256": "4eb454b5f56bf582acd9e45be92c840a60b664579f5b0e8e23577de85423fdc8"
+  },
+  {
+    "id": "01a241a1-e83f-7f4b-9fc9-1ae27bc91eca",
+    "name": "大屏组态演示 · ship-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "ship-light.svg",
+    "size_bytes": 1520,
+    "sha256": "795d75cdd73f13f9e6d439857a707e6115b7d3e7406429aab05eae3ee15b49c1"
+  },
+  {
+    "id": "01a241a1-e9a3-7bd2-93a3-0145ac57ca6a",
+    "name": "大屏组态演示 · plane-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "plane-light.svg",
+    "size_bytes": 1399,
+    "sha256": "a5dabbb312ce524b66dc9f662353ed92002d60559b99c272a9f26ea90eff8f6a"
+  },
+  {
+    "id": "01a241a1-e9e6-7dec-8a50-5645f79f0bca",
+    "name": "大屏组态演示 · cloud-sun-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "cloud-sun-light.svg",
+    "size_bytes": 1419,
+    "sha256": "7d08546b72f6b77b007ac8ec4fd2b2e2440aaaae6a0994d23658c8873c8836e2"
+  },
+  {
+    "id": "01a241a1-eb74-75e3-b492-6b20b8d2c523",
+    "name": "大屏组态演示 · search-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "search-light.svg",
+    "size_bytes": 1252,
+    "sha256": "b46d28574ea03f4d50b9bf632a8e845bf18e5049ebaca21cd98e9d76f20e4a7d"
+  },
+  {
+    "id": "01a241a1-ebb5-70ff-9fb9-052becca76db",
+    "name": "大屏组态演示 · layers-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "layers-light.svg",
+    "size_bytes": 1489,
+    "sha256": "988090d1c4edf42d7118eb9f2820c844eea57dd57f44aa2db23486333b2489f2"
+  },
+  {
+    "id": "01a241a1-ed0a-79af-bdf4-65c709c9666e",
+    "name": "大屏组态演示 · cloud-sun-dark.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "cloud-sun-dark.svg",
+    "size_bytes": 1419,
+    "sha256": "2234be732b43e14a7b0e1657b85dceb79a3032d7ec611adb46541f37387bf2a0"
+  },
+  {
+    "id": "01a241a1-ee7b-771f-a1b8-23a7cc20dbee",
+    "name": "大屏组态演示 · network-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "network-light.svg",
+    "size_bytes": 1425,
+    "sha256": "33347662765531bd42695239647506c6aa2e10f7f77f49b73a8d499a067da7c8"
+  },
+  {
+    "id": "01a241a1-efd9-70b4-bedc-ea28630907d0",
+    "name": "大屏组态演示 · warehouse-chrome-bezel.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "warehouse-chrome-bezel.svg",
+    "size_bytes": 627,
+    "sha256": "28789f919e2337e5c366736ce94c129ee53f2a7ee6ddd80cc0465ee0da9264e5"
+  },
+  {
+    "id": "01a241a1-f020-7706-a239-200508ec1832",
+    "name": "大屏组态演示 · moon-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "moon-light.svg",
+    "size_bytes": 1235,
+    "sha256": "491b947cccfb724f5ef040a82ee4d970785e54fcacf3dc868a60439a1bca0b35"
+  },
+  {
+    "id": "01a241a4-a0c4-7839-a795-8789e8bb3be5",
+    "name": "大屏组态演示 · warehouse-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "warehouse-light.svg",
+    "size_bytes": 1414,
+    "sha256": "a31e6b0068aaf9716cac33ef6b31abb5c2b8b703c09943ab5ace08312e8ebaf9"
+  },
+  {
+    "id": "01a241a4-a10d-7599-ae78-6406eea6cc0d",
+    "name": "大屏组态演示 · warehouse-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "warehouse-light.svg",
+    "size_bytes": 1414,
+    "sha256": "a31e6b0068aaf9716cac33ef6b31abb5c2b8b703c09943ab5ace08312e8ebaf9"
+  },
+  {
+    "id": "01a241a4-a150-787e-b867-16cec45f64e6",
+    "name": "大屏组态演示 · maximize-light.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "maximize-light.svg",
+    "size_bytes": 1347,
+    "sha256": "6725bba54ea30e89f55efb8db2b3c05772239085251c5586dd150284cbe94cb7"
+  },
+  {
+    "id": "01a241a4-a195-7535-87ad-db31cf7575f3",
+    "name": "大屏组态演示 · maximize-light.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "maximize-light.svg",
+    "size_bytes": 1347,
+    "sha256": "6725bba54ea30e89f55efb8db2b3c05772239085251c5586dd150284cbe94cb7"
+  },
+  {
+    "id": "01a241cd-144d-75e6-a9b4-32036f22e09f",
+    "name": "大屏组态演示 · airport-console-frame.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "airport-console-frame.svg",
+    "size_bytes": 2295,
+    "sha256": "cb0d05b8060a01db091dd996d4275bbf74c4bd10dc5533958d292adf1025d041"
+  },
+  {
+    "id": "01a241d3-7f1d-774a-9383-bedd6d604519",
+    "name": "大屏组态演示 · city-bus-mark.svg",
+    "kind": "icon",
+    "content_type": "image/svg+xml",
+    "file": "city-bus-mark.svg",
+    "size_bytes": 295,
+    "sha256": "9e346d7b3288bb8edb89c9d05aa69e9791add6ebcebc6fda1e7bdccfd4098d7a"
+  },
+  {
+    "id": "01a241d8-adba-7417-a169-328cbc0a875a",
+    "name": "大屏组态演示 · port-header-bezel.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "port-header-bezel.svg",
+    "size_bytes": 1852,
+    "sha256": "63d7c52986235beecd1c6eb34b259e79990772d4d31e37717e419b753d5d4681"
+  },
+  {
+    "id": "01a241d8-b038-7738-a4c7-d171a93eda49",
+    "name": "大屏组态演示 · utilities-header-bezel.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "utilities-header-bezel.svg",
+    "size_bytes": 1723,
+    "sha256": "c99546aa5f8de315b1c6b03b912e4bdbefc103b6983518bb639026c6b2a774c8"
+  },
+  {
+    "id": "01a241df-c3f2-7f80-b599-359939feb2d0",
+    "name": "大屏组态演示 · utilities-water-glyph.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "utilities-water-glyph.svg",
+    "size_bytes": 300,
+    "sha256": "94074df4fbde1b62e9b12acf4906d4876a11816403804533a7e817329ab412fa"
+  },
+  {
+    "id": "01a241df-c43c-7250-8b51-7aa3b3ad9a03",
+    "name": "大屏组态演示 · utilities-power-glyph.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "utilities-power-glyph.svg",
+    "size_bytes": 220,
+    "sha256": "05f48d4e3e174cccd3f705454d2aa8c412d2ac10b076572258767a8eb85aff9f"
+  },
+  {
+    "id": "01a241df-c481-7d53-994d-f76b929727e7",
+    "name": "大屏组态演示 · utilities-gas-glyph.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "utilities-gas-glyph.svg",
+    "size_bytes": 375,
+    "sha256": "31581b1c1435d95fea31d512afc7b06bb148bd79590b518a2f9cad8f8cc7c88c"
+  },
+  {
+    "id": "01a24312-8e12-7676-a246-b0fa05cd125d",
+    "name": "大屏组态演示 · factory-astra-campus-v2.glb",
+    "kind": "model",
+    "content_type": "model/gltf-binary",
+    "file": "factory-astra-campus-v2.glb",
+    "size_bytes": 2195844,
+    "sha256": "95106c6f04a3021f64811324a7ce4d264dde01507fbc6a564a86d77885f64cf7"
+  },
+  {
+    "id": "01a243d7-1a7f-7187-8513-378d1e686e8a",
+    "name": "大屏组态演示 · factory-astra-header-v5.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "factory-astra-header-v5.svg",
+    "size_bytes": 3465,
+    "sha256": "1664735c941ab096fb92ec1421e75a27131e11f75c48790b1764afd1c12e380c"
+  },
+  {
+    "id": "01a243f6-8d2a-77dc-866c-46a6cd143065",
+    "name": "大屏组态演示 · factory-astra-site-v9.svg",
+    "kind": "image",
+    "content_type": "image/svg+xml",
+    "file": "factory-astra-site-v9.svg",
+    "size_bytes": 23500,
+    "sha256": "011f520f6a8891a5400ac599989eb3fd6e7577d5e7c703f85032fba1d426a6c9"
+  },
+  {
+    "id": "01a24427-6243-7647-b0ae-b6e2d7a064c3",
+    "name": "大屏组态演示 · wind-icon-heading.png",
+    "kind": "image",
+    "content_type": "image/png",
+    "file": "wind-icon-heading.png",
+    "size_bytes": 24135,
+    "sha256": "b654febfb473c8f3275b8df1c46a3914bcb11f7f38755f37a087c22db18d150b"
+  },
+  {
+    "id": "01a24427-6243-7727-b436-5ca22f691809",
+    "name": "大屏组态演示 · wind-icon-unit.png",
+    "kind": "image",
+    "content_type": "image/png",
+    "file": "wind-icon-unit.png",
+    "size_bytes": 45654,
+    "sha256": "612dee02d0694542f0aca8e634dc482b343de48976d1a97a04c00455d864f487"
+  },
+  {
+    "id": "01a24427-6243-776d-a79b-b6de0a605b02",
+    "name": "大屏组态演示 · wind-icon-speed.png",
+    "kind": "image",
+    "content_type": "image/png",
+    "file": "wind-icon-speed.png",
+    "size_bytes": 25565,
+    "sha256": "e6820c25d52309db660167989919f04613f2e86b99b96b58106a2f12c3063768"
+  },
+  {
+    "id": "01a24427-6243-7aee-92b8-e9942e8e4dcb",
+    "name": "大屏组态演示 · wind-icon-temperature.png",
+    "kind": "image",
+    "content_type": "image/png",
+    "file": "wind-icon-temperature.png",
+    "size_bytes": 25933,
+    "sha256": "d2c29f93b6580884f738ed12aa6dd709b176d53473600450f2bd0c2b6c414cbb"
+  },
+  {
+    "id": "01a24427-6243-7dcf-a10c-0b427cc4d875",
+    "name": "大屏组态演示 · wind-icon-power.png",
+    "kind": "image",
+    "content_type": "image/png",
+    "file": "wind-icon-power.png",
+    "size_bytes": 25181,
+    "sha256": "a8e093e62fabb11b19e7aa9f984c9dda90932c7fd20dbc33dd659984a6a822ef"
+  }
+]

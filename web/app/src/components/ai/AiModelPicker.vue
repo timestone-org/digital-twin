@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 面板标题栏上那个「用哪一路模型」的下拉。
- *
- * ⚠ 只接了一路时整个不渲染：一个只有一项的下拉，除了占地方什么都不做。
- *
- * ⚠ 配了却没登录的那一路要**摆出来但选不了**，并说清去哪儿登录。整个藏掉的话，
- * 部署方配好了却在界面上找不到它，会以为配置没生效。
- */
+/** @fileoverview 模型与推理档位选择器；仅有一路模型时隐藏，未就绪模型以禁用项展示。 */
 import { computed } from 'vue'
 import type { AssistantModelProfile, DtSelectOption } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
@@ -39,12 +32,19 @@ const effortOptions = computed<DtSelectOption[]>(() =>
   (current.value?.efforts ?? []).map((one) => ({ value: one, label: one })),
 )
 
+/**
+ * 切换选中的模型并重置推理档位。
+ * @param value 目标模型标识
+ */
 function pickProfile(value: string): void {
   if (props.disabled) return
-  // ⚠ 换路时把档位清掉：各路的档位取值不通用，带过去的那个多半不认识
   emit('pick', { profile: value, effort: '' })
 }
 
+/**
+ * 切换当前模型的推理档位。
+ * @param value 目标推理档位
+ */
 function pickEffort(value: string): void {
   if (props.disabled) return
   emit('pick', { profile: props.choice.profile, effort: value })

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview OPC UA 服务端实例列表。
- *
- * ⚠ 停止与重启会**断开该实例上全部上位机会话**，所以这两个动作一律二次确认
- * 并把后果写进确认文案里——现场的 SCADA 掉线不是一句「操作成功」能交代的。
- */
+/** @fileoverview OPC UA 服务端实例列表页面，支持查询、新建、编辑、启停、删除与复制端点地址。 */
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { DtDataColumn, OpcuaInstance } from '@dt/contracts'
@@ -14,49 +9,48 @@ import {
   DtDataView,
   DtIcon,
   DtInput,
-  DtNotice,
   DtTag,
   DtIconButton,
+  useToast,
 } from '@dt/ui'
 
 import * as opcua from '@/api/opcua'
+import { copyText } from '@/utils/clipboard'
 import { listEmptyState } from '@/utils/listEmpty'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import InstanceFormDialog from './components/InstanceFormDialog.vue'
 import InstanceStatusTag from '../components/InstanceStatusTag.vue'
 import { useInstanceOps } from './scripts/useInstanceOps'
 
+// 列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
-  // ⚠ 名称必须给宽：不给的话端点那一串会把它挤到一百像素，实例名折成五行
-  { key: 'name', label: '名称', width: '16rem', card: 'title' },
+  { key: 'name', label: '名称', width: '13rem', card: 'title' },
   { key: 'endpoint', label: '端点' },
   { key: 'port', label: '端口', width: '6rem', card: 'meta' },
   { key: 'status', label: '状态', width: '11rem' },
-  { key: 'counts', label: '节点 / 会话', width: '9rem' },
+  { key: 'counts', label: '节点 / 会话', width: '8rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '14rem',
+    width: '10rem',
     card: 'actions',
   },
 ]
 
 const keyword = ref('')
 
-// ⚠ 搜不到与「一台都没建过」是两回事：合成一种的话，关键词打错一个字，
-// 界面就在劝人再建一个实例（见 utils/listEmpty）
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: keyword.value.trim() !== '',
     subject: '实例',
     keyword: keyword.value,
     blank: {
-      title: '还没有实例',
-      hint: '建一个实例，把选中的点位按 opc.tcp 端点暴露给上位系统。',
+      title: '暂无 OPC UA 实例',
+      hint: '创建实例后，可通过 opc.tcp 端点向上位系统提供所选点位的数据。',
     },
   }),
 )
@@ -67,10 +61,23 @@ const list = useAsyncList<OpcuaInstance>((query) =>
 )
 
 const ops = useInstanceOps(() => list.reload())
+const toast = useToast()
 
 const pendingCount = computed(
   () => list.items.value.filter((item) => item.has_pending_restart).length,
 )
+
+/**
+ * 复制实例端点地址到剪贴板并提示结果。
+ * @param endpointUrl 要复制的端点地址
+ */
+async function copyEndpoint(endpointUrl: string): Promise<void> {
+  if (await copyText(endpointUrl)) {
+    toast.success('已复制端点地址')
+  } else {
+    toast.error('复制失败，请手动复制端点地址')
+  }
+}
 
 onMounted(() => {
   void list.reload()
@@ -82,24 +89,25 @@ onMounted(() => {
     <template #actions>
       <div class="flex items-center gap-2">
         <PermGuard :codes="[PERMISSION_CODES.opcuaManage]" explain>
-          <DtIconButton
+          <DtButton
             size="sm"
             variant="solid"
             intent="primary"
             icon="plus"
-            label="新建实例"
             @click="ops.openCreate"
-          />
+          >
+            新建实例
+          </DtButton>
         </PermGuard>
       </div>
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice v-if="pendingCount > 0" intent="warning" icon="alert-triangle">
-        有
-        {{ pendingCount }}
-        个实例存在已保存但未生效的改动，需重启后才对上位机可见。
-      </DtNotice>
+      <PageWarning
+        v-if="pendingCount"
+        title="部分实例需要重启"
+        :message="`有 ${pendingCount} 个实例存在已保存但未生效的改动，需重启后才对上位机可见。`"
+      />
 
       <DtDataView
         v-model:view="view"
@@ -111,7 +119,7 @@ onMounted(() => {
         :error="list.error.value"
         :pagination="list.pager.value"
         :layout="{
-          minWidth: '68rem',
+          minWidth: '63.5rem',
           fixedLayout: true,
           cardColumns: 3,
           cardMinWidth: '22rem',
@@ -125,26 +133,28 @@ onMounted(() => {
             v-model="keyword"
             class="w-72"
             size="sm"
+            aria-label="搜索实例名称"
             placeholder="搜索实例名称"
             @enter="list.reloadFromFirstPage()"
           >
             <template #leading><DtIcon name="search" :size="14" /></template>
           </DtInput>
-          <DtIconButton
+          <DtButton
             variant="outline"
             size="sm"
             intent="neutral"
             icon="search"
-            label="查询"
             @click="list.reloadFromFirstPage()"
-          />
+          >
+            查询
+          </DtButton>
         </template>
 
         <template #summary>共 {{ list.total.value }} 个实例</template>
 
         <template #cell-name="{ row }">
           <RouterLink
-            class="block truncate font-medium text-accent-on-surface"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
             :to="`/tools/opcua-servers/${row.id}`"
             :title="row.name"
           >
@@ -159,15 +169,25 @@ onMounted(() => {
           </p>
         </template>
 
-        <!-- ⚠ 端点单行截断、完整值挂 title（与点位表寻址串同一口径）：它没有空格，
-             auto 布局下它的最小宽度会把名称列挤到一百像素，换行又只能按字符断 -->
         <template #cell-endpoint="{ row }">
-          <span
-            class="block truncate font-mono text-xs text-text-secondary"
-            :title="row.endpoint_url"
-          >
-            {{ row.endpoint_url }}
-          </span>
+          <div class="flex min-w-0 items-center gap-1">
+            <span
+              class="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary"
+              :title="row.endpoint_url"
+            >
+              {{ row.endpoint_url }}
+            </span>
+            <DtIconButton
+              class="shrink-0"
+              size="sm"
+              variant="ghost"
+              intent="neutral"
+              icon="copy"
+              label="复制端点"
+              data-test="copy-endpoint"
+              @click="void copyEndpoint(row.endpoint_url)"
+            />
+          </div>
         </template>
 
         <template #cell-port="{ row }">
@@ -219,7 +239,7 @@ onMounted(() => {
               <DtIconButton
                 size="sm"
                 variant="ghost"
-                intent="neutral"
+                intent="primary"
                 icon="pencil"
                 label="编辑"
                 @click="ops.openEdit(row)"
@@ -230,6 +250,7 @@ onMounted(() => {
                 intent="danger"
                 icon="trash"
                 label="删除"
+                :disabled="ops.removing.value"
                 @click="ops.remove(row)"
               />
             </PermGuard>
@@ -241,6 +262,7 @@ onMounted(() => {
     <InstanceFormDialog
       v-model="ops.formOpen.value"
       :instance="ops.editing.value"
+      :loading="ops.saving.value"
       @create="ops.create"
       @update="ops.update"
     />

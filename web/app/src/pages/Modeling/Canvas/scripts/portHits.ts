@@ -1,24 +1,21 @@
-/**
- * @fileoverview 指针落在了画布上的什么东西上：接点，还是整张卡片。
- *
- * 只做 DOM 命中，不认识图也不认识算子——连线规则在 `useCanvasWiring.ts`。
- */
+/** @fileoverview 识别指针事件命中的画布接点或节点卡片标识。 */
 
-/** 接点在 DOM 上的三个标记，命中测试只认它们。 */
-export const PORT_NODE_ATTR = 'data-port-node'
-export const PORT_NAME_ATTR = 'data-port-name'
-export const PORT_SIDE_ATTR = 'data-port-side'
-/** 整张卡片上的标记，用来接住「落在卡片上但没落在接点上」的那一下。 */
-export const NODE_ID_ATTR = 'data-node-id'
+export const PORT_NODE_ATTR = 'data-port-node' // 接点所属节点标识属性名。
+export const PORT_NAME_ATTR = 'data-port-name' // 接点名称属性名。
+export const PORT_SIDE_ATTR = 'data-port-side' // 接点方向属性名。
+export const NODE_ID_ATTR = 'data-node-id' // 节点卡片标识属性名。
 
-/** 一条线的一端：哪个节点的哪个口，在哪一侧。 */
+/** 连线端点的节点与接点信息。 */
 export interface WireEnd {
   node: string
   port: string
   side: 'in' | 'out'
 }
 
-/** 从松手时的 DOM 元素上找出接点。没落在接点上给 null。 */
+/**
+ * 从 DOM 元素向上查找命中的接点端点信息。
+ * @param element 指针命中的目标元素。
+ */
 export function portHitOf(element: HTMLElement | null): WireEnd | null {
   const host = element?.closest(`[${PORT_NODE_ATTR}]`)
   if (!(host instanceof HTMLElement)) return null
@@ -29,7 +26,10 @@ export function portHitOf(element: HTMLElement | null): WireEnd | null {
   return { node, port, side: side === 'in' ? 'in' : 'out' }
 }
 
-/** 从松手时的 DOM 元素上找出它落在哪张卡片上。 */
+/**
+ * 从 DOM 元素向上查找命中的节点卡片标识。
+ * @param element 指针命中的目标元素。
+ */
 export function nodeIdOf(element: HTMLElement | null): string | null {
   const host = element?.closest(`[${NODE_ID_ATTR}]`)
   if (!(host instanceof HTMLElement)) return null

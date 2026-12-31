@@ -1,0 +1,33 @@
+[project]
+name = "ai-server"
+version = "0.1.0"
+description = "AI 助手、知识库与摄取 worker"
+requires-python = ">=3.12"
+dependencies = [
+    "lib[auth,crypto,db,redis,s3,web]",
+    "llmcore",
+    "httpx>=0.28",
+    "openai>=3.3",
+    "langgraph>=1.2",
+    "langchain-openai>=1.6",
+    "markdown-it-py>=3.0",
+    "mdit-py-plugins>=0.4",
+    "python-docx>=1.2",
+    "openpyxl>=3.1",
+    "python-pptx>=1.0",
+    "websockets>=13",
+]
+
+[project.scripts]
+ai-server = "ai_server.__main__:main"
+
+[tool.uv.sources]
+lib = { workspace = true }
+llmcore = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_server", "src/ai_assistant", "src/knowledge_server"]

@@ -1,12 +1,11 @@
-"""模型重新上传：私有暂存、独立内容版本与原身份上的原子切换。"""
+"""提供三维模型重新上传、版本切换与模型文件解析能力。"""
 
 import uuid
-from contextlib import AbstractAsyncContextManager
-from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import after_commit
+from lib.logging import get_logger
 from lib.objectstore import (
     ObjectChanged,
     ObjectNotFound,
@@ -31,6 +30,7 @@ from platform_server.apps.assets.errors import (
     AssetUploadMissing,
 )
 from platform_server.apps.assets.kinds import MIN_UPLOAD_BYTES
+from platform_server.apps.assets.models import Asset
 from platform_server.apps.assets.schemas.asset import (
     AssetOut,
     ReplaceUploadIn,
@@ -40,28 +40,44 @@ from platform_server.apps.assets.services.asset_service import (
     UPLOAD_TTL_S,
     UploadRequest,
     checked_upload_spec,
-    read_asset,
+    present_asset,
     request_recompression,
 )
 from platform_server.apps.assets.services.upload_content import (
     check_upload_content,
 )
+from platform_server.sessions import Sessions
+
+_logger = get_logger("platform.assets.replacement")
+
+__all__ = [
+    "Sessions",
+    "presign_replacement",
+    "replace_content",
+    "resolve_model",
+]
 
 
-class Sessions(Protocol):
-    """素材操作使用的短事务边界。"""
+async def _require_model(session: AsyncSession, asset_id: uuid.UUID) -> Asset:
+    """确认目标素材存在且为三维模型并返回记录。
 
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
-        """打开一个独立事务。"""
-        ...
-
-
-async def _model(sessions: Sessions, asset_id: uuid.UUID) -> AssetOut:
-    async with sessions.session() as session:
-        asset = await read_asset(session, asset_id)
-    if asset.kind != "model":
+    Args: session, asset_id。
+    """
+    found = await crud.get(session, asset_id)
+    if found is None:
+        raise AssetNotFound("素材不存在")
+    if found.kind != "model":
         raise AssetNotCompressible("只有三维模型支持重新上传")
-    return asset
+    return found
+
+
+async def _model(sessions: Sessions, asset_id: uuid.UUID) -> None:
+    """读取并确认目标素材为三维模型。
+
+    Args: sessions, asset_id。
+    """
+    async with sessions.session() as session:
+        await _require_model(session, asset_id)
 
 
 async def presign_replacement(
@@ -100,6 +116,10 @@ async def presign_replacement(
 
 
 async def _read_stage(store: ObjectStore, key: str) -> ObjectStat | None:
+    """读取暂存对象的元数据信息。
+
+    Args: store, key。
+    """
     try:
         return await store.stat(key)
     except ObjectStoreError as error:
@@ -112,11 +132,13 @@ async def _prepare(
     upload_id: uuid.UUID,
     stat: ObjectStat,
 ) -> ContentWrite:
+    """校验并准备待切换的新模型内容版本。
+
+    Args: store, asset_id, upload_id, stat。
+    """
     revision = uuid7()
     try:
         checked_upload_spec("model", stat.content_type, stat.size_bytes)
-        if stat.size_bytes < MIN_UPLOAD_BYTES:
-            raise AssetUploadMissing("替换文件为空，请重新上传")
         await check_upload_content(store, stat)
         await store.copy(
             stat.key,
@@ -145,12 +167,16 @@ async def _replay(
     *,
     checksum: str | None = None,
 ) -> AssetOut | None:
+    """查询指定上传是否已完成替换并返回当前素材。
+
+    Args: session, asset_id, upload_id, checksum。
+    """
     current = await crud.get(session, asset_id)
     if current is None or current.content_upload_id != upload_id:
         return None
     if checksum is not None and current.checksum != checksum:
         return None
-    return await read_asset(session, asset_id)
+    return await present_asset(session, current)
 
 
 async def _prepare_or_replay(
@@ -159,6 +185,10 @@ async def _prepare_or_replay(
     asset_id: uuid.UUID,
     upload_id: uuid.UUID,
 ) -> ContentWrite | AssetOut:
+    """准备新内容版本或复用同一上传的已完成结果。
+
+    Args: sessions, store, asset_id, upload_id。
+    """
     key = keys.replacement_key(asset_id, upload_id)
     stat = await _read_stage(store, key)
     try:
@@ -168,7 +198,6 @@ async def _prepare_or_replay(
     except AssetUploadMissing as error:
         if stat is not None and not isinstance(error.__cause__, ObjectNotFound):
             raise
-        # 并发确认可能已提交并删除暂存件。若已读过暂存元数据，还须核对同一版本。
         async with sessions.session() as session:
             saved = await _replay(
                 session,
@@ -181,6 +210,25 @@ async def _prepare_or_replay(
         return saved
 
 
+async def _discard_revision(
+    store: ObjectStore, asset_id: uuid.UUID, key: str
+) -> None:
+    """清理未生效的模型修订对象，失败仅记录告警。
+
+    Args: store, asset_id, key。
+    """
+    try:
+        await store.delete(key)
+    except ObjectStoreError as error:
+        _logger.warning(
+            "asset_replacement_revision_cleanup_failed",
+            "模型替换失败后清理孤儿修订对象失败",
+            asset_id=str(asset_id),
+            key=key,
+            error=error,
+        )
+
+
 async def replace_content(
     sessions: Sessions,
     store: ObjectStore,
@@ -191,28 +239,34 @@ async def replace_content(
 
     Args: sessions, store, asset_id, body。
     """
-    await _model(sessions, asset_id)
     async with sessions.session() as session:
-        saved = await _replay(session, asset_id, body.upload_id)
-    if saved is not None:
-        return saved
+        current = await _require_model(session, asset_id)
+        if current.content_upload_id == body.upload_id:
+            return await present_asset(session, current)
     prepared = await _prepare_or_replay(
         sessions, store, asset_id, body.upload_id
     )
     if isinstance(prepared, AssetOut):
         return prepared
-    async with sessions.session() as session:
-        if not await switch_content(
-            session, asset_id, body.expected_checksum, prepared
-        ):
-            saved = await _replay(session, asset_id, body.upload_id)
-            if saved is not None:
-                return saved
-            raise AssetReplaceConflict("模型已被其他上传更新，请刷新素材后再试")
-        result = await request_recompression(session, asset_id)
-        key = keys.replacement_key(asset_id, body.upload_id)
-        after_commit(session, lambda: store.delete(key))
-        return result
+    revision_key = keys.revision_key(asset_id, prepared.revision)
+    try:
+        async with sessions.session() as session:
+            if not await switch_content(
+                session, asset_id, body.expected_checksum, prepared
+            ):
+                saved = await _replay(session, asset_id, body.upload_id)
+                if saved is not None:
+                    return saved
+                raise AssetReplaceConflict(
+                    "模型已被其他上传更新，请刷新素材后再试"
+                )
+            result = await request_recompression(session, asset_id)
+            key = keys.replacement_key(asset_id, body.upload_id)
+            after_commit(session, lambda: store.delete(key))
+            return result
+    except Exception:
+        await _discard_revision(store, asset_id, revision_key)
+        raise
 
 
 async def resolve_model(

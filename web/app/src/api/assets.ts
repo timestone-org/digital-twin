@@ -1,27 +1,31 @@
 /**
- * @fileoverview 素材面的接口封装：类型目录、直传三步、浏览、搜索、改名与删除。
- *
- * ⚠ 直传的第二步**不经过本站 API**：浏览器拿着签好的表单直接 POST 到对象存储。
- * 让字节穿过 API 进程的话，一个 200MB 的模型会把一个 worker 占住几十秒。
- * ⚠ 落库的一律是 `asset:<uuid>` 引用，不是 URL：部署地址一换、桶名一换，
- * 存量配置里那条链接就 404，而没有任何一处会报错。
- * ⚠ 路径写**相对 platform 前缀**的那一段，前缀由 `onPlatform` 铺进 `baseUrl`：
- * 把整条 `/api/v1/platform/...` 当 path 传，客户端会再拼一次缺省的 auth 前缀，
- * 拼出 `/api/v1/auth/api/v1/platform/...`——边缘照样有人接（auth-server），
- * 于是拿回来的是一个 403 的 HTML 页，前端只说得出「服务端响应格式异常」。
+ * @fileoverview 素材管理接口封装，提供类型目录查询、直传凭证签发、上传确认、列表检索、改名、替换、删除及模型特效管理能力。
  */
-import type { AssetKind } from '@dt/contracts'
+import type { AssetKind, ModelEffect } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
 import { request, requestData } from './client'
+import { isRecord, onPlatform } from './helpers'
 import { postUploadForm } from './upload'
 import type { UploadOptions } from './upload'
-import type { RequestOptions } from './client'
 
 export type { UploadOptions, UploadProgress } from './upload'
-import type { Asset, AssetKindSpec, UploadTicket } from './assetsWire'
-import { toAsset, toAssetKindSpec, toUploadTicket } from './assetsWire'
+import type {
+  Asset,
+  AssetKindSpec,
+  AssetKindWire,
+  AssetWire,
+  ModelEffectWire,
+  UploadTicket,
+  UploadTicketWire,
+} from './assetsWire'
+import {
+  toAsset,
+  toAssetKindSpec,
+  toModelEffect,
+  toUploadTicket,
+} from './assetsWire'
 
+export type { ModelEffect } from '@dt/contracts'
 export type {
   Asset,
   AssetKindSpec,
@@ -30,32 +34,37 @@ export type {
   VariantStatus,
 } from './assetsWire'
 
-const ASSETS_PATH = '/assets'
+const ASSETS_PATH = '/assets' // 素材接口基础路径
+const ASSET_MUTATION_TIMEOUT_MS = 140_000 // 素材确认与替换请求超时毫秒数
 
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
+/** 素材上传选项。 */
+export interface AssetUploadOptions extends UploadOptions {
+  /** 文件上传完成进入服务端确认阶段时触发。 */
+  onConfirming?: () => void
 }
 
-/** 一次列表查询的筛选与分页。 */
+/** 素材列表查询的筛选与分页参数。 */
 export interface AssetQuery {
   limit?: number | undefined
   offset?: number | undefined
-  /** 名字关键词；服务端不区分大小写，`%` 与 `_` 按字面量处理。 */
+  /** 名称关键词筛选。 */
   q?: string | undefined
 }
 
-/** 列素材，新的在前。 */
+/**
+ * 按类型和筛选条件查询素材列表。
+ * @param kind 素材类型筛选
+ * @param options 关键词与分页选项
+ */
 export async function listAssets(
   kind?: AssetKind,
   options: AssetQuery = {},
 ): Promise<Asset[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<AssetWire[]>(
     ASSETS_PATH,
     onPlatform({
       query: {
         kind,
-        // ⚠ 空串收成 undefined 而不是原样发：`q=` 会被拼进地址，而服务端把它
-        // 当「不筛」，于是同一份结果对应两个不同的 URL
         q: options.q === undefined || options.q === '' ? undefined : options.q,
         limit: options.limit,
         offset: options.offset,
@@ -66,14 +75,12 @@ export async function listAssets(
 }
 
 /**
- * 把这个模型的各档打回待压缩并重新排队。
- * ⚠ 这是**唯一的重试入口**：worker 压不动时不自动重试（一个压不动的模型重试
- * 一万次也压不动），由人在界面上按这一下。
- * @param assetId 素材 id
+ * 触发指定模型的压缩档重新排队处理。
+ * @param assetId 素材标识
  */
 export async function recompressAsset(assetId: string): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}:recompress`,
       onPlatform({ method: 'POST' }),
     ),
@@ -81,46 +88,52 @@ export async function recompressAsset(assetId: string): Promise<Asset> {
 }
 
 /**
- * 改素材的显示名。
- * ⚠ 只动库里的名字：对象键由 `(kind, id)` 推导，引用它的大屏一个字都不用改。
- * @param assetId 素材 id
- * @param name 新的显示名
+ * 修改指定素材的显示名称。
+ * @param assetId 素材标识
+ * @param name 新的显示名称
  */
 export async function renameAsset(
   assetId: string,
   name: string,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}`,
       onPlatform({ method: 'PATCH', body: { name } }),
     ),
   )
 }
 
-/** 可上传的类型与各自的类型/大小闸。 */
+/** 查询可上传的素材类型及限制规则。 */
 export async function listAssetKinds(): Promise<AssetKindSpec[]> {
-  const rows = await requestData<unknown[]>(
+  const rows = await requestData<AssetKindWire[]>(
     `${ASSETS_PATH}/kinds`,
     onPlatform(),
   )
   return rows.map(toAssetKindSpec)
 }
 
-/** 取一个素材。 */
+/**
+ * 获取单个素材详情。
+ * @param assetId 素材标识
+ * @param signal 请求取消信号
+ */
 export async function getAsset(
   assetId: string,
   signal?: AbortSignal,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}`,
       onPlatform(signal === undefined ? {} : { signal }),
     ),
   )
 }
 
-/** 删素材。字节与行一起走，删不存在的素材不是错误。 */
+/**
+ * 删除指定素材。
+ * @param assetId 素材标识
+ */
 export async function deleteAsset(assetId: string): Promise<void> {
   await request<null>(
     `${ASSETS_PATH}/${assetId}`,
@@ -128,13 +141,17 @@ export async function deleteAsset(assetId: string): Promise<void> {
   )
 }
 
-/** 申请一张直传凭证。**这一步不落行**，没传成不会留下半条记录。 */
+/**
+ * 申请素材直传表单凭证。
+ * @param kind 素材类型
+ * @param file 待上传文件
+ */
 export async function presignUpload(
   kind: AssetKind,
   file: File,
 ): Promise<UploadTicket> {
   return toUploadTicket(
-    await requestData<unknown>(
+    await requestData<UploadTicketWire>(
       `${ASSETS_PATH}:presign-upload`,
       onPlatform({
         method: 'POST',
@@ -148,27 +165,31 @@ export async function presignUpload(
   )
 }
 
-/** 确认字节到了：搬进正式前缀并落行。重复调用返回同一个素材。 */
+/**
+ * 确认直传完成并完成素材入库。
+ * @param assetId 素材标识
+ * @param name 素材显示名称
+ */
 export async function finalizeUpload(
   assetId: string,
   name: string,
 ): Promise<Asset> {
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${assetId}:finalize`,
-      onPlatform({ method: 'POST', body: { name } }),
+      onPlatform({
+        method: 'POST',
+        body: { name },
+        timeoutMs: ASSET_MUTATION_TIMEOUT_MS,
+      }),
     ),
   )
 }
 
 /**
- * 浏览器直传：把签好的表单原样 POST 到对象存储。
- *
- * ⚠ **文件字段必须排在最后**：S3 的 POST 语义是「文件之后的字段一律忽略」，
- * 把签名或 key 排到文件后面，存储端读到的就是一份缺字段的表单，回的是一个
- * 含糊的 403，而表单本身看起来完全正确。
- * @param ticket 服务端签发的凭证
- * @param file 用户选的文件
+ * 使用签发凭证将文件直传至目标存储。
+ * @param ticket 直传表单凭证
+ * @param file 待上传文件
  * @param options 取消信号与进度回调
  */
 export function putAssetBytes(
@@ -179,14 +200,11 @@ export function putAssetBytes(
   return postUploadForm(ticket.url, ticket.fields, file, options)
 }
 
-/** 素材显示名的上限（字符数），与服务端 `AssetName` 一致。 */
-export const ASSET_NAME_MAX_LEN = 128
+export const ASSET_NAME_MAX_LEN = 128 // 素材显示名最大字符数
 
 /**
- * 把显示名截到上限，保住扩展名。
- * ⚠ 必须在传字节之前做：服务端在 finalize 才校验长度，超长的话字节传完了才被拒，
- * 这一份就丢了，还在暂存区留下一个孤儿对象。
- * @param name 原始显示名
+ * 将素材显示名称裁剪至最大长度并尽量保留扩展名。
+ * @param name 原始显示名称
  */
 export function clampAssetName(name: string): string {
   const chars = Array.from(name)
@@ -198,39 +216,49 @@ export function clampAssetName(name: string): string {
 }
 
 /**
- * 走完整三步，回落库后的素材。
+ * 执行完整素材上传流程并返回入库后的素材信息。
  * @param kind 素材类型
- * @param file 用户选的文件
- * @param options 显示名、取消信号与进度回调
+ * @param file 待上传文件
+ * @param options 名称、取消信号与回调选项
  */
 export async function uploadAsset(
   kind: AssetKind,
   file: File,
-  options: UploadOptions = {},
+  options: AssetUploadOptions = {},
 ): Promise<Asset> {
   const name = clampAssetName(options.name?.trim() || file.name)
   const ticket = await presignUpload(kind, file)
   await putAssetBytes(ticket, file, options)
+  if (options.signal?.aborted === true) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
+  options.onConfirming?.()
   return finalizeUpload(ticket.assetId, name)
 }
 
 /**
- * 文件的内容类型。
- * ⚠ 不少系统对 .glb 给不出类型，浏览器于是填空串；服务端的白名单收了
- * `application/octet-stream` 这一档，这里补上它而不是让请求以空串被 422 拒掉。
+ * 解析文件的内容类型，缺失时回退为通用二进制流类型。
+ * @param file 目标文件
  */
-function contentTypeOf(file: File): string {
+export function contentTypeOf(file: File): string {
   return file.type === '' ? 'application/octet-stream' : file.type
 }
 
-/** 重新上传模型内容，确认时保留现有名称和引用。 */
+/**
+ * 替换现有模型素材的文件内容并保留既有名称与引用。
+ * @param asset 待替换的目标素材
+ * @param file 新的模型文件
+ * @param options 取消信号与进度回调
+ */
 export async function replaceAssetFile(
   asset: Asset,
   file: File,
   options: UploadOptions = {},
 ): Promise<Asset> {
+  const signalOption =
+    options.signal === undefined ? {} : { signal: options.signal }
   const ticket = toUploadTicket(
-    await requestData<unknown>(
+    await requestData<UploadTicketWire>(
       `${ASSETS_PATH}/${asset.id}:presign-replacement`,
       onPlatform({
         method: 'POST',
@@ -239,12 +267,16 @@ export async function replaceAssetFile(
           content_type: contentTypeOf(file),
           size_bytes: file.size,
         },
+        ...signalOption,
       }),
     ),
   )
   await putAssetBytes(ticket, file, options)
+  if (options.signal?.aborted === true) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
   return toAsset(
-    await requestData<unknown>(
+    await requestData<AssetWire>(
       `${ASSETS_PATH}/${asset.id}:replace`,
       onPlatform({
         method: 'POST',
@@ -252,7 +284,151 @@ export async function replaceAssetFile(
           upload_id: ticket.assetId,
           expected_checksum: asset.checksum,
         },
+        timeoutMs: ASSET_MUTATION_TIMEOUT_MS,
+        ...signalOption,
       }),
     ),
+  )
+}
+
+export const MAX_MODEL_EFFECT_BYTES = 2 * 1024 * 1024 // 模型特效文件最大字节数
+
+/**
+ * 读取并校验特效文件内容为 JSON 对象。
+ * @param file 特效文件
+ */
+async function readEffectJson(file: File): Promise<Record<string, unknown>> {
+  if (file.size <= 0) throw new Error('特效文件为空')
+  if (file.size > MAX_MODEL_EFFECT_BYTES)
+    throw new Error('特效文件超出 2 MiB 上限')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(await file.text())
+  } catch {
+    throw new Error('无法解析 JSON，请检查特效文件格式')
+  }
+  if (!isRecord(parsed)) {
+    throw new Error('特效文件根节点必须是 JSON 对象')
+  }
+  return parsed
+}
+
+/**
+ * 解析并预校验本地模型特效文件。
+ * @param file 特效 JSON 文件
+ */
+export async function parseModelEffectFile(file: File): Promise<{
+  name: string
+  description: string
+  definition: Record<string, unknown>
+}> {
+  const parsed = await readEffectJson(file)
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) {
+    throw new Error('特效文件缺少或不支持 schemaVersion（当前支持版本 1 / 2）')
+  }
+  const rawName = typeof parsed.name === 'string' ? parsed.name.trim() : ''
+  const fallback = file.name.replace(/(\.effect)?\.json$/i, '').trim()
+  const rawDesc =
+    typeof parsed.description === 'string' ? parsed.description.trim() : ''
+  return {
+    name: clampAssetName(rawName || fallback || '模型特效'),
+    description: rawDesc,
+    definition: parsed,
+  }
+}
+
+/**
+ * 查询指定模型素材关联的全部特效摘要。
+ * @param assetId 模型素材标识
+ * @param signal 请求取消信号
+ */
+export async function listModelEffects(
+  assetId: string,
+  signal?: AbortSignal,
+): Promise<ModelEffect[]> {
+  const rows = await requestData<ModelEffectWire[]>(
+    `${ASSETS_PATH}/${assetId}/effects`,
+    onPlatform(signal === undefined ? {} : { signal }),
+  )
+  return rows.map(toModelEffect)
+}
+
+/**
+ * 为指定模型素材创建新的特效定义。
+ * @param assetId 模型素材标识
+ * @param payload 特效名称、说明与定义内容
+ */
+export async function createModelEffect(
+  assetId: string,
+  payload: {
+    name: string
+    description?: string
+    definition: Record<string, unknown>
+  },
+): Promise<ModelEffect> {
+  return toModelEffect(
+    await requestData<ModelEffectWire>(
+      `${ASSETS_PATH}/${assetId}/effects`,
+      onPlatform({ method: 'POST', body: payload }),
+    ),
+  )
+}
+
+/**
+ * 更新指定模型特效的名称、说明或定义内容。
+ * @param assetId 模型素材标识
+ * @param effectId 特效标识
+ * @param payload 待更新字段
+ */
+export async function updateModelEffect(
+  assetId: string,
+  effectId: string,
+  payload: {
+    name?: string
+    description?: string
+    definition?: Record<string, unknown>
+  },
+): Promise<ModelEffect> {
+  return toModelEffect(
+    await requestData<ModelEffectWire>(
+      `${ASSETS_PATH}/${assetId}/effects/${effectId}`,
+      onPlatform({ method: 'PATCH', body: payload }),
+    ),
+  )
+}
+
+/**
+ * 获取指定模型特效的完整定义对象。
+ * @param assetId 模型素材标识
+ * @param effectId 特效标识
+ * @param signal 请求取消信号
+ */
+export async function getModelEffectDefinition(
+  assetId: string,
+  effectId: string,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const raw = await requestData<unknown>(
+    `${ASSETS_PATH}/${assetId}/effects/${effectId}/definition`,
+    onPlatform(signal === undefined ? {} : { signal }),
+  )
+  if (!isRecord(raw)) {
+    throw new Error('模型特效定义正文格式异常')
+  }
+  return raw
+}
+
+/**
+ * 删除指定的模型特效。
+ * @param assetId 模型素材标识
+ * @param effectId 特效标识
+ */
+export async function deleteModelEffect(
+  assetId: string,
+  effectId: string,
+): Promise<void> {
+  await request<null>(
+    `${ASSETS_PATH}/${assetId}/effects/${effectId}`,
+    onPlatform({ method: 'DELETE' }),
   )
 }

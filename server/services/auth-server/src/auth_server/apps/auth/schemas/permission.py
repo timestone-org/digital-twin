@@ -1,4 +1,4 @@
-"""权限目录的出参。目录是只读面，没有写入 schema。"""
+"""定义权限目录相关的只读响应模型。"""
 
 import uuid
 from typing import Literal
@@ -9,7 +9,7 @@ PermissionKind = Literal["view", "manage", "operate", "admin"]
 
 
 class PermissionOut(OutputModel):
-    """一条权限码。分组五列全部来自 DB，前端不再维护映射表。"""
+    """表示单条权限码及其分组信息。"""
 
     id: uuid.UUID
     code: str
@@ -23,7 +23,7 @@ class PermissionOut(OutputModel):
 
 
 class PermissionGroupOut(OutputModel):
-    """界面上的一个权限分组。"""
+    """表示权限目录中的一个分组。"""
 
     code: str
     label: str
@@ -31,18 +31,13 @@ class PermissionGroupOut(OutputModel):
 
 
 class PermissionCatalogOut(OutputModel):
-    """权限目录：扁平表与分组视图各给一份，前端按场景取用。"""
+    """表示权限目录的扁平列表与分组视图。"""
 
     items: list[PermissionOut]
     groups: list[PermissionGroupOut]
 
 
 class PermissionCodesOut(OutputModel):
-    """权限码字面量的全集。内部端点专用，给的是**码本身**而不是目录视图。
-
-    ⚠ 刻意只给码、不给名称与分组：消费方（realtime-hub 登记主题时校验声明的
-    码）要判断的只是「这个码存不存在」。多给一列，下一个人就会拿它去做展示，
-    而展示口径的真源是 DB 里那份带 id 的目录，不是这里的字面量。
-    """
+    """表示全量权限码集合。"""
 
     codes: list[str]

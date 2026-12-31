@@ -1,0 +1,111 @@
+{
+  "designWidth": 1920,
+  "designHeight": 1080,
+  "nodes": [
+    {
+      "clientKey": "header",
+      "moduleType": "header",
+      "parentClientKey": null,
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 68,
+      "configJson": {
+        "variant": "folio",
+        "deco": "none",
+        "__cardStyle": {
+          "borderStyle": "none",
+          "corners": false
+        },
+        "__container": {
+          "pad": 0
+        }
+      }
+    },
+    {
+      "clientKey": "screen-title",
+      "moduleType": "text-block",
+      "parentClientKey": "header",
+      "x": 16,
+      "y": 8,
+      "w": 920,
+      "h": 52,
+      "configJson": {
+        "fontSize": 26,
+        "align": "left",
+        "vAlign": "center",
+        "glow": false,
+        "__cardStyle": {
+          "borderStyle": "none"
+        }
+      }
+    },
+    {
+      "clientKey": "clock",
+      "moduleType": "clock",
+      "parentClientKey": "header",
+      "x": 1400,
+      "y": 14,
+      "w": 320,
+      "h": 40,
+      "configJson": {
+        "fontSize": 18,
+        "align": "right",
+        "__cardStyle": {
+          "borderStyle": "none"
+        }
+      }
+    },
+    {
+      "clientKey": "left",
+      "moduleType": "container",
+      "parentClientKey": null,
+      "x": 16,
+      "y": 84,
+      "w": 370,
+      "h": 980,
+      "configJson": {
+        "__label": "左栏",
+        "showTitle": false,
+        "showDotGrid": false,
+        "__container": {
+          "pad": 14
+        }
+      }
+    },
+    {
+      "clientKey": "center",
+      "moduleType": "container",
+      "parentClientKey": null,
+      "x": 402,
+      "y": 84,
+      "w": 1116,
+      "h": 980,
+      "configJson": {
+        "__label": "中栏",
+        "showTitle": false,
+        "showDotGrid": false,
+        "__container": {
+          "pad": 14
+        }
+      }
+    },
+    {
+      "clientKey": "right",
+      "moduleType": "container",
+      "parentClientKey": null,
+      "x": 1534,
+      "y": 84,
+      "w": 370,
+      "h": 980,
+      "configJson": {
+        "__label": "右栏",
+        "showTitle": false,
+        "showDotGrid": false,
+        "__container": {
+          "pad": 14
+        }
+      }
+    }
+  ]
+}

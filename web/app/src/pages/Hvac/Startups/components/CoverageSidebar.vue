@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏「组合覆盖」：每个运行组合攒下了多少可用事件，点一条就把
- * 右边的事件列表筛到它。
- *
- * ⚠ 这是页面上最能指导决策的一块——它直接回答「哪些组合的历史够建模、哪些还
- * 差得远」。条数少的必须照样列出来并且看得见，藏起来等于把「这个组合没数据」
- * 说成「这个组合没问题」。
- * ⚠ 一个房间六台空调就是三十多个组合，所以这一栏自己滚，不许把右边的事件挤到
- * 折叠线以下。
- * ⚠ 选中态写回工具条上那个「运行组合」下拉，不另开第二个筛选器：两个控件各记
- * 各的，界面就会出现「列表已筛过、下拉却显示全部」。
- */
+/** @fileoverview 展示各运行组合的可用事件覆盖度，并支持按组合筛选事件。 */
 import { computed } from 'vue'
 import type { CombinationCoverage } from '@dt/contracts'
 import { DtCard, DtEmpty, DtProgress, DtTag } from '@dt/ui'
@@ -19,15 +8,22 @@ import { THIN_THRESHOLD, coverageRows } from '../scripts/startupView'
 
 const props = defineProps<{
   items: readonly CombinationCoverage[]
-  /** 当前选中的组合，逗号连接的序号串；空串是「全部组合」。 */
+  /** 当前选中的运行组合标识，空串表示全部组合。 */
   selected: string
+  /** 批次统计信息是否正在加载中。 */
+  loading?: boolean
 }>()
 
 const emit = defineEmits<{ select: [value: string] }>()
 
+const SKELETON_ROWS = [1, 2, 3, 4] as const // 加载骨架占位行数
+
 const rows = computed(() => coverageRows(props.items))
 
-/** 再点一次选中的那条就回到「全部组合」，不必绕去工具条上取消。 */
+/**
+ * 切换选中的运行组合，再次点击已选组合时清除筛选。
+ * @param value 运行组合标识
+ */
 function toggle(value: string): void {
   emit('select', props.selected === value ? '' : value)
 }
@@ -45,10 +41,24 @@ function toggle(value: string): void {
       <span class="text-2xs text-text-disabled">点一条筛事件</span>
     </div>
 
+    <div
+      v-if="props.loading && rows.length === 0"
+      class="flex flex-1 flex-col gap-2 py-2"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="text-xs text-text-disabled">正在统计运行组合覆盖…</span>
+      <div
+        v-for="row in SKELETON_ROWS"
+        :key="row"
+        class="h-8 animate-pulse rounded-md bg-surface-raised"
+      />
+    </div>
+
     <DtEmpty
-      v-if="rows.length === 0"
-      title="还没有可用事件"
-      hint="抽取完成后，这里按运行组合列出各自攒了多少条。"
+      v-else-if="rows.length === 0"
+      title="暂无可用事件"
+      hint="抽取完成后，将按运行组合统计可用事件数。"
     />
 
     <ul

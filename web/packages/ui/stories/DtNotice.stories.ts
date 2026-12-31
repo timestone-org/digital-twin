@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtNotice 的展示：六种语义色、自定义图标与长文案换行。
- * ⚠ role 跟着 intent 走，不给调用方选：danger 是 alert，其余是 status。
+ * @fileoverview DtNotice 的展示：六种语义色、自定义图标、长文案与表单内提示。
  */
 import { DT_INTENTS } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -29,6 +28,7 @@ const meta = {
 } satisfies Meta<typeof DtNotice>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {

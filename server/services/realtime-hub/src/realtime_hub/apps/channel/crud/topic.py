@@ -1,37 +1,52 @@
 """主题声明的数据访问。"""
 
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    RowLockMode,
+    delete_matching,
+    dialect_name_of,
+    insert_if_absent,
+    lock_rows,
+)
 from realtime_hub.apps.channel.models import TopicDeclaration
 
 
-class TopicCrud(CrudBase[TopicDeclaration]):
-    """`topic_declaration` 的数据访问。"""
-
-    def __init__(self) -> None:
-        super().__init__(TopicDeclaration)
+class TopicCrud:
+    """管理主题声明记录的持久化访问。"""
 
     async def get_by_topic(
-        self, session: AsyncSession, topic: str
+        self,
+        session: AsyncSession,
+        topic: str,
+        *,
+        should_lock_key_share: bool = False,
     ) -> TopicDeclaration | None:
-        """按主题名取声明。主题名唯一，它是这张表的自然键。
+        """按主题名查询主题声明。
 
-        Args: session, topic。
+        Args: session, topic, should_lock_key_share。
         """
-        result = await session.execute(
-            select(TopicDeclaration).where(TopicDeclaration.topic == topic)
+        statement = select(TopicDeclaration).where(
+            TopicDeclaration.topic == topic
         )
+        if should_lock_key_share:
+            statement = lock_rows(
+                statement,
+                dialect_name=dialect_name_of(session),
+                mode=RowLockMode.KEY_SHARED,
+            )
+        result = await session.execute(statement)
         return result.scalars().one_or_none()
 
     async def required_codes_of(
         self, session: AsyncSession, topics: frozenset[str]
     ) -> dict[str, str]:
-        """一批主题各自声明的码，一条 `IN` 查询；未登记的主题不在结果里。
+        """批量查询指定主题各自声明的权限码。
 
         Args: session, topics。
         """
@@ -51,31 +66,25 @@ class TopicCrud(CrudBase[TopicDeclaration]):
         required_code: str,
         publisher: str,
     ) -> bool:
-        """登记一条声明；主题已存在时什么都不做。返回是否真的插入了一行。
-
-        ⚠ 走 `ON CONFLICT DO NOTHING` 而不是「先查再插」：建实例的登记与对账
-        并发时，先查再插会在提交那一刻撞唯一约束，幂等的重复登记变成 500。
+        """幂等插入主题声明并返回是否新插入。
 
         Args: session, topic, required_code, publisher。
         """
-        statement = (
-            insert(TopicDeclaration)
-            .values(
-                topic=topic, required_code=required_code, publisher=publisher
-            )
-            .on_conflict_do_nothing(index_elements=[TopicDeclaration.topic])
-            .returning(TopicDeclaration.id)
+        return await insert_if_absent(
+            session,
+            TopicDeclaration,
+            {
+                "topic": topic,
+                "required_code": required_code,
+                "publisher": publisher,
+            },
+            index_elements=[TopicDeclaration.topic],
         )
-        result = await session.execute(statement)
-        return result.scalar_one_or_none() is not None
 
     async def list_by_publisher(
         self, session: AsyncSession, publisher: str
     ) -> list[str]:
-        """某个推送方登记的全部主题。对账用。
-
-        ⚠ 只给主题名，不给声明的码：调用方要的是「我这边还有哪些主题挂着」，
-        给更多列只会让它顺手拿去做别的判断，而那份数据的真源在它自己手里。
+        """查询指定推送方登记的全部主题名称。
 
         Args: session, publisher。
         """
@@ -86,40 +95,79 @@ class TopicCrud(CrudBase[TopicDeclaration]):
         )
         return list(result.scalars().all())
 
-    async def bump_seq(
-        self, session: AsyncSession, topic: str, *, now: datetime
+    async def current_seq(
+        self, session: AsyncSession, topic: str
     ) -> int | None:
-        """自增并返回该主题的新 seq；主题不存在返回 None。
+        """读取指定主题当前序号而不递增，主题不存在时返回空。
 
-        ⚠ 必须是**一条** `UPDATE … RETURNING`：先读后写会在两个副本同时推送
-        时读到同一个旧值，于是两条消息带着同一个 seq 发出去——客户端据 seq
-        发现丢帧，重号比丢号更糟，它会把后一条当成重复而丢弃。
-        ⚠ 同理不能用 ORM 的属性赋值：那是「读进内存 +1 再写回」。
-
-        Args: session, topic, now（本次推送的时刻）。
+        Args: session, topic。
         """
-        statement = (
-            update(TopicDeclaration)
-            .where(TopicDeclaration.topic == topic)
-            .values(
-                seq=TopicDeclaration.seq + 1,
-                last_published_at=now,
-            )
-            .returning(TopicDeclaration.seq)
+        statement = select(TopicDeclaration.seq).where(
+            TopicDeclaration.topic == topic
         )
         result = await session.execute(statement)
         return result.scalar_one_or_none()
 
-    async def delete_by_topic(self, session: AsyncSession, topic: str) -> bool:
-        """按主题名删除声明；订阅由外键级联跟着走。返回是否真的删掉了一行。
+    async def bump_seq(
+        self, session: AsyncSession, topic: str, *, now: datetime
+    ) -> int | None:
+        """递增并返回指定主题的新序号，主题不存在时返回空。
 
-        ⚠ 返回值必须用上：注销走 at-least-once，重复注销是正常路径，但
-        「一次都没删到」与「删掉了」对推送方的对账是两回事。
+        Args: session, topic, now。
+        """
+        dialect_name = dialect_name_of(session)
+        if dialect_name == "postgresql":
+            statement = (
+                update(TopicDeclaration)
+                .where(TopicDeclaration.topic == topic)
+                .values(
+                    seq=TopicDeclaration.seq + 1,
+                    last_published_at=now,
+                )
+                .returning(TopicDeclaration.seq)
+            )
+            result = await session.execute(statement)
+            return result.scalar_one_or_none()
+        if dialect_name in {"mysql", "mariadb"}:
+            mysql_update = (
+                update(TopicDeclaration)
+                .where(TopicDeclaration.topic == topic)
+                .values(
+                    seq=func.last_insert_id(TopicDeclaration.seq + 1),
+                    last_published_at=now,
+                )
+            )
+            cursor = cast(
+                "CursorResult[Any]", await session.execute(mysql_update)
+            )
+            if not cursor.rowcount:
+                return None
+            last_id = cursor.lastrowid
+            if last_id and last_id > 0:
+                return int(last_id)
+            return await self.current_seq(session, topic)
+        locked = lock_rows(
+            select(TopicDeclaration.seq).where(TopicDeclaration.topic == topic),
+            dialect_name=dialect_name,
+            mode=RowLockMode.EXCLUSIVE,
+        )
+        current = await session.scalar(locked)
+        if current is None:
+            return None
+        next_seq = int(current) + 1
+        await session.execute(
+            update(TopicDeclaration)
+            .where(TopicDeclaration.topic == topic)
+            .values(seq=next_seq, last_published_at=now)
+        )
+        return next_seq
+
+    async def delete_by_topic(self, session: AsyncSession, topic: str) -> bool:
+        """删除指定主题声明并返回是否存在。
 
         Args: session, topic。
         """
-        declaration = await self.get_by_topic(session, topic)
-        if declaration is None:
-            return False
-        await session.delete(declaration)
-        return True
+        deleted = await delete_matching(
+            session, TopicDeclaration, (TopicDeclaration.topic == topic,)
+        )
+        return deleted > 0

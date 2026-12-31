@@ -1,4 +1,4 @@
-/** @fileoverview 真实配置窗口阻止用切换选项隐藏活跃错误，保留草稿与未知选项修复。 */
+/** @fileoverview 配置窗口阻止通过切换选项隐藏错误并保留草稿与未知选项修复测试。 */
 import type { ModelingGraphNode, ModelingOperator } from '@dt/contracts'
 import { DtNumberInput, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -6,6 +6,10 @@ import { expect, it } from 'vitest'
 import ConfigEditorDialog from '@/pages/Modeling/Canvas/components/ConfigEditorDialog.vue'
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 
+/**
+ * 构造带指定参数的回归模型节点。
+ * @param config 节点参数配置
+ */
 function node(config: Record<string, unknown>): ModelingGraphNode {
   return {
     id: 'm',
@@ -15,6 +19,11 @@ function node(config: Record<string, unknown>): ModelingGraphNode {
     config,
   }
 }
+/**
+ * 挂载指定模式与配置的参数编辑窗口。
+ * @param schema 算子参数结构定义
+ * @param config 初始节点配置
+ */
 function dialog(
   schema: Record<string, unknown>,
   config: Record<string, unknown>,
@@ -51,12 +60,18 @@ function dialog(
     global: { stubs: { Teleport: true } },
   })
 }
+/**
+ * 读取未知对象的指定属性值。
+ * @param value 目标对象
+ * @param key 属性名
+ */
 function property(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? Reflect.get(value, key)
     : undefined
 }
 
+/** 验证切换控制字段不能隐藏无效数值，修正后允许切换。 */
 it.each([
   ['algorithm', 'ridge', 'forest'],
   ['gamma_mode', 'value', 'scale'],
@@ -88,6 +103,7 @@ it.each([
   expect(wrapper.emitted('change')?.at(-1)).toEqual([controller, next])
   wrapper.unmount()
 })
+/** 验证未完成数组草稿不能通过切换算法丢弃，修正后保留合法参数。 */
 it('未完成数组草稿不能通过切算法丢弃，修正后可切换且保留合法参数', async () => {
   const schema = {
     properties: {
@@ -124,6 +140,7 @@ it('未完成数组草稿不能通过切算法丢弃，修正后可切换且保�
   ).toEqual([64, 32])
   wrapper.unmount()
 })
+/** 验证未知算法本身可修正且不受隐藏字段错误阻挡。 */
 it('未知算法本身仍可修正，不阻挡初始隐藏字段的错误', async () => {
   const schema = {
     properties: {

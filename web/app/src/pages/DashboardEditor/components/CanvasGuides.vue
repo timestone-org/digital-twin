@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布的辅助层：拖动命中的智能参考线、框选矩形与拖动几何浮标，
- * 都是设计坐标系里的图形。整层不吃指针事件，免得盖住底下的节点。
+ * @fileoverview 画布辅助叠加层，渲染智能对齐参考线、框选矩形与拖拽几何读数浮标。
  */
 import type { NodeBox, DesignSize } from '@dt/runtime'
 import { computed, type CSSProperties } from 'vue'
@@ -11,16 +10,19 @@ import type { DragReadout } from '../scripts/canvasDrag'
 
 const props = defineProps<{
   guides: readonly GuideLine[]
-  /** 正在拖的框选矩形；没在框选时为 null。 */
+  /** 正在拖拽的框选矩形，未框选时为空。 */
   marquee: NodeBox | null
   design: DesignSize
-  /** 拖动中的实时几何读数；没在拖时为 null。 */
+  /** 拖拽中的实时几何读数，未拖拽时为空。 */
   readout: DragReadout | null
-  /** 画布生效倍率；浮标文字要反缩放保持可读。 */
+  /** 画布当前生效倍率。 */
   scale: number
 }>()
 
-/** 一条参考线的稳定标识：位置与跨度一变就是另一条线。 */
+/**
+ * 生成参考线的唯一标识键。
+ * @param guide 参考线描述
+ */
 function keyOf(guide: GuideLine): string {
   return `${guide.orientation}:${guide.pos}:${guide.from}:${guide.to}`
 }
@@ -40,7 +42,6 @@ const readoutText = computed(() => {
     : `${Math.round(current.w)} × ${Math.round(current.h)}`
 })
 
-// 舞台整块被 scale：浮标先除回倍率再往上挪一个自身高度，贴在节点左上角上方
 const readoutStyle = computed<CSSProperties>(() => {
   const divisor = props.scale > 0 ? props.scale : 1
   return {
@@ -88,7 +89,6 @@ const readoutStyle = computed<CSSProperties>(() => {
   stroke: var(--state-danger);
   stroke-width: 1;
   stroke-dasharray: 5 3;
-  // 参考线在缩放后仍是一像素宽，不然缩小时会细到看不见
   vector-effect: non-scaling-stroke;
 }
 
@@ -108,7 +108,6 @@ const readoutStyle = computed<CSSProperties>(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-panel);
   color: var(--text-primary);
-  // 12px 与图层树同档：浮标是密集工具面板量级的读数，不走控件档位
   font-size: 12px;
   white-space: nowrap;
   pointer-events: none;

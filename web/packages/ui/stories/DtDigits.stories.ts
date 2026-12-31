@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtDigits 的展示：把数字锁成等宽，读数每秒跳一次也不抖。
- * 对照组是同样的字符串直接写在正文里——并排看才看得出抖动来自哪里。
+ * @fileoverview 等宽数字组件（DtDigits）的展示场景，涵盖走字对照、常见读数与混排文本。
  */
 import { onUnmounted, ref } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -24,6 +23,7 @@ const meta = {
 } satisfies Meta<typeof DtDigits>
 
 export default meta
+/** 等宽数字组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {}
@@ -32,11 +32,16 @@ export const 演练场: Story = {}
 export const 走字对照: Story = {
   render: () => ({
     components: { DtDigits },
+    /** 初始化走字时钟状态并启动周期刷新。 */
     setup() {
       const now = ref('00:00:00')
       let tick = 0
       const timer = setInterval(() => {
         tick += 1
+        /**
+         * 将时间数值补齐为两位字符串。
+         * @param value 待格式化的时间数值
+         */
         const pad = (value: number): string => String(value).padStart(2, '0')
         now.value = `${pad(Math.floor(tick / 3600) % 24)}:${pad(Math.floor(tick / 60) % 60)}:${pad(tick % 60)}`
       }, 1000)

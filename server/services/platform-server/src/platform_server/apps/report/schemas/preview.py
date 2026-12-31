@@ -103,4 +103,7 @@ class PreviewOut(OutputModel):
     api_results: list[ReportApiResult] = Field(
         default_factory=list[ReportApiResult]
     )
+    collect_results: list[ReportApiResult] = Field(
+        default_factory=list[ReportApiResult]
+    )
     checked_at: Utc | None = None

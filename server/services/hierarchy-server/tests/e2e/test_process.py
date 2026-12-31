@@ -1,4 +1,4 @@
-"""真实服务进程重启后仍能读取已保存项目。"""
+"""验证层级图服务进程重启后已保存的项目修订仍可完整读取。"""
 
 import asyncio
 import json
@@ -10,10 +10,11 @@ from contextlib import asynccontextmanager
 
 import httpx
 from conftest import headers
+from pydantic import SecretStr
 
 from hierarchy_server.settings import Settings
 
-ENTRY = (
+ENTRY = (  # 子进程启动入口脚本
     "import sys, uvicorn; "
     "from hierarchy_server.app import build_app; "
     "from hierarchy_server.settings import Settings; "
@@ -23,23 +24,30 @@ ENTRY = (
 
 
 def environment(settings: Settings) -> dict[str, str]:
+    """构造启动服务子进程所需的环境变量映射。
+
+    Args: settings。
+    """
     result = {
         name: os.environ[name] for name in ("PATH",) if name in os.environ
     }
     values = settings.model_dump(mode="json")
-    values["postgres_password"] = settings.postgres_password.get_secret_value()
-    values["edge_signing_secret"] = (
-        settings.edge_signing_secret.get_secret_value()
-    )
-    values["edge_service_key"] = settings.edge_service_key.get_secret_value()
+    for name in Settings.model_fields:
+        raw = getattr(settings, name)
+        if isinstance(raw, SecretStr):
+            values[name] = raw.get_secret_value()
     for name, value in values.items():
-        result[f"HIERARCHY_{name.upper()}"] = (
-            "null" if value is None else str(value)
-        )
+        if value is None:
+            continue
+        result[f"HIERARCHY_{name.upper()}"] = str(value)
     return result
 
 
 async def started(process: asyncio.subprocess.Process) -> None:
+    """等待服务子进程完成启动就绪。
+
+    Args: process。
+    """
     if process.stdout is None:
         raise RuntimeError("测试进程未提供启动输出")
     async with asyncio.timeout(15):
@@ -52,6 +60,10 @@ async def started(process: asyncio.subprocess.Process) -> None:
 
 @asynccontextmanager
 async def running(settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
+    """启动临时服务进程并提供已认证的异步 HTTP 客户端。
+
+    Args: settings。
+    """
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -80,6 +92,10 @@ async def running(settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_process_restart_preserves_saved_revision(settings, document):
+    """验证服务进程重启后已保存的项目修订与内容保持不变。
+
+    Args: settings, document。
+    """
     async with running(settings) as client:
         created = await client.post(
             "/api/v1/hierarchy/projects",

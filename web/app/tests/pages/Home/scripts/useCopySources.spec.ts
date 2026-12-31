@@ -1,6 +1,5 @@
 /**
- * @fileoverview 契约：复制来源跨项目拉一次全量；超过一页时说出来而不是静默截断；
- * 拉不到就把候选留空，由调用方退回页面已有的那份。
+ * @fileoverview 验证跨项目复制来源加载、超出单页容量提示及请求失败时的空列表降级。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useToast } from '@dt/ui'
@@ -10,6 +9,11 @@ import * as dashboardApi from '@/api/dashboard'
 import type { DashboardSummary } from '@/api/dashboardWire'
 import { useCopySources } from '@/pages/Home/scripts/useCopySources'
 
+/**
+ * 构造大屏摘要数据。
+ * @param id 大屏标识
+ * @param projectId 所属项目标识
+ */
 function dashboard(id: string, projectId: string): DashboardSummary {
   return {
     id,
@@ -27,6 +31,11 @@ function dashboard(id: string, projectId: string): DashboardSummary {
   }
 }
 
+/**
+ * 构造大屏列表分页响应。
+ * @param items 大屏条目列表
+ * @param total 总条数
+ */
 function page(
   items: DashboardSummary[],
   total = items.length,
@@ -38,7 +47,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 复制来源候选加载契约。 */
 describe('取候选', () => {
+  /** 验证不按项目筛选以获取跨项目候选列表。 */
   it('不带项目过滤地拉，拿到的是跨项目那份', async () => {
     const spy = vi
       .spyOn(dashboardApi, 'listDashboards')
@@ -54,6 +65,7 @@ describe('取候选', () => {
     ])
   })
 
+  /** 验证请求失败时保持候选列表为空。 */
   it('拉不到时候选留空，让调用方退回页面已有的那份', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockRejectedValue(
       new Error('炸了'),
@@ -65,6 +77,7 @@ describe('取候选', () => {
     expect(sources.items.value).toEqual([])
   })
 
+  /** 验证总数超过单页上限时向用户提示截断信息。 */
   it('超过一页时把「只列得下前 200 张」说出来，不静默截断', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue(
       page([dashboard('d1', 'p1')], 500),
@@ -81,6 +94,7 @@ describe('取候选', () => {
     ).toBe(true)
   })
 
+  /** 验证总数未超过单页上限时不触发提示。 */
   it('没超一页时不多嘴', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue(
       page([dashboard('d1', 'p1')]),

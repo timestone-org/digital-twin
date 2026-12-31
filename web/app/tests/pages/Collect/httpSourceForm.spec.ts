@@ -10,6 +10,10 @@ beforeEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * 挂载 HTTP 数据源表单弹窗。
+ * @param source 待编辑的数据源，空表示新建
+ */
 async function render(
   source: CollectSource | null = null,
 ): Promise<VueWrapper> {
@@ -21,6 +25,12 @@ async function render(
   await flushPromises()
   return wrapper
 }
+/**
+ * 展开指定下拉控件并选择目标选项。
+ * @param wrapper 组件挂载包装器
+ * @param selector 触发器选择器
+ * @param label 目标选项显示文案
+ */
 async function choose(
   wrapper: VueWrapper,
   selector: string,
@@ -35,12 +45,18 @@ async function choose(
   option.click()
   await flushPromises()
 }
+/**
+ * 点击表单内指定文案的按钮并等待异步更新。
+ * @param wrapper 组件挂载包装器
+ * @param label 按钮显示文案
+ */
 async function press(wrapper: VueWrapper, label: string): Promise<void> {
   const button = wrapper.findAll('button').find((node) => node.text() === label)
   if (button === undefined) throw new Error(`没有按钮 ${label}`)
   await button.trigger('click')
   await flushPromises()
 }
+/** 打开新建 HTTP 数据源表单并填入必填基本信息。 */
 async function httpForm(): Promise<VueWrapper> {
   const wrapper = await render()
   await wrapper
@@ -54,6 +70,7 @@ async function httpForm(): Promise<VueWrapper> {
     .setValue('https://api.example.com/metrics')
   return wrapper
 }
+/** 构造已配置认证的 HTTP 数据源夹具。 */
 function httpSource(): CollectSource {
   return {
     id: 's1',
@@ -83,7 +100,9 @@ function httpSource(): CollectSource {
   }
 }
 
+/** HTTP 数据源请求参数表单测试。 */
 describe('HTTP 请求配置', () => {
+  /** 验证创建请求采用用户输入的轮询间隔。 */
   it('轮询间隔输入提交新值，创建请求采用控件中的周期', async () => {
     const wrapper = await httpForm()
     const label = wrapper
@@ -98,6 +117,7 @@ describe('HTTP 请求配置', () => {
     })
   })
 
+  /** 验证提交期间禁用关闭并在完成后恢复取消操作。 */
   it('提交中不关闭表单，解除加载后取消按钮可关闭', async () => {
     const wrapper = await httpForm()
     await wrapper.setProps({ loading: true })
@@ -114,6 +134,7 @@ describe('HTTP 请求配置', () => {
     await press(wrapper, '取消')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
+  /** 验证表单可见标签均正确关联到对应输入控件。 */
   it.each(['采集模式', '轮询间隔（毫秒）'])(
     '%s 的可见标签关联真实控件',
     async (label) => {
@@ -130,6 +151,7 @@ describe('HTTP 请求配置', () => {
       )
     },
   )
+  /** 验证 HTTP 协议只读展示并提交默认 GET 轮询配置。 */
   it('协议由页面定死并只读展示，固定轮询并提交 GET 默认配置', async () => {
     const wrapper = await httpForm()
     expect(wrapper.text()).toContain('协议：HTTP / HTTPS')
@@ -151,6 +173,7 @@ describe('HTTP 请求配置', () => {
       },
     })
   })
+  /** 验证 POST 方法下的请求头、查询参数与请求体正确提交。 */
   it('POST 请求体、字符串查询与请求头随配置提交', async () => {
     const wrapper = await httpForm()
     await choose(wrapper, '[aria-label="HTTP 请求方法"]', 'POST（查询接口）')
@@ -172,6 +195,7 @@ describe('HTTP 请求配置', () => {
       },
     })
   })
+  /** 验证非法 JSON 和夹带认证信息的请求头被拒绝提交。 */
   it('非法 JSON 与普通请求头里的认证信息明确拒绝', async () => {
     const wrapper = await httpForm()
     const headers = wrapper.find('textarea[aria-label="HTTP 请求头 JSON"]')
@@ -187,7 +211,9 @@ describe('HTTP 请求配置', () => {
   })
 })
 
+/** HTTP 数据源认证方式与凭据安全测试。 */
 describe('HTTP 认证', () => {
+  /** 验证各类认证方式使用独立密码输入且不泄露凭据到扩展配置。 */
   it.each([
     ['Basic 用户名 / 密码', 'basic', true],
     ['Digest 用户名 / 密码', 'digest', true],
@@ -225,6 +251,7 @@ describe('HTTP 认证', () => {
       ).not.toContain('secret-value')
     },
   )
+  /** 验证选择认证方式后未填写凭据时禁止提交。 */
   it('认证未填写凭据时不提交', async () => {
     const wrapper = await httpForm()
     await choose(wrapper, '[aria-label="HTTP 认证方式"]', 'Bearer Token')
@@ -232,6 +259,7 @@ describe('HTTP 认证', () => {
     expect(wrapper.text()).toContain('请填写认证凭据')
     expect(wrapper.emitted('create')).toBeUndefined()
   })
+  /** 验证编辑留空保留凭据以及切回匿名时清空旧账号和凭据。 */
   it('编辑留空保留凭据；切换匿名清空账号及旧凭据', async () => {
     const wrapper = await render(httpSource())
     expect(wrapper.find('input[type="password"]').element).toHaveProperty(
@@ -247,6 +275,7 @@ describe('HTTP 认证', () => {
       username: null,
     })
   })
+  /** 验证可自定义 API Key 请求头、超时时间与响应大小限制。 */
   it('API Key 可命名专用头，超时与响应限制可编辑', async () => {
     const wrapper = await httpForm()
     await choose(wrapper, '[aria-label="HTTP 认证方式"]', 'API Key（请求头）')
@@ -267,6 +296,7 @@ describe('HTTP 认证', () => {
       },
     })
   })
+  /** 验证清空超时输入后回退默认配置且不包含未定义字段。 */
   it('清空超时输入框按默认值走，不把 undefined 当字符串存进去', async () => {
     const wrapper = await httpForm()
     const timeout = wrapper.find('input[aria-label="HTTP 请求超时（秒）"]')
@@ -278,6 +308,7 @@ describe('HTTP 认证', () => {
     expect(JSON.stringify(created)).not.toContain('undefined')
     expect(created).toMatchObject({ options_json: { method: 'GET' } })
   })
+  /** 验证 OAuth scope 正确提交且不提供无效的清空凭据开关。 */
   it('OAuth scope 生效；HTTP 不再给一个只会卡住保存的「清空凭据」开关', async () => {
     const wrapper = await render({
       ...httpSource(),
@@ -294,13 +325,12 @@ describe('HTTP 认证', () => {
     expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({
       options_json: { scope: 'read:metrics' },
     })
-    // ⚠ 选了认证方式就必须有凭据，开关一开只会落到「请填写认证凭据」且输入框被禁用；
-    // 要清凭据就把认证方式改成「无认证」，那会显式发 credential: null
     expect(wrapper.text()).not.toContain('删掉已保存')
     expect(
       wrapper.find('input[type="password"]').attributes('disabled'),
     ).toBeUndefined()
   })
+  /** 验证由 POST 切换回 GET 时移除遗留请求体配置。 */
   it('POST 改 GET 时移除旧请求体', async () => {
     const wrapper = await httpForm()
     await choose(wrapper, '[aria-label="HTTP 请求方法"]', 'POST（查询接口）')

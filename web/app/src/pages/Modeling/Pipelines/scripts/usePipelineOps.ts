@@ -15,18 +15,24 @@ import { PIPELINE_TEMPLATES } from './templates'
 import { savedTemplateId } from './workflowTemplateChoice'
 import { usePipelineRemoval } from './usePipelineRemoval'
 
-/** 表单弹窗当前在编辑谁。`id` 为 `null` 是新建。 */
+/** 表单弹窗当前编辑的工作流草稿；新建时 `id` 为 `null`。 */
 export interface PipelineDraft {
   id: string | null
   code: string
   name: string
   description: string
   sourcePipelineId?: string
+  folderId?: string
 }
 
-const BLANK: PipelineDraft = { id: null, code: '', name: '', description: '' }
+const BLANK: PipelineDraft = { id: null, code: '', name: '', description: '' } // 新建工作流默认空草稿
 
-/** 创建独立图副本，或保存新建与编辑表单。 */
+/**
+ * 提交工作流新建、复制或编辑请求。
+ * @param input 工作流表单草稿
+ * @param templateKey 选中的模板标识
+ * @param signal 请求取消信号
+ */
 async function submit(
   input: PipelineDraft,
   templateKey: string,
@@ -43,6 +49,7 @@ async function submit(
       name: input.name.trim(),
       description: input.description || null,
       graph: structuredClone(source.graph),
+      ...(input.folderId === undefined ? {} : { folder_id: input.folderId }),
     })
     return created.id
   }
@@ -56,6 +63,11 @@ async function submit(
   return null
 }
 
+/**
+ * 按选中的内置或已保存模板创建工作流。
+ * @param input 新建工作流表单草稿
+ * @param templateKey 选中的模板标识
+ */
 async function createFromTemplate(
   input: PipelineDraft,
   templateKey: string,
@@ -64,6 +76,7 @@ async function createFromTemplate(
     code: input.code,
     name: input.name.trim(),
     description: input.description || null,
+    ...(input.folderId === undefined ? {} : { folder_id: input.folderId }),
   }
   const templateId = savedTemplateId(templateKey)
   if (templateId !== null) {
@@ -77,6 +90,10 @@ async function createFromTemplate(
   return created.id
 }
 
+/**
+ * 将工作流摘要转换为编辑表单草稿。
+ * @param row 目标工作流摘要
+ */
 function draftOf(row: ModelingPipelineSummary): PipelineDraft {
   return {
     id: row.id,
@@ -86,6 +103,10 @@ function draftOf(row: ModelingPipelineSummary): PipelineDraft {
   }
 }
 
+/**
+ * 管理工作流表单草稿与保存请求状态。
+ * @param onDone 保存成功后的刷新回调
+ */
 function usePipelineSaving(onDone: () => void) {
   const draft = ref<PipelineDraft | null>(null)
   const isSaving = ref(false)
@@ -93,6 +114,11 @@ function usePipelineSaving(onDone: () => void) {
   const operation = useRacedFetch()
   onBeforeUnmount(operation.cancel)
 
+  /**
+   * 保存工作流新建、复制或编辑变更。
+   * @param input 工作流表单草稿
+   * @param templateKey 选中的模板标识
+   */
   async function save(
     input: PipelineDraft,
     templateKey = '',
@@ -124,6 +150,10 @@ function usePipelineSaving(onDone: () => void) {
   return { draft, isSaving, save }
 }
 
+/**
+ * 提供工作流列表的创建、复制、编辑与删除操作。
+ * @param onDone 操作完成后的刷新回调
+ */
 export function usePipelineOps(onDone: () => void) {
   const { draft, isSaving, save } = usePipelineSaving(onDone)
   const remove = usePipelineRemoval(isSaving, onDone)
@@ -132,15 +162,14 @@ export function usePipelineOps(onDone: () => void) {
     isSaving,
     save,
     remove,
-    /** 打开新建表单。 */
-    openCreate: () => {
+    openCreate: (folderId?: string) => {
       if (isSaving.value) return
       draft.value = {
         ...BLANK,
         code: `model_${newClientUuid().slice(0, 8)}`,
+        ...(folderId === undefined ? {} : { folderId }),
       }
     },
-    /** 打开改名表单。**编码不给改**，绑定引用的就是它。 */
     openEdit: (row: ModelingPipelineSummary) => {
       if (isSaving.value) return
       draft.value = draftOf(row)
@@ -151,6 +180,7 @@ export function usePipelineOps(onDone: () => void) {
         ...draftOf(row),
         id: null,
         sourcePipelineId: row.id,
+        ...(row.folder_id ? { folderId: row.folder_id } : {}),
         code: `model_${newClientUuid().replaceAll('-', '')}`,
         name: `${Array.from(row.name).slice(0, 125).join('')} 副本`,
       }

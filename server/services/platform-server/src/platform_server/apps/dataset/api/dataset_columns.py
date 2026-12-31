@@ -1,8 +1,4 @@
-"""列面。读用 `dataset:view`，增删改与重排用 `dataset:manage`。
-
-⚠ 列挂在台账下面而不是做成顶层资源：`key` 只在一张台账内唯一，顶层资源就得
-另发一个全局 id 才能指认（docs/DATASET_DESIGN.md §6）。
-"""
+"""提供台账列的查询、创建、重排、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -12,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dataset.catalog import DATASET_VIEW
+from platform_server.apps.dataset.catalog import DATASET_MANAGE, DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
+    get_container,
     get_manage_context,
     get_session,
     require,
@@ -26,6 +23,7 @@ from platform_server.apps.dataset.schemas import (
     ColumnUpdateIn,
 )
 from platform_server.apps.dataset.services import column_service
+from platform_server.container import Container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -33,7 +31,9 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
+ManageAuthDep = Annotated[CallerContext, Depends(require(DATASET_MANAGE))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 
 
@@ -45,7 +45,7 @@ ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 async def list_columns(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[ColumnOut]]:
-    """一张台账的全部列。集合有界，故不分页。
+    """查询指定台账的全部列定义。
 
     Args: table_id, session, _viewer。
     """
@@ -62,18 +62,22 @@ async def create_column(
     table_id: uuid.UUID,
     payload: ColumnCreateIn,
     session: SessionDep,
+    container: ContainerDep,
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[ColumnOut]:
-    """新增一列。支持 `Idempotency-Key`。
+    """为指定台账新增一列。
 
-    Args: table_id, payload, session, response, write。
+    Args: table_id, payload, session, container, response, write。
     """
     created = await write.run_once(
-        endpoint="create_dataset_column",
+        endpoint=f"create_dataset_column:{table_id}",
         model=ColumnOut,
         action=lambda: column_service.create_column(
-            session, table_id=table_id, payload=payload
+            session,
+            table_id=table_id,
+            payload=payload,
+            latest_cache=container.dataset.latest_cache,
         ),
     )
     _set_location(response, table_id, created.id)
@@ -89,11 +93,11 @@ async def reorder_columns(
     table_id: uuid.UUID,
     payload: ColumnReorderIn,
     session: SessionDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[list[ColumnOut]]:
-    """按给定顺序整体重排。名单外的列保持原样。
+    """按指定顺序重排台账列。
 
-    Args: table_id, payload, session, _write。
+    Args: table_id, payload, session, _caller。
     """
     ordered = await column_service.reorder_columns(
         session, table_id=table_id, payload=payload
@@ -111,14 +115,19 @@ async def update_column(
     column_id: uuid.UUID,
     payload: ColumnUpdateIn,
     session: SessionDep,
-    _write: ManageDep,
+    container: ContainerDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[ColumnOut]:
-    """改一列。`key` 不可改，故不在入参里。
+    """更新指定台账列的定义。
 
-    Args: table_id, column_id, payload, session, _write。
+    Args: table_id, column_id, payload, session, container, _caller。
     """
     updated = await column_service.update_column(
-        session, table_id=table_id, column_id=column_id, payload=payload
+        session,
+        table_id=table_id,
+        column_id=column_id,
+        payload=payload,
+        latest_cache=container.dataset.latest_cache,
     )
     return ok(updated, message="台账列已更新")
 
@@ -132,18 +141,20 @@ async def delete_column(
     table_id: uuid.UUID,
     column_id: uuid.UUID,
     session: SessionDep,
-    _write: ManageDep,
+    container: ContainerDep,
+    _caller: ManageAuthDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删一列。被别的列的公式引用着就 409；`force` 跳过守卫。
+    """删除指定台账列。
 
-    Args: table_id, column_id, session, _write, is_forced。
+    Args: table_id, column_id, session, container, _caller, is_forced。
     """
     await column_service.delete_column(
         session,
         table_id=table_id,
         column_id=column_id,
         is_forced=is_forced,
+        dirty=container.dataset.dirty,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -151,7 +162,7 @@ async def delete_column(
 def _set_location(
     response: Response, table_id: uuid.UUID, column_id: uuid.UUID
 ) -> None:
-    """201 要带上新资源的地址。
+    """设置新建列响应的 Location 头。
 
     Args: response, table_id, column_id。
     """

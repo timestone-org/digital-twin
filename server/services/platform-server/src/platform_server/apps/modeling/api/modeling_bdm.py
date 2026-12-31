@@ -38,6 +38,7 @@ ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 def get_bdm_connection(
     container: Annotated[Container, Depends(get_container)],
 ) -> BdmConnection | None:
+    """获取已配置的 BDM 连接信息。Args: container。"""
     return configured_connection(container.settings)
 
 
@@ -51,6 +52,7 @@ async def list_bdm_catalog(
     query: Annotated[BdmCatalogQuery, Query()],
     connection: Annotated[BdmConnection | None, Depends(get_bdm_connection)],
 ) -> ApiResponse[BdmCatalogOut]:
+    """查询能管取数目录。Args: _viewer, query, connection。"""
     return ok(await read_catalog(connection, query))
 
 
@@ -63,6 +65,7 @@ async def list_bdm_systems(
     _viewer: ViewDep,
     connection: Annotated[BdmConnection | None, Depends(get_bdm_connection)],
 ) -> ApiResponse[BdmSystemsOut]:
+    """查询能管点位系统目录。Args: _viewer, connection。"""
     return ok(await read_systems(connection))
 
 
@@ -75,6 +78,7 @@ async def get_bdm_capabilities(
     _viewer: ViewDep,
     connection: Annotated[BdmConnection | None, Depends(get_bdm_connection)],
 ) -> ApiResponse[BdmCapabilitiesOut]:
+    """查询能管取数配置能力。Args: _viewer, connection。"""
     return ok(capabilities(connection))
 
 
@@ -88,4 +92,5 @@ async def list_bdm_indicators(
     query: Annotated[BdmIndicatorQuery, Query()],
     connection: Annotated[BdmConnection | None, Depends(get_bdm_connection)],
 ) -> ApiResponse[BdmIndicatorsOut]:
+    """查询能管指标来源绑定目录。Args: _viewer, query, connection。"""
     return ok(await read_indicators(connection, query))

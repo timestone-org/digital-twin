@@ -8,8 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.modeling.catalog import MODELING_RUN, MODELING_VIEW
-from platform_server.apps.modeling.deps import get_session, require
+from platform_server.apps.modeling.catalog import MODELING_VIEW
+from platform_server.apps.modeling.deps import (
+    get_session,
+    require,
+    require_modeling_run,
+)
 from platform_server.apps.modeling.schemas.schedule import (
     ModelingScheduleIn,
     ModelingScheduleOut,
@@ -22,7 +26,7 @@ router = APIRouter(
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-RunDep = Annotated[CallerContext, Depends(require(MODELING_RUN))]
+RunDep = Annotated[CallerContext, Depends(require_modeling_run)]
 
 
 @router.get(
@@ -31,6 +35,7 @@ RunDep = Annotated[CallerContext, Depends(require(MODELING_RUN))]
 async def get_schedule(
     pipeline_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingScheduleOut]:
+    """查询工作流的定时训练规则。Args: pipeline_id, session, _viewer。"""
     return ok(await schedule_service.get_schedule(session, pipeline_id))
 
 
@@ -43,6 +48,10 @@ async def save_schedule(
     session: SessionDep,
     caller: RunDep,
 ) -> ApiResponse[ModelingScheduleOut]:
+    """保存工作流的定时训练规则。
+
+    Args: pipeline_id, payload, session, caller。
+    """
     return ok(
         await schedule_service.save_schedule(
             session, pipeline_id, payload, caller

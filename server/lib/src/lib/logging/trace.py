@@ -1,7 +1,6 @@
-"""W3C Trace Context 的生成、解析与组装。
+"""提供 W3C Trace Context 标识的生成、解析与组装能力。
 
-⚠ 队列与总线不会自动传播链路：消息信封里漏了 `traceparent`，链路就在异步处
-齐断（docs/agents/observability.md §4.2）。传播口径只有这一份。
+跨进程与异步消息传播口径见 docs/agents/observability.md §4.2。
 """
 
 import os
@@ -9,30 +8,29 @@ import re
 
 from lib.logging.context import current_log_context
 
-# W3C traceparent 的版本位与采样标志位
-_VERSION = "00"
-_SAMPLED = "01"
-_TRACE_HEX = 32
-_SPAN_HEX = 16
+_VERSION = "00"  # traceparent 版本号
+_SAMPLED = "01"  # traceparent 采样标志
+_TRACE_HEX = 32  # trace_id 十六进制长度
+_SPAN_HEX = 16  # span_id 十六进制长度
 
-_TRACEPARENT_RE = re.compile(
+_TRACEPARENT_RE = re.compile(  # traceparent 格式校验正则
     rf"^{_VERSION}-(?P<trace>[0-9a-f]{{{_TRACE_HEX}}})"
     rf"-(?P<span>[0-9a-f]{{{_SPAN_HEX}}})-[0-9a-f]{{2}}$"
 )
 
 
 def new_trace_id() -> str:
-    """生成 32 位十六进制 trace id。"""
+    """生成新的 trace_id 标识。"""
     return os.urandom(_TRACE_HEX // 2).hex()
 
 
 def new_span_id() -> str:
-    """生成 16 位十六进制 span id。"""
+    """生成新的 span_id 标识。"""
     return os.urandom(_SPAN_HEX // 2).hex()
 
 
 def parse_traceparent(raw: str | None) -> str | None:
-    """从 `traceparent` 取 trace id；格式不合法返回 None。
+    """从 traceparent 字符串解析 trace_id，非法时返回 None。
 
     Args: raw。
     """
@@ -46,12 +44,8 @@ def parse_traceparent(raw: str | None) -> str | None:
 
 
 def compose_traceparent(trace_id: str | None, span_id: str | None) -> str:
-    """把一对 id 压成一条 W3C traceparent。缺的那一段现生成。
+    """将 trace_id 与 span_id 组装为合规的 traceparent，缺失时自动补全。
 
-    ⚠ 必须规整成定长十六进制：上游给的 id 可能带横杠或长度不对，原样拼出去
-    是一条**格式不合法的** traceparent，而收方只会静默丢弃它——现象是链路断了
-    却没有任何报错。
-    ⚠ 缺 id 时补随机值而不是补零：全零 trace id 按 W3C 规范无效，同样会被丢弃。
     Args: trace_id, span_id。
     """
     trace = _normalized(trace_id, _TRACE_HEX) or new_trace_id()
@@ -60,17 +54,13 @@ def compose_traceparent(trace_id: str | None, span_id: str | None) -> str:
 
 
 def current_traceparent() -> str:
-    """把当前日志上下文压成一条 traceparent；没有上下文就现开一条链路。
-
-    ⚠ contextvars 不跨任务传播：后台循环要在每一拍开头绑一次上下文再调它，
-    否则每一拍都是一条互不相干的新链路，接不回发起它的那次请求。
-    """
+    """基于当前日志上下文生成 traceparent，缺失时自动创建新链路。"""
     context = current_log_context()
     return compose_traceparent(context.trace_id, context.span_id)
 
 
 def _normalized(raw: str | None, width: int) -> str | None:
-    """去横杠、转小写、右对齐补零到定长；不是十六进制就当没给。
+    """将标识规整为指定宽度的有效十六进制串。
 
     Args: raw, width。
     """

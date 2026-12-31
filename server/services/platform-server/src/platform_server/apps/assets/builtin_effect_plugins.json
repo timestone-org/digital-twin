@@ -1,0 +1,1138 @@
+[
+  {
+    "apiVersion": 1,
+    "slug": "builtin.airflow",
+    "name": "3D 流体风道与粒子流线",
+    "version": "1.0.0",
+    "category": "fluid",
+    "runtime": "declarative",
+    "entry": "builtin:airflow",
+    "author": "DigitalTwin Platform",
+    "license": "Builtin",
+    "description": "支持主风道/新风/排风多支路发光流线、冷热温区动态变色、蜗壳旋涡粒子与方向箭头。",
+    "tags": [
+      "流体",
+      "风道",
+      "暖通",
+      "粒子"
+    ],
+    "capabilities": {
+      "supportsXray": false,
+      "modifiesModelMaterials": false,
+      "usesModelNodes": false
+    },
+    "preview": {
+      "stageGeometry": "box",
+      "stageSize": [
+        8.0,
+        2.2,
+        2.0
+      ],
+      "camera": {
+        "position": [
+          0.0,
+          4.2,
+          10.5
+        ],
+        "target": [
+          0.0,
+          1.2,
+          0.0
+        ],
+        "fov": 42
+      }
+    },
+    "variables": [
+      {
+        "key": "fanFrequency",
+        "label": "风机频率",
+        "unit": "Hz",
+        "kind": "number",
+        "defaultValue": 38,
+        "min": 0,
+        "max": 60,
+        "step": 1
+      },
+      {
+        "key": "coolingValve",
+        "label": "制冷开度",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 55,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "heatingValve",
+        "label": "加热开度",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 0,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "configSchema": {
+      "groups": [
+        {
+          "key": "binding",
+          "label": "变量映射"
+        },
+        {
+          "key": "visual",
+          "label": "色彩与粒子"
+        },
+        {
+          "key": "geometry",
+          "label": "流线路径"
+        }
+      ],
+      "fields": [
+        {
+          "key": "speedVar",
+          "label": "流速变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "fanFrequency"
+        },
+        {
+          "key": "speedMax",
+          "label": "满速基准值",
+          "group": "binding",
+          "type": "number",
+          "default": 50,
+          "min": 1,
+          "max": 500,
+          "step": 1
+        },
+        {
+          "key": "coolVar",
+          "label": "冷态变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "coolingValve"
+        },
+        {
+          "key": "heatVar",
+          "label": "热态变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "heatingValve"
+        },
+        {
+          "key": "intakeColor",
+          "label": "进风色",
+          "group": "visual",
+          "type": "color",
+          "default": "#38bdf8"
+        },
+        {
+          "key": "coolColor",
+          "label": "制冷色",
+          "group": "visual",
+          "type": "color",
+          "default": "#00e5ff"
+        },
+        {
+          "key": "heatColor",
+          "label": "制热色",
+          "group": "visual",
+          "type": "color",
+          "default": "#ff6b2b"
+        },
+        {
+          "key": "neutralColor",
+          "label": "中性通风色",
+          "group": "visual",
+          "type": "color",
+          "default": "#45e6c4"
+        },
+        {
+          "key": "particleCount",
+          "label": "粒子数量",
+          "group": "visual",
+          "type": "number",
+          "default": 360,
+          "min": 0,
+          "max": 3000,
+          "step": 20
+        },
+        {
+          "key": "particleSize",
+          "label": "粒子尺寸",
+          "group": "visual",
+          "type": "number",
+          "default": 0.18,
+          "min": 0.04,
+          "max": 1.0,
+          "step": 0.02
+        },
+        {
+          "key": "coolZoneX",
+          "label": "冷区切点 X",
+          "group": "geometry",
+          "type": "number",
+          "default": -1.2,
+          "min": -50,
+          "max": 50,
+          "step": 0.1
+        },
+        {
+          "key": "heatZoneX",
+          "label": "热区切点 X",
+          "group": "geometry",
+          "type": "number",
+          "default": 0.4,
+          "min": -50,
+          "max": 50,
+          "step": 0.1
+        },
+        {
+          "key": "streamlines",
+          "label": "三维流线列表",
+          "group": "geometry",
+          "type": "list",
+          "default": [
+            {
+              "points": [
+                [
+                  -3.8,
+                  1.0,
+                  -0.35
+                ],
+                [
+                  -1.2,
+                  1.0,
+                  -0.35
+                ],
+                [
+                  1.4,
+                  1.0,
+                  -0.35
+                ],
+                [
+                  3.8,
+                  1.0,
+                  -0.35
+                ]
+              ],
+              "radius": 0.032,
+              "phase": 0.0,
+              "speedMul": 1.0,
+              "branch": "main"
+            },
+            {
+              "points": [
+                [
+                  -3.8,
+                  1.35,
+                  0.35
+                ],
+                [
+                  -1.2,
+                  1.35,
+                  0.35
+                ],
+                [
+                  1.4,
+                  1.35,
+                  0.35
+                ],
+                [
+                  3.8,
+                  1.35,
+                  0.35
+                ]
+              ],
+              "radius": 0.032,
+              "phase": 0.35,
+              "speedMul": 1.05,
+              "branch": "main"
+            }
+          ],
+          "itemFields": [
+            {
+              "key": "points",
+              "label": "路径控制点",
+              "type": "path3d",
+              "default": [
+                [
+                  -3,
+                  1,
+                  0
+                ],
+                [
+                  3,
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "key": "radius",
+              "label": "管径",
+              "type": "number",
+              "default": 0.03,
+              "min": 0.005,
+              "max": 0.5,
+              "step": 0.005
+            },
+            {
+              "key": "speedMul",
+              "label": "速度倍率",
+              "type": "number",
+              "default": 1.0,
+              "min": 0.1,
+              "max": 5.0,
+              "step": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    "presets": [
+      {
+        "key": "cooling",
+        "label": "表冷制冷流态",
+        "config": {
+          "coolColor": "#00f0ff",
+          "particleCount": 420
+        },
+        "variableValues": {
+          "fanFrequency": 42,
+          "coolingValve": 75,
+          "heatingValve": 0
+        }
+      },
+      {
+        "key": "heating",
+        "label": "蒸汽制热流态",
+        "config": {
+          "heatColor": "#ff6b2b",
+          "particleCount": 420
+        },
+        "variableValues": {
+          "fanFrequency": 42,
+          "coolingValve": 0,
+          "heatingValve": 80
+        }
+      },
+      {
+        "key": "vent",
+        "label": "洁净纯通风",
+        "config": {
+          "neutralColor": "#45e6c4",
+          "particleCount": 300
+        },
+        "variableValues": {
+          "fanFrequency": 35,
+          "coolingValve": 0,
+          "heatingValve": 0
+        }
+      }
+    ]
+  },
+  {
+    "apiVersion": 1,
+    "slug": "builtin.thermal",
+    "name": "热力学舱体、脉冲管路与加湿雾锥",
+    "version": "1.0.0",
+    "category": "thermal",
+    "runtime": "declarative",
+    "entry": "builtin:thermal",
+    "author": "DigitalTwin Platform",
+    "license": "Builtin",
+    "description": "渲染冷热舱 FBM 气幕、漂浮霜焰粒子、发光脉冲管路、喷雾加湿锥阵及材质自发光脉冲。",
+    "tags": [
+      "热力学",
+      "表冷",
+      "加热",
+      "管路",
+      "加湿"
+    ],
+    "capabilities": {
+      "supportsXray": false,
+      "modifiesModelMaterials": true,
+      "usesModelNodes": false
+    },
+    "preview": {
+      "stageGeometry": "box",
+      "stageSize": [
+        5.0,
+        2.4,
+        2.0
+      ],
+      "camera": {
+        "position": [
+          0.0,
+          2.8,
+          7.2
+        ],
+        "target": [
+          0.0,
+          1.2,
+          0.0
+        ],
+        "fov": 42
+      }
+    },
+    "variables": [
+      {
+        "key": "coolingValve",
+        "label": "表冷开度",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 70,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "heatingValve",
+        "label": "加热开度",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 0,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "configSchema": {
+      "groups": [
+        {
+          "key": "chambers",
+          "label": "热力舱体"
+        },
+        {
+          "key": "pipes",
+          "label": "脉冲管路"
+        }
+      ],
+      "fields": [
+        {
+          "key": "chambers",
+          "label": "舱体列表",
+          "group": "chambers",
+          "type": "list",
+          "default": [
+            {
+              "key": "cooling",
+              "intensityVar": "coolingValve",
+              "maxValue": 100,
+              "minThreshold": 2,
+              "color": "#00e0ff",
+              "secondaryColor": "#0066cc",
+              "flowDir": -1,
+              "lightPos": [
+                -0.8,
+                1.2,
+                0.5
+              ],
+              "lightDistance": 4.2,
+              "lightIntensity": 2.4,
+              "curtains": [
+                {
+                  "position": [
+                    -0.8,
+                    1.2,
+                    0.0
+                  ],
+                  "size": [
+                    1.6,
+                    1.9
+                  ],
+                  "rotationY": 0
+                }
+              ],
+              "particles": {
+                "count": 140,
+                "boundsMin": [
+                  -1.6,
+                  0.25,
+                  -0.5
+                ],
+                "boundsMax": [
+                  0.0,
+                  2.0,
+                  0.5
+                ],
+                "size": 0.14,
+                "speed": 0.55,
+                "driftX": 0.0
+              },
+              "emissiveMaterials": []
+            }
+          ],
+          "itemFields": [
+            {
+              "key": "key",
+              "label": "舱体标识",
+              "type": "string",
+              "default": "chamber1"
+            },
+            {
+              "key": "intensityVar",
+              "label": "驱动变量",
+              "type": "varRef",
+              "default": "coolingValve"
+            },
+            {
+              "key": "color",
+              "label": "主色",
+              "type": "color",
+              "default": "#00e0ff"
+            },
+            {
+              "key": "secondaryColor",
+              "label": "副色",
+              "type": "color",
+              "default": "#0066cc"
+            },
+            {
+              "key": "lightPos",
+              "label": "光晕中心",
+              "type": "vec3",
+              "default": [
+                0,
+                1.2,
+                0.5
+              ]
+            }
+          ]
+        },
+        {
+          "key": "pipes",
+          "label": "发光管路列表",
+          "group": "pipes",
+          "type": "list",
+          "default": [
+            {
+              "key": "coolPipe",
+              "intensityVar": "coolingValve",
+              "maxValue": 100,
+              "color": "#00e5ff",
+              "radius": 0.045,
+              "speed": 0.9,
+              "paths": [
+                [
+                  [
+                    -2.0,
+                    2.2,
+                    0.8
+                  ],
+                  [
+                    -0.8,
+                    2.2,
+                    0.8
+                  ],
+                  [
+                    -0.8,
+                    0.4,
+                    0.8
+                  ]
+                ]
+              ]
+            }
+          ],
+          "itemFields": [
+            {
+              "key": "key",
+              "label": "管路标识",
+              "type": "string",
+              "default": "pipe1"
+            },
+            {
+              "key": "intensityVar",
+              "label": "驱动变量",
+              "type": "varRef",
+              "default": "coolingValve"
+            },
+            {
+              "key": "color",
+              "label": "光脉冲色",
+              "type": "color",
+              "default": "#00e5ff"
+            },
+            {
+              "key": "radius",
+              "label": "管径",
+              "type": "number",
+              "default": 0.045,
+              "min": 0.005,
+              "max": 0.5,
+              "step": 0.005
+            },
+            {
+              "key": "speed",
+              "label": "脉冲速度",
+              "type": "number",
+              "default": 0.9,
+              "min": 0.1,
+              "max": 5.0,
+              "step": 0.1
+            }
+          ]
+        }
+      ]
+    },
+    "presets": [
+      {
+        "key": "cryo",
+        "label": "深冷表冷模式",
+        "config": {},
+        "variableValues": {
+          "coolingValve": 85,
+          "heatingValve": 0
+        }
+      },
+      {
+        "key": "standby",
+        "label": "热力待机",
+        "config": {},
+        "variableValues": {
+          "coolingValve": 0,
+          "heatingValve": 0
+        }
+      }
+    ]
+  },
+  {
+    "apiVersion": 1,
+    "slug": "builtin.mechanics",
+    "name": "机械传动、叶轮与状态信标",
+    "version": "1.0.0",
+    "category": "mechanics",
+    "runtime": "declarative",
+    "entry": "builtin:mechanics",
+    "author": "DigitalTwin Platform",
+    "license": "Builtin",
+    "description": "驱动模型部件按转速变量旋转与微振，并叠加叶轮、皮带动能流、遥测雷达环与顶部三色信标塔。",
+    "tags": [
+      "机械",
+      "旋转",
+      "信标",
+      "告警"
+    ],
+    "capabilities": {
+      "supportsXray": false,
+      "modifiesModelMaterials": true,
+      "usesModelNodes": true
+    },
+    "preview": {
+      "stageGeometry": "box",
+      "stageSize": [
+        3.0,
+        2.2,
+        2.0
+      ],
+      "camera": {
+        "position": [
+          2.8,
+          2.8,
+          5.2
+        ],
+        "target": [
+          0.0,
+          1.2,
+          0.0
+        ],
+        "fov": 42
+      }
+    },
+    "variables": [
+      {
+        "key": "fanFrequency",
+        "label": "设备转速/频率",
+        "unit": "Hz",
+        "kind": "number",
+        "defaultValue": 40,
+        "min": 0,
+        "max": 60,
+        "step": 1
+      },
+      {
+        "key": "faultState",
+        "label": "故障信号",
+        "unit": "",
+        "kind": "boolean",
+        "defaultValue": false
+      }
+    ],
+    "configSchema": {
+      "groups": [
+        {
+          "key": "nodes",
+          "label": "模型节点运动"
+        },
+        {
+          "key": "signals",
+          "label": "全息叶轮与信标"
+        }
+      ],
+      "fields": [
+        {
+          "key": "rotors",
+          "label": "旋转部件列表",
+          "group": "nodes",
+          "type": "list",
+          "default": [],
+          "itemFields": [
+            {
+              "key": "nodeName",
+              "label": "模型节点名",
+              "type": "nodeName",
+              "default": ""
+            },
+            {
+              "key": "axis",
+              "label": "旋转轴",
+              "type": "select",
+              "default": "z",
+              "options": [
+                {
+                  "value": "x",
+                  "label": "X 轴"
+                },
+                {
+                  "value": "y",
+                  "label": "Y 轴"
+                },
+                {
+                  "value": "z",
+                  "label": "Z 轴"
+                }
+              ]
+            },
+            {
+              "key": "speedVar",
+              "label": "转速变量",
+              "type": "varRef",
+              "default": "fanFrequency"
+            },
+            {
+              "key": "speedMax",
+              "label": "满速基准",
+              "type": "number",
+              "default": 50,
+              "min": 1,
+              "max": 500,
+              "step": 1
+            },
+            {
+              "key": "rpmAtMax",
+              "label": "满速 RPM",
+              "type": "number",
+              "default": 180,
+              "min": 1,
+              "max": 3000,
+              "step": 10
+            }
+          ]
+        },
+        {
+          "key": "impellers",
+          "label": "全息叶轮列表",
+          "group": "signals",
+          "type": "list",
+          "default": [
+            {
+              "center": [
+                0,
+                1.1,
+                0.55
+              ],
+              "radius": 0.48,
+              "bladeCount": 10,
+              "speedVar": "fanFrequency",
+              "speedMax": 50,
+              "color": "#00e5ff",
+              "hubColor": "#1e3a5f"
+            }
+          ],
+          "itemFields": [
+            {
+              "key": "center",
+              "label": "中心坐标",
+              "type": "vec3",
+              "default": [
+                0,
+                1.1,
+                0.55
+              ]
+            },
+            {
+              "key": "radius",
+              "label": "叶轮半径",
+              "type": "number",
+              "default": 0.48,
+              "min": 0.05,
+              "max": 10,
+              "step": 0.05
+            },
+            {
+              "key": "bladeCount",
+              "label": "叶片数",
+              "type": "number",
+              "default": 10,
+              "min": 3,
+              "max": 20,
+              "step": 1
+            },
+            {
+              "key": "color",
+              "label": "叶片发光色",
+              "type": "color",
+              "default": "#00e5ff"
+            }
+          ]
+        },
+        {
+          "key": "beaconTower",
+          "label": "顶部状态信标位置",
+          "group": "signals",
+          "type": "vec3",
+          "default": [
+            0.0,
+            2.3,
+            0.0
+          ]
+        }
+      ]
+    },
+    "presets": [
+      {
+        "key": "running",
+        "label": "正常运行态",
+        "config": {},
+        "variableValues": {
+          "fanFrequency": 45,
+          "faultState": 0
+        }
+      },
+      {
+        "key": "standby",
+        "label": "待机巡检态",
+        "config": {},
+        "variableValues": {
+          "fanFrequency": 0,
+          "faultState": 0
+        }
+      },
+      {
+        "key": "fault",
+        "label": "故障告警态",
+        "config": {},
+        "variableValues": {
+          "fanFrequency": 0,
+          "faultState": 1
+        }
+      }
+    ]
+  },
+  {
+    "apiVersion": 1,
+    "slug": "builtin.holo-floor",
+    "name": "全息工况展示底座",
+    "version": "1.0.0",
+    "category": "environment",
+    "runtime": "declarative",
+    "entry": "builtin:holoFloor",
+    "author": "DigitalTwin Platform",
+    "license": "Builtin",
+    "description": "在设备模型脚下生成架构全息网格、机位外框、扩散扫描雷达环以及随工况响应的地光染色。",
+    "tags": [
+      "底座",
+      "全息",
+      "雷达",
+      "舞台"
+    ],
+    "capabilities": {
+      "supportsXray": false,
+      "modifiesModelMaterials": false,
+      "usesModelNodes": false
+    },
+    "preview": {
+      "stageGeometry": "grid",
+      "stageSize": [
+        10.0,
+        0.5,
+        4.0
+      ],
+      "camera": {
+        "position": [
+          0.0,
+          6.0,
+          11.5
+        ],
+        "target": [
+          0.0,
+          0.4,
+          0.0
+        ],
+        "fov": 42
+      }
+    },
+    "variables": [
+      {
+        "key": "fanFrequency",
+        "label": "运行频率",
+        "unit": "Hz",
+        "kind": "number",
+        "defaultValue": 35,
+        "min": 0,
+        "max": 60,
+        "step": 1
+      },
+      {
+        "key": "coolingValve",
+        "label": "制冷负荷",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 60,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "heatingValve",
+        "label": "制热负荷",
+        "unit": "%",
+        "kind": "number",
+        "defaultValue": 0,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "configSchema": {
+      "groups": [
+        {
+          "key": "size",
+          "label": "尺寸与位置"
+        },
+        {
+          "key": "binding",
+          "label": "工况联动"
+        }
+      ],
+      "fields": [
+        {
+          "key": "y",
+          "label": "底座高度 Y",
+          "group": "size",
+          "type": "number",
+          "default": -0.02,
+          "min": -50,
+          "max": 50,
+          "step": 0.05
+        },
+        {
+          "key": "width",
+          "label": "机位框宽度",
+          "group": "size",
+          "type": "number",
+          "default": 10.0,
+          "min": 1,
+          "max": 200,
+          "step": 0.5
+        },
+        {
+          "key": "depth",
+          "label": "机位框进深",
+          "group": "size",
+          "type": "number",
+          "default": 3.6,
+          "min": 1,
+          "max": 200,
+          "step": 0.5
+        },
+        {
+          "key": "gridSize",
+          "label": "全息网格半径",
+          "group": "size",
+          "type": "number",
+          "default": 18.0,
+          "min": 2,
+          "max": 200,
+          "step": 1
+        },
+        {
+          "key": "speedVar",
+          "label": "扫描增速变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "fanFrequency"
+        },
+        {
+          "key": "coolVar",
+          "label": "冷色调变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "coolingValve"
+        },
+        {
+          "key": "heatVar",
+          "label": "热色调变量",
+          "group": "binding",
+          "type": "varRef",
+          "default": "heatingValve"
+        }
+      ]
+    },
+    "presets": [
+      {
+        "key": "compact",
+        "label": "单体设备紧凑底座",
+        "config": {
+          "width": 5.0,
+          "depth": 3.0,
+          "gridSize": 12.0
+        },
+        "variableValues": {
+          "fanFrequency": 38,
+          "coolingValve": 60,
+          "heatingValve": 0
+        }
+      },
+      {
+        "key": "wide",
+        "label": "大型机组宽幅底座",
+        "config": {
+          "width": 14.0,
+          "depth": 4.0,
+          "gridSize": 26.0
+        },
+        "variableValues": {
+          "fanFrequency": 42,
+          "coolingValve": 0,
+          "heatingValve": 70
+        }
+      }
+    ]
+  },
+  {
+    "apiVersion": 1,
+    "slug": "builtin.material-theme-xray",
+    "name": "工业金属材质与外壳 X-Ray 透视",
+    "version": "1.0.0",
+    "category": "material",
+    "runtime": "declarative",
+    "entry": "builtin:xray",
+    "author": "DigitalTwin Platform",
+    "license": "Builtin",
+    "description": "对指定外壳节点启用半透明 X-Ray 透视与蓝图线框，卸载时完整还原模型原始 PBR 材质。",
+    "tags": [
+      "透视",
+      "X-Ray",
+      "材质",
+      "线框"
+    ],
+    "capabilities": {
+      "supportsXray": true,
+      "modifiesModelMaterials": true,
+      "usesModelNodes": true
+    },
+    "preview": {
+      "stageGeometry": "box",
+      "stageSize": [
+        2.6,
+        2.0,
+        2.0
+      ],
+      "camera": {
+        "position": [
+          3.8,
+          2.8,
+          4.6
+        ],
+        "target": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fov": 42
+      }
+    },
+    "variables": [],
+    "configSchema": {
+      "groups": [
+        {
+          "key": "xray",
+          "label": "透视与线框参数"
+        }
+      ],
+      "fields": [
+        {
+          "key": "shellNodeNames",
+          "label": "外壳节点名列表",
+          "group": "xray",
+          "type": "nodeNameList",
+          "default": []
+        },
+        {
+          "key": "shellOpacity",
+          "label": "外壳透明度",
+          "group": "xray",
+          "type": "number",
+          "default": 0.16,
+          "min": 0.02,
+          "max": 1.0,
+          "step": 0.02
+        },
+        {
+          "key": "wireframeColor",
+          "label": "线框颜色",
+          "group": "xray",
+          "type": "color",
+          "default": "#00f0ff"
+        },
+        {
+          "key": "wireframeOpacity",
+          "label": "线框不透明度",
+          "group": "xray",
+          "type": "number",
+          "default": 0.42,
+          "min": 0.05,
+          "max": 1.0,
+          "step": 0.02
+        },
+        {
+          "key": "wireframeThresholdAngle",
+          "label": "折边阈值角",
+          "group": "xray",
+          "type": "number",
+          "default": 22,
+          "min": 1,
+          "max": 89,
+          "step": 1,
+          "unit": "°"
+        }
+      ]
+    },
+    "presets": [
+      {
+        "key": "blueprint",
+        "label": "赛博蓝图透视",
+        "config": {
+          "shellOpacity": 0.14,
+          "wireframeColor": "#00f0ff",
+          "wireframeOpacity": 0.45
+        },
+        "variableValues": {}
+      },
+      {
+        "key": "amber",
+        "label": "琥珀扫描透视",
+        "config": {
+          "shellOpacity": 0.18,
+          "wireframeColor": "#f59e0b",
+          "wireframeOpacity": 0.5
+        },
+        "variableValues": {}
+      }
+    ]
+  }
+]

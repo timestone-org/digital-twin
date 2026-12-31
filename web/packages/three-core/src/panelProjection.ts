@@ -1,6 +1,7 @@
-/** @fileoverview 信息牌范围投影到屏幕，并在齐次坐标中裁剪视锥。 */
+/** @fileoverview 信息牌屏幕投影工具，提供视锥裁剪与多边形外扩计算。 */
 import * as THREE from 'three'
 
+// 齐次裁剪空间的六个视锥平面
 const PLANES: readonly (readonly [number, number, number, number])[] = [
   [1, 0, 0, 1],
   [-1, 0, 0, 1],
@@ -10,10 +11,19 @@ const PLANES: readonly (readonly [number, number, number, number])[] = [
   [0, 0, -1, 1],
 ]
 
+/**
+ * 将多边形按指定齐次平面裁剪。
+ * @param points 多边形顶点列表
+ * @param plane 裁剪平面系数
+ */
 function clip(
   points: THREE.Vector4[],
   plane: readonly [number, number, number, number],
 ): THREE.Vector4[] {
+  /**
+   * 计算顶点到裁剪平面的有符号距离。
+   * @param point 待测齐次顶点
+   */
   const distance = (point: THREE.Vector4) =>
     point.x * plane[0] +
     point.y * plane[1] +
@@ -39,6 +49,12 @@ function clip(
   return result
 }
 
+/**
+ * 将信息牌单位矩形投影到屏幕坐标多边形字符串。
+ * @param matrix 模型视图投影矩阵
+ * @param width 视口宽度
+ * @param height 视口高度
+ */
 export function projectPanel(
   matrix: THREE.Matrix4,
   width: number,
@@ -60,13 +76,12 @@ export function projectPanel(
     .join(' ')
 }
 
-/** 尖角处外扩的上限倍数；再尖的角也不把背板拉出一根长刺。 */
-const MAX_MITER = 4
+const MAX_MITER = 4 // 多边形外扩时的最大斜接倍数
 
 /**
- * 把屏幕多边形的每条边往外平移 `px`，顶点取相邻两条平移边的交点（斜接）。
- * @param points `projectPanel` 给的 "x,y x,y …"；空串原样返回
- * @param px 外扩的像素
+ * 将屏幕多边形每条边向外平移指定像素。
+ * @param points 空格分隔的屏幕坐标顶点串
+ * @param px 外扩像素值
  */
 export function expandPolygon(points: string, px: number): string {
   if (points === '') return ''
@@ -79,8 +94,12 @@ export function expandPolygon(points: string, px: number): string {
     const next = vertices[(index + 1) % vertices.length] ?? point
     area += point.x * next.y - next.x * point.y
   })
-  // 按环绕方向定外法向：顶点顺逆两种次序都往外扩
   const outward = area >= 0 ? 1 : -1
+  /**
+   * 计算有向边的单位外法向量。
+   * @param from 边的起点
+   * @param to 边的终点
+   */
   const normalOf = (from: THREE.Vector2, to: THREE.Vector2): THREE.Vector2 =>
     new THREE.Vector2(to.y - from.y, from.x - to.x)
       .normalize()

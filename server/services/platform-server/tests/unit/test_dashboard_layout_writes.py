@@ -1,8 +1,4 @@
-"""整树替换的落库顺序：最终形态合法的保存，中间态不许撞外键或唯一约束。
-
-⚠ 同一次 flush 里 SQLAlchemy 先 UPDATE 后 INSERT，而自引用外键非延迟；绑定的
-节点外键又带级联。写入顺序一错，要么合法保存被报成 409，要么绑定被数据库带走。
-"""
+"""验证整树替换落库时的父子关系、键复用、绑定迁移与版本冲突契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -33,12 +29,17 @@ from unit.dashboard_sqlite import (
 
 @pytest.fixture
 async def engine() -> AsyncIterator[AsyncEngine]:
+    """提供测试用异步数据库引擎。"""
     async for opened in open_engine():
         yield opened
 
 
 @pytest.fixture
 async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """提供绑定测试引擎的异步会话。
+
+    Args: engine。
+    """
     async with AsyncSession(engine, expire_on_commit=False) as opened:
         yield opened
 
@@ -50,7 +51,7 @@ def entry(
     client_key: str | None = None,
     bindings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """一个替换条目。
+    """构造测试用节点替换字典。
 
     Args: node_id, parent_id, client_key, bindings。
     """
@@ -68,7 +69,7 @@ def entry(
 
 
 def static_binding(binding_id: uuid.UUID, index: int = 0) -> dict[str, Any]:
-    """一条钉了 id 的静态绑定。
+    """构造指定 ID 的静态绑定字典。
 
     Args: binding_id, index。
     """
@@ -83,7 +84,7 @@ def static_binding(binding_id: uuid.UUID, index: int = 0) -> dict[str, Any]:
 async def replace(
     session: AsyncSession, dashboard: Dashboard, nodes: list[dict[str, Any]]
 ) -> None:
-    """按当前版本发一次整树替换。
+    """按大屏当前版本执行整树替换。
 
     Args: session, dashboard, nodes。
     """
@@ -100,7 +101,10 @@ async def replace(
 async def parent_of(
     session: AsyncSession, node_id: uuid.UUID
 ) -> uuid.UUID | None:
-    """从库里现读节点的父节点。Args: session, node_id。"""
+    """查询指定节点的当前父节点 ID。
+
+    Args: session, node_id。
+    """
     rows = await session.execute(
         select(DashboardNode.parent_id).where(DashboardNode.id == node_id)
     )
@@ -110,7 +114,10 @@ async def parent_of(
 async def node_of_binding(
     session: AsyncSession, binding_id: uuid.UUID
 ) -> uuid.UUID | None:
-    """从库里现读绑定挂在哪个节点上。Args: session, binding_id。"""
+    """查询指定绑定所属的节点 ID。
+
+    Args: session, binding_id。
+    """
     rows = await session.execute(
         select(DashboardBinding.node_id).where(
             DashboardBinding.id == binding_id
@@ -122,6 +129,10 @@ async def node_of_binding(
 async def test_an_existing_node_can_move_under_a_container_born_this_save(
     session: AsyncSession,
 ) -> None:
+    """校验已有节点可挂到同次保存新建的父节点下。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     existing = await seed_node(session, dashboard)
     container = uuid.uuid4()
@@ -138,6 +149,10 @@ async def test_an_existing_node_can_move_under_a_container_born_this_save(
 async def test_a_new_node_can_take_a_key_an_existing_node_just_gave_up(
     session: AsyncSession,
 ) -> None:
+    """校验新节点可复用已有节点同次释放的客户端键。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     existing = await seed_node(session, dashboard, client_key="old")
     newcomer = uuid.uuid4()
@@ -160,6 +175,10 @@ async def test_a_new_node_can_take_a_key_an_existing_node_just_gave_up(
 async def test_a_new_node_can_take_the_key_of_a_node_deleted_this_save(
     session: AsyncSession,
 ) -> None:
+    """校验新节点可复用同次删除节点的客户端键。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     await seed_node(session, dashboard, client_key="slot")
     newcomer = uuid.uuid4()
@@ -173,6 +192,10 @@ async def test_a_new_node_can_take_the_key_of_a_node_deleted_this_save(
 async def test_a_binding_survives_its_node_being_deleted_in_the_same_save(
     session: AsyncSession,
 ) -> None:
+    """校验原节点同次删除时绑定可迁至保留节点。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     doomed = await seed_node(session, dashboard)
     keeper = await seed_node(session, dashboard)
@@ -190,7 +213,10 @@ async def test_a_binding_survives_its_node_being_deleted_in_the_same_save(
 async def test_several_bindings_survive_moving_to_a_node_born_this_save(
     session: AsyncSession,
 ) -> None:
-    # ⚠ 多条走 executemany，asyncpg 不校验影响行数，丢绑定时连错都不报
+    """校验多条绑定可一并迁至同次保存新建的节点。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     doomed = await seed_node(session, dashboard)
     first = await seed_binding(session, doomed, index=0)
@@ -218,6 +244,10 @@ async def test_several_bindings_survive_moving_to_a_node_born_this_save(
 async def test_a_binding_left_out_goes_with_its_deleted_node(
     session: AsyncSession,
 ) -> None:
+    """校验未迁移的绑定随被删节点一并删除。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     doomed = await seed_node(session, dashboard)
     binding = await seed_binding(session, doomed)
@@ -231,6 +261,10 @@ async def test_a_binding_left_out_goes_with_its_deleted_node(
 async def test_a_kept_child_outlives_its_deleted_parent(
     session: AsyncSession,
 ) -> None:
+    """校验提升为根节点的子节点在父节点删除后保留。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     doomed = await seed_node(session, dashboard)
     child = await seed_node(session, dashboard, parent_id=doomed.id)
@@ -244,7 +278,10 @@ async def test_a_kept_child_outlives_its_deleted_parent(
 async def test_the_version_is_judged_from_the_row_not_from_the_session(
     session: AsyncSession,
 ) -> None:
-    # 别的事务抢先提交后，身份映射里还是旧版本号；比它就等于没比
+    """校验版本冲突按数据库最新版本号判定。
+
+    Args: session。
+    """
     dashboard = await seed_dashboard(session)
     version = dashboard.row_version
     await session.execute(

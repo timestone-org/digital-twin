@@ -1,16 +1,18 @@
-/**
- * @fileoverview 检查器写入的撤销合并键：同一个实体的同一组字段连续改，合成一帧撤销。
- */
+/** @fileoverview 检查器连续写入的撤销合并键计算。 */
 import type { TwinConfig } from '@dt/twin-config'
 
+/**
+ * 判断给定值是否为普通对象记录。
+ * @param value 待判断的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
- * 两份值之间有没有列表增删或带 id 的项换了位置，逐层往里找。
- * ⚠ 牌里的字段、档位、漫游站点都是嵌在实体里的子列表：只在顶层判增删的话，
- * 「加一个字段」会并进前面的改名，撤一次两样都没了。
+ * 判断两份值之间是否存在列表增删或带标识条目重排。
+ * @param before 变更前的值
+ * @param after 变更后的值
  */
 function reshaped(before: unknown, after: unknown): boolean {
   if (Array.isArray(before) && Array.isArray(after)) {
@@ -27,7 +29,11 @@ function reshaped(before: unknown, after: unknown): boolean {
   return false
 }
 
-/** 两份对象里取值不同的那些键，排好序；子列表有增删或重排时给 null。 */
+/**
+ * 返回两份对象间取值不同的排序键名列表；若子列表发生增删或重排则返回空值。
+ * @param before 变更前的对象
+ * @param after 变更后的对象
+ */
 function changedKeys(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
@@ -42,10 +48,10 @@ function changedKeys(
 }
 
 /**
- * 一个实体集合里改了哪些实体的哪些字段；增删或重排（含实体里的子列表）给 null。
- * @param section 集合名
- * @param before 改之前
- * @param after 改之后
+ * 返回实体集合内已修改实体及其变更键的标识列表；若发生增删或重排则返回空值。
+ * @param section 实体集合名称
+ * @param before 变更前的集合
+ * @param after 变更后的集合
  */
 function listChanges(
   section: string,
@@ -68,11 +74,9 @@ function listChanges(
 }
 
 /**
- * 检查器这一笔写入的合并键；同一个实体的同一组字段连续写入时相同。
- * 增删、重排或什么都没变时给 null，调用方按普通写入记一帧。
- * ⚠ 输入框每敲一个字发一次：不合并的话改个名要撤十几下，还会把早先的改动挤出撤销栈。
+ * 计算检查器单次写入对应的合并键；发生增删、重排或无实质变更时返回空值。
  * @param before 写入前的配置
- * @param patch 检查器发上来的整段替换
+ * @param patch 本次写入的配置片段
  */
 export function inspectorMergeKey(
   before: TwinConfig,

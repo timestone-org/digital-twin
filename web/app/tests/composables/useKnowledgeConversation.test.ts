@@ -1,7 +1,4 @@
-/**
- * @fileoverview 知识库对话的运行态：发话进时间线、反问锁输入、停下留一条、
- * 回放整份替换且正跑着时不动。
- */
+/** @fileoverview 验证知识库对话状态管理对消息发送、重试复用、反问交互、停止、历史回放与流式合批的行为。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, isReactive, watch, type EffectScope } from 'vue'
 import {
@@ -15,10 +12,20 @@ import {
 } from '@/composables/useKnowledgeConversation'
 import { __resetAskHandler } from '@/features/ai/askBridge'
 
+/**
+ * 构造单条 SSE 事件帧文本。
+ * @param name 事件名称
+ * @param body 事件数据载荷
+ */
 function frame(name: string, body: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`
 }
 
+/**
+ * 构造包含单条用户消息的会话详情夹具。
+ * @param text 用户消息文本
+ * @param failed 是否标记该轮对话失败
+ */
 function detailOf(text: string, failed = false): KnowledgeChatSessionDetail {
   return {
     id: 's1',
@@ -47,12 +54,13 @@ function detailOf(text: string, failed = false): KnowledgeChatSessionDetail {
 }
 
 /**
- * 一个按剧本吐帧的推进面：`script[n]` 是第 n 次推进吐的帧。
- * ⚠ 每一轮的流都要**结束**：内核读到流结束才派发那一批客户端工具，卡着不结束
- * 的话反问永远摆不上时间线。`gate` 给了就让最后一轮停在那儿等人放行。
+ * 构造按轮次脚本产出事件帧的模拟推进函数。
+ * @param script 各轮推进依次产出的事件帧列表
+ * @param gate 用于暂停最后一轮结束的可选闸门 Promise
  */
 function advanceOf(script: string[][], gate?: Promise<void>) {
   let round = 0
+  /** 按轮次依次产出当前脚本中的事件帧。 */
   async function* advance(): AsyncGenerator<string> {
     const frames = script[round] ?? []
     round += 1
@@ -67,6 +75,10 @@ function advanceOf(script: string[][], gate?: Promise<void>) {
 
 let scope: EffectScope | null = null
 
+/**
+ * 在独立作用域内创建知识库对话实例。
+ * @param advance 模拟回合推进的异步生成器工厂
+ */
 function conversation(
   advance: () => AsyncGenerator<string>,
 ): KnowledgeConversation {
@@ -82,7 +94,9 @@ afterEach(() => {
   __resetAskHandler()
 })
 
+/** 知识库对话运行态契约测试。 */
 describe('知识库对话的运行态', () => {
+  /** 验证发送消息后立即追加用户条目并在流结束后生成助手回复。 */
   it('发一句：自己说的立刻上时间线，答复流完落成助手的一条', async () => {
     const chat = conversation(
       advanceOf([
@@ -102,6 +116,7 @@ describe('知识库对话的运行态', () => {
     expect(chat.isRunning.value).toBe(false)
   })
 
+  /** 验证会话恢复后重复发送失败提问时复用原气泡并支持再次重试。 */
   it('重开后同问重试复用原气泡，再次失败仍可重试', async () => {
     const chat = conversation(
       advanceOf([
@@ -129,6 +144,7 @@ describe('知识库对话的运行态', () => {
     expect(chat.entries.value[0]?.id).toBe(original?.id)
   })
 
+  /** 验证仅末尾带失败标记且文本相同时才复用原用户气泡。 */
   it.each([
     [true, '下限多少'],
     [false, '上限多少'],
@@ -147,6 +163,7 @@ describe('知识库对话的运行态', () => {
     ).toEqual(['上限多少', next])
   })
 
+  /** 验证收到反问请求时展示卡片并锁定输入，作答后解锁并继续回合。 */
   it('反问：卡片摆上时间线、输入上锁；用户点了就解锁并继续', async () => {
     const chat = conversation(
       advanceOf([
@@ -189,7 +206,9 @@ describe('知识库对话的运行态', () => {
     expect(chat.entries.value.at(-1)?.text).toBe('1 号上限 65 ℃')
   })
 
+  /** 验证停止回合后结束运行并追加停止提示条目。 */
   it('停下：挂着的提问结成取消，时间线上留一句「已停下」', async () => {
+    /** 释放挂起的回合闸门。 */
     let release: () => void = () => undefined
     const gate = new Promise<void>((resolve) => {
       release = resolve
@@ -206,6 +225,7 @@ describe('知识库对话的运行态', () => {
     expect(chat.entries.value.at(-1)?.text).toBe('已停下')
   })
 
+  /** 验证回放会话详情时完整替换现有时间线。 */
   it('回放整份替换时间线', () => {
     const chat = conversation(advanceOf([[]]))
     chat.note('先前的一句')
@@ -215,8 +235,9 @@ describe('知识库对话的运行态', () => {
     expect(chat.entries.value.map((one) => one.text)).toEqual(['库里那句'])
   })
 
+  /** 验证回合运行期间调用回放不会覆盖当前时间线。 */
   it('正跑着回合时回放纹丝不动', async () => {
-    // ⚠ 正跑着的流比库里的旧账新，灌历史会把直播中的步骤整屏抹掉
+    /** 释放挂起的回合闸门。 */
     let release: () => void = () => undefined
     const gate = new Promise<void>((resolve) => {
       release = resolve
@@ -233,6 +254,7 @@ describe('知识库对话的运行态', () => {
   })
 })
 
+/** 验证高频流式增量会合批更新、完整保留内容且条目列表不为深层响应式对象。 */
 it('密集流式增量合批发布，完整答案不丢字且历史不建深层代理', async () => {
   const chunks = Array.from({ length: 500 }, () =>
     frame('message.delta', { channel: 'text', text: '字' }),

@@ -1,4 +1,4 @@
-"""路由规则面的入参与出参。"""
+"""定义路由鉴权规则相关的请求与响应模型。"""
 
 import uuid
 from typing import Annotated, Literal
@@ -18,8 +18,7 @@ HttpMethod = Literal[
     "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "*"
 ]
 
-# 优先级上限 = priority 列（int4）能存的最大值；越界交给库会变成 500
-PRIORITY_MAX = 2_147_483_647
+PRIORITY_MAX = 2_147_483_647  # 规则优先级上限
 
 PathPattern = Annotated[
     str,
@@ -30,7 +29,7 @@ PathPattern = Annotated[
 
 
 class RouteRuleOut(OutputModel):
-    """一条鉴权矩阵规则。"""
+    """表示单条路由鉴权规则。"""
 
     id: uuid.UUID
     path_pattern: str
@@ -46,7 +45,7 @@ class RouteRuleOut(OutputModel):
 
 
 class RouteRuleCreateIn(InputModel):
-    """新增规则。⚠ 空 `permission_codes` = 任意已登录用户放行，不是匿名放行。"""
+    """表示新增路由鉴权规则的请求参数。"""
 
     path_pattern: PathPattern
     http_method: HttpMethod
@@ -60,7 +59,7 @@ class RouteRuleCreateIn(InputModel):
 
 
 class RouteRuleUpdateIn(InputModel):
-    """改规则。缺省的字段表示本次不涉及。"""
+    """表示更新路由鉴权规则的请求参数。"""
 
     path_pattern: Annotated[PathPattern | None, NotNull] = None
     http_method: Annotated[HttpMethod | None, NotNull] = None

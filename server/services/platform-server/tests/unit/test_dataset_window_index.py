@@ -1,9 +1,4 @@
-"""窗口聚合在整表重算里必须是线性的：每行每列只读一次，切窗走二分。
-
-⚠ 重算一趟里窗口历史是同一串只追加的行。每行都把整串窗口重新转一遍数，
-1 分钟台账的「今日」窗就是每行 1440 次，整表几千行、几十个窗口引用就是上亿次
-——现象是重算卡上一分多钟、把同进程的其他请求一并拖到语句超时。
-"""
+"""验证窗口聚合在逐行重算时的读写次数、结果一致性与缓存隔离契约。"""
 
 from datetime import UTC, datetime, timedelta
 
@@ -16,9 +11,9 @@ from platform_server.apps.dataset.formula import (
     parse_formula,
 )
 
-START = datetime(2026, 11, 9, 0, 0, tzinfo=UTC)
-ROWS = 400
-FUNCS = (
+START = datetime(2026, 11, 9, 0, 0, tzinfo=UTC)  # 测试基准起始时刻
+ROWS = 400  # 测试样本行数
+FUNCS = (  # 待验证的窗口聚合函数列表
     "SUM_OVER",
     "AVG_OVER",
     "MIN_OVER",
@@ -28,8 +23,7 @@ FUNCS = (
     "LAST_OVER",
     "ALL_ZERO_OVER",
 )
-# 空、脏串、数字串、零、负数都要有：跳过与计数的口径全靠它们区分
-CELLS: tuple[object, ...] = (
+CELLS: tuple[object, ...] = (  # 覆盖空值、异常串与各类数值的样本值
     None,
     "坏值",
     "1.5",
@@ -44,16 +38,16 @@ CELLS: tuple[object, ...] = (
 
 
 def minutes(count: int) -> datetime:
-    """起点之后若干分钟。Args: count。"""
+    """计算基准起始时刻之后指定分钟数对应的时刻。Args: count。"""
     return START + timedelta(minutes=count)
 
 
 def window_values(
     source: str, rows: list[RowSnapshot], *, shared: HistoryCache | None
 ) -> list[object]:
-    """按重算的走法逐行求一个窗口引用：历史只追加，当前行算完再并入。
+    """逐行计算窗口引用结果并依次并入历史行。
 
-    Args: source, rows, shared（给就整趟共用一份缓存，不给就每行新造）。
+    Args: source, rows, shared。
     """
     parsed = parse_formula(source)
     (window,) = parsed.deps.window
@@ -71,6 +65,7 @@ def window_values(
 def test_a_shared_cache_reads_each_cell_once_not_once_per_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证复用历史缓存时单元格读取次数维持在线性范围。Args: monkeypatch。"""
     rows = [
         RowSnapshot(ts=minutes(i), values={"a": float(i)}) for i in range(ROWS)
     ]
@@ -78,6 +73,7 @@ def test_a_shared_cache_reads_each_cell_once_not_once_per_row(
     original = RowSnapshot.get
 
     def counted(self: RowSnapshot, key: str) -> object:
+        """累计单元格读取次数并转发取值。Args: key。"""
         nonlocal reads
         reads += 1
         return original(self, key)
@@ -86,14 +82,12 @@ def test_a_shared_cache_reads_each_cell_once_not_once_per_row(
 
     window_values("SUM_OVER({a}, 'today')", rows, shared=HistoryCache(tz=UTC))
 
-    # 线性：每行入索引一次 + 当前行判在场一次。平方级是 ROWS² / 2 ≈ 八万次
     assert reads <= 4 * ROWS
 
 
 @pytest.mark.parametrize("func", FUNCS)
 def test_the_shared_index_agrees_with_one_built_from_scratch(func: str) -> None:
-    # 确定性的打散：步长与列表长互素，每种格值都会落在窗口的各个位置；一部分
-    # 行落在同一分钟上，今日窗的午夜下界也会被跨过一次
+    """验证复用历史缓存与逐行重建所得窗口聚合结果一致。Args: func。"""
     offset = FUNCS.index(func)
     rows = [
         RowSnapshot(
@@ -112,8 +106,7 @@ def test_the_shared_index_agrees_with_one_built_from_scratch(func: str) -> None:
 
 
 def test_a_reused_cache_rebuilds_when_handed_a_different_series() -> None:
-    # ⚠ 索引按行序列的身份记账：换了一串行（多趟重算每趟都是新的一串）还拿
-    # 旧账就是把上一趟的数算进这一趟
+    """验证更换历史行序列后复用缓存不会混入旧序列结果。"""
     cache = HistoryCache(tz=UTC)
     parsed = parse_formula("SUM_OVER({a}, 'today')")
     key = ("win", "SUM_OVER", "a", "today")

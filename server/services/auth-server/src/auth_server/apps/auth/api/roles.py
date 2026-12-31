@@ -1,4 +1,4 @@
-"""角色面。读用 `user:view`，写用 `role:manage`。"""
+"""角色面供查看用户与管理角色的操作者读取，写用 `role:manage`。"""
 
 import uuid
 from typing import Annotated
@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.catalog import ROLE_MANAGE, USER_VIEW
 from auth_server.apps.auth.deps import (
-    get_operation,
     get_session,
-    require,
+    require_codes,
+    require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
     RoleCreateIn,
@@ -18,7 +18,7 @@ from auth_server.apps.auth.schemas import (
     RolePermissionsIn,
     RoleUpdateIn,
 )
-from auth_server.apps.auth.services import Identity, Operation, role_service
+from auth_server.apps.auth.services import Operation, role_service
 from auth_server.settings import API_PREFIX
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 
@@ -26,9 +26,12 @@ router = APIRouter(prefix=f"{API_PREFIX}/roles", tags=["role"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-OperationDep = Annotated[Operation, Depends(get_operation)]
-ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-ManageDep = Annotated[Identity, Depends(require(ROLE_MANAGE))]
+ViewDep = Annotated[
+    None, Depends(require_codes(USER_VIEW, ROLE_MANAGE, mode="any"))
+]
+RoleEditDep = Annotated[
+    Operation, Depends(require_serialized_operation(ROLE_MANAGE))
+]
 
 
 @router.get("", response_model=ApiResponse[Page[RoleOut]], summary="角色列表")
@@ -39,7 +42,7 @@ async def list_roles(
     q: str | None = None,
     sort: str | None = None,
 ) -> ApiResponse[Page[RoleOut]]:
-    """分页列出角色。
+    """分页列出角色，允许 `user:view` 或 `role:manage`。
 
     Args: session, page, _viewer, q, sort。
     """
@@ -58,12 +61,11 @@ async def list_roles(
 async def create_role(
     payload: RoleCreateIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
-    """建角色，可同时授予一组权限码。
+    """创建角色并可同时授予权限码。
 
-    Args: payload, session, operation, _manager。
+    Args: payload, session, operation。
     """
     created = await role_service.create_role(
         session, operation, payload=payload
@@ -79,7 +81,7 @@ async def create_role(
 async def read_role(
     role_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[RoleOut]:
-    """角色详情。
+    """查询角色详情，允许 `user:view` 或 `role:manage`。
 
     Args: role_id, session, _viewer。
     """
@@ -95,12 +97,11 @@ async def update_role(
     role_id: uuid.UUID,
     payload: RoleUpdateIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
-    """内置角色只允许改描述。
+    """更新角色信息，内置角色仅允许修改描述。
 
-    Args: role_id, payload, session, operation, _manager。
+    Args: role_id, payload, session, operation。
     """
     updated = await role_service.update_role(
         session, operation, role_id=role_id, payload=payload
@@ -117,12 +118,11 @@ async def set_role_permissions(
     role_id: uuid.UUID,
     payload: RolePermissionsIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
-    """提权入口，受「授予不超过自身」与「角色不高于自身」两条约束。
+    """覆盖式设置角色权限，受授予不超过自身与角色不高于自身约束。
 
-    Args: role_id, payload, session, operation, _manager。
+    Args: role_id, payload, session, operation。
     """
     updated = await role_service.set_role_permissions(
         session, operation, role_id=role_id, payload=payload
@@ -138,12 +138,11 @@ async def set_role_permissions(
 async def delete_role(
     role_id: uuid.UUID,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> Response:
-    """内置角色不可删；角色下还有用户时先改派。
+    """删除角色，内置角色或仍有关联用户的角色不可删。
 
-    Args: role_id, session, operation, _manager。
+    Args: role_id, session, operation。
     """
     await role_service.delete_role(session, operation, role_id=role_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

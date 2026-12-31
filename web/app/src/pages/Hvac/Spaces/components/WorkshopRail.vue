@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左侧车间栏：选车间，以及车间自身的建改删。
- * ⚠ 每一项的两个计数直接来自后端，不在前端按已加载的房间去数——右栏只取了
- * 一页，按它数出来的会比实际少，而少几台是看不出来的。
- */
+/** @fileoverview 左侧车间列表栏，支持切换车间及触发建改删操作。 */
 import type { Workshop } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtCard, DtEmpty, DtTag } from '@dt/ui'
@@ -13,7 +9,7 @@ import PermGuard from '@/components/PermGuard.vue'
 const props = defineProps<{
   workshops: readonly Workshop[]
   activeId: string
-  /** 车间列表取不到时的那一句；有它就不说「还没有车间」。 */
+  /** 车间列表加载失败时的提示文案。 */
   error?: string | null
 }>()
 
@@ -102,7 +98,7 @@ const emit = defineEmits<{
       v-else-if="props.error"
       class="flex-1"
       icon="alert-triangle"
-      title="车间列表取不到"
+      title="车间列表加载失败"
       :hint="props.error"
     >
       <DtButton size="sm" variant="outline" @click="emit('retry')">
@@ -113,15 +109,14 @@ const emit = defineEmits<{
       v-else
       class="flex-1"
       icon="building"
-      title="还没有车间"
-      hint="先建一个车间，再往里分房间。"
+      title="暂无车间"
+      hint="请先创建车间，再为车间添加房间。"
     />
   </DtCard>
 </template>
 
 <style scoped lang="scss">
 .workshop-rail {
-  // 宽度归外层可拖动的分栏管，这里只把那一格填满
   width: 100%;
   flex: 1;
 
@@ -137,7 +132,6 @@ const emit = defineEmits<{
     overflow-y: auto;
   }
 
-  // 与达标预测页的房间栏同一副长相：描边小卡 + 选中时左侧一道竖条
   &__row {
     position: relative;
     display: flex;

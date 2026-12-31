@@ -1,16 +1,14 @@
 <script setup lang="ts">
-/**
- * @fileoverview 登录表单：账号口令、大写锁定提示、失败文案与提交。
- * 页面外框与品牌面板在上层，见 pages/Login/index.vue。
- */
+/** @fileoverview 登录表单组件，负责凭据录入、提示反馈与登录提交。 */
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ERROR_CODES } from '@dt/contracts'
+import { PERMISSION_CODES, ERROR_CODES } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput } from '@dt/ui'
 
 import { BizError, TransportError } from '@/api/client'
 import { appConfig } from '@/config/app'
 import { safeReturnTarget } from '@/router/guards'
+import { prefetchProjects } from '@/features/dashboard/projectPrefetch'
 import { useAuthStore } from '@/stores/auth'
 import LoginMobileBrand from './LoginMobileBrand.vue'
 
@@ -21,6 +19,7 @@ const auth = useAuthStore()
 const form = ref({ username: '', password: '' })
 const showPassword = ref(false)
 const loading = ref(false)
+const openingHome = ref(false)
 const error = ref<string | null>(null)
 const capsOn = ref(false)
 const isSecureConnection = window.location.protocol === 'https:'
@@ -32,7 +31,10 @@ const canSubmit = computed(
     !loading.value,
 )
 
-/** 按错误码归一为登录场景的文案。⚠ 不按 message 分支——文案会改、会翻译。 */
+/**
+ * 将登录异常映射为面向用户的提示文案。
+ * @param caught 捕获的登录异常
+ */
 function loginErrorMessage(caught: unknown): string {
   if (caught instanceof BizError) {
     if (caught.code === ERROR_CODES.invalidCredentials) {
@@ -50,10 +52,15 @@ function loginErrorMessage(caught: unknown): string {
   return '登录失败，请重试'
 }
 
+/**
+ * 根据键盘事件更新大写锁定提示状态。
+ * @param event 键盘事件对象
+ */
 function onCapsCheck(event: KeyboardEvent): void {
   capsOn.value = event.getModifierState?.('CapsLock') ?? false
 }
 
+/** 校验表单并执行登录与页面跳转。 */
 async function onSubmit(): Promise<void> {
   if (!canSubmit.value) {
     error.value = '请输入用户名和密码'
@@ -63,10 +70,20 @@ async function onSubmit(): Promise<void> {
   loading.value = true
   try {
     await auth.login(form.value.username.trim(), form.value.password)
-    await router.replace(safeReturnTarget(route.query.returnUrl))
+    const target = safeReturnTarget(route.query.returnUrl)
+    if (
+      target === '/' &&
+      auth.user &&
+      auth.can([PERMISSION_CODES.dashboardView])
+    ) {
+      openingHome.value = true
+      prefetchProjects(auth.user)
+    }
+    await router.replace(target)
   } catch (caught) {
     error.value = loginErrorMessage(caught)
   } finally {
+    openingHome.value = false
     loading.value = false
   }
 }
@@ -121,7 +138,6 @@ async function onSubmit(): Promise<void> {
               :icon="showPassword ? 'eye-off' : 'eye'"
               :aria-label="showPassword ? '隐藏密码' : '显示密码'"
               :aria-pressed="showPassword"
-              tabindex="-1"
               @mousedown.prevent
               @click="showPassword = !showPassword"
             />
@@ -132,7 +148,6 @@ async function onSubmit(): Promise<void> {
         </span>
       </div>
 
-      <!-- role=alert：登录失败必须对读屏可感知，否则用户分不清「失败」与「按钮没响应」 -->
       <p v-if="error" class="login-form__error" role="alert">
         <DtIcon name="alert-circle" :size="14" />
         <span>{{ error }}</span>
@@ -148,7 +163,7 @@ async function onSubmit(): Promise<void> {
         class="login-form__submit dt-animate-fade-up login-form__field"
         style="--i: 3"
       >
-        {{ loading ? '登录中…' : '登 录' }}
+        {{ openingHome ? '正在加载工作台…' : loading ? '登录中…' : '登 录' }}
       </DtButton>
     </form>
 
@@ -211,7 +226,6 @@ async function onSubmit(): Promise<void> {
     gap: 20px;
   }
 
-  // 入场依次错开：各字段在模板里给序号 --i，延时按它算
   &__field {
     animation-delay: calc(var(--i) * 60ms);
   }
@@ -237,7 +251,7 @@ async function onSubmit(): Promise<void> {
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__error {
@@ -250,7 +264,7 @@ async function onSubmit(): Promise<void> {
     border-radius: var(--radius-md);
     background: rgba(var(--state-danger-rgb), 0.08);
     font-size: 12px;
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 
   &__submit {
@@ -273,10 +287,10 @@ async function onSubmit(): Promise<void> {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: rgba(var(--accent-primary-rgb), 0.6);
+    color: var(--accent-on-surface);
 
     &.is-insecure {
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
   }
 }

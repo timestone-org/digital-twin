@@ -1,6 +1,7 @@
-/** @fileoverview 点位后端运行状态查询的可选项。 */
+/** @fileoverview 点位运行状态筛选的可选项定义。 */
 import type { CollectPointStatus } from '@dt/contracts'
 
+// 点位运行状态筛选选项
 export const POINT_STATUS_OPTIONS = [
   { value: 'all', label: '全部状态' },
   { value: 'abnormal', label: '全部异常' },

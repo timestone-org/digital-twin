@@ -1,7 +1,4 @@
-"""点位面的对外契约：批量建点、编码撞车、寻址串校验的三档结论。
-
-守的是「没校验成绝不当作通过」与「`code` 是身份不许改名」两条口径。
-"""
+"""验证采集点位接口的批量创建、编码唯一性与寻址串校验契约。"""
 
 import httpx
 import pytest
@@ -40,6 +37,7 @@ def accept_all(collect_fakes: CollectFakes, *addresses: str) -> None:
 async def test_a_batch_of_one_answers_201_with_a_location(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证单条点位创建返回 201 与资源位置头。Args: app_client。"""
     source = await create_source(app_client)
     response = await app_client.post(
         POINTS, json={"source_id": source["id"], "items": [point_item()]}
@@ -52,6 +50,7 @@ async def test_a_batch_of_one_answers_201_with_a_location(
 async def test_a_batch_of_many_gives_no_location(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量创建多条点位时不返回单个资源位置头。Args: app_client。"""
     source = await create_source(app_client)
     response = await app_client.post(
         POINTS,
@@ -67,6 +66,7 @@ async def test_a_batch_of_many_gives_no_location(
 async def test_a_point_carries_its_node_key(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建后的点位包含数据源与编码组成的节点键。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     assert batch["items"][0]["node_key"] == f"{source['id']}:outlet_temp"
@@ -77,6 +77,10 @@ async def test_symbol_codes_survive_batch_storage_listing_and_plan(
     collect_fakes: CollectFakes,
     settings: Settings,
 ) -> None:
+    """验证含特殊符号的点位编码在创建、列表与计划中保持一致。
+
+    Args: app_client, collect_fakes, settings。
+    """
     source = await create_source(app_client)
     address = "ns=2;s=RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ"
     codes = ["RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ", address]
@@ -116,6 +120,7 @@ async def test_symbol_codes_survive_batch_storage_listing_and_plan(
 async def test_an_unanswered_address_is_reported_unverified(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未获得校验响应的寻址串标记为未校验。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     check = batch["address_checks"][0]
@@ -127,6 +132,7 @@ async def test_an_unanswered_address_is_reported_unverified(
 async def test_an_accepted_address_is_reported_passed(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证校验通过的寻址串标记为已通过。Args: app_client, collect_fakes。"""
     source = await create_source(app_client)
     accept_all(collect_fakes, "ns=2;s=outlet_temp")
     batch = await create_points(app_client, source["id"])
@@ -136,6 +142,10 @@ async def test_an_accepted_address_is_reported_passed(
 async def test_a_rejected_address_blocks_the_whole_batch(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证任一寻址串校验失败时拒绝并回滚整批点位创建。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_VALIDATE] = {
         "status": "ok",
@@ -168,6 +178,7 @@ async def test_a_rejected_address_blocks_the_whole_batch(
 async def test_a_duplicate_code_inside_one_batch_points_at_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同一批次内编码重复时返回 400 并定位冲突字段。Args: app_client。"""
     source = await create_source(app_client)
     response = await app_client.post(
         POINTS,
@@ -183,6 +194,7 @@ async def test_a_duplicate_code_inside_one_batch_points_at_it(
 async def test_a_code_already_taken_by_the_source_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同一数据源下重复点位编码返回 409 冲突。Args: app_client。"""
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     response = await app_client.post(
@@ -195,6 +207,7 @@ async def test_a_code_already_taken_by_the_source_is_a_conflict(
 async def test_the_same_code_under_another_source_is_allowed(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证不同数据源下允许使用相同的点位编码。Args: app_client。"""
     first = await create_source(app_client, code="line-1")
     second = await create_source(app_client, code="line-2")
     await create_points(app_client, first["id"])
@@ -205,6 +218,7 @@ async def test_the_same_code_under_another_source_is_allowed(
 async def test_points_for_an_unknown_source_read_back_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证为不存在的数据源创建点位返回 404。Args: app_client。"""
     missing = "0192f0c0-0000-7000-8000-00000000dead"
     response = await app_client.post(
         POINTS, json={"source_id": missing, "items": [point_item()]}
@@ -216,6 +230,7 @@ async def test_points_for_an_unknown_source_read_back_404(
 async def test_an_empty_batch_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空点位批次创建请求返回 400。Args: app_client。"""
     source = await create_source(app_client)
     response = await app_client.post(
         POINTS, json={"source_id": source["id"], "items": []}
@@ -226,6 +241,10 @@ async def test_an_empty_batch_is_refused(
 async def test_a_patch_without_an_address_skips_the_field_round_trip(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证更新非地址字段时不触发寻址串校验。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.sent.clear()
@@ -242,6 +261,10 @@ async def test_a_patch_without_an_address_skips_the_field_round_trip(
 async def test_a_patched_address_is_checked_again(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证修改点位寻址串时重新执行校验并返回结果。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     accept_all(collect_fakes, "ns=3;s=moved")
@@ -256,6 +279,10 @@ async def test_a_patched_address_is_checked_again(
 async def test_a_rejected_new_address_leaves_the_point_untouched(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证新寻址串校验被拒时保留点位原有地址。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     point_id = batch["items"][0]["id"]
@@ -274,6 +301,7 @@ async def test_a_rejected_new_address_leaves_the_point_untouched(
 async def test_a_patch_cannot_rename_the_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新接口拒绝修改点位编码。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     response = await app_client.patch(
@@ -285,6 +313,7 @@ async def test_a_patch_cannot_rename_the_code(
 async def test_deleting_an_unbound_point_answers_204(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除未绑定的点位返回 204。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     response = await app_client.delete(f"{POINTS}/{batch['items'][0]['id']}")
@@ -294,6 +323,7 @@ async def test_deleting_an_unbound_point_answers_204(
 async def test_deleting_an_unknown_point_reads_back_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除不存在的点位返回 404。Args: app_client。"""
     missing = "0192f0c0-0000-7000-8000-00000000beef"
     response = await app_client.delete(f"{POINTS}/{missing}")
     assert response.status_code == 404
@@ -303,6 +333,7 @@ async def test_deleting_an_unknown_point_reads_back_404(
 async def test_the_list_searches_by_name_and_by_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证点位列表支持按名称与编码关键字查询。Args: app_client。"""
     source = await create_source(app_client)
     await create_points(
         app_client,
@@ -332,6 +363,10 @@ async def test_the_list_searches_by_name_and_by_code(
 async def test_code_queries_match_literal_symbols_case_insensitively(
     app_client: httpx.AsyncClient, code: str, other_code: str
 ) -> None:
+    """验证编码关键字按字面符号不区分大小写匹配。
+
+    Args: app_client, code, other_code。
+    """
     source = await create_source(app_client)
     await create_points(
         app_client, source["id"], point_item(code), point_item(other_code)
@@ -351,6 +386,7 @@ async def test_code_queries_match_literal_symbols_case_insensitively(
 async def test_the_list_is_ordered_the_same_way_twice(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复查询点位列表返回一致的数据与稳定顺序。Args: app_client。"""
     source = await create_source(app_client)
     await create_points(
         app_client,
@@ -361,7 +397,6 @@ async def test_the_list_is_ordered_the_same_way_twice(
     )
     first = await app_client.get(POINTS, params={"source_id": source["id"]})
     second = await app_client.get(POINTS, params={"source_id": source["id"]})
-    # ⚠ 比 data 段而不是整个响应：trace_id 每次都不同，那是设计如此
     assert payload(first) == payload(second)
     assert [item["code"] for item in payload(first)["items"]] == [
         "alpha",
@@ -373,6 +408,7 @@ async def test_the_list_is_ordered_the_same_way_twice(
 async def test_creating_points_broadcasts_a_plan_change(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证创建点位后发布计划变更通知。Args: app_client, collect_fakes。"""
     source = await create_source(app_client)
     collect_fakes.plans.published.clear()
     await create_points(app_client, source["id"])

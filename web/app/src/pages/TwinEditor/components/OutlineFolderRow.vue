@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大纲夹头行：折叠 chevron + 夹图标 + 名字（双击就地重命名）+ 计数
- * + 「⋯」菜单。删夹不删成员；重命名的 IME 组合期回车只确认候选词，不落名。
+ * @fileoverview 大纲文件夹标题行，提供展开折叠、成员计数、行内重命名及新建与更多操作入口。
  */
 import type { DtMenuItem } from '@dt/contracts'
 import { DtButton, DtDropdownMenu, DtIcon, DtInput } from '@dt/ui'
@@ -15,11 +14,11 @@ import type { TwinOutlineFolderView } from '../scripts/outlineNodes'
 const props = defineProps<{
   folder: TwinOutlineFolderView
   collapsed: boolean
-  /** true = 正在就地重命名（双击或建夹后由上层拉起）。 */
+  /** 是否处于行内重命名状态。 */
   renaming: boolean
-  /** 夹名的高亮切片；null = 没命中。 */
+  /** 文件夹名称的高亮匹配切片。 */
   slices: TwinTextSlices | null
-  /** 计数文案：成员数或「空」，搜索态是「命中/总数」。 */
+  /** 成员计数展示文案。 */
   countText: string
 }>()
 
@@ -33,7 +32,6 @@ const emit = defineEmits<{
 }>()
 
 const draft = ref('')
-// 输入法组合期（拼音选词）的回车只是确认候选词，值还没定稿
 let isComposing = false
 
 watch(
@@ -43,23 +41,34 @@ watch(
   },
 )
 
+/**
+ * 更新输入法组合输入状态。
+ * @param value 是否正在进行组合输入
+ */
 function setComposing(value: boolean): void {
   isComposing = value
 }
 
-/** 上层收到 commit 会立刻清掉 renaming，随后的 blur 在这里被挡住，不会落两次。 */
+/** 提交当前文件夹重命名草稿。 */
 function commit(): void {
   if (!props.renaming || isComposing) return
   emit('renameCommit', draft.value)
 }
 
-/** 组合期的 Esc 是「取消候选词」，放行给输入法。 */
+/**
+ * 处理重命名输入框的键盘取消事件。
+ * @param event 键盘事件对象
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || isComposing) return
   event.preventDefault()
   emit('renameCancel')
 }
 
+/**
+ * 分发文件夹更多操作菜单选择。
+ * @param item 选中的菜单项
+ */
 function onMenu(item: DtMenuItem): void {
   if (item.value === 'rename') emit('renameStart')
   else if (item.value === 'remove') emit('remove')

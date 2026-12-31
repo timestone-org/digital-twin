@@ -1,7 +1,5 @@
 /**
- * @fileoverview 连线的圆角折线 path 串、四档走线路由与统一入口 `edgePath()`（含反向
- * 渲染）；周长参数化、反投影与弧长取点在 geometry.ts。
- * 逐条口径见 docs/MODULE_TWIN_2D_DESIGN.md §8 与 §7.9 #63–#66。
+ * @fileoverview 2D 孪生连线路由与 SVG 路径生成工具，支持圆角折线、直线、贝塞尔曲线与正交避障。
  */
 import { pointAlong, sideNormal } from './geometry'
 import type { Box, Pt } from './geometry'
@@ -9,36 +7,29 @@ import type { Twin2dRouteKind, Twin2dSide } from './kinds'
 import { avoidEndpointBoxes } from './orthogonalObstacles'
 import { finiteOr } from './sanitize'
 
-/** path 串的坐标精度 */
-const COORD_DIGITS = 1
-/** 圆角退化下限 */
-const MIN_CORNER_RADIUS = 0.5
-/** 近共线判定 */
-const MAX_CORNER_DOT = 0.999
-/** 直连阈值 */
-const STRAIGHT_GAP = 0.5
-/** 贝塞尔控制点的最小外推 */
-const BEZIER_MIN_OFFSET = 40
-/** 贝塞尔控制点的外推比例 */
-const BEZIER_OFFSET_RATIO = 0.4
+const COORD_DIGITS = 1 // 路径坐标保留小数位数
+const MIN_CORNER_RADIUS = 0.5 // 圆角生效最小半径
+const MAX_CORNER_DOT = 0.999 // 近共线折角点积阈值
+const STRAIGHT_GAP = 0.5 // 直连合并间距阈值
+const BEZIER_MIN_OFFSET = 40 // 贝塞尔控制点最小外推距离
+const BEZIER_OFFSET_RATIO = 0.4 // 贝塞尔控制点外推比例
 
 /**
- * path 串里的一个坐标：定到 0.1 像素并去掉尾随零。
- * ⚠ 不定位数的话浮点算出来的 path 会带十几位小数，diff 与断言都没法读。
- * @param v 坐标值，非有限值收成 0
+ * 格式化路径坐标值并去除尾随零。
+ * @param v 原始坐标值
  */
 function fmt(v: number): string {
   return String(Number(finiteOr(v, 0).toFixed(COORD_DIGITS)))
 }
 
-/** 折线的一段。 */
+/** 折线相邻两点构成的线段。 */
 interface Seg {
   a: Pt
   b: Pt
 }
 
 /**
- * 折线相邻点两两成段；点不足两个时为空表。
+ * 将折线点序列拆分为相邻线段列表。
  * @param pts 折线点序列
  */
 function segmentsOf(pts: readonly Pt[]): Seg[] {
@@ -52,15 +43,11 @@ function segmentsOf(pts: readonly Pt[]): Seg[] {
 }
 
 /**
- * 一个内点处的绘制命令：够半径就上圆角，否则直接拐直角。
- * ⚠ 两条退化保护缺一不可。`rr < 0.5` 那条顺带兜住 lenIn/lenOut 为 0 的除零，
- * 所以它必须排在求方向之前；`dot > 0.999`（偏转约 <2.6°）那条兜住近共线——
- * 两个切点几乎共线时弦长≈直径，SVG 会把这段弧画成一个半圆凸包，用户把拐点拖到
- * 与两邻点近共线的位置就看得见那个凸起。
- * @param prev 上一个点
- * @param cur 拐点
- * @param next 下一个点
- * @param radius 拐角半径上限
+ * 生成单个内点处的 SVG 圆角或直角绘制命令。
+ * @param prev 前一顶点
+ * @param cur 当前拐点
+ * @param next 下一顶点
+ * @param radius 最大拐角半径
  */
 function cornerCommands(prev: Pt, cur: Pt, next: Pt, radius: number): string {
   const sharp = `L${fmt(cur.x)},${fmt(cur.y)}`
@@ -82,9 +69,9 @@ function cornerCommands(prev: Pt, cur: Pt, next: Pt, radius: number): string {
 }
 
 /**
- * 折线点序列 → 带圆角的 SVG path d；点不足两个时为空串。
+ * 将折线点序列转换为带圆角的 SVG path 字符串。
  * @param pts 折线点序列
- * @param radius 拐角半径上限
+ * @param radius 最大拐角半径
  */
 export function roundCorners(pts: readonly Pt[], radius: number): string {
   const first = pts[0]
@@ -101,16 +88,18 @@ export function roundCorners(pts: readonly Pt[], radius: number): string {
   return out.join(' ')
 }
 
-/** 横向面的两档 */
+/**
+ * 判断出线方向是否为水平边。
+ * @param side 节点边缘方向
+ */
 function isHorizontal(side: Twin2dSide): boolean {
   return side === 'left' || side === 'right'
 }
 
 /**
- * 正交路由：按两端出线方向选中线或 L 形拐点，产出待上圆角的点序列。
- * ⚠ 只吃四档 Side，`'auto'` 必须先经 `resolveSide()` 解析掉（§4.4）。
- * @param s 起点
- * @param e 终点
+ * 根据两端位置与出线方向生成正交路由折点序列。
+ * @param s 起点坐标
+ * @param e 终点坐标
  * @param sSide 起点出线方向
  * @param tSide 终点出线方向
  */
@@ -133,52 +122,46 @@ export function orthogonalRoute(
     const midY = (s.y + e.y) / 2
     return [s, { x: s.x, y: midY }, { x: e.x, y: midY }, e]
   }
-  // 混合：横向那端先走横的
   if (sH) return [s, { x: e.x, y: s.y }, e]
   return [s, { x: s.x, y: e.y }, e]
 }
 
-/** `edgePath()` 的入参：两端、拐点、走线档位与反向标志一次给全。 */
+/** 连线路径计算输入参数。 */
 export interface EdgePathInput {
   start: Pt
   end: Pt
   startSide: Twin2dSide
   endSide: Twin2dSide
   endpointBoxes?: readonly [Box, Box]
-  /** 画布坐标系上的拐点；非空时**优先于** `route`。 */
+  /** 自定义折线拐点，非空时优先于走线类型。 */
   waypoints: readonly Pt[]
-  /** 四档走线；`orthogonal` 与 `step` 指向同一条路由。 */
+  /** 路由走线类型。 */
   route: Twin2dRouteKind
-  /** 拐角半径上限。 */
+  /** 最大拐角半径。 */
   radius: number
-  /** 标签落点占折线弧长的比例，0..1。 */
+  /** 标签沿路径长度的归一化位置。 */
   labelAt: number
-  /**
-   * 反向渲染。
-   * ⚠ 它必须由本函数消费而不是由调用方自己换：反向 = 端点互换 + side 互换 +
-   * waypoints 整体 reverse 三件同时做，只换端点不反序拐点会让带拐点的路径自己
-   * 交叉，而它看起来像「拐点算错了」（§7.9 #66）。
-   */
+  /** 是否按反向流向生成路径。 */
   reversed: boolean
 }
 
-/** `edgePath()` 的产物。 */
+/** 连线路径计算结果。 */
 export interface EdgePathResult {
-  /** SVG path 的 d。 */
+  /** SVG path 的 d 属性字符串。 */
   path: string
-  /** 标签锚点。 */
+  /** 标签锚点坐标。 */
   label: Pt
-  /** 完整折线点序列。 */
+  /** 路径控制点或折线顶点序列。 */
   points: Pt[]
-  /** 始端箭头朝向的来处：箭头从它指向起点。 */
+  /** 起点箭头朝向参考点。 */
   startFrom: Pt
-  /** 末端箭头朝向的来处：箭头从它指向终点。 */
+  /** 终点箭头朝向参考点。 */
   endFrom: Pt
 }
 
 /**
- * 折线两端箭头的来处：紧挨端点的那一个点。
- * @param points 完整折线点序列（至少两点）
+ * 计算折线两端的箭头切向参考点。
+ * @param points 折线点序列
  */
 function polylineTangents(points: readonly Pt[]): {
   startFrom: Pt
@@ -192,7 +175,7 @@ function polylineTangents(points: readonly Pt[]): {
   }
 }
 
-/** 摆正后的两端。 */
+/** 根据渲染方向调整后的端点与拐点集合。 */
 interface OrientedEnds {
   start: Pt
   end: Pt
@@ -202,8 +185,8 @@ interface OrientedEnds {
 }
 
 /**
- * 按 `reversed` 摆正两端：端点互换、side 互换、拐点整体反序。
- * @param input 原始入参
+ * 按反向标志统一调整端点、方向与拐点顺序。
+ * @param input 原始连线路径参数
  */
 function orientEnds(input: EdgePathInput): OrientedEnds {
   if (!input.reversed) {
@@ -225,10 +208,10 @@ function orientEnds(input: EdgePathInput): OrientedEnds {
 }
 
 /**
- * 折线分支的产物：圆角 path + 弧长标签锚点。
+ * 将折线点序列组装为连线路径结果。
  * @param points 折线点序列
- * @param radius 拐角半径上限
- * @param labelAt 标签落点比例
+ * @param radius 最大拐角半径
+ * @param labelAt 标签归一化位置
  */
 function polylineResult(
   points: Pt[],
@@ -244,9 +227,9 @@ function polylineResult(
 }
 
 /**
- * 贝塞尔分支：控制点按两端出线方向外推 `max(40, 弦长×0.4)`。
- * @param ends 已摆正的两端
- * @param labelAt 标签落点比例
+ * 生成三次贝塞尔曲线连线路径结果。
+ * @param ends 调整方向后的端点信息
+ * @param labelAt 标签归一化位置
  */
 function bezierPath(ends: OrientedEnds, labelAt: number): EdgePathResult {
   const { start: s, end: e } = ends
@@ -259,21 +242,16 @@ function bezierPath(ends: OrientedEnds, labelAt: number): EdgePathResult {
   const curve = `C${fmt(c1.x)},${fmt(c1.y)} ${fmt(c2.x)},${fmt(c2.y)}`
   return {
     path: `M${fmt(s.x)},${fmt(s.y)} ${curve} ${fmt(e.x)},${fmt(e.y)}`,
-    // 标签走弦而不是 points：c2 不在曲线上，拿它插值会把标签甩到曲线外
     label: pointAlong([s, e], labelAt),
-    // ⚠ points 里多出来的 c2 是末控制点，不是路径上的点；编辑器按这串点做命中，不动它
     points: [s, c2, e],
-    // ⚠ 三次贝塞尔两端的切向分别是 c1−s 与 e−c2：始端拿 c2 定朝向的话，非轴对齐时
-    // 箭头顺着弦歪出去
     startFrom: c1,
     endFrom: c2,
   }
 }
 
 /**
- * 连线路径统一入口：编辑器与运行态共用同一份产物，同一份配置才画出同一条线。
- * 拐点非空时优先走圆角折线，否则按四档走线分流。
- * @param input 两端、拐点、走线档位、半径、标签比例与反向标志
+ * 计算连线的 SVG 路径、标签锚点、点序列与箭头参考点。
+ * @param input 连线路径计算参数
  */
 export function edgePath(input: EdgePathInput): EdgePathResult {
   const ends = orientEnds(input)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 锚定触发按钮的紧凑确认气泡，复用浮层定位、箭头与外点取消。 */
+/** @fileoverview 锚定在触发元素旁的紧凑确认气泡组件。 */
 import { nextTick, onBeforeUnmount, onMounted, ref, toRef, useId } from 'vue'
 import DtButton from '../DtButton/DtButton.vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
@@ -23,6 +23,10 @@ const overlay = useAnchoredOverlay({
 const { host, style, side, arrowOffset } = overlay
 let disposed = false
 
+/**
+ * 响应退出键并取消当前确认请求。
+ * @param event 原生键盘事件
+ */
 function onEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   event.preventDefault()
@@ -70,14 +74,14 @@ onBeforeUnmount(() => {
       <p :id="id + '-message'">{{ request.message }}</p>
       <footer>
         <DtButton
-          size="xs"
+          size="sm"
           variant="ghost"
           intent="neutral"
           @click="emit('cancel')"
           >{{ request.cancelText ?? '取消' }}</DtButton
         >
         <DtButton
-          size="xs"
+          size="sm"
           :intent="request.danger ? 'danger' : 'primary'"
           @click="emit('confirm')"
           >{{ request.confirmText ?? '确定' }}</DtButton
@@ -116,26 +120,33 @@ onBeforeUnmount(() => {
     height: 24px;
     flex-shrink: 0;
     border-radius: var(--radius-pill);
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     background: color-mix(in srgb, var(--state-warning) 10%, transparent);
   }
   h2 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--font-size-body);
+    overflow-wrap: anywhere;
     line-height: 1.4;
     font-weight: 600;
   }
   p {
     margin: 6px 0 12px 32px;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-caption);
     line-height: 1.6;
     overflow-wrap: anywhere;
   }
   footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
+
+    > .dt-btn {
+      max-width: 100%;
+      min-width: 4rem;
+    }
   }
 }
 </style>

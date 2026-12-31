@@ -404,6 +404,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -411,6 +413,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -418,6 +422,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -425,6 +431,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -432,6 +440,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -439,6 +449,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -446,6 +458,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           },
           {
@@ -453,6 +467,8 @@
             "valueKind": "boolean",
             "trueText": "●",
             "falseText": "●",
+            "trueColor": "var(--state-success)",
+            "falseColor": "var(--state-danger)",
             "color": "var(--text-primary)"
           }
         ],
@@ -483,11 +499,7 @@
         "gradientAngle": 0,
         "valueGradient": [],
         "textPlainFallback": true,
-        "emptyText": "○",
-        "booleanColors": {
-          "trueColor": "var(--state-success)",
-          "falseColor": "var(--state-danger)"
-        }
+        "emptyText": "○"
       },
       "bindings": [
         {

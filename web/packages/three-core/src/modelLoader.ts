@@ -1,7 +1,4 @@
-/**
- * @fileoverview glTF/glb 装载、取消后的资源释放与自托管 Draco 解码。
- * 素材及压缩档约束见 docs/adr/0015。
- */
+/** @fileoverview glTF/GLB 模型下载、解码与解析工具，支持进度上报与取消后资源释放。 */
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { LoaderUtils } from 'three'
@@ -10,10 +7,9 @@ import type * as THREE from 'three'
 import { disposeSceneGraph } from './sceneCore'
 import { resolveDracoDecoderPath } from './host'
 
-// ⚠ 整个应用共用一个解码器：`DRACOLoader` 背后是一池 Web Worker，每次装载新造
-// 一个就是每次多起一池——连开十几个模型之后线程数就失控了，而现象只是「越用越卡」
 let shared: DRACOLoader | null = null
 
+/** 获取全局复用的 Draco 解码器实例。 */
 function dracoLoader(): DRACOLoader {
   if (shared === null) {
     shared = new DRACOLoader().setDecoderPath(resolveDracoDecoderPath())
@@ -21,17 +17,20 @@ function dracoLoader(): DRACOLoader {
   return shared
 }
 
-/**
- * 释放共用的解码器（连同它那池 worker）。只在测试与整页卸载时调。
- * ⚠ 平时**不要**调：下一次装载会重新造一池，而造池本身有几十毫秒的开销。
- */
+/** 释放复用的 glTF 解码器资源。 */
 export function disposeGltfDecoders(): void {
   shared?.dispose()
   shared = null
 }
 
-/** 装载编排只依赖的最小面，测试传替身。 */
+/** 模型装载源接口，用于加载并解析指定地址的模型资源。 */
 export interface GltfSource {
+  /**
+   * 异步加载并解析模型资源。
+   * @param url 模型资源地址
+   * @param onProgress 下载进度回调
+   * @param signal 取消信号
+   */
   loadAsync(
     url: string,
     onProgress?: (event: ProgressEvent) => void,
@@ -39,29 +38,23 @@ export interface GltfSource {
   ): Promise<{ scene: THREE.Object3D; animations?: THREE.AnimationClip[] }>
 }
 
-/**
- * 装载结果。
- * ⚠ 动画剪辑必须跟着场景一起交出来：`gltf.animations` 与 `gltf.scene` 是并列的两半，
- * 只取 scene 的话 GLB 里的内置动画就此丢失，而模型看着是正常加载出来的。
- */
+/** 模型装载结果，包含场景根对象与内置动画剪辑。 */
 export interface TwinModelAsset {
+  /** 模型场景根对象。 */
   root: THREE.Object3D
-  /** GLB 自带的动画剪辑；没有动画的模型是空数组。 */
+  /** 模型自带的动画剪辑列表。 */
   clips: readonly THREE.AnimationClip[]
 }
 
+/** 模型装载调用选项。 */
 export interface TwinModelLoadOptions {
-  /** 已下载字节 / 总字节；总字节为 0 表示服务端没给长度。 */
+  /** 下载进度回调，参数为已下载字节数与总字节数。 */
   onProgress?: (loaded: number, total: number) => void
+  /** 用于中断装载任务的取消信号。 */
   signal?: AbortSignal
 }
 
-/**
- * 造一个真 `GLTFLoader`，并挂上 Draco 解码器。
- *
- * ⚠ 挂了解码器对**未压缩**的 glb 毫无影响：`GLTFLoader` 只在文件真的声明了
- * `KHR_draco_mesh_compression` 时才会去调它，故存量模型照常加载。
- */
+/** 创建支持 Draco 解码的默认 glTF 装载源。 */
 export function createGltfSource(): GltfSource {
   const loader = new GLTFLoader().setDRACOLoader(dracoLoader())
   return {
@@ -73,11 +66,9 @@ export function createGltfSource(): GltfSource {
 }
 
 /**
- * 自己下载字节再交给解析器，好让取消真的掐掉请求。
- * ⚠ 不走 `GLTFLoader.load`：它每次新建的 FileLoader 拿不到手，取消只能等下完再丢；
- * 而它的同 URL 合并请求是全局共享的，掐掉一个会连带别的视口一起失败。
- * @param url 模型地址
- * @param onProgress 已下载字节的进度
+ * 下载模型二进制内容并按需报告进度。
+ * @param url 模型资源地址
+ * @param onProgress 下载进度回调
  * @param signal 取消信号
  */
 async function downloadModel(
@@ -103,10 +94,10 @@ async function downloadModel(
 }
 
 /**
- * 边读边报进度，读完拼成一整块字节。
- * @param reader 响应体的读取器
- * @param total 服务端给的总字节；没给是 0
- * @param onProgress 已下载字节的进度
+ * 读取响应流全部字节并持续触发进度回调。
+ * @param reader 响应体流读取器
+ * @param total 资源总字节数，未知时为 0
+ * @param onProgress 下载进度回调
  */
 async function readAll(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -137,21 +128,24 @@ async function readAll(
   return bytes.buffer
 }
 
+/** 创建模型加载已取消的错误对象。 */
 function abortError(): DOMException {
   return new DOMException('模型加载已取消', 'AbortError')
 }
 
-// ⚠ 必须绕一层函数读：直接连着判两次 `signal.aborted`，控制流分析会把它当常量收窄，
-// 而它恰恰是这段代码里唯一会在 await 期间变掉的东西
+/**
+ * 判断取消信号是否已触发中止。
+ * @param signal 取消信号
+ */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }
 
 /**
- * 下载并解析一个模型；取消后抛 `AbortError` 且不留下半个场景。
- * @param url 模型地址
+ * 下载并解析指定模型资源，若中途取消则抛出中止错误并清理资源。
+ * @param url 模型资源地址
  * @param options 进度回调与取消信号
- * @param source 装载器，缺省是真 `GLTFLoader`
+ * @param source 模型装载源
  */
 export async function loadTwinModel(
   url: string,

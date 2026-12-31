@@ -1,8 +1,4 @@
-"""数据源绑定与达标范围的读写面，打真实 Postgres。
-
-⚠ 两个 `PUT` 都是覆盖式：绑定同一数据集是覆盖不是新增，达标范围里没出现的
-指标视为清除。这两条语义写错都不会报错，只会静默留下旧值。
-"""
+"""验证数据源绑定与达标范围接口的覆盖语义、校验及权限契约。"""
 
 from collections.abc import Callable
 
@@ -10,12 +6,10 @@ import httpx
 
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 
-PREFIX = "/api/v1/platform"
-DATASET = "raw_minute"
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀
+DATASET = "raw_minute"  # 默认测试数据集标识
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的资源标识
 
-# conftest 的 `sign` fixture 形状。⚠ 不从 tests.conftest 导入：`tests` 这个包名
-# 在 workspace 里被每个服务各占一份，跨服务解析到谁全看 sys.path 顺序。
 SignHeaders = Callable[..., dict[str, str]]
 
 
@@ -51,6 +45,10 @@ async def make_unit(client: httpx.AsyncClient, label: str) -> str:
 async def test_dataset_catalog_carries_units_and_chart_defaults(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据集目录返回正确的指标单位、可限配置与默认图表标记。
+
+    Args: app_client。
+    """
     response = await app_client.get(f"{PREFIX}/ac-datasets")
     assert response.status_code == 200
     body = response.json()
@@ -63,7 +61,6 @@ async def test_dataset_catalog_carries_units_and_chart_defaults(
     assert by_key["workshop_temp_avg"]["unit"] == "℃"
     assert by_key["workshop_temp_avg"]["group"] == "temperature"
     assert by_key["fan_frequency"]["unit"] == "Hz"
-    # 达标范围本期只开车间温湿度两项
     assert {key for key, item in by_key.items() if item["is_limitable"]} == {
         "workshop_temp_avg",
         "workshop_humidity_avg",
@@ -81,6 +78,10 @@ async def test_dataset_catalog_carries_units_and_chart_defaults(
 async def test_binding_the_same_dataset_twice_overwrites_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复绑定同一数据集会覆盖原有绑定记录。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "绑定")
     first = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/data-bindings/{DATASET}",
@@ -101,6 +102,10 @@ async def test_binding_the_same_dataset_twice_overwrites_it(
 async def test_deleting_a_binding_that_was_never_set_still_succeeds(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除不存在的绑定记录保持幂等成功。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "幂等删")
     response = await app_client.delete(
         f"{PREFIX}/ac-units/{unit}/data-bindings/{DATASET}"
@@ -112,6 +117,10 @@ async def test_deleting_a_binding_that_was_never_set_still_succeeds(
 async def test_deleting_an_existing_binding_removes_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除已有绑定后查询结果不再包含该记录。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "解绑")
     await app_client.put(
         f"{PREFIX}/ac-units/{unit}/data-bindings/{DATASET}",
@@ -128,6 +137,10 @@ async def test_deleting_an_existing_binding_removes_it(
 async def test_binding_rejects_an_object_name_that_could_reach_sql(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证数据源绑定拒绝包含非法字符的对象名称。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "注入")
     for hostile in ("KT;DROP TABLE x", "KT-01", "KT 01", "KT'01"):
         response = await app_client.put(
@@ -141,7 +154,10 @@ async def test_binding_rejects_an_object_name_that_could_reach_sql(
 async def test_binding_rejects_a_trailing_newline_in_the_object_name(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ `re.match` 会放过它——Python 的 `$` 也匹配结尾换行
+    """验证数据源绑定拒绝末尾包含换行符的对象名称。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "换行")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/data-bindings/{DATASET}",
@@ -154,6 +170,10 @@ async def test_binding_rejects_a_trailing_newline_in_the_object_name(
 async def test_binding_an_unknown_dataset_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证绑定未知数据集返回 404 状态。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "未知集")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/data-bindings/hourly_energy",
@@ -166,6 +186,10 @@ async def test_binding_an_unknown_dataset_is_404(
 async def test_binding_an_unknown_ac_unit_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在机组的绑定列表返回 404 状态。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{PREFIX}/ac-units/{MISSING_ID}/data-bindings"
     )
@@ -176,6 +200,10 @@ async def test_binding_an_unknown_ac_unit_is_404(
 async def test_metric_limits_are_replaced_not_merged(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新达标范围会整体替换原有配置。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "覆盖")
     first = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -196,7 +224,6 @@ async def test_metric_limits_are_replaced_not_merged(
     )
     assert first.status_code == 200, first.text
     assert len(first.json()["data"]["items"]) == 2
-    # 只提交温度这一项，湿度那条应当被清掉而不是留着
     second = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
         json={
@@ -218,7 +245,10 @@ async def test_metric_limits_are_replaced_not_merged(
 async def test_limits_serialize_as_strings_not_json_numbers(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 数字会在 JS 侧变成双精度浮点，20.15 读回来是 20.149999999999999
+    """验证达标范围边界值以字符串形式序列化返回。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "精确值")
     await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -236,6 +266,10 @@ async def test_limits_serialize_as_strings_not_json_numbers(
 async def test_a_limit_with_both_bounds_empty_is_not_stored(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证上下限均为空的达标范围项不会被存储。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "空范围")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -248,6 +282,10 @@ async def test_a_limit_with_both_bounds_empty_is_not_stored(
 async def test_lower_limit_above_upper_limit_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证下限高于上限的达标范围会被拒绝。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "倒置")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -270,6 +308,10 @@ async def test_lower_limit_above_upper_limit_is_rejected(
 async def test_a_metric_without_limits_support_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证不支持配置达标范围的指标会被拒绝。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "不可配")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -282,6 +324,10 @@ async def test_a_metric_without_limits_support_is_rejected(
 async def test_the_same_metric_twice_in_one_request_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证单次请求内重复提交同一指标会被拒绝。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "重复指标")
     response = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/metric-limits",
@@ -299,6 +345,10 @@ async def test_the_same_metric_twice_in_one_request_is_rejected(
 async def test_a_read_only_caller_cannot_write_bindings_or_limits(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅有查看权限的调用方无法写入绑定或达标范围。
+
+    Args: app_client, sign。
+    """
     unit = await make_unit(app_client, "只读")
     headers = sign([AC_VIEW])
     binding = await app_client.put(
@@ -319,7 +369,10 @@ async def test_a_read_only_caller_cannot_write_bindings_or_limits(
 async def test_a_caller_without_any_code_cannot_read_the_catalog(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # ⚠ 「查不到权限码」绝不等于匿名放行
+    """验证无任何权限码的调用方无法读取数据集目录。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(f"{PREFIX}/ac-datasets", headers=sign([]))
     assert response.status_code == 403
     assert response.json()["code"] == 40106
@@ -328,6 +381,10 @@ async def test_a_caller_without_any_code_cannot_read_the_catalog(
 async def test_a_manager_can_read_the_catalog_and_write_limits(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证具备管理权限的调用方可以正常写入达标范围。
+
+    Args: app_client, sign。
+    """
     unit = await make_unit(app_client, "管理员")
     headers = sign([AC_VIEW, AC_MANAGE])
     response = await app_client.put(

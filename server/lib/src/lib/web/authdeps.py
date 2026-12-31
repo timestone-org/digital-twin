@@ -1,11 +1,4 @@
-"""闸 2 的依赖注入件：读边缘注入的签名身份头，按权限码放行或拒绝。
-
-闸 1（路由规则）在边缘执行，绕过边缘直连端口时它不生效；闸 2 贴着代码，
-**任何路径都生效**。两者对同一端点的权限码必须一致，由各服务的契约测试锁死。
-
-⚠ 本层不自己校验令牌：它读的是边缘调过认证之后注入的**签名**身份头。签名是
-关键——没有它，任何人直接 `curl -H "X-Auth-Permissions: …"` 就是超管。
-"""
+"""提供基于签名身份头与服务级密钥的请求鉴权及权限校验依赖。"""
 
 import hmac
 from collections.abc import Awaitable, Callable
@@ -19,27 +12,24 @@ from lib.auth.edge_headers import decode_caller
 from lib.errors import PermissionDenied, Unauthenticated
 from lib.utils.timeutils import utcnow
 
-# 端点声明自己要的权限码，契约测试遍历路由时读它
-REQUIRED_CODES_ATTR = "__auth_required_codes__"
-REQUIRED_MODE_ATTR = "__auth_required_mode__"
+REQUIRED_CODES_ATTR = "__auth_required_codes__"  # 端点所需权限码属性名
+REQUIRED_MODE_ATTR = "__auth_required_mode__"  # 端点权限校验模式属性名
 
-MODE_ALL = "all"
-MODE_ANY = "any"
+MODE_ALL = "all"  # 需持有全部权限码
+MODE_ANY = "any"  # 持有任一权限码即可
 
-# 从请求上取一个密钥。真实现读组合根里的配置，测试可以直接给个常量
-type SecretReader = Callable[[Request], str]
-# 把「卡在哪一步」翻成给用户看的一句话
-type MessageOf = Callable[[str], str]
+type SecretReader = Callable[[Request], str]  # 从请求读取密钥的函数
+type MessageOf = Callable[[str], str]  # 将失败原因映射为提示语的函数
 
 type CallerDependency = Callable[[Request], Awaitable[CallerContext]]
 type ServiceKeyDependency = Callable[[Request], Awaitable[None]]
 type PermissionDependency = Callable[[CallerContext], Awaitable[CallerContext]]
 
-_DEFAULT_MESSAGE = "身份信息缺失或已过期，请重新登录"
+_DEFAULT_MESSAGE = "身份信息缺失或已过期，请重新登录"  # 默认认证失败提示语
 
 
 def _default_message_of(reason: str) -> str:
-    """默认只给一句话——不区分卡在哪一步。
+    """返回默认认证失败提示语。
 
     Args: reason。
     """
@@ -49,7 +39,7 @@ def _default_message_of(reason: str) -> str:
 
 @dataclass(frozen=True)
 class AuthDeps:
-    """一个服务的闸 2 三件套。由 `build_auth_deps` 在组合根旁边造一次。"""
+    """封装单个服务的身份解析、服务密钥校验与权限校验依赖。"""
 
     caller: CallerDependency
     service_key: ServiceKeyDependency
@@ -62,7 +52,7 @@ def build_auth_deps(
     service_key_of: SecretReader,
     message_of: MessageOf = _default_message_of,
 ) -> AuthDeps:
-    """按本服务的取密钥方式造出闸 2 的三个依赖件。
+    """构造用于请求鉴权与权限校验的依赖集合。
 
     Args: signing_secret_of, service_key_of, message_of。
     """
@@ -77,11 +67,14 @@ def build_auth_deps(
 def _build_caller(
     signing_secret_of: SecretReader, message_of: MessageOf
 ) -> CallerDependency:
-    async def get_caller(request: Request) -> CallerContext:
-        """从边缘注入的签名身份头解出调用者。验不过一律 401。
+    """构造调用者身份解析依赖。
 
-        ⚠ 直接读 `request.headers` 而不是声明成七个 Header 形参：那些头是
-        **边缘注入**的，写进 OpenAPI 会诱导客户端自己发一份伪造的。
+    Args: signing_secret_of, message_of。
+    """
+
+    async def get_caller(request: Request) -> CallerContext:
+        """解析并校验请求中的签名身份头以获取调用者上下文。
+
         Args: request。
         """
         outcome = decode_caller(
@@ -97,8 +90,13 @@ def _build_caller(
 
 
 def _build_service_key(service_key_of: SecretReader) -> ServiceKeyDependency:
+    """构造内部端点服务级密钥校验依赖。
+
+    Args: service_key_of。
+    """
+
     async def require_service_key(request: Request) -> None:
-        """内部端点的服务级密钥。⚠ 未配置或不符一律拒绝，不是放行。
+        """校验内部请求携带的服务级密钥是否有效。
 
         Args: request。
         """
@@ -115,16 +113,25 @@ def _build_service_key(service_key_of: SecretReader) -> ServiceKeyDependency:
 def _build_require(
     caller: CallerDependency,
 ) -> Callable[..., PermissionDependency]:
-    def require(*codes: str, mode: str = MODE_ALL) -> PermissionDependency:
-        """闸 2：要求调用者持有给定权限码。
+    """构造按权限码校验调用者访问权限的依赖工厂。
 
-        Args: codes, mode（`all` 全持有 / `any` 任一即可）。
+    Args: caller。
+    """
+
+    def require(*codes: str, mode: str = MODE_ALL) -> PermissionDependency:
+        """声明端点所需的权限码与校验模式并返回校验依赖。
+
+        Args: codes, mode（all 全持有或 any 任一持有）。
         """
         required = frozenset(codes)
 
         async def dependency(
             context: Annotated[CallerContext, Depends(caller)],
         ) -> CallerContext:
+            """校验当前调用者是否满足端点声明的权限要求。
+
+            Args: context。
+            """
             satisfied = (
                 context.has_any(required)
                 if mode == MODE_ANY

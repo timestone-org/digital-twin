@@ -19,6 +19,10 @@ from platform_server.apps.modeling.models import ModelingConfigurationAudit
 async def test_patch_changes_version_and_metadata_in_one_audited_revision(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证编辑部署可原子更新版本与元数据并记录修订与审计。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     source, target = versions
     original = await deployed(app_client, source)
@@ -60,6 +64,10 @@ async def test_patch_changes_version_and_metadata_in_one_audited_revision(
 async def test_patch_requires_a_current_revision_before_repinning(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证编辑换版要求携带当前期望修订号。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     source, target = versions
     original = await deployed(app_client, source)
@@ -91,6 +99,10 @@ async def test_patch_only_accepts_a_confirmed_compatible_target(
     db_session: AsyncSession,
     is_different_task: bool,
 ) -> None:
+    """验证编辑换版仅接受兼容且已确认签名变更的目标版本。
+
+    Args: app_client, db_session, is_different_task。
+    """
     instance, trained = await seed_versions(app_client, db_session)
     rules = await seed_rule_versions(db_session, instance)
     source = trained[0] if is_different_task else rules[0]

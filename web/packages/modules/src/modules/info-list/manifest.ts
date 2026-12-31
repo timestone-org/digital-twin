@@ -1,11 +1,5 @@
 /**
- * @fileoverview info-list —— 信息列表：一块摆 N 行，每行由「前导列 ｜ 最多三段
- * 左右分列的 line ｜ 尾列」声明式编排，外加一条有值才出的扩展指标行。
- * 参考仓那八个各写一遍的列表类模块收敛成本模块的八套预设，见
- * docs/MODULE_INFO_CARD_DESIGN.md。
- *
- * ⚠ 类型 id 是 `info-list` 而不是 `list`：守「零模块类型字面量」的那道闸按已注册
- * 的 type 逐个 grep 源码，`list` 这种常见词会红在一堆与模块毫不相干的属性上。
+ * @fileoverview 信息列表模块清单，定义配置项、校验逻辑、绑定槽位、预览数据与渲染组件入口。
  */
 import { defineModule } from '../../registry'
 import { scrollConfigFields } from '../../shared/scroll'
@@ -41,6 +35,10 @@ import {
 } from './rows'
 import { valueRulesField } from './rules'
 
+/**
+ * 校验信息列表配置项之间的语义一致性。
+ * @param config 节点配置对象
+ */
 function validateInfoListConfig(config: Record<string, unknown>): string[] {
   const issues: string[] = []
   if (config.alarmOn === 'sub' && config.subSource === 'text') {
@@ -114,30 +112,33 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 1 }],
       span: 'full',
       itemSchema: [
         {
           key: 'label',
+          group: '内容与分组',
           label: '行名',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空显示「点位 N」',
         },
         {
           key: 'unit',
+          group: '读数与量程',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
           key: 'precision',
+          group: '读数与量程',
           label: '小数位',
+          help: '控制这行数字显示的小数位。告警与排行比较原始数值，进度百分比单独计算。',
           type: 'range',
           default: 1,
           min: 0,
@@ -146,20 +147,26 @@ export default defineModule({
         },
         {
           key: 'tag',
+          group: '内容与分组',
           label: '分类标签',
           type: 'string',
+          span: 'half',
           default: '',
           help: '在行内显示分类标签，文字跟随当前行颜色；可与状态徽章同时显示。',
         },
         {
           key: 'group',
+          group: '内容与分组',
           label: '分组',
           type: 'string',
+          when: { scope: 'root', key: 'grouping', in: ['section', 'tabs'] },
+          span: 'half',
           default: '',
           help: '指定分段或页签归属。留空时在分段模式归入“其它”，在页签模式仅显示于“全部”。',
         },
         {
           key: 'color',
+          group: '标记与联动',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -167,6 +174,7 @@ export default defineModule({
         },
         {
           key: 'icon',
+          group: '标记与联动',
           label: '行首图标',
           type: 'image',
           default: '',
@@ -174,19 +182,34 @@ export default defineModule({
         },
         {
           key: 'range',
+          group: '读数与量程',
           label: '量程',
           type: 'object',
-          // ⚠ 三个子键刻意都不给 default：留空 = 不画目标标记、不算完成率。
-          //   给 0 会让「没填」与「真的是 0」在算式里再也分不开
-          help: '设置「量程占比」进度条的上下界与目标值；留空时不计算对应项。',
+          help: '上下限用于本行的量程占比。例如下限 20、上限 80 时，读数 50 对应 50%。目标值用于副读数选源。',
           fields: [
-            { key: 'min', label: '下限', type: 'number' },
-            { key: 'max', label: '上限', type: 'number' },
-            { key: 'target', label: '目标值', type: 'number' },
+            {
+              key: 'min',
+              label: '下限',
+              type: 'number',
+              help: '此值对应进度 0%，单位与本行主读数一致。',
+            },
+            {
+              key: 'max',
+              label: '上限',
+              type: 'number',
+              help: '此值对应进度 100%。上限须大于下限，缺少有效范围时显示缺值。',
+            },
+            {
+              key: 'target',
+              label: '目标值',
+              type: 'number',
+              help: '副读数来源选择「行内目标值」时显示此固定数值，每行可单独设置。',
+            },
           ],
         },
         {
           key: 'desc',
+          group: '内容与分组',
           label: '描述',
           type: 'string',
           default: '',
@@ -194,6 +217,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '标记与联动',
           label: '联动值',
           type: 'string',
           default: '',
@@ -214,7 +238,7 @@ export default defineModule({
       key: 'rowLayout',
       label: '排版',
       type: 'enum',
-      group: '行结构',
+      group: '行布局',
       default: 'stack',
       span: 'half',
       help: '三列表模式不使用「行编排」与「前导 / 尾列」，固定显示名称、数值和单位三列。',
@@ -224,7 +248,7 @@ export default defineModule({
       key: 'rowLines',
       label: '行编排',
       type: 'array',
-      group: '行结构',
+      group: '行布局',
       maxItems: 3,
       itemLabelKey: 'left',
       span: 'full',
@@ -268,7 +292,7 @@ export default defineModule({
       key: 'rowShape',
       label: '前导与尾列',
       type: 'object',
-      group: '行结构',
+      group: '行布局',
       span: 'full',
       when: { key: 'rowLayout', in: ['stack'] },
       help: '前导列与两个尾列都垂直居中、跨全部行段。',
@@ -280,6 +304,7 @@ export default defineModule({
           type: 'enum',
           default: 'none',
           options: [...LIST_LEADS],
+          help: '排行序号按当前分组的显示顺序编号。选「主读数降序」可按数值排名。',
         },
         {
           key: 'tail',
@@ -308,7 +333,8 @@ export default defineModule({
       key: 'columnHeader',
       label: '表头',
       type: 'object',
-      group: '表头',
+      help: '三列表模式可以显示名称、读数和单位三列的表头。这里修改列标题，每行的名称和单位在行配置里填写。',
+      group: '行布局',
       span: 'full',
       when: { key: 'rowLayout', in: ['columns'] },
       default: { show: true, name: '名称', value: '数值', unit: '单位' },
@@ -318,6 +344,7 @@ export default defineModule({
           key: 'name',
           label: '名称列',
           type: 'string',
+          span: 'half',
           default: '名称',
           when: { key: 'show', in: [true] },
         },
@@ -325,6 +352,7 @@ export default defineModule({
           key: 'value',
           label: '数值列',
           type: 'string',
+          span: 'half',
           default: '数值',
           when: { key: 'show', in: [true] },
         },
@@ -332,6 +360,7 @@ export default defineModule({
           key: 'unit',
           label: '单位列',
           type: 'string',
+          span: 'half',
           default: '单位',
           when: { key: 'show', in: [true] },
         },
@@ -341,7 +370,8 @@ export default defineModule({
       key: 'spacing',
       label: '间距',
       type: 'object',
-      group: '间距',
+      help: '模块内边距控制列表与模块边缘的距离，行内边距控制每条记录的留白。增加行上下内边距会减少同屏可见的行数。',
+      group: '行布局',
       span: 'full',
       default: { padX: 6, padY: 4, rowPadX: 4, rowPadY: 6 },
       fields: [
@@ -387,7 +417,7 @@ export default defineModule({
       key: 'rowShell',
       label: '行外壳',
       type: 'enum',
-      group: '外壳',
+      group: '行外观',
       default: 'divider',
       span: 'half',
       help: '告警状态以描边和呼吸效果叠加在外壳上，不会替换此处选择的外壳样式。',
@@ -397,7 +427,7 @@ export default defineModule({
       key: 'dividerStyle',
       label: '分隔线',
       type: 'enum',
-      group: '外壳',
+      group: '行外观',
       default: 'dotted',
       span: 'half',
       options: [...LIST_DIVIDER_STYLES],
@@ -406,7 +436,7 @@ export default defineModule({
       key: 'hover',
       label: '悬停反馈',
       type: 'enum',
-      group: '外壳',
+      group: '行外观',
       default: 'none',
       span: 'half',
       help: '触摸设备不支持悬停，建议同时配置适用于触摸操作的反馈方式。',
@@ -417,7 +447,7 @@ export default defineModule({
       key: 'grouping',
       label: '分组',
       type: 'enum',
-      group: '分组',
+      group: '分组与排序',
       default: 'none',
       span: 'half',
       help: '按行内「分组」值进行分段或分页签；页签计数使用全部行数，而非当前页签子集。',
@@ -427,7 +457,7 @@ export default defineModule({
       key: 'defaultGroup',
       label: '初始分组',
       type: 'string',
-      group: '分组',
+      group: '分组与排序',
       default: '',
       span: 'half',
       when: { key: 'grouping', in: ['tabs'] },
@@ -438,7 +468,7 @@ export default defineModule({
       key: 'labelSize',
       label: '行名字号 (px)',
       type: 'range',
-      group: '标签',
+      group: '标签与读数',
       default: 13,
       min: 8,
       max: 48,
@@ -449,7 +479,7 @@ export default defineModule({
       key: 'labelTone',
       label: '行名文字色',
       type: 'enum',
-      group: '标签',
+      group: '标签与读数',
       default: 'secondary',
       span: 'half',
       options: [...LIST_LABEL_TONES],
@@ -458,7 +488,7 @@ export default defineModule({
       key: 'valueSize',
       label: '读数字号 (px)',
       type: 'range',
-      group: '数值',
+      group: '标签与读数',
       default: 16,
       min: 8,
       max: 96,
@@ -469,8 +499,7 @@ export default defineModule({
       key: 'valueColor',
       label: '读数颜色',
       type: 'color',
-      group: '数值',
-      // 命中规则的那一行改用规则自己的颜色，这里是没命中时的颜色
+      group: '标签与读数',
       default: 'var(--accent-secondary)',
       span: 'half',
       help: '设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。',
@@ -479,7 +508,7 @@ export default defineModule({
       key: 'valueGlow',
       label: '读数辉光 (px)',
       type: 'range',
-      group: '数值',
+      group: '标签与读数',
       default: 0,
       min: 0,
       max: 24,
@@ -490,7 +519,7 @@ export default defineModule({
       key: 'unitPlace',
       label: '单位位置',
       type: 'enum',
-      group: '单位',
+      group: '标签与读数',
       default: 'attached',
       span: 'half',
       help: '「独占一列」仅在三列表模式生效；行内编排模式下等同于紧跟读数。',
@@ -500,7 +529,7 @@ export default defineModule({
       key: 'unitSize',
       label: '单位字号 (px)',
       type: 'range',
-      group: '单位',
+      group: '标签与读数',
       default: 11,
       min: 8,
       max: 32,
@@ -511,7 +540,7 @@ export default defineModule({
       key: 'subSource',
       label: '副读数取值',
       type: 'enum',
-      group: '副读数',
+      group: '附加内容',
       default: 'aux',
       span: 'half',
       help: '与两条进度条的选源相互独立。选择“行内目标值”时，每行都必须配置量程中的目标值。',
@@ -521,7 +550,7 @@ export default defineModule({
       key: 'subLabel',
       label: '副读数前缀',
       type: 'string',
-      group: '副读数',
+      group: '附加内容',
       default: '',
       span: 'half',
       placeholder: '例如：目标 / 水温 / 能效',
@@ -530,7 +559,8 @@ export default defineModule({
       key: 'badge',
       label: '状态徽章',
       type: 'object',
-      group: '徽章',
+      help: '设备状态来自本行绑定的状态槽。严重度和规则文案来自数值规则的首个命中结果，需在行编排中放置徽章才能看到。',
+      group: '附加内容',
       span: 'full',
       default: { kind: 'none', style: 'outline' },
       fields: [
@@ -539,7 +569,7 @@ export default defineModule({
           label: '取值来源',
           type: 'enum',
           default: 'none',
-          help: '「严重度」显示正常、提示、警告或危急；「命中规则」显示规则自身文案。',
+          help: '「设备状态」读取绑定的状态槽。「严重度」显示命中级别；「命中规则」显示该条规则填写的文案，文案为空时隐藏徽章。',
           options: [...LIST_BADGE_KINDS],
         },
         {
@@ -576,6 +606,7 @@ export default defineModule({
       fields: [
         {
           key: 'kind',
+          group: '数据与前缀',
           label: '样式',
           type: 'enum',
           default: 'none',
@@ -583,21 +614,26 @@ export default defineModule({
         },
         {
           key: 'source',
+          group: '数据与前缀',
           label: '第一条数据源',
           type: 'enum',
           default: 'range',
           when: { key: 'kind', in: ['bar'] },
+          help: '量程占比按本行上下限计算。全表占比取本行主读数占所有行正值合计的比例。副读数直接作为百分数，例如 75 显示为 75%。',
           options: [...LIST_METER_SOURCES],
         },
         {
           key: 'label',
+          group: '数据与前缀',
           label: '第一条前缀',
           type: 'string',
+          span: 'half',
           default: '',
           when: { key: 'kind', in: ['bar'] },
         },
         {
           key: 'height',
+          group: '轨道外观',
           label: '条粗 (px)',
           type: 'range',
           default: 4,
@@ -608,6 +644,7 @@ export default defineModule({
         },
         {
           key: 'width',
+          group: '轨道外观',
           label: '条宽 (px)',
           type: 'range',
           default: 0,
@@ -619,6 +656,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '轨道外观',
           label: '条色',
           type: 'color',
           default: '',
@@ -627,6 +665,7 @@ export default defineModule({
         },
         {
           key: 'glow',
+          group: '轨道外观',
           label: '辉光 (px)',
           type: 'range',
           default: 6,
@@ -637,6 +676,7 @@ export default defineModule({
         },
         {
           key: 'dot',
+          group: '轨道外观',
           label: '发光圆点',
           type: 'boolean',
           default: false,
@@ -645,23 +685,29 @@ export default defineModule({
         },
         {
           key: 'showPercent',
+          group: '轨道外观',
           label: '显示百分比',
+          help: '显示实际计算值，即使超过 100% 也保留；进度条最多填满轨道。',
           type: 'boolean',
           default: true,
           when: { key: 'kind', in: ['bar'] },
         },
         {
           key: 'source2',
+          group: '数据与前缀',
           label: '第二条数据源',
           type: 'enum',
           default: 'none',
           when: { key: 'kind', in: ['bar'] },
+          help: '可为同一行显示另一条独立进度，例如第一条显示量程占比，第二条显示副读数提供的完成率。',
           options: [...LIST_METER_SOURCE2S],
         },
         {
           key: 'label2',
+          group: '数据与前缀',
           label: '第二条前缀',
           type: 'string',
+          span: 'half',
           default: '',
           when: {
             key: 'source2',
@@ -674,7 +720,7 @@ export default defineModule({
       key: 'extras',
       label: '扩展指标',
       type: 'array',
-      group: '扩展',
+      group: '附加内容',
       maxItems: 3,
       itemLabelKey: 'label',
       span: 'full',
@@ -698,7 +744,7 @@ export default defineModule({
       key: 'thousands',
       label: '千分位分隔',
       type: 'boolean',
-      group: '格式',
+      group: '标签与读数',
       default: true,
       span: 'half',
     },
@@ -708,6 +754,7 @@ export default defineModule({
       label: '规则数据源',
       type: 'enum',
       group: '告警',
+      help: '选择主读数，或使用「副读数来源」选定的数值。要用副读数判断规则，请选择数值槽或行内目标值。',
       default: 'value',
       span: 'half',
       options: [...LIST_ALARM_ONS],
@@ -717,6 +764,7 @@ export default defineModule({
       label: '行筛选',
       type: 'enum',
       group: '告警',
+      help: '「命中规则」包括正常级别，「只看告警」保留提示、警告或危险级别。判据读数缺失或取数失败的行仍显示，以便核查。',
       default: 'all',
       span: 'half',
       options: [...LIST_ROW_FILTERS],
@@ -725,7 +773,8 @@ export default defineModule({
       key: 'rowSort',
       label: '排序方式',
       type: 'enum',
-      group: '告警',
+      group: '分组与排序',
+      help: '主读数降序按原始数值比较，同值保持配置顺序，缺值放在末尾。',
       default: 'docOrder',
       span: 'half',
       options: [...LIST_ROW_SORTS],
@@ -734,7 +783,7 @@ export default defineModule({
       key: 'holdSeconds',
       label: '最短持续 (s)',
       type: 'range',
-      group: '迟滞',
+      group: '告警',
       default: 0,
       min: 0,
       max: 300,
@@ -747,7 +796,7 @@ export default defineModule({
       key: 'calmText',
       label: '无告警占位',
       type: 'string',
-      group: '迟滞',
+      group: '告警',
       default: '无活动告警',
       span: 'half',
       when: { key: 'rowFilter', in: ['hit', 'alarm'] },
@@ -757,10 +806,10 @@ export default defineModule({
       key: 'timeSource',
       label: '时刻来源',
       type: 'enum',
-      group: '时刻',
+      group: '告警',
       default: 'sample',
       span: 'half',
-      help: '采样时刻表示最近一帧到达时间；告警起始时刻仅适用于“命中规则”或“只看告警”筛选；绑定文本原样显示 time 子槽。',
+      help: '「采样时刻」取主读数的采样时间。「告警起始时刻」记录本次连续命中的起点，仅适用于「命中规则」或「只看告警」筛选。选「绑定文本」可直接显示时间槽文字。',
       options: [...LIST_TIME_SOURCES],
     },
   ],
@@ -768,23 +817,14 @@ export default defineModule({
     {
       key: LIST_SLOT_KEY,
       label: '行读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 行钉在配置里的行上：行数由配置决定，绑一部分行是常态，空出来的行
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 10 行先接 3 个是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐行四档白画
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '副读数 1 / 判据值', dataType: 'number' },
         { key: 'aux2', label: '副读数 2', dataType: 'number' },
         { key: 'aux3', label: '副读数 3', dataType: 'number' },
-        // ⚠ 刻意不声明 enumMap：求值层的 applyEnumMap 会真的把数值换成映射值，
-        //   而本仓契约把 enumMap 定义成「数值 → 中文文案」。声明了会让
-        //   toDeviceStatus 拿到中文并落到 unknown，全屏徽章集体变灰且不报错。
-        //   不声明时数值原样到达，走 shared/status.ts 的数值旁路
         { key: 'status', label: '设备状态', dataType: 'number' },
         { key: 'name', label: '行名', dataType: 'string' },
         { key: 'text', label: '描述', dataType: 'string' },
@@ -795,16 +835,11 @@ export default defineModule({
       ],
     },
   ],
-  // 十行里坏掉一行不该让另外九行一起被浮层盖住，四档由模块自己逐行交代
   ownsStatusDisplay: true,
-  // 点某一行上抛这一行的联动值（配了联动值的行才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；行内点击在模板里 `.stop`，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     listRowLabels(readListItems(config[LIST_ITEMS_KEY])),
-  // ⚠ 行不是用户在绑点面板上随手加的：行号就是行的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西
   bindingRowCounts: (config) =>
     listRowCounts(readListItems(config[LIST_ITEMS_KEY])),
   preview: {

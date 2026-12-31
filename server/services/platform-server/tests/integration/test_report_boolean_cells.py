@@ -22,10 +22,11 @@ from platform_server.apps.report.services.worker import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀。
 
 
 async def template_for_states(client: httpx.AsyncClient) -> str:
+    """创建包含布尔与文本对照数据的报告模板并返回 ID。Args: client。"""
     table = await create_table(
         client, code="state_" + uuid.uuid4().hex, name="设备状态"
     )
@@ -70,6 +71,10 @@ async def test_preview_and_generated_word_distinguish_boolean_from_text(
     app_context: AppContext,
     stream: InMemoryStream,
 ) -> None:
+    """验证试算预览与生成的 Word 文档一致区分布尔值与文本。
+
+    Args: app_context, stream。
+    """
     client = app_context.client
     template = await template_for_states(client)
     trial = await client.post(

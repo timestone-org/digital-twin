@@ -1,4 +1,4 @@
-"""采集配置面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""导出采集配置面的请求与响应模型及共享常量。"""
 
 from platform_server.apps.collect.schemas.history import (
     AGGREGATE_SQL,

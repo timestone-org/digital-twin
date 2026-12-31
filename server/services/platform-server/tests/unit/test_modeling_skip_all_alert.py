@@ -1,7 +1,4 @@
-"""填缺失 / 离群裁剪的列全被跳过时，讲解直说这一步没有作用，发布拒绝也给出路。
-
-⚠ 拒绝理由只说「请重跑」的话，重跑出来的还是空参数，用户被困住。
-"""
+"""全列跳过时的讲解告警测试。"""
 
 from typing import Any
 
@@ -20,7 +17,7 @@ def _blank() -> Frame:
 
 
 def _report(code: str, **config: Any) -> tuple[ReportBlock, ...]:
-    """Args: code, config。"""
+    """执行算子并返回报告块。Args: code, config。"""
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
     operator.run({"frame": _blank()})
@@ -28,10 +25,12 @@ def _report(code: str, **config: Any) -> tuple[ReportBlock, ...]:
 
 
 def test_fill_missing_says_every_column_was_skipped() -> None:
+    """验证缺失填充全列跳过时发出无生效告警。"""
     blocks = _report("fill_missing", on_all_null="skip")
     assert NOTHING_FITTED in alerts_of(blocks[0])
 
 
 def test_clip_outlier_says_every_column_was_skipped() -> None:
+    """验证离群裁剪全列跳过时发出无生效告警。"""
     blocks = _report("clip_outlier", on_no_bound="skip")
     assert NOTHING_FITTED in alerts_of(blocks[0])

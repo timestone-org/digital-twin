@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 时刻字段的组合控件：相对 / 绝对 / 留空三选一，选中哪种就只显示
- * 哪一种的输入。三种写法的口径见 `../scripts/moment`。
- */
+/** @fileoverview 时刻字段的组合编辑器，支持相对、绝对与留空三种写法。 */
 import {
   DtDateTimeInput,
   DtField,
@@ -71,6 +68,10 @@ const error = computed(() =>
     : '',
 )
 
+/**
+ * 切换时刻输入模式并写入对应初始值。
+ * @param next 目标输入模式
+ */
 function switchTo(next: string): void {
   if (props.isReadonly) return
   const wanted = modes.value.find((item) => item.value === next)?.value
@@ -79,6 +80,10 @@ function switchTo(next: string): void {
   update(seedFor(wanted))
 }
 
+/**
+ * 向外提交时刻值变更。
+ * @param value 时刻值
+ */
 function update(value: string): void {
   if (props.isReadonly) return
   pendingValue = value

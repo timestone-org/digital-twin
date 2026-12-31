@@ -39,15 +39,18 @@ const meta = {
 } satisfies Meta<typeof DtPageState>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 /** 切换四种状态，看同一块区域怎么变。 */
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtButton, DtPageState, DtTag },
+    /** 初始化状态切换与重试计数。 */
     setup() {
       const state = ref('loading')
       const retried = ref(0)
+      /** 累加重试次数并切换至正常数据状态。 */
       function retry(): void {
         retried.value += 1
         state.value = 'ok'
@@ -164,22 +167,23 @@ export const 空态文案: Story = {
   }),
 }
 
-/** 真实取数：模拟一次请求，2 秒后随机成功 / 失败。 */
+/** 异步取数状态流转演示。 */
 export const 模拟一次取数: Story = {
   render: (args) => ({
     components: { DtButton, DtPageState, DtTag },
+    /** 初始化异步取数模拟状态与空态判定。 */
     setup() {
       const loading = ref(false)
       const error = ref<string | null>(null)
       const rows = ref<string[]>([])
       let attempt = 0
+      /** 发起一次模拟取数并更新加载、错误与结果状态。 */
       function load(): void {
         loading.value = true
         error.value = null
         attempt += 1
         setTimeout(() => {
           loading.value = false
-          // 头两次故意失败，好把「出错 → 重试 → 成功」整条路径走一遍
           if (attempt < 3) {
             error.value = `读取失败（第 ${attempt} 次）：网关无响应`
             return

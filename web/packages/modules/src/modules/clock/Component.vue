@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 按配置时区格式化当前时间并释放定时器。 */
+/** @fileoverview 按配置时区展示当前日期与时间的数字时钟组件。 */
 import type { ModuleMeta } from '@dt/contracts'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 

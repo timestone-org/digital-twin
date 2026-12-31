@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtBadge 的展示：计数、上限溢出、红点、语义色与「0 显不显示」。
- * ⚠ 它必须挂在别的元素身上：默认插槽是被标注的那个东西，不是徽标的文字。
+ * @fileoverview 徽标组件（DtBadge）的展示场景，涵盖计数与上限溢出、红点、语义色、零值与空值及短文本徽标。
  */
 import { DT_INTENTS } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -31,6 +30,7 @@ const meta = {
 } satisfies Meta<typeof DtBadge>
 
 export default meta
+/** 徽标组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
@@ -100,7 +100,7 @@ export const 红点: Story = {
   }),
 }
 
-/** 语义色。默认是 danger——徽标多半在报「有多少件待处理」。 */
+/** 语义色展示，默认使用 danger。 */
 export const 语义色: Story = {
   render: (args) => ({
     components: { DtBadge, DtIcon },
@@ -118,7 +118,7 @@ export const 语义色: Story = {
   }),
 }
 
-/** 0 与空值：默认都不渲染徽标，`showZero` 单独把 0 拉回来。 */
+/** 零与空值：默认不展示徽标，开启 `showZero` 后展示 0。 */
 export const 零与空值: Story = {
   render: (args) => ({
     components: { DtBadge, DtIcon },

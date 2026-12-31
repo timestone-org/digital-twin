@@ -7,6 +7,10 @@ import {
   visibleBrowseRows,
 } from '@/pages/Collect/scripts/browseViewport'
 
+/**
+ * 构造单个测试树节点夹具。
+ * @param address 节点寻址串
+ */
 function node(address: string): TreeNode {
   const result = toNodes([
     {
@@ -21,7 +25,9 @@ function node(address: string): TreeNode {
   return result
 }
 
+/** 可见展开行顺序与唯一键测试。 */
 describe('展开行', () => {
+  /** 验证空树与根分页入口行输出。 */
   it('空树没有节点，根分页入口单独成行', () => {
     expect(visibleBrowseRows([], null, false)).toEqual([])
     expect(visibleBrowseRows([], 'next', true)).toEqual([
@@ -36,6 +42,7 @@ describe('展开行', () => {
     ])
   })
 
+  /** 验证展开节点、错误提示和分页入口按层级顺序排列。 */
   it('按层级顺序列出展开节点、错误和子层分页入口', () => {
     const root = node('root')
     root.isVariable = false
@@ -56,6 +63,7 @@ describe('展开行', () => {
     ])
   })
 
+  /** 验证收起节点不包含缓存的子树与分页入口。 */
   it('收起节点不索引缓存的子树与继续浏览入口', () => {
     const root = node('root')
     root.children = [node('child')]
@@ -65,6 +73,7 @@ describe('展开行', () => {
     ).toEqual(['node:["root"]'])
   })
 
+  /** 验证无游标的截断子树仍输出继续浏览入口。 */
   it('截断子树没有游标也保留继续浏览入口', () => {
     const root = node('root')
     root.isOpen = true
@@ -74,6 +83,7 @@ describe('展开行', () => {
     ).toEqual(['node', 'more'])
   })
 
+  /** 验证多父路径引用同一节点时各路径行键保持唯一。 */
   it('多父引用共享节点时每条路径的节点、错误与续页键都唯一', () => {
     const roots = ['A', 'B'].map((address) => {
       const root = node(address)
@@ -97,6 +107,7 @@ describe('展开行', () => {
     ])
   })
 
+  /** 验证地址特殊字符不会导致不同祖先路径行键冲突。 */
   it('地址中的分隔符和引号不与另一条祖先路径碰撞', () => {
     const left = node('A/B')
     left.isOpen = true
@@ -109,7 +120,9 @@ describe('展开行', () => {
   })
 })
 
+/** 虚拟窗口起止索引边界测试。 */
 describe('虚拟窗口边界', () => {
+  /** 验证不同总数、滚动偏移和视口高度下的窗口范围。 */
   it.each([
     [0, 0, 480, 0, 0],
     [1, 0, 480, 0, 1],

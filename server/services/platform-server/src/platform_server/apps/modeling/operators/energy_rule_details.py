@@ -7,7 +7,8 @@ from platform_server.apps.modeling.operators.energy_rule_config import (
 )
 from platform_server.apps.modeling.operators.frame import CellValue, FrameColumn
 
-MAX_RULE_DETAIL_TEXT = 1024
+MAX_RULE_DETAIL_TEXT = 1024  # 表格明细单元格最大文本长度
+# 超长明细截断提示文案
 TRUNCATION_NOTE = "…（此格已截断，完整明细请使用部署计算接口）"
 
 
@@ -61,6 +62,7 @@ def detail_columns(kind: EnergyRuleKind) -> tuple[FrameColumn, ...]:
 
 
 def _flow_fields() -> dict[EnergyRuleKind, tuple[tuple[str, str], ...]]:
+    """返回能耗归集与能源流向规则的明细字段定义。"""
     return {
         "energy_aggregation": (
             ("total_standard_coal_kg", "折标煤总量(kgce)"),
@@ -92,6 +94,7 @@ def detail_row(
 
 
 def _detail_cell(value: object) -> CellValue:
+    """格式化单个明细单元格值并在超长时截断。Args: value。"""
     if value is None or isinstance(value, bool):
         return value
     text = (

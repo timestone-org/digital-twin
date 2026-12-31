@@ -1,6 +1,4 @@
-/**
- * @fileoverview 发布态与公开视图出参的线形，以及它们到载荷的映射。
- */
+/** @fileoverview 大屏发布态与公开视图接口数据的传输形状定义及领域对象映射函数。 */
 import type {
   BindingView,
   DashboardNodeView,
@@ -15,7 +13,7 @@ import {
   toTransform,
 } from './dashboardWire'
 
-/** 发布 / 取消发布的出参。⚠ 这里的主键叫 `dashboard_id`，没有 `id`。 */
+/** 大屏发布操作传输对象结构。 */
 export interface DashboardPublicationWire {
   dashboard_id: string
   is_public: boolean
@@ -23,33 +21,31 @@ export interface DashboardPublicationWire {
   updated_at: string
 }
 
-/** 尚未公开的大屏及所属项目。 */
+/** 尚未公开发布的跳转目标传输对象结构。 */
 export interface UnpublishedJumpTargetWire {
   dashboard_id: string
   name: string
   project_name: string
 }
 
-/** 发布态读取增加跳转提示，兼容尚未提供该字段的服务。 */
+/** 大屏发布态详情传输对象结构。 */
 export interface DashboardPublicationStateWire extends DashboardPublicationWire {
   unpublished_targets?: UnpublishedJumpTargetWire[]
 }
 
+/** 尚未公开发布的跳转目标大屏摘要。 */
 export interface UnpublishedJumpTarget {
   dashboardId: string
   name: string
   projectName: string
 }
 
+/** 含未公开跳转目标提示的大屏发布状态。 */
 export interface DashboardPublicationState extends DashboardPublication {
   unpublishedTargets: UnpublishedJumpTarget[]
 }
 
-/**
- * 公开面的一条绑定：比管理面的 `BindingWire` **窄**。
- * ⚠ 没有 `node_id` / `created_at` / `updated_at`（它已经嵌在所属节点下面了），
- * 所以**不能复用 `toBinding`**——那个映射会去读这三个键，读到的是 `undefined`。
- */
+/** 公开视图中的单条绑定传输对象结构。 */
 export interface PublicBindingWire {
   id: string
   field_key: string
@@ -61,11 +57,7 @@ export interface PublicBindingWire {
   transform_json: Record<string, unknown> | null
 }
 
-/**
- * 公开面的一个节点：比管理面的 `NodeWire` **窄**。
- * ⚠ 没有 `dashboard_id` / `created_at` / `updated_at`，所以**不能复用 `toNode`**
- * ——那个映射会去读这三个键，读到的是 `undefined`，而且一路静默到渲染层。
- */
+/** 公开视图中的单个节点传输对象结构。 */
 export interface PublicNodeWire {
   id: string
   parent_id: string | null
@@ -81,10 +73,7 @@ export interface PublicNodeWire {
   bindings: PublicBindingWire[]
 }
 
-/**
- * 公开端点的出参：只有渲染要用的字段。
- * ⚠ 没有 `id`：公开面不回任何能定位它在库里位置的信息（ADR-0014）。
- */
+/** 公开大屏视图传输对象结构。 */
 export interface PublicDashboardWire {
   name: string
   description: string | null
@@ -98,8 +87,8 @@ export interface PublicDashboardWire {
 }
 
 /**
- * 发布态的载荷。
- * @param wire 线上的发布态
+ * 将发布操作传输对象映射为领域对象。
+ * @param wire 发布态传输对象
  */
 export function toPublication(
   wire: DashboardPublicationWire,
@@ -111,7 +100,10 @@ export function toPublication(
   }
 }
 
-/** 映射只读的发布态及跳转提示。 */
+/**
+ * 将发布态详情传输对象映射为含跳转提示的发布状态对象。
+ * @param wire 发布态详情传输对象
+ */
 export function toPublicationState(
   wire: DashboardPublicationStateWire,
 ): DashboardPublicationState {
@@ -126,8 +118,8 @@ export function toPublicationState(
 }
 
 /**
- * 公开面的一条绑定的载荷。
- * @param wire 线上的公开绑定
+ * 将公开绑定传输对象映射为只读绑定视图对象。
+ * @param wire 公开绑定传输对象
  */
 export function toPublicBinding(wire: PublicBindingWire): BindingView {
   return {
@@ -143,8 +135,8 @@ export function toPublicBinding(wire: PublicBindingWire): BindingView {
 }
 
 /**
- * 公开面的一个节点的载荷。
- * @param wire 线上的公开节点
+ * 将公开节点传输对象映射为只读节点视图对象。
+ * @param wire 公开节点传输对象
  */
 export function toPublicNode(wire: PublicNodeWire): DashboardNodeView {
   return {
@@ -164,8 +156,8 @@ export function toPublicNode(wire: PublicNodeWire): DashboardNodeView {
 }
 
 /**
- * 公开视图的载荷。
- * @param wire 线上的公开大屏
+ * 将公开大屏传输对象映射为公开视图载荷。
+ * @param wire 公开大屏传输对象
  */
 export function toPublicDashboard(
   wire: PublicDashboardWire,

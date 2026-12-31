@@ -1,9 +1,5 @@
 /**
- * @fileoverview 标注层守的契约：一层画一档 `zOrder` 的全部标注、文档序即绘制序、
- * `viewBox` 跟着画布走且有除零护栏。
- *
- * ⚠ 这几件事错了都不报错：`viewBox` 塌成 `0 0 0 0` 时整层什么都不画，看起来像
- * 「这一层没数据」；顺序反了只是「后画的标注压在先画的上面」。
+ * @fileoverview 校验标注层组件的绘制顺序、空列表渲染、viewBox 尺寸同步与异常尺寸保护以及交互与无障碍属性。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -11,17 +7,25 @@ import { describe, expect, it } from 'vitest'
 import { normalizeMarks } from '../../src/normalizeMarks'
 import Twin2dMarkLayer from '../../src/render/Twin2dMarkLayer.vue'
 
-/** 两条标注：一个框一条线，id 不同名好断顺序。 */
+// 测试用归一化标注列表
 const MARKS = normalizeMarks([
   { id: 'm1', kind: 'rect', x: 10, y: 10, w: 100, h: 50 },
   { id: 'm2', kind: 'line', x: 0, y: 0, x2: 80, y2: 40 },
 ])
 
+/**
+ * 挂载标注层组件。
+ * @param width 画布宽度
+ * @param height 画布高度
+ * @param marks 标注列表
+ */
 function render(width = 400, height = 200, marks = MARKS) {
   return mount(Twin2dMarkLayer, { props: { marks, width, height } })
 }
 
+/** 验证标注层组件的渲染顺序、空状态、画布尺寸与无障碍属性。 */
 describe('标注层', () => {
+  /** 验证标注元素按输入数组顺序渲染。 */
   it('逐条画出形状，文档序即绘制序', () => {
     const wrapper = render()
 
@@ -31,10 +35,9 @@ describe('标注层', () => {
     wrapper.unmount()
   })
 
+  /** 验证无标注时仍保留空 SVG 层容器。 */
   it('一条标注都没有时层还在，只是空的', () => {
     const wrapper = render(400, 200, [])
-    // ⚠ 先落到一个有类型的根上：`.vue` 的模块在 typescript-eslint 眼里是 any，
-    // 直接在 `wrapper.element` 上查 DOM 会整串判成不安全调用
     const root: Element = wrapper.element
 
     expect(root.tagName.toLowerCase()).toBe('svg')
@@ -42,6 +45,7 @@ describe('标注层', () => {
     wrapper.unmount()
   })
 
+  /** 验证 SVG viewBox 与宽高属性随画布尺寸更新。 */
   it('viewBox 与宽高跟着画布走', () => {
     const wrapper = render(640, 360)
 
@@ -52,7 +56,7 @@ describe('标注层', () => {
     wrapper.unmount()
   })
 
-  // ⚠ `0 0 0 0` 会让整层静默不画，护栏不能省
+  /** 验证非正数画布尺寸时 viewBox 回退为最小正尺寸。 */
   it('画布尺寸不是正数时 viewBox 退到 1，而不是塌成零', () => {
     const wrapper = render(0, Number.NaN)
 
@@ -60,7 +64,7 @@ describe('标注层', () => {
     wrapper.unmount()
   })
 
-  // ⚠ 吃了指针的话铺满整块画布的图框会把底下的节点全挡掉，而界面上看不出异常
+  /** 验证标注层挂载穿透类名并设置 aria-hidden 属性。 */
   it('整层挂着不吃指针的那个类，且不进无障碍树', () => {
     const wrapper = render()
 

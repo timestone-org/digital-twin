@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 建档 / 改空调弹窗。
- * ⚠ 车间与房间都是必选：空调不允许处于没有归属的中间态，后端 `room_id`
- * NOT NULL。没有房间可选时给的是「先去空间配置建房间」这条出路，而不是
- * 让人对着一个空下拉框反复点。
- */
+/** @fileoverview 空调新建与编辑弹窗，负责维护空调基础信息与所属空间归属。 */
 import { computed, ref, watch } from 'vue'
 import type { AcUnit } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect } from '@dt/ui'
@@ -21,6 +16,8 @@ import {
 const props = defineProps<{
   modelValue: boolean
   unit: AcUnit | null
+  initialWorkshop?: string
+  initialRoom?: string
 }>()
 
 const emit = defineEmits<{
@@ -28,7 +25,6 @@ const emit = defineEmits<{
   saved: [message: string]
 }>()
 
-// 解构出来的是 ref 本身，模板里直接用；整包传进模板要写一串 `.value`
 const {
   workshopId,
   roomId,
@@ -44,7 +40,6 @@ const name = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [serial, name, workshopId, roomId],
   () => props.modelValue,
@@ -66,15 +61,21 @@ watch(
     serial.value = props.unit?.serial ?? ''
     name.value = props.unit?.name ?? ''
     void loadWorkshops()
-    select(props.unit?.workshop.id ?? '', props.unit?.room.id ?? '')
+    selectLocation()
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+/** 根据当前空调或初始参数设置所属车间与房间。 */
+function selectLocation() {
+  select(
+    props.unit?.workshop.id ?? props.initialWorkshop ?? '',
+    props.unit?.room.id ?? props.initialRoom ?? '',
+  )
+}
+/** 提交空调表单并在成功后关闭弹窗。 */
 async function onSubmit(): Promise<void> {
-  if (!canSubmit.value) return
+  if (busy.value || !canSubmit.value) return
   busy.value = true
   error.value = null
   try {
@@ -87,6 +88,7 @@ async function onSubmit(): Promise<void> {
   }
 }
 
+/** 创建或更新空调档案并通知父级保存结果。 */
 async function save(): Promise<void> {
   const payload = {
     serial: serial.value.trim(),
@@ -108,16 +110,21 @@ async function save(): Promise<void> {
     width="44rem"
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑空调' : '新建空调'"
-    description="序号是全场唯一的设备编号，不是排序号"
-    @update:model-value="emit('update:modelValue', $event)"
+    description="序号是全场唯一的设备编号。选择车间后即可选择所在房间。"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtInput
         v-model="serial"
         label="空调序号"
         required
-        hint="铭牌号或资产号，全场不重复"
+        placeholder="填写铭牌号或资产号"
       />
       <DtInput v-model="name" label="空调名称" required />
       <DtSelect
@@ -132,22 +139,36 @@ async function save(): Promise<void> {
         required
         :disabled="workshopId === ''"
         :options="roomOptions"
-        hint="同一房间内的空调共处一个热力空间，会互相影响"
       />
-      <DtNotice v-if="workshopId !== '' && rooms.length === 0" intent="warning">
-        这个车间下还没有房间，请先到「空间配置」建一个。
+      <DtNotice
+        v-if="workshopId !== '' && rooms.length === 0"
+        class="col-span-full"
+        intent="warning"
+      >
+        当前车间暂无房间，请先在「空间配置」中创建房间。
       </DtNotice>
-      <DtNotice v-if="isWorkshopListPartial" intent="warning">
+      <DtNotice
+        v-if="isWorkshopListPartial"
+        class="col-span-full"
+        intent="warning"
+      >
         {{ PARTIAL_WORKSHOPS_HINT }}
       </DtNotice>
-      <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
+      <DtNotice v-if="error" class="col-span-full" intent="danger">{{
+        error
+      }}</DtNotice>
     </form>
 
     <template #footer>
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

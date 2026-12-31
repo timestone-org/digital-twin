@@ -1,8 +1,4 @@
-"""标量聚合与统计量：对**括号里的若干个值**取值，不是对整列。
-
-⚠ 要对整列请用 `*_ALL`，要最近一段时间请用 `*_OVER`。给单个列引用会在解析期
-就被拦下并指出该用哪个函数（`parser._Walker._reject_single_column`）。
-"""
+"""提供面向多值实参的标量聚合与统计函数实现。"""
 
 import math
 
@@ -12,12 +8,11 @@ from platform_server.apps.dataset.formula.functions.wrappers import (
 )
 from platform_server.apps.dataset.formula.values import finite, numbers_of
 
-# 样本方差的最小样本数：除以 n-1，一个值会除零
-_MIN_SAMPLE_SIZE = 2
+_MIN_SAMPLE_SIZE = 2  # 样本方差所需最小样本数
 
 
 def _median(args: list[object]) -> object:
-    """中位数；偶数个取中间两个的平均。
+    """计算传入数值的中位数。
 
     Args: args。
     """
@@ -31,12 +26,16 @@ def _median(args: list[object]) -> object:
 
 
 def _variance(name: str, *, is_sample: bool) -> ScalarImpl:
-    """样本 / 总体方差。
+    """构造样本或总体方差函数。
 
-    Args: name, is_sample（样本方差除以 n-1，总体方差除以 n）。
+    Args: name, is_sample（是否按样本方差口径计算）。
     """
 
     def compute(args: list[object]) -> object:
+        """计算传入数值的方差。
+
+        Args: args。
+        """
         numbers = numbers_of(args, name)
         size = len(numbers)
         if size == 0 or (is_sample and size < _MIN_SAMPLE_SIZE):
@@ -52,7 +51,7 @@ def _variance(name: str, *, is_sample: bool) -> ScalarImpl:
 
 
 def _stdev(args: list[object]) -> object:
-    """样本标准差；不足 2 个有效值为空。
+    """计算传入数值的样本标准差。
 
     Args: args。
     """
@@ -62,7 +61,7 @@ def _stdev(args: list[object]) -> object:
     return finite(math.sqrt(variance))
 
 
-AGGREGATE_IMPL: dict[str, ScalarImpl] = {
+AGGREGATE_IMPL: dict[str, ScalarImpl] = {  # 标量聚合与统计函数实现映射
     "MIN": aggregate("MIN", min),
     "MAX": aggregate("MAX", max),
     "SUM": aggregate("SUM", sum),

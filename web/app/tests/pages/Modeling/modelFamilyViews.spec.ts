@@ -1,4 +1,4 @@
-/** @fileoverview 新模型结果保持中性聚类指标、明确汇总口径和中文算法名称。 */
+/** @fileoverview 聚类指标、分类宏平均说明、模型中文算法名及参数标签展示验证。 */
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import MetricsView from '@/pages/Modeling/Canvas/components/MetricsView.vue'
@@ -7,6 +7,7 @@ import ModelView from '@/pages/Modeling/Canvas/components/ModelView.vue'
 import MatrixTable from '@/pages/Modeling/Canvas/components/MatrixTable.vue'
 import { previewOf } from '@/pages/Modeling/Canvas/scripts/preview'
 
+/** 验证聚类指标不渲染分类矩阵且不对轮廓系数应用准确率染色。 */
 it('聚类指标不派发分类矩阵，不将轮廓系数当准确率染色', () => {
   const preview = previewOf({
     kind: 'metrics',
@@ -26,6 +27,7 @@ it('聚类指标不派发分类矩阵，不将轮廓系数当准确率染色', (
   expect(wrapper.find('.dt-tag--success').exists()).toBe(false)
   wrapper.unmount()
 })
+/** 验证宏平均模式说明不对应单一正类并保留逐类混淆矩阵。 */
 it('宏平均明确说明不对应单一正类，保留逐类混淆矩阵', () => {
   const preview = previewOf({
     kind: 'metrics',
@@ -47,6 +49,7 @@ it('宏平均明确说明不对应单一正类，保留逐类混淆矩阵', () =
   expect(wrapper.findComponent(MatrixTable).exists()).toBe(true)
   wrapper.unmount()
 })
+/** 验证二进制模型视图展示已解析的中文算法名称与可上线标识。 */
 it('二进制族模型用已解析的中文算法名展示，历史未知算法仍可显示', () => {
   const preview = previewOf({
     kind: 'model',
@@ -66,6 +69,7 @@ it('二进制族模型用已解析的中文算法名展示，历史未知算法�
   wrapper.unmount()
 })
 
+/** 验证模型参数使用模式定义的中文标签并隐藏非当前算法的参数。 */
 it('模型参数使用Schema中文标签，隐藏其他算法的冻结参数', () => {
   const preview = previewOf({
     kind: 'model',

@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtRadio 的展示：单个圆点的选中 / 未选 / 禁用与三档尺寸。
- * ⚠ 单独用它不构成一组——方向键导航与 roving tabindex 都在 DtRadioGroup 里。
+ * @fileoverview DtRadio 的展示：单个单选圆点的选中、未选、禁用与三档尺寸。
  */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
@@ -43,11 +42,13 @@ const meta = {
 } satisfies Meta<typeof DtRadio>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtRadio },
+    /** 初始化当前选中的单选值。 */
     setup() {
       const picked = ref('pull')
       return { args, picked }

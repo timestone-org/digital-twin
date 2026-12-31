@@ -1,183 +1,94 @@
 # 注释规范：TypeScript / Vue
 
-适用于本仓所有 TypeScript、JavaScript 与 Vue SFC 代码。Python 见 [`comment-style-python.md`](comment-style-python.md)，两份文档的原则一致，只是落到各自语言的写法。
+适用于本仓所有 TypeScript、JavaScript 与 Vue SFC 源码及测试代码。Python 见 [`comment-style-python.md`](comment-style-python.md)，两份文档的原则一致，只是落到各自语言的写法。
 
-## 这份文档要解决的问题
+## 核心原则
 
-注释有两种坏法，方向相反：
+1. **只描述功能，不描述实现细节**：文件头、类、类型与函数的注释只说明对外职责与契约，不写底层 API 细节、降级步骤、内部状态流转或历史演进，确保在功能不变的前提下替换实现方案时无需修改注释。
+2. **所有文件、类、类型、函数与测试块必须有功能注释**：覆盖所有文件头 `@fileoverview`、所有 `class` 及其全部方法/构造器/存取器、所有 `interface` / `type`、所有顶层函数与箭头函数变量、所有具名嵌套函数、以及所有 Vitest `describe` / `it` / `test` 测试块（内联匿名回调如 `items.map(x => ...)` 不加）。
+3. **函数内部禁止任何解释性注释**：除必需的工具与静态检查指令、具名嵌套函数的 JSDoc 以及 `describe` 内紧贴 `it`/`test`/嵌套 `describe` 上方的 JSDoc 外，函数体内部不写任何注释。
+4. **Vue `.vue` 文件清空 `<template>` 与 `<style>` 注释**：整份单文件组件仅在 `<script>` 内保留文件头、类/函数/类型注释、常量行内注释与必需工具指令。
+5. **常量使用简短行内注释**：模块级与类级常量使用简短 `//` 行内注释说明作用。
 
-- **臃肿**：注释在源文件里堆成小作文——架构理由、迁移记录、"改造前 / 改造后"的叙事——读代码得先分辨哪几段说的是现状。
-- **过简**：只剩一行 `// 处理数据`，等于没写；真正会绊倒人的隐式契约反倒没人记。
-
-修法不是删掉知识，而是**把每一条知识放到它唯一该在的地方**，代码里只留一个指针。下面的规则都服务于这一条。
-
-## 唯一的判定规则：注释只做四件事
-
-要写的注释若不属于以下四类，就别写——那说明代码本身该讲清楚。
-
-| # | 类别 | 篇幅上限 |
+| # | 类别 | 写法与要求 |
 |---|---|---|
-| 1 | 文件头 `@fileoverview`——这个文件是什么 | 1–3 行 |
-| 2 | 函数/方法 JSDoc——一句话 + `@param` | 一句话 |
-| 3 | 常量与行内——一个名字，不是一句解释 | 半行 |
-| 4 | 反直觉的坑——用到的那一行上方 | 1 行 |
-
-超过上限的内容，一律进 `docs/*.md` / `<service>/docs/adr/` / `CONTEXT.md`，代码里留一行指针。
-
-## 怎么算"适量"
-
-不要背比例，用信号判断。
-
-**注释不足的信号**（该写而没写）：
-
-- 要跳到别的文件才知道某个参数装的是什么
-- 出现了没有名字的魔数
-- 存在隐式契约（调用必须有先后、必须由某个特定调用方失效缓存、prop 名写错会静默不渲染），漏掉会**静默失效**而不是报错
-- 写法反直觉：看着该用 A 却用了 B，且理由不在函数体里
-
-**注释过量的信号**（该删）：
-
-- 注释与紧邻的下一行同义
-- 某个函数头上的注释比函数体还长
-- 连续三行以上的散文段落
-- 同一件事在设计文档和代码里各写了一遍
-- 类型已经说清楚的，又用文字复述一遍
-
-**量化参考**（只作嗅探，不是指标）：单文件注释行占比通常落在 5%–15%。逼近 0 一般是缺了文件头和坑位注释；超过 25% 一般是把设计文档抄进了代码。
+| 1 | 文件头 `@fileoverview` | 1–3 行纯功能说明（Vue 放 `<script>` 顶部），不写实现细节 |
+| 2 | 类、接口、类型、函数与测试块 JSDoc | 一句话纯功能说明；有参数的函数保留精简 `@param`，严禁 `{type}` 与 `@returns` |
+| 3 | 模块级/类级常量注释 | 行内简短 `// 作用`（多行对象/数组若受 Prettier 排版限制可退回紧邻上一行） |
+| 4 | 工具与静态检查指令 | 仅保留会导致工具/CI 报错的指令（`eslint-disable*`、`@ts-expect-error`、`@vitest-environment` 等） |
 
 ## 1. 文件头
 
-用 `@fileoverview`（Google JS style）说清这个文件做什么。真正的设计理由不要内联，指向已有或应有的文档。
+每个 TS / JS 文件顶部及每个 Vue SFC 的 `<script>` 顶部必须包含 `@fileoverview` 纯功能说明：
 
 ```ts
 /**
- * @fileoverview 3D 孪生渲染层的主题取色单一真源，所有 WebGL 子系统统一从这里读色。
- * 约束见 docs/THEME_SYSTEM_CONTRACT.md §5.1。
+ * @fileoverview 跨标签页会话刷新互斥锁，用于串行化令牌轮换任务；无法获取锁时仍直接执行任务。
  */
 ```
 
-**Vue SFC** 用同样的块，放在 `<script setup>` 内的第一行：
+手工维护的 `@author` / `@date` / 最后更新时间头块一律不写。
 
-```vue
-<script setup lang="ts">
+## 2. 类、接口、类型、函数与测试块
+
+所有具名 `class` 及方法、`interface` / `type`、顶层与嵌套具名函数/箭头函数以及 Vitest `describe` / `it` / `test` 块均需编写纯功能 JSDoc：
+
+- **无参数函数 / 类型 / 测试块**：单行 `/** 功能说明。 */`。
+- **有参数函数**：一句话功能说明 + 每个参数的精简 `@param name 简短功能含义`。
+- 严禁在 TS 中写 JSDoc 类型标注（`@param {string}`、`@returns {Config}`），也不写实现细节。
+
+```ts
+/** 跨标签页互斥锁请求接口。 */
+interface LockRequester {
+  /**
+   * 申请指定名称的互斥锁并在持有期间执行异步回调。
+   * @param name 锁名称
+   * @param options 申请锁的控制选项
+   * @param callback 获锁后执行的异步任务
+   */
+  request(
+    name: string,
+    options: { signal: AbortSignal },
+    callback: () => Promise<unknown>,
+  ): Promise<unknown>
+}
+
 /**
- * @fileoverview 点位选择面板：把绑定草稿写回上层弹窗，自身不落库。
+ * 在跨标签页互斥锁内执行异步任务；无法获取锁时直接执行任务。
+ * @param task 需要串行执行的异步任务
  */
-</script>
+export async function withSessionLock<T>(task: () => Promise<T>): Promise<T>
 ```
 
-手工维护的 `@author` / `@date` / 最后更新时间一律不写——`git log` 与 `git blame` 已经准确回答了，而且不会过期。
+> 临界行数兜底：若某个 `.vue`（≤700 行）或 composable（≤350 行）已贴近 CI 行数上限，优先使用紧凑单行 JSDoc；若仍会突破上限且当前任务不允许拆分代码，则优先保证 CI 绿灯并记录例外。
 
-## 2. 函数与方法
+## 3. 函数内部与 Vue 模板/样式禁止注释
 
-一句话说清做什么，再用 `@param` 按名字列出参数。只有当名字本身讲不清它装了什么时，才在名字后面补一个短句。
+- 函数体内部严禁任何解释性注释（包括过程说明、原理说明与 `// ⚠` 段落）；如需保留空 `catch {}` 避免触发 ESLint `no-empty`，仅在 `catch` 上方保留工具指令 `// eslint-disable-next-line no-empty`。
+- `.vue` 文件的 `<template>` HTML 注释（`<!-- ... -->`）与 `<style>` CSS/SCSS 注释（`/* ... */`、`// ...`）一律清空（必需工具指令除外）。
 
-不要写 `@returns`（返回类型已在签名里），不要写用法示例，不要写成段落。
+## 4. 常量注释
+
+模块级与类级常量（不含函数体内部局部常量）使用简短行内注释描述作用：
 
 ```ts
-/**
- * 把任意 CSS 颜色表达式规范化为 THREE.Color；解析失败返回 null。
- * @param host 读 CSS 变量级联的宿主元素
- * @param cssColorExpr 待解析的原始 CSS 颜色表达式
- */
-function probeColor(host: HTMLElement | null, cssColorExpr: string): THREE.Color | null
+const LOCK_NAME = 'dt.auth.refresh' // 会话刷新锁名
+const LOCK_WAIT_MS = 5_000 // 等锁超时毫秒数
 ```
 
-**类型已经说过的，不要再用文字说一遍**。这是 TS 侧最常见的臃肿来源，尤其是从 JSDoc 时代带过来的习惯：
-
-```ts
-// ❌ 类型全都写在签名里了，这段 JSDoc 一个新信息都没有
-/**
- * 加载配置。
- * @param {string} path - 配置文件路径，字符串类型
- * @returns {Config} 返回一个 Config 对象
- */
-function load(path: string): Config
-```
-
-TS 项目里**不要写 JSDoc 类型标注**（`@param {string}`、`@returns {Config}`）——类型的唯一真源是签名，写两份必然漂移。
-
-**平凡函数不需要注释**：无参数、或只有一个自明参数且函数体只有一行的，直接不写。`isOpen()` 上面不需要挂 `/** 返回是否打开 */`。
-
-**Vue 组件的 props**：类型与默认值由 `defineProps` 的类型和 `withDefaults` 表达，不要逐个 prop 写 JSDoc 复述。只有语义不自明的那一个才标：
-
-```ts
-const props = withDefaults(defineProps<{
-  modelValue: string
-  span: AggregateSpan
-  strict?: boolean  // 缺样时抛错而非补零
-}>(), { strict: false })
-```
-
-**composable** 与普通函数同规格，一句话说清它管什么状态、什么时候释放。
-
-## 3. 常量与行内
-
-需要标注时给一个短名字，不是一句解释。
-
-```ts
-const DEBOUNCE_MS = 150      // 输入防抖间隔
-const WS_RETRY_MAX = 5       // 重连上限
-```
-
-行内表达式同理，只在不自明时标：
-
-```ts
-const cutoff = now - retentionDays * 86_400_000  // 保留期左边界
-```
-
-## 4. 反直觉的坑
-
-能阻止一个具体且不显然的错误的警告，值得在**用到的那一行上方**占一行，沿用 `⚠` 前缀。完整解释若超过约两行，解释进文档、代码留指针。
-
-```ts
-// ⚠ 导航键必须阻止冒泡：外层在 window 上挂了方向键快捷键，上抛会让画布被同步 nudge
-event.stopPropagation()
-```
-
-```ts
-// ⚠ 不能用半透明白：浅色主题下白压白，hover 反馈会消失
-background: var(--dt-hover-bg);
-```
-
-要写的是**当前约束及其后果**，不是它的来历。跨文件、跨包的隐式契约属于这一类，必须写清楚漏掉会怎样——这类是功能注释，不是过程注释。TS 里尤其值得标的一类：**类型检查和 lint 都拦不住的契约**，比如组件 prop 名、插槽名、图标注册名写错时不会报错，只会静默不渲染。
+若多行对象/数组常量受 Prettier 排版限制无法在首行尾部放置行内注释，可将简短 `//` 注释放在声明正上方一行。
 
 ## 直接删掉，不要搬家
 
-- 复述下一行的注释（`// 计数器加一` 配 `count++`）
+- 函数体内部的一切过程与实现说明注释、Vue `<template>` / `<style>` 内的普通注释
+- 复述代码或类型签名的注释
 - 注释掉的死代码
-- **变更史叙事**——"改造前是 X，现在是 Y""原先 / 曾经 / 本轮新增 / 旧实现"。git 已经记着了，而且下一次提交落地时这句话就是错的。
-  - ✅ `// 初值也走 WS：运行态零 HTTP，见 docs/adr/0049`
-  - ❌ `// 之前初值是 HTTP 拉的，三期改造后改走 WS 了`
-- 设计文档已经写过的内容，只要 §1/§4 的指针在位就删
-- 分隔用的 ASCII 大横幅（`// ======== 工具函数 ========`）——文件长到需要分区，就该拆文件
+- 变更史叙事（"改造前 / 改造后 / 原先 / 之前是 / 旧实现"等）
+- 分隔用的 ASCII 大横幅与作者/日期头块
 
-**测试名同理**：写这条用例断言的是什么契约，不写"回归自某次修复"。
+## 保留不动——给工具与运行时的指令
 
-```ts
-// ✅
-it('缺少 node_id 时按 trackKey 回退匹配', ...)
-// ❌
-it('修复 #42 的回归用例', ...)
-```
-
-## 绝对不动——这些不是散文，是给工具的指令
-
-- 静态检查指令：`// eslint-disable*`、`// @ts-ignore`、`// @ts-expect-error`、`/* istanbul ignore */`、`// prettier-ignore`
-- `/// <reference types="..." />` 三斜线指令
+- 静态检查与格式化指令：`// eslint-disable*`、`// @ts-expect-error <理由>`、`/* istanbul ignore */`、`// prettier-ignore`
+- `/// <reference types="..." />` 三斜线指令与 `// @vitest-environment ...` 框架指令
 - 许可证/版权头
-- `TODO` / `FIXME`——它们跟踪的是待办，不是叙事，保留（最好带上 issue 编号）
-- `// @vitest-environment happy-dom` 这类框架指令注释
-
-`@ts-expect-error` 后面应当跟一句**为什么这里预期报错**——那是 4 类注释，不是可选的：
-
-```ts
-// @ts-expect-error 上游 d.ts 漏标了这个可选字段，见 <issue>
-```
-
-## 落笔前的自检
-
-1. 这句话属于四类里的哪一类？都不属于就别写。
-2. 它是不是在复述代码或类型签名已经说过的事？
-3. 它讲的是**现状**还是**来历**？来历删掉。
-4. 它超过篇幅上限了吗？超了就挪进文档、留一行指针。
+- 第三方原样产物（如 `web/app/public/draco/**`）与 OpenAPI 自动生成的类型文件

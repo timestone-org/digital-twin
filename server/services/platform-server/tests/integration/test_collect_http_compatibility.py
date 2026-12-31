@@ -1,4 +1,4 @@
-"""完整版本保留兼容读取与安全删除，解除临时配置写入守卫。"""
+"""验证 HTTP 采集数据源与点位的兼容读取、配置更新及保留历史的安全删除契约。"""
 
 import uuid
 
@@ -16,6 +16,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_http_source_and_point_search_remain_readable(
     app_context: AppContext, collect_fakes: CollectFakes
 ) -> None:
+    """验证 HTTP 数据源列表详情与点位检索可读且不返回凭据。
+
+    Args: app_context, collect_fakes。
+    """
     rows = await seeded_http(app_context, collect_fakes)
     for url in (SOURCES, f"{SOURCES}/{rows.source_id}"):
         response = await app_context.client.get(url)
@@ -33,6 +37,10 @@ async def test_http_source_and_point_search_remain_readable(
 async def test_complete_version_allows_http_config_and_point_updates(
     app_context: AppContext, collect_fakes: CollectFakes
 ) -> None:
+    """验证 HTTP 数据源与点位配置支持正常更新并触发校验与计划发布。
+
+    Args: app_context, collect_fakes。
+    """
     rows = await seeded_http(app_context, collect_fakes)
     response = await app_context.client.patch(
         f"{SOURCES}/{rows.source_id}",
@@ -52,6 +60,10 @@ async def test_complete_version_allows_http_config_and_point_updates(
 async def test_http_config_deletion_keeps_archived_history(
     app_context: AppContext, collect_fakes: CollectFakes, is_forced: bool
 ) -> None:
+    """验证删除 HTTP 点位或数据源后历史归档记录保持完整。
+
+    Args: app_context, collect_fakes, is_forced。
+    """
     rows = await seeded_http(app_context, collect_fakes)
     await app_context.session.execute(
         text(

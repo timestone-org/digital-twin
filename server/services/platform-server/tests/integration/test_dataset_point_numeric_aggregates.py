@@ -34,6 +34,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_point_aggregation_respects_the_configured_data_type(
     app_client: httpx.AsyncClient, point_type: str, agg: str, expected: int
 ) -> None:
+    """验证点位聚合方式校验与点位数据类型一致。
+
+    Args: app_client, point_type, agg, expected。
+    """
     source = await create_source(
         app_client, endpoint="opc.tcp://127.0.0.1:4840", is_enabled=False
     )
@@ -55,6 +59,10 @@ async def test_point_aggregation_respects_the_configured_data_type(
 async def test_late_point_registration_keeps_old_columns_editable(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证点位后补注册后既有列仍可保持原配置或改为兼容聚合。
+
+    Args: app_client。
+    """
     source = await create_source(
         app_client, endpoint="opc.tcp://127.0.0.1:4840", is_enabled=False
     )
@@ -88,6 +96,7 @@ async def test_late_point_registration_keeps_old_columns_editable(
 async def test_rebinding_an_average_keeps_the_old_point_when_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证均值列改绑非数值点位被拒时保留原绑定点位。Args: app_client。"""
     source = await create_source(
         app_client, endpoint="opc.tcp://127.0.0.1:4840", is_enabled=False
     )

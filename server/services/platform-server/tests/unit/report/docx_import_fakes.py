@@ -15,12 +15,14 @@ from platform_server.apps.report.services.docx_import import import_docx
 
 
 def payload(document):
+    """将 Word 文档序列化为字节内容。Args: document。"""
     output = io.BytesIO()
     document.save(output)
     return output.getvalue()
 
 
 def fixture_document():
+    """构造包含段落样式与文字样式的测试 Word 文档。"""
     document = Document()
     normal = document.styles["Normal"]
     normal.font.name = "Noto Sans CJK SC"
@@ -53,12 +55,14 @@ def fixture_document():
 
 
 def roundtrip(document):
+    """将 Word 文档导入后再导出为新文档。Args: document。"""
     imported = import_docx(payload(document))
     generated_document, generated = render_import(imported)
     return imported, generated_document, generated
 
 
 def render_import(imported):
+    """将导入结果渲染为 Word 文档与导出产物。Args: imported。"""
     preview = PreviewOut(
         is_valid=True,
         period="2026-10",

@@ -6,13 +6,14 @@ from conftest import SignHeaders
 
 from integration.modeling_helpers import data_of
 
-URL = "/api/v1/platform/modeling-builtin-templates"
+URL = "/api/v1/platform/modeling-builtin-templates"  # 内置模板目录接口路径
 pytestmark = pytest.mark.requires_postgres
 
 
 async def test_builtin_catalog_pages_preserve_the_complete_original_order(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证内置模板分页保持完整原始顺序。Args: app_client。"""
     response = await app_client.get(URL, params={"size": 200})
     assert response.status_code == 200, response.text
     complete = data_of(response)
@@ -51,6 +52,7 @@ async def test_builtin_catalog_pages_preserve_the_complete_original_order(
 async def test_builtin_catalog_filters_category_before_paging(
     app_client: httpx.AsyncClient, category: str
 ) -> None:
+    """验证内置模板按分类筛选后再分页。Args: app_client, category。"""
     payload = data_of(
         await app_client.get(URL, params={"category": category, "size": 200})
     )
@@ -67,6 +69,10 @@ async def test_builtin_catalog_filters_category_before_paging(
 async def test_builtin_catalog_search_is_trimmed_case_insensitive_and_literal(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证内置模板搜索支持去空白、大小写无关与字面量匹配。
+
+    Args: app_client。
+    """
     result = data_of(
         await app_client.get(URL, params={"q": " cOp ", "category": "rule"})
     )
@@ -92,12 +98,14 @@ async def test_builtin_catalog_search_is_trimmed_case_insensitive_and_literal(
 async def test_builtin_catalog_rejects_invalid_bounded_queries(
     app_client: httpx.AsyncClient, query: dict[str, int | str]
 ) -> None:
+    """验证内置模板拒绝越界或非法查询参数。Args: app_client, query。"""
     assert (await app_client.get(URL, params=query)).status_code == 400
 
 
 async def test_builtin_catalog_requires_modeling_view(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证内置模板目录需要查看权限。Args: app_client, sign。"""
     assert (
         await app_client.get(URL, headers=sign(("modeling:manage",)))
     ).status_code == 403

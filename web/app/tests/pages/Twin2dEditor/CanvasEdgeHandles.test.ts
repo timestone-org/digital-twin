@@ -1,13 +1,4 @@
-/**
- * @fileoverview 契约：拖一个把手走几十帧只落**一次** `change`（一手势一步撤销）、
- * 拖到一半被卸载要补上这一次、撤掉的那一手一次都不落；拐点跟位移走并吸网格，端点
- * 吸到最近的引脚或周长，落在空白处则这一端不动。
- *
- * ⚠ 逐帧 commit 不报错，只是撤销键从此按不回上一步——拖一个把手就能塞进几十帧。
- * ⚠ 卸载不补收场同样不报错：拖到一半切走的改动既没进撤销栈也没落库。
- * ⚠ 端点就地造一个「不挂节点」的自由端会让整条线在下次读盘时静默消失
- *   （`normalizeEndpoint` 见到空 nodeId 直接丢整条）。
- */
+/** @fileoverview CanvasEdgeHandles 组件的拐点与端点把手交互契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Pt, Twin2dConfig, Twin2dEdge } from '@dt/twin2d'
 import { mount } from '@vue/test-utils'
@@ -20,7 +11,7 @@ import type { Twin2dSnapOptions } from '@/pages/Twin2dEditor/scripts/snapping'
 import { useCanvasPointer } from '@/pages/Twin2dEditor/scripts/useCanvasPointer'
 import type { Twin2dClientPoint } from '@/pages/Twin2dEditor/scripts/viewportOps'
 
-/** 100×60 的方块，右边中点一个引脚。 */
+// 含右侧引脚的测试节点样式
 const NODE_STYLE = {
   id: 'ns',
   name: '方块',
@@ -28,6 +19,7 @@ const NODE_STYLE = {
   ports: [{ id: 'r', at: { kind: 'perim', t: 0.375 }, side: 'right' }],
 }
 
+// 直线路由测试连线样式
 const EDGE_STYLE = {
   id: 'es',
   name: '直线',
@@ -36,7 +28,7 @@ const EDGE_STYLE = {
   strokes: [{ id: 'core', width: 2 }],
 }
 
-/** 一个拐点的连线：折线是 (100,30) → (200,100) → (400,30)。 */
+// 含单拐点连线的测试文档
 const DOC: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 400, grid: 20 },
   styles: [NODE_STYLE],
@@ -57,45 +49,58 @@ const DOC: Twin2dConfig = normalizeTwin2dConfig({
   ],
 })
 
+// 测试用吸附配置
 const SNAP: Twin2dSnapOptions = {
   ...TWIN_2D_DEFAULT_SNAP,
   grid: 20,
   guides: false,
 }
 
-/** 用例里视口不缩不移，client 坐标直接当设计坐标用。 */
+/**
+ * 将客户端坐标直接作为设计坐标返回。
+ * @param at 客户端指针坐标
+ */
 function identity(at: Twin2dClientPoint): Pt {
   return { x: at.clientX, y: at.clientY }
 }
 
+/**
+ * 读取配置中的第一条连线。
+ * @param config 测试文档配置
+ */
 function edgeOf(config: Twin2dConfig): Twin2dEdge {
   const edge = config.edges[0]
   if (edge === undefined) throw new Error('这份文档里没有连线')
   return edge
 }
 
-/** 一次挂载的现场：两串事件、卸载开关与当前这一份 props。 */
+/** 挂载连线把手组件的测试上下文。 */
 interface Stand {
   wrapper: ReturnType<typeof mount>
   previews: (Twin2dEdge | null)[]
   changes: Twin2dEdge[]
   hide: () => Promise<void>
-  /** 换掉传进去的那一条连线（模拟手势中途文档换了一份）。 */
   setEdge: (next: Twin2dEdge) => Promise<void>
 }
 
+/** 挂载连线把手组件的可选参数。 */
 interface Options {
   edge?: Twin2dEdge
   snap?: Twin2dSnapOptions
   scale?: number
 }
 
+/**
+ * 挂载连线把手组件并返回测试上下文。
+ * @param options 挂载覆盖选项
+ */
 function mountHandles(options: Options = {}): Stand {
   const shown = shallowRef(true)
   const edge = shallowRef(options.edge ?? edgeOf(DOC))
   const previews: (Twin2dEdge | null)[] = []
   const changes: Twin2dEdge[] = []
   const host = defineComponent({
+    /** 初始化把手宿主组件并绑定指针手势。 */
     setup() {
       const pointer = useCanvasPointer({ toDesign: identity })
       return () =>
@@ -133,10 +138,10 @@ function mountHandles(options: Options = {}): Stand {
 }
 
 /**
- * 在某枚把手上按下。
- * @param stand 一次挂载的现场
- * @param test 把手的 data-test
- * @param at 按下的落点
+ * 在指定测试标识的把手上派发 pointerdown 事件。
+ * @param stand 把手组件测试上下文
+ * @param test 把手的 data-test 标识
+ * @param at 按下坐标
  */
 function down(stand: Stand, test: string, at: Pt): void {
   stand.wrapper.get(`[data-test="${test}"]`).element.dispatchEvent(
@@ -149,10 +154,10 @@ function down(stand: Stand, test: string, at: Pt): void {
 }
 
 /**
- * window 上的一帧。
- * @param type 事件名
- * @param at 落点
- * @param init 修饰键
+ * 在 window 上派发指针事件。
+ * @param type 事件类型名称
+ * @param at 事件坐标
+ * @param init 附加事件选项
  */
 function fire(type: string, at: Pt, init: PointerEventInit = {}): void {
   window.dispatchEvent(
@@ -160,11 +165,17 @@ function fire(type: string, at: Pt, init: PointerEventInit = {}): void {
   )
 }
 
+/**
+ * 读取连线的首个拐点坐标。
+ * @param edge 目标连线对象
+ */
 function bendOf(edge: Twin2dEdge): Pt | undefined {
   return edge.waypoints[0]
 }
 
+/** 验证拐点与端点把手的定位及缩放契约。 */
 describe('把手摆位', () => {
+  /** 验证拐点与端点把手数量及坐标对齐。 */
   it('每个拐点一枚、两端各一枚，落在真实折线的头尾上', () => {
     const { wrapper } = mountHandles()
     const bends = wrapper.findAll('[data-test="edge-bend-handle"]')
@@ -177,6 +188,7 @@ describe('把手摆位', () => {
     expect(ends[0]?.attributes('data-id')).toBe('from')
   })
 
+  /** 验证无效连线不渲染端点把手。 */
   it('连线挂不上时不画两端把手，也不摆到画布原点上', () => {
     const stand = mountHandles({
       edge: { ...edgeOf(DOC), styleId: 'gone' },
@@ -185,9 +197,14 @@ describe('把手摆位', () => {
     expect(stand.wrapper.findAll('[data-test="edge-end-handle"]')).toEqual([])
   })
 
+  /** 验证把手半径按缩放倍率反比调整以保持视觉恒定。 */
   it('把手按屏幕像素恒定大小：倍率翻倍，设计半径减半', () => {
     const one = mountHandles().wrapper
     const two = mountHandles({ scale: 2 }).wrapper
+    /**
+     * 读取挂载实例中拐点把手的半径。
+     * @param wrapper 组件挂载包装器
+     */
     const radius = (wrapper: ReturnType<typeof mount>): number =>
       Number(wrapper.get('[data-test="edge-bend-handle"]').attributes('r'))
 
@@ -195,7 +212,9 @@ describe('把手摆位', () => {
   })
 })
 
+/** 验证拖动与双击拐点把手的变更提交契约。 */
 describe('拖一个拐点', () => {
+  /** 验证连续拖动仅在松手时提交一次变更。 */
   it('走几十帧只在松手那一下落一次 change', () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -212,6 +231,7 @@ describe('拖一个拐点', () => {
     expect(bendOf(stand.changes[0] ?? edgeOf(DOC))).toEqual({ x: 240, y: 120 })
   })
 
+  /** 验证右键按下不会启动拐点拖动。 */
   it('右键按在拐点把手上不起拖动', () => {
     const stand = mountHandles()
     stand.wrapper.get('[data-test="edge-bend-handle"]').element.dispatchEvent(
@@ -228,6 +248,7 @@ describe('拖一个拐点', () => {
     expect(stand.changes).toHaveLength(0)
   })
 
+  /** 验证最终提交采用松手时的位置坐标。 */
   it('落库的是松手那一帧的位置，不是倒数第二帧', () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -237,6 +258,7 @@ describe('拖一个拐点', () => {
     expect(bendOf(stand.changes[0] ?? edgeOf(DOC))).toEqual({ x: 240, y: 120 })
   })
 
+  /** 验证拐点移动按相对位移计算。 */
   it('跟的是位移不是指针落点：抓在把手边上不会跳', () => {
     const stand = mountHandles({ snap: { ...SNAP, enabled: false } })
     down(stand, 'edge-bend-handle', { x: 204, y: 104 })
@@ -246,6 +268,7 @@ describe('拖一个拐点', () => {
     expect(bendOf(stand.changes[0] ?? edgeOf(DOC))).toEqual({ x: 210, y: 110 })
   })
 
+  /** 验证按住 Alt 键时禁用网格吸附。 */
   it('按住 Alt 的那一帧一点都不吸', () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -255,6 +278,7 @@ describe('拖一个拐点', () => {
     expect(bendOf(stand.changes[0] ?? edgeOf(DOC))).toEqual({ x: 243, y: 118 })
   })
 
+  /** 验证未越过移动阈值时不产生预览或提交。 */
   it('没挪过的那一按不落 commit，也不写草稿', () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -265,6 +289,7 @@ describe('拖一个拐点', () => {
     expect(stand.previews).toEqual([])
   })
 
+  /** 验证指针被取消时放弃本次修改并清空预览。 */
   it('被系统抢走指针时整手撤掉，草稿跟着归零', () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -275,6 +300,7 @@ describe('拖一个拐点', () => {
     expect(stand.previews.at(-1)).toBeNull()
   })
 
+  /** 验证双击拐点把手时删除该拐点。 */
   it('双击一枚拐点把手就删掉它', async () => {
     const stand = mountHandles()
     await stand.wrapper
@@ -286,7 +312,9 @@ describe('拖一个拐点', () => {
   })
 })
 
+/** 验证拖动连线端点把手的吸附与提交契约。 */
 describe('拖一端', () => {
+  /** 验证端点拖至其他节点时吸附到对应引脚。 */
   it('落到别的节点上就吸到它的引脚', () => {
     const stand = mountHandles()
     down(stand, 'edge-end-handle', { x: 100, y: 30 })
@@ -300,6 +328,7 @@ describe('拖一端', () => {
     })
   })
 
+  /** 验证端点落在节点非引脚区域时记录周长参数。 */
   it('落在节点身上但够不着引脚时钉周长参数', () => {
     const stand = mountHandles()
     down(stand, 'edge-end-handle', { x: 100, y: 30 })
@@ -313,6 +342,7 @@ describe('拖一端', () => {
     })
   })
 
+  /** 验证拖动末端把手仅更新末端且保持起点不变。 */
   it('拖的是末端就只改末端，另一端原样', () => {
     const stand = mountHandles()
     const ends = stand.wrapper.findAll('[data-test="edge-end-handle"]')
@@ -334,6 +364,7 @@ describe('拖一端', () => {
     expect(stand.changes[0]?.from).toEqual(edgeOf(DOC).from)
   })
 
+  /** 验证端点松手在空白处时保持原状且不提交。 */
   it('松手落在空白处则这一端不动，一次 commit 都不落', () => {
     const stand = mountHandles()
     down(stand, 'edge-end-handle', { x: 100, y: 30 })
@@ -344,9 +375,9 @@ describe('拖一端', () => {
   })
 })
 
+/** 验证手势中途外部连线更新时放弃旧草稿。 */
 describe('手势中途文档换了一份', () => {
-  // ⚠ 按着把手时 ⌘Z 照样生效：草稿里的拐点是按撤销之前那份起算的，松手照交的话
-  // 那一步撤销被悄悄撤回
+  /** 验证文档变更后松手不再提交基于旧文档的草稿。 */
   it('松手时不再交按旧文档算出来的草稿，草稿也撤掉', async () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -359,7 +390,9 @@ describe('手势中途文档换了一份', () => {
   })
 })
 
+/** 验证拖动中途或空闲卸载时的提交与清理行为。 */
 describe('拖到一半被卸载', () => {
+  /** 验证拖动中途卸载时补交一次最终变更。 */
   it('补上这一次 change，改动不至于既没进撤销栈也没落库', async () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -370,6 +403,7 @@ describe('拖到一半被卸载', () => {
     expect(bendOf(stand.changes[0] ?? edgeOf(DOC))).toEqual({ x: 240, y: 120 })
   })
 
+  /** 验证卸载后不再响应后续全局指针事件。 */
   it('卸载之后 window 上再动指针，一次 change 都不再落', async () => {
     const stand = mountHandles()
     down(stand, 'edge-bend-handle', { x: 200, y: 100 })
@@ -381,6 +415,7 @@ describe('拖到一半被卸载', () => {
     expect(stand.changes).toHaveLength(1)
   })
 
+  /** 验证未拖动状态下卸载不产生任何变更或预览。 */
   it('没在拖的时候卸载不落任何一次 change', async () => {
     const stand = mountHandles()
     await stand.hide()

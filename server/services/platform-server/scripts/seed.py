@@ -1,20 +1,23 @@
-"""把出厂预设的库公式写进公式库。可重复执行，跟着 `alembic upgrade` 一起跑。
-
-⚠ 补种子的规则（只补缺、不动开关）在 `services/formula_library.py` 里，
-本文件只是它的进程入口：规则留在服务层才进得了测试与覆盖率
-（docs/DATASET_DESIGN.md §5.11）。
-"""
+"""在迁移之后补种内置素材、预设公式与内置特效插件，见 docker/README.md。"""
 
 import asyncio
+from pathlib import Path
 
 from lib.config import load_settings_or_exit
 from lib.db import Database
 from lib.logging import configure_logging, get_logger
+from lib.objectstore import create_object_store
+from platform_server.apps.assets.services.builtin_assets import (
+    seed_builtin_assets,
+)
+from platform_server.apps.assets.services.builtin_plugins import (
+    seed_builtin_effect_plugins,
+)
 from platform_server.apps.dataset.builtin_formulas import BUILTIN_FORMULAS
 from platform_server.apps.dataset.services.formula_library import (
     seed_builtin_formulas,
 )
-from platform_server.settings import Settings
+from platform_server.settings import DB_SCHEMA, Settings
 
 _logger = get_logger("platform.seed")
 
@@ -25,16 +28,26 @@ async def run(settings: Settings) -> None:
     Args: settings。
     """
     database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
+        dsn=settings.dsn(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
     try:
+        assets_added = await seed_builtin_assets(
+            database,
+            create_object_store(settings),
+            Path(__file__).parent.parent / "seed-assets",
+        )
         async with database.session() as session:
             added = await seed_builtin_formulas(session)
+            plugins_added = await seed_builtin_effect_plugins(session)
         _logger.info(
             "seed_completed",
-            "预设公式同步完成",
+            "内置素材、预设公式与内置特效插件同步完成",
             presets=len(BUILTIN_FORMULAS),
             added=added,
+            assets_added=assets_added,
+            plugins_added=plugins_added,
         )
     finally:
         await database.dispose()

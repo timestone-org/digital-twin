@@ -1,11 +1,8 @@
-"""发布循环要的三条查询：大屏清单、行版本、实时绑定的点位身份。
-
-⚠ 都只读，且都不带整棵节点树：发布循环每一拍都会问一次行版本，而节点与配置
-在那一拍里没有任何用处。
-"""
+"""提供大屏发布状态与实时绑定清单的只读查询能力。"""
 
 import uuid
 from collections.abc import Sequence
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,11 +12,14 @@ from platform_server.apps.dashboard.models import (
     DashboardBinding,
     DashboardNode,
 )
-from platform_server.apps.dashboard.source_kinds import REALTIME_SOURCE_KIND
+from platform_server.apps.dashboard.source_kinds import (
+    DATASET_SOURCE_KIND,
+    REALTIME_SOURCE_KIND,
+)
 
 
 async def live_dashboard_ids(session: AsyncSession) -> list[uuid.UUID]:
-    """全部大屏的 id，按 id 升序。主题对账拿它当权威。
+    """查询全部现存大屏的标识列表。
 
     Args: session。
     """
@@ -30,18 +30,13 @@ async def live_dashboard_ids(session: AsyncSession) -> list[uuid.UUID]:
 async def published_dashboards(
     session: AsyncSession,
 ) -> list[tuple[uuid.UUID, str]]:
-    """仍在公开中的大屏及其当前令牌，按 id 升序。匿名授权对账拿它当权威。
+    """查询当前已公开的大屏及其访问令牌列表。
 
-    ⚠ 只取 `is_public` 且令牌非空的行：撤回把令牌置空，而对账的方向是「库里
-    有什么，hub 上就该有什么」——多取一行就是一条撤不掉的公开授权。
     Args: session。
     """
     rows = await session.execute(
         select(Dashboard.id, Dashboard.public_token)
-        .where(
-            Dashboard.is_public.is_(True),
-            Dashboard.public_token.is_not(None),
-        )
+        .where(Dashboard.is_public.is_(True))
         .order_by(Dashboard.id)
     )
     return [
@@ -54,10 +49,8 @@ async def published_dashboards(
 async def versions_of(
     session: AsyncSession, dashboard_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """一批大屏当前的行版本。查不到的大屏不出现在结果里（已被删掉）。
+    """批量查询指定大屏的当前版本，忽略已不存在的大屏。
 
-    ⚠ 发布循环靠它判断绑定计划要不要重读：任何一次结构变更都会推进
-    `row_version`，比「每拍重读整棵树」便宜得多。
     Args: session, dashboard_ids。
     """
     if not dashboard_ids:
@@ -70,23 +63,62 @@ async def versions_of(
     return {row.id: row.row_version for row in rows.all()}
 
 
-async def realtime_node_keys_of(
+async def binding_keys_of(
     session: AsyncSession, dashboard_id: uuid.UUID
-) -> list[str]:
-    """一张大屏上全部**实时**绑定指向的点位身份，去重后按身份升序。
+) -> tuple[list[str], list[str]]:
+    """一次查询获取指定大屏的实时点位键与台账列绑定键集合。
 
-    ⚠ 顺序钉死：条目顺序变来变去会让「这一拍与上一拍是否相同」的比较失效。
     Args: session, dashboard_id。
     """
     rows = await session.execute(
-        select(DashboardBinding.node_key)
+        select(
+            DashboardBinding.source_kind,
+            DashboardBinding.node_key,
+            DashboardBinding.detail_json,
+        )
         .join(DashboardNode, DashboardBinding.node_id == DashboardNode.id)
         .where(
             DashboardNode.dashboard_id == dashboard_id,
-            DashboardBinding.source_kind == REALTIME_SOURCE_KIND,
-            DashboardBinding.node_key.is_not(None),
+            DashboardBinding.source_kind.in_(
+                (REALTIME_SOURCE_KIND, DATASET_SOURCE_KIND)
+            ),
         )
-        .distinct()
-        .order_by(DashboardBinding.node_key)
     )
-    return [node_key for node_key in rows.scalars().all() if node_key]
+    node_keys: set[str] = set()
+    dataset_keys: set[str] = set()
+    for source_kind, node_key, detail_json in rows.all():
+        if source_kind == REALTIME_SOURCE_KIND and node_key:
+            node_keys.add(node_key)
+        elif source_kind == DATASET_SOURCE_KIND and isinstance(
+            detail_json, dict
+        ):
+            detail = cast(dict[str, object], detail_json)
+            raw_key = detail.get("dataset_key")
+            if isinstance(raw_key, str) and raw_key:
+                dataset_keys.add(raw_key)
+    return sorted(node_keys), sorted(dataset_keys)
+
+
+async def dataset_keys_of(
+    session: AsyncSession, dashboard_id: uuid.UUID
+) -> list[str]:
+    """查询指定大屏所有台账绑定去重后的台账列键列表。
+
+    Args: session, dashboard_id。
+    """
+    rows = await session.execute(
+        select(DashboardBinding.detail_json)
+        .join(DashboardNode, DashboardBinding.node_id == DashboardNode.id)
+        .where(
+            DashboardNode.dashboard_id == dashboard_id,
+            DashboardBinding.source_kind == DATASET_SOURCE_KIND,
+        )
+    )
+    dataset_keys: set[str] = set()
+    for detail_json in rows.scalars().all():
+        if isinstance(detail_json, dict):
+            detail = cast(dict[str, object], detail_json)
+            raw_key = detail.get("dataset_key")
+            if isinstance(raw_key, str) and raw_key:
+                dataset_keys.add(raw_key)
+    return sorted(dataset_keys)

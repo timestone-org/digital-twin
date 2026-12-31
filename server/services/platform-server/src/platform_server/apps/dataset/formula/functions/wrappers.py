@@ -1,9 +1,4 @@
-"""把标量函数的三种收尾统一成一处：转数、定义域外收成空、结果必须有限。
-
-⚠ **定义域外一律得空，绝不抛异常**：`LN(0)`、`ASIN(2)`、`MOD(x, 0)`、
-`EXP(100000)` 都返回空。一格算不出来是数据问题，抛出去会让一行脏数据毁掉整列
-（docs/DATASET_DESIGN.md §5.5，与 D3「空桶不填 0」同源）。
-"""
+"""提供标量数值函数与聚合函数的通用包装器。"""
 
 from collections.abc import Callable
 
@@ -13,20 +8,22 @@ from platform_server.apps.dataset.formula.values import (
     to_number,
 )
 
-# 标量函数：实参已经求过值，拿到的是一串值
 ScalarImpl = Callable[[list[object]], object]
 
-# 定义域外与溢出统一收成空的那几类异常
-_OUT_OF_DOMAIN = (ValueError, OverflowError, ZeroDivisionError)
+_OUT_OF_DOMAIN = (ValueError, OverflowError, ZeroDivisionError)  # 定义域异常
 
 
 def unary(name: str, function: Callable[[float], float]) -> ScalarImpl:
-    """一元数值函数。
+    """包装一元数值函数为标量函数。
 
-    Args: name（报错文案用）, function。
+    Args: name, function。
     """
 
     def compute(args: list[object]) -> object:
+        """执行一元数值函数计算。
+
+        Args: args。
+        """
         value = to_number(args[0], where=name)
         if value is None:
             return None
@@ -39,12 +36,16 @@ def unary(name: str, function: Callable[[float], float]) -> ScalarImpl:
 
 
 def binary(name: str, function: Callable[[float, float], float]) -> ScalarImpl:
-    """二元数值函数。
+    """包装二元数值函数为标量函数。
 
     Args: name, function。
     """
 
     def compute(args: list[object]) -> object:
+        """执行二元数值函数计算。
+
+        Args: args。
+        """
         left = to_number(args[0], where=name)
         right = to_number(args[1], where=name)
         if left is None or right is None:
@@ -60,12 +61,16 @@ def binary(name: str, function: Callable[[float, float], float]) -> ScalarImpl:
 def ternary(
     name: str, function: Callable[[float, float, float], float]
 ) -> ScalarImpl:
-    """三元数值函数。
+    """包装三元数值函数为标量函数。
 
     Args: name, function。
     """
 
     def compute(args: list[object]) -> object:
+        """执行三元数值函数计算。
+
+        Args: args。
+        """
         numbers = [to_number(arg, where=name) for arg in args[:3]]
         if any(number is None for number in numbers):
             return None
@@ -79,14 +84,16 @@ def ternary(
 
 
 def aggregate(name: str, reducer: Callable[[list[float]], float]) -> ScalarImpl:
-    """标量聚合：**跳过**空值，全空才为空。
+    """包装忽略空值的标量聚合函数。
 
-    ⚠ 与四则运算相反：写 `A+B` 的人认为两项都该有值，写 `SUM(A,B)` 的人明确
-    表达了「有几项算几项」（docs/DATASET_DESIGN.md §5.5）。
     Args: name, reducer。
     """
 
     def compute(args: list[object]) -> object:
+        """对有效数值序列执行聚合计算。
+
+        Args: args。
+        """
         numbers = numbers_of(args, name)
         return finite(reducer(numbers)) if numbers else None
 

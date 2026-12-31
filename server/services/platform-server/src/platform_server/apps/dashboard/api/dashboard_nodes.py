@@ -1,8 +1,4 @@
-"""画布节点面。
-
-⚠ 顶层资源名带 `dashboard-` 前缀：platform 这一个服务里同时有采集点位与画布
-节点，而 `opcua-server` 那边还有第三种 `nodes`（地址空间节点）。
-"""
+"""提供大屏画布节点的增删改查接口。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -13,11 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
     WriteContext,
     get_edit_context,
     get_session,
+    get_validation_context,
     require,
 )
 from platform_server.apps.dashboard.schemas import (
@@ -35,7 +35,9 @@ router = APIRouter(tags=["dashboard-node"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
 EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 
 
 def _create_action(
@@ -44,7 +46,7 @@ def _create_action(
     payload: NodeCreateIn,
     context: ValidationContext,
 ) -> Callable[[], Awaitable[NodeOut]]:
-    """把一次建节点包成可重放的动作。
+    """构造创建画布节点的延迟执行动作。
 
     Args: session, dashboard_id, payload, context。
     """
@@ -66,12 +68,12 @@ async def create_node(
     response: Response,
     write: EditDep,
 ) -> ApiResponse[NodeOut]:
-    """建节点。支持 `Idempotency-Key`。
+    """创建画布节点，支持 `Idempotency-Key` 幂等控制。
 
     Args: dashboard_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="create_dashboard_node",
+        endpoint=f"create_dashboard_node:{dashboard_id}",
         model=NodeOut,
         action=_create_action(session, dashboard_id, payload, write.validation),
     )
@@ -85,13 +87,24 @@ async def create_node(
     summary="节点列表",
 )
 async def list_nodes(
-    dashboard_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
+    dashboard_id: uuid.UUID,
+    session: SessionDep,
+    _viewer: ViewDep,
+    module_type: str | None = None,
+    client_key: str | None = None,
 ) -> ApiResponse[list[NodeOut]]:
-    """一张大屏的全部节点。集合有界（一屏节点数有上限），故不分页。
+    """列出指定大屏下的节点，可按模块类型或客户端键过滤。
 
-    Args: dashboard_id, session, _viewer。
+    Args: dashboard_id, session, _viewer, module_type, client_key。
     """
-    return ok(await node_service.list_nodes(session, dashboard_id=dashboard_id))
+    return ok(
+        await node_service.list_nodes(
+            session,
+            dashboard_id=dashboard_id,
+            module_type=module_type,
+            client_key=client_key,
+        )
+    )
 
 
 @router.get(
@@ -102,7 +115,7 @@ async def list_nodes(
 async def read_node(
     node_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[NodeOut]:
-    """节点详情，连绑定一起给。
+    """获取指定画布节点及其绑定详情。
 
     Args: node_id, session, _viewer。
     """
@@ -118,14 +131,15 @@ async def update_node(
     node_id: uuid.UUID,
     payload: NodeUpdateIn,
     session: SessionDep,
-    write: EditDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[NodeOut]:
-    """改节点。id 不变。
+    """更新指定画布节点的属性或配置，保持节点标识不变。
 
-    Args: node_id, payload, session, write。
+    Args: node_id, payload, session, context, _editor。
     """
     updated = await node_service.update_node(
-        session, node_id=node_id, payload=payload, context=write.validation
+        session, node_id=node_id, payload=payload, context=context
     )
     return ok(updated, message="节点已更新")
 
@@ -136,11 +150,11 @@ async def update_node(
     summary="删除节点",
 )
 async def delete_node(
-    node_id: uuid.UUID, session: SessionDep, _write: EditDep
+    node_id: uuid.UUID, session: SessionDep, _editor: EditCallerDep
 ) -> Response:
-    """删节点，连它的子树。
+    """删除指定画布节点及其子树。
 
-    Args: node_id, session, _write。
+    Args: node_id, session, _editor。
     """
     await node_service.delete_node(session, node_id=node_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

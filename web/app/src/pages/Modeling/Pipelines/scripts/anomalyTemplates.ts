@@ -6,6 +6,14 @@ import type {
 } from '@dt/contracts'
 import { bdmSourceConfig } from './templateGraph'
 
+/**
+ * 构造横向排列的算子节点配置。
+ * @param id 节点标识
+ * @param operator 算子编码
+ * @param alias 节点显示名称
+ * @param at 横向排列序号
+ * @param config 算子参数配置
+ */
 function node(
   id: string,
   operator: string,
@@ -22,6 +30,13 @@ function node(
   }
 }
 
+/**
+ * 构造两个算子节点间的端口连线。
+ * @param from 起点节点标识
+ * @param to 终点节点标识
+ * @param fromPort 起点输出端口名称
+ * @param toPort 终点输入端口名称
+ */
 function edge(
   from: string,
   to: string,
@@ -37,6 +52,7 @@ function edge(
   }
 }
 
+/** 构建设备正常工况异常检测工作流图。 */
 export function deviceAnomalyGraph(): ModelingGraph {
   return {
     format_version: '1.0',

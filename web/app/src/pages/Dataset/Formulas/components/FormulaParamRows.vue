@@ -1,16 +1,15 @@
 <script setup lang="ts">
-/**
- * @fileoverview 形参表：调用点按这里的顺序填实参，公式体里写作 `{形参名}`。
- *
- * ⚠ 两档形参差在**实参能是什么**：`column` 只收裸列引用（`PREV` / `*_OVER` /
- * `*_ALL` 要知道是哪一列），`value` 收任意表达式。
- * ⚠ **`value` 形参的默认值不是界面预填**：它是「这个位置该放什么」的唯一声明。
- * 落在只收字面量的位置（时间窗、`PREV` 的期数）而没有默认值，保存必然失败，
- * 且后端报的是「时间窗必须是字符串字面量」——那句话说的是校验用的样例调用，
- * 而要改的是这一格（docs/DATASET_DESIGN.md §5.11）。所以提示写在这里。
- */
+/** @fileoverview 公式形参编辑列表，支持增删形参并维护名称、类型、显示名及默认值或提示。 */
+import { ref, watch } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
-import { DtButton, DtInput, DtNotice, DtSelect, DtIconButton } from '@dt/ui'
+import {
+  DtButton,
+  DtHelpTip,
+  DtInput,
+  DtNotice,
+  DtSelect,
+  DtIconButton,
+} from '@dt/ui'
 
 import {
   PARAM_HINT_MAX,
@@ -23,6 +22,7 @@ import {
   type ParamDraft,
 } from '../scripts/formulaForm'
 
+// 可选的形参类型选项
 const KINDS: readonly DtSelectOption[] = [
   { value: 'column', label: '列引用' },
   { value: 'value', label: '取值' },
@@ -30,18 +30,67 @@ const KINDS: readonly DtSelectOption[] = [
 
 const props = defineProps<{
   params: readonly ParamDraft[]
-  /** 形参表整体的问题（重名、字符集、超量）。 */
   error: string
   disabled: boolean
 }>()
 
 const emit = defineEmits<{
   update: [params: ParamDraft[]]
-  /** 加一行。行号由弹窗那边发——计数器归它，不归这里 */
   add: []
 }>()
 
-/** 改一格：整表换成新数组，不就地改 prop。 */
+const defaultDrafts = ref<Record<string, string>>({})
+
+watch(
+  () => props.params,
+  (list) => {
+    const next: Record<string, string> = {}
+    for (const param of list) {
+      const draft = defaultDrafts.value[param.rowId]
+      if (draft !== undefined && parseParamDefault(draft) === param.default) {
+        next[param.rowId] = draft
+      }
+    }
+    defaultDrafts.value = next
+  },
+)
+
+/**
+ * 获取形参默认值输入框的当前展示文本，编辑态优先保留原始输入文本。
+ * @param param 形参草稿项
+ */
+function defaultTextOf(param: ParamDraft): string {
+  return defaultDrafts.value[param.rowId] ?? paramDefaultText(param.default)
+}
+
+/**
+ * 记录正在输入的形参默认值原始文本并同步更新解析值。
+ * @param rowId 目标形参行标识
+ * @param value 用户输入的文本
+ */
+function onDefaultInput(rowId: string, value: string): void {
+  defaultDrafts.value = { ...defaultDrafts.value, [rowId]: value }
+  patch(rowId, { default: parseParamDefault(value) })
+}
+
+/**
+ * 在形参默认值失焦时收敛输入文本并按解析值规范化显示。
+ * @param rowId 目标形参行标识
+ */
+function onDefaultBlur(rowId: string): void {
+  const draft = defaultDrafts.value[rowId]
+  if (draft === undefined) return
+  const next = { ...defaultDrafts.value }
+  delete next[rowId]
+  defaultDrafts.value = next
+  patch(rowId, { default: parseParamDefault(draft) })
+}
+
+/**
+ * 更新指定形参行的字段并向外派发新列表。
+ * @param rowId 目标形参行标识
+ * @param change 待更新的字段集合
+ */
 function patch(rowId: string, change: Partial<ParamDraft>): void {
   emit(
     'update',
@@ -51,11 +100,20 @@ function patch(rowId: string, change: Partial<ParamDraft>): void {
   )
 }
 
+/**
+ * 切换指定形参行的参数类型。
+ * @param rowId 目标形参行标识
+ * @param value 选择的参数类型值
+ */
 function onKind(rowId: string, value: string): void {
   const kind = toParamKind(value)
   if (kind !== undefined) patch(rowId, { kind })
 }
 
+/**
+ * 删除指定形参行。
+ * @param rowId 目标形参行标识
+ */
 function remove(rowId: string): void {
   emit(
     'update',
@@ -68,7 +126,11 @@ function remove(rowId: string): void {
   <div class="flex flex-col gap-2">
     <div class="flex items-center justify-between gap-2">
       <span class="text-xs text-text-secondary">
-        形参 · 公式体里写作 {形参名}，调用时按顺序填
+        公式参数（形参）
+        <DtHelpTip
+          label="公式参数说明"
+          text="在公式中用 {形参名} 引用参数，调用时按参数顺序传值。列引用仅接受台账列，取值参数可使用表达式。"
+        />
       </span>
       <DtIconButton
         variant="ghost"
@@ -76,13 +138,13 @@ function remove(rowId: string): void {
         size="sm"
         :disabled="props.disabled || props.params.length >= PARAMS_MAX"
         icon="plus"
-        label="加一个"
+        label="添加参数"
         @click="emit('add')"
       />
     </div>
 
     <p v-if="props.params.length === 0" class="text-xs text-text-secondary">
-      还没有形参。没有形参的公式是一个常量式子，多数情况下至少要有一个。
+      尚未设置参数。无参数的公式可用于定义常量。
     </p>
 
     <div
@@ -102,7 +164,7 @@ function remove(rowId: string): void {
         :model-value="param.kind"
         size="sm"
         :options="KINDS"
-        aria-label="形参档位"
+        aria-label="参数类型"
         :disabled="props.disabled"
         @update:model-value="onKind(param.rowId, $event)"
       />
@@ -117,15 +179,14 @@ function remove(rowId: string): void {
       />
       <DtInput
         v-if="param.kind === 'value'"
-        :model-value="paramDefaultText(param.default)"
+        :model-value="defaultTextOf(param)"
         size="sm"
         placeholder="默认值（时间窗 / 期数位必填）"
         aria-label="形参默认值"
         :error="lacksDefault(param) ? '落在时间窗或期数上时必填' : ''"
         :disabled="props.disabled"
-        @update:model-value="
-          patch(param.rowId, { default: parseParamDefault($event) })
-        "
+        @update:model-value="onDefaultInput(param.rowId, $event)"
+        @blur="onDefaultBlur(param.rowId)"
       />
       <DtInput
         v-else
@@ -154,9 +215,8 @@ function remove(rowId: string): void {
       v-if="props.params.some((param) => param.kind === 'value')"
       class="text-xs leading-relaxed text-text-secondary"
     >
-      取值形参若用在时间窗或 PREV 的期数上，默认值必填——校验拿它代入样例调用，
-      缺了这条公式就存不下来。时间窗直接写 24h（不要加引号，引号由后端补），
-      期数写数字如 12。
+      取值参数用于时间窗口或 PREV 期数时，必须填写默认值以便校验。时间窗口可填写
+      24h（无需引号），期数可填写 12。
     </p>
   </div>
 </template>

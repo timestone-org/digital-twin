@@ -1,30 +1,21 @@
 /**
- * @fileoverview 大屏几何：节点坐标是设计坐标系里的**绝对像素**，整块舞台靠一次
- * `transform: scale` 做等比 letterbox（docs/DASHBOARD_DESIGN.md §7）。
- * 栅格退成编辑器的吸附辅助、不再参与定位，所以节点矩形是恒等映射。
+ * @fileoverview 大屏几何计算工具，提供设计尺寸归一化、节点矩形转换、容器子层尺寸与舞台等比缩放计算。
  */
 import type { ContentInset } from '@dt/modules'
 
-/** 设计坐标系缺省宽（px）。 */
-export const DEFAULT_DESIGN_WIDTH = 1920
+export const DEFAULT_DESIGN_WIDTH = 1920 // 默认设计宽度像素
 
-/** 设计坐标系缺省高（px）。 */
-export const DEFAULT_DESIGN_HEIGHT = 1080
+export const DEFAULT_DESIGN_HEIGHT = 1080 // 默认设计高度像素
 
-/**
- * 1:1 钉位容差。
- * ⚠ 缩放落在 1 附近就钉成 1：1080p 墙屏上窗口边框差几像素会让整屏被重采样，
- * 小字随之发糊，而那几像素本身肉眼看不出来。
- */
-export const SCALE_SNAP_TOLERANCE = 0.02
+export const SCALE_SNAP_TOLERANCE = 0.02 // 缩放比例吸附为 1 的容差
 
-/** 一层坐标系的尺寸（px）：顶层是大屏设计尺寸，容器子层是父容器的内容区尺寸。 */
+/** 一层坐标系的尺寸定义。 */
 export interface DesignSize {
   width: number
   height: number
 }
 
-/** 节点在本层坐标系里的位置与大小（px），字段名同 `DashboardNodePayload`。 */
+/** 节点在当前层坐标系中的位置与尺寸。 */
 export interface NodeBox {
   x: number
   y: number
@@ -32,7 +23,7 @@ export interface NodeBox {
   h: number
 }
 
-/** 绝对定位用的像素矩形。 */
+/** 模块定位矩形。 */
 export interface ModuleRect {
   left: number
   top: number
@@ -40,7 +31,7 @@ export interface ModuleRect {
   height: number
 }
 
-/** 舞台的等比缩放结果，`offsetX` / `offsetY` 是 letterbox 留白的一半。 */
+/** 舞台等比缩放后的尺寸与居中偏移量。 */
 export interface StageGeometry {
   scale: number
   width: number
@@ -49,20 +40,27 @@ export interface StageGeometry {
   offsetY: number
 }
 
-/** 非有限数一律按 0 处理，免得算出 `NaN` 再当成长度写进 style。 */
+/**
+ * 将非有限数值规范为 0。
+ * @param value 待规范化的数值
+ */
 function finite(value: number): number {
   return Number.isFinite(value) ? value : 0
 }
 
-/** 非正数与非有限数回退到缺省。 */
+/**
+ * 确保数值为正有限数，否则返回回退值。
+ * @param value 待校验的数值
+ * @param fallback 非正或非有限时的默认值
+ */
 function positive(value: number, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
 
 /**
- * 归一一份设计尺寸，脏值回退到 1920×1080。
- * @param width 设计宽（px）
- * @param height 设计高（px）
+ * 归一化设计尺寸，非法宽高回退到默认值。
+ * @param width 设计宽度像素
+ * @param height 设计高度像素
  */
 export function designSize(width: number, height: number): DesignSize {
   return {
@@ -72,10 +70,8 @@ export function designSize(width: number, height: number): DesignSize {
 }
 
 /**
- * 节点矩形：**恒等映射**，因为坐标本来就是本层的绝对像素。
- * ⚠ 不取整：亚像素在 `scale` 之下是有意义的，四舍五入会让相邻模块之间在缩放后
- * 露出一条缝，而缝的宽度随缩放比例变化、在设计尺寸下完全看不见。
- * @param box 节点的 x/y/w/h
+ * 将节点位置尺寸转换为非负定位矩形。
+ * @param box 节点位置与尺寸
  */
 export function moduleRect(box: NodeBox): ModuleRect {
   return {
@@ -87,11 +83,9 @@ export function moduleRect(box: NodeBox): ModuleRect {
 }
 
 /**
- * 容器子层的设计尺寸 = 容器矩形扣掉内容区内缩。递归就是每一层各算一次。
- * ⚠ 内缩由容器组件自己以 padding 渲染，这里只用来定子层坐标系的边界；
- * 再把它加进子节点坐标就是加了两次，而加两次与漏加一样看不出是谁干的。
- * @param rect 容器自身在本层里的像素矩形
- * @param inset 内容区四边内缩
+ * 计算容器节点扣除四边内缩后的子层坐标系尺寸。
+ * @param rect 容器自身定位矩形
+ * @param inset 容器内容区四边内缩量
  */
 export function containerGeometry(
   rect: ModuleRect,
@@ -104,9 +98,9 @@ export function containerGeometry(
 }
 
 /**
- * 舞台缩放：等比缩到视口里，四周留白即 letterbox。
- * @param viewport 视口尺寸（px）
- * @param design 设计坐标系尺寸（px）
+ * 计算设计画布在指定视口下的等比缩放尺寸与居中偏移。
+ * @param viewport 可用视口尺寸
+ * @param design 设计画布尺寸
  */
 export function computeStageGeometry(
   viewport: DesignSize,
@@ -141,7 +135,10 @@ export function computeStageGeometry(
   }
 }
 
-/** 落在 1 附近的缩放钉成 1。 */
+/**
+ * 将接近 1 的缩放比例吸附为 1。
+ * @param scale 原始缩放比例
+ */
 function snapToOne(scale: number): number {
   return Math.abs(scale - 1) <= SCALE_SNAP_TOLERANCE ? 1 : scale
 }

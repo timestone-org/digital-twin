@@ -1,5 +1,5 @@
 <script lang="ts">
-/** @fileoverview 画布参数控件的共享实现兼容入口。 */
+/** @fileoverview 画布时间参数输入控件导出入口。 */
 import Component from '@/features/modeling-config/components/MomentInput.vue'
 export default Component
 </script>

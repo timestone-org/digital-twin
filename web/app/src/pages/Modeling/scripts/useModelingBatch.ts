@@ -3,6 +3,12 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { ModelingBatchRuntime } from './modelingBatchRuntime'
 import type { ModelingBatchAction, ModelingBatchRow } from './modelingBatch'
 
+/**
+ * 管理建模列表的选择状态、作用域失效与批量操作执行。
+ * @param rows 返回当前可用列表行的函数
+ * @param rowLabel 生成单行展示标签的函数
+ * @param scope 变化时使当前批量上下文失效的可选作用域函数
+ */
 export function useModelingBatch<TRow extends ModelingBatchRow>(
   rows: () => readonly TRow[],
   rowLabel: (row: TRow) => string,

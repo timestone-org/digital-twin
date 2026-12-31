@@ -8,7 +8,8 @@ import {
 } from '@/composables/useAiModelChoice'
 import { aiPorts } from './ports'
 
-/** 将可用能力与缺省选择写入面板。
+/**
+ * 将可用能力与缺省选择写入面板。
  * @param into 面板持有的能力状态
  */
 export async function probeAiCapability(into: {

@@ -31,15 +31,20 @@ const props = defineProps<{
   modelValue: TwinPartEffect | null
   bound: boolean
 }>()
-const emit = defineEmits<{ 'update:modelValue': [TwinPartEffect | null] }>()
+const emit = defineEmits<{
+  'update:modelValue': [TwinPartEffect | null]
+  pickPoint: []
+}>()
 
 const effect = computed(() => props.modelValue)
-const MODE_LABELS = { point: '点位控制', always: '始终触发' } as const
+const MODE_LABELS = { point: '点位控制', always: '始终触发' } as const // 触发方式文案映射
+// 显示方式文案映射
 const PATTERN_LABELS = {
   steady: '持续高亮',
   pulse: '柔和呼吸',
   blink: '明显闪烁',
 } as const
+// 比较运算符文案映射
 const OPERATOR_LABELS = {
   eq: '等于',
   neq: '不等于',
@@ -60,25 +65,35 @@ const operators = ANIMATION_OPERATORS.map((value) => ({
   value,
   label: OPERATOR_LABELS[value],
 }))
+// 常用语义色板
 const SWATCHES = [
   '--state-success',
   '--state-warning',
   '--state-danger',
   '--accent-primary',
 ] as const
-const BLEND_RANGE = { min: 0, max: 1, step: 0.05 }
-const GLOW_RANGE = { min: 0, max: 3, step: 0.1 }
+const BLEND_RANGE = { min: 0, max: 1, step: 0.05 } // 变色浓度范围
+const GLOW_RANGE = { min: 0, max: 3, step: 0.1 } // 高亮强度范围
+// 变化周期输入范围（秒）
 const PERIOD_RANGE = {
   min: MIN_PART_EFFECT_PERIOD_MS / 1000,
   max: MAX_PART_EFFECT_PERIOD_MS / 1000,
   step: 0.1,
 }
 
+/**
+ * 更新部件状态效果配置的局部字段。
+ * @param patch 需要合并的效果配置字段
+ */
 function write(patch: Partial<TwinPartEffect>): void {
   if (effect.value === null) return
   emit('update:modelValue', { ...effect.value, ...patch })
 }
 
+/**
+ * 开关部件状态效果，首次启用时初始化默认配置。
+ * @param enabled 是否启用效果
+ */
 function toggle(enabled: boolean): void {
   if (effect.value === null) {
     if (enabled) emit('update:modelValue', { ...DEFAULT_PART_EFFECT })
@@ -87,21 +102,37 @@ function toggle(enabled: boolean): void {
   write({ enabled })
 }
 
+/**
+ * 切换效果触发方式。
+ * @param next 选中的触发方式标识
+ */
 function writeMode(next: string): void {
   const mode = TWIN_PART_EFFECT_MODES.find((item) => item === next)
   if (mode !== undefined) write({ mode })
 }
 
+/**
+ * 切换效果显示方式。
+ * @param next 选中的显示方式标识
+ */
 function writePattern(next: string): void {
   const pattern = TWIN_PART_EFFECT_PATTERNS.find((item) => item === next)
   if (pattern !== undefined) write({ pattern })
 }
 
+/**
+ * 切换点位触发条件运算符。
+ * @param next 选中的比较运算符标识
+ */
 function writeOperator(next: string): void {
   const operator = ANIMATION_OPERATORS.find((item) => item === next)
   if (operator !== undefined) write({ operator })
 }
 
+/**
+ * 以秒为单位更新效果变化周期。
+ * @param seconds 变化周期（秒）
+ */
 function writePeriod(seconds: number | undefined): void {
   const periodMs = Math.round(
     (seconds ?? DEFAULT_PART_EFFECT.periodMs / 1000) * 1000,
@@ -114,6 +145,10 @@ function writePeriod(seconds: number | undefined): void {
   })
 }
 
+/**
+ * 将指定预设效果应用到当前配置。
+ * @param id 预设效果标识
+ */
 function applyPreset(id: string): void {
   if (effect.value === null) return
   emit('update:modelValue', applyPartEffectPreset(effect.value, id))
@@ -141,7 +176,15 @@ function applyPreset(id: string): void {
 
       <template v-if="effect.mode === 'point'">
         <DtNotice v-if="!bound" intent="warning" icon="alert-triangle">
-          尚未绑定状态点位：去右栏「绑定」为此部件的「状态效果」选择点位，保存后开始接收实时数据。
+          尚未绑定状态点位。选择点位并保存后开始接收实时数据。
+          <DtButton
+            class="ml-1"
+            size="sm"
+            variant="outline"
+            data-test="pick-part-effect-point"
+            @click="emit('pickPoint')"
+            >选择状态点位</DtButton
+          >
         </DtNotice>
         <div class="flex items-start gap-2">
           <DtSelect
@@ -224,6 +267,7 @@ function applyPreset(id: string): void {
         v-if="effect.pattern !== 'steady'"
         :model-value="effect.periodMs / 1000"
         :range="PERIOD_RANGE"
+        :steppers="false"
         label="变化周期"
         aria-label="效果变化周期"
         hint="一次完整变化的时长；越大越舒缓（0.6–10 秒）"
@@ -232,8 +276,8 @@ function applyPreset(id: string): void {
         @update:model-value="writePeriod"
       />
       <p class="text-xs text-text-disabled">
-        常态外观 → 状态染色 →
-        状态效果；效果只在触发时叠加，不影响点击和模型动画。
+        部件状态优先级：常态外观 → 状态染色 →
+        状态效果；若同时启用了模型特效材质或外壳透视，部件效果仅在触发时叠加，不影响点击和模型动画。
       </p>
     </template>
     <p v-else-if="effect" class="text-xs text-text-disabled">

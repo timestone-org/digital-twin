@@ -1,4 +1,4 @@
-"""从实例登记记录校验新会话的身份。"""
+"""提供实例账号口令散列、凭据校验与受信任客户端证书识别功能。"""
 
 from __future__ import annotations
 
@@ -27,12 +27,11 @@ if TYPE_CHECKING:
     from lib.db import Database
     from lib.utils.timeutils import Clock
 
-# 每次 Argon2 需要独立内存，创建凭据和验证共用容量上限。
-HASH_CONCURRENCY: Final[int] = 2
+HASH_CONCURRENCY: Final[int] = 2  # 口令散列与校验并发上限
 
 
 class InstanceIdentityDirectory:
-    """读取实例账号与证书白名单，并在数据库事务外校验口令。"""
+    """管理实例账号凭据校验与客户端证书白名单识别。"""
 
     def __init__(
         self,
@@ -41,6 +40,7 @@ class InstanceIdentityDirectory:
         *,
         clock: Clock = utcnow,
     ) -> None:
+        """初始化实例身份目录服务。Args: database, hasher, clock。"""
         self._database = database
         self._hasher = hasher
         self._clock = clock
@@ -53,7 +53,7 @@ class InstanceIdentityDirectory:
     async def accepts_password(
         self, instance_id: UUID, username: str, password: str
     ) -> bool:
-        """校验已登记的账号，并确认计算期间凭据仍然有效。
+        """校验实例已登记账号与口令是否匹配且凭据仍有效。
 
         Args: instance_id, username, password。
         """
@@ -74,7 +74,7 @@ class InstanceIdentityDirectory:
     async def trusted_subject(
         self, instance_id: UUID, certificate: bytes
     ) -> str | None:
-        """按有效期与实例指纹白名单取证书主体。
+        """校验客户端证书并返回对应的受信任主体名称。
 
         Args: instance_id, certificate。
         """
@@ -101,6 +101,7 @@ class InstanceIdentityDirectory:
     async def _credential(
         self, instance_id: UUID, username: str
     ) -> tuple[UUID, str] | None:
+        """查询指定实例账号的凭据记录。Args: instance_id, username。"""
         async with self._database.session() as session:
             row = await credential_crud.get_by_username(
                 session, instance_id=instance_id, username=username
@@ -108,6 +109,7 @@ class InstanceIdentityDirectory:
             return (row.id, row.hashed_password) if row else None
 
     async def _offload[T](self, operation: Callable[[], T]) -> T:
+        """在并发配额内执行耗时的身份校验操作。Args: operation。"""
         await self._slots.acquire()
         loop = asyncio.get_running_loop()
         try:
@@ -117,10 +119,10 @@ class InstanceIdentityDirectory:
             raise
 
         def finished(done: asyncio.Future[T]) -> None:
+            """在后台校验任务结束后释放并发配额。Args: done。"""
             self._slots.release()
             if not done.cancelled():
                 done.exception()
 
-        # 调用方取消时，已开始的 Argon2 仍占用内存，完成后才归还配额。
         job.add_done_callback(finished)
         return await asyncio.shield(job)

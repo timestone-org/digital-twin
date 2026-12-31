@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 登录页左侧品牌 / HUD 面板：旋转瞄准环 + 扫描线，营造控制室
- * 氛围。纯展示、无交互，小屏隐藏。底部时钟见 LoginClock.vue。
- */
+/** @fileoverview 登录页左侧品牌展示面板与环境装饰视图。 */
 
 import { AppLogo } from '@/components/brand'
 
@@ -194,7 +191,7 @@ import LoginClock from './LoginClock.vue'
     font-size: var(--font-size-caption);
     letter-spacing: 0.34em;
     text-transform: uppercase;
-    color: rgba(var(--accent-primary-rgb), 0.7);
+    color: var(--accent-on-surface);
   }
 
   &__pitch {
@@ -211,7 +208,7 @@ import LoginClock from './LoginClock.vue'
     font-size: var(--font-size-caption);
     letter-spacing: 0.3em;
     text-transform: uppercase;
-    color: rgba(var(--accent-secondary-rgb), 0.8);
+    color: var(--accent-on-surface);
     animation-delay: 80ms;
   }
 
@@ -241,7 +238,6 @@ import LoginClock from './LoginClock.vue'
   }
 }
 
-// 常驻旋转整条关掉，而不只是把时长压到 0
 @include t.reduced-motion {
   .brand__ring {
     animation: none;

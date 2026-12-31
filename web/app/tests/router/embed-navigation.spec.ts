@@ -18,6 +18,7 @@ import { resetEmbedContext } from '@/features/embed/context'
 import { installAuthGuard } from '@/router/guards'
 import { useAuthStore } from '@/stores/auth'
 
+// 测试用嵌入会话结果夹具
 const SESSION: EmbedSessionResult = {
   token: {
     access_token: 'embed-access',
@@ -47,6 +48,7 @@ const SESSION: EmbedSessionResult = {
   },
 }
 
+/** 创建一个可由外部手动完成的延迟 Promise。 */
 function deferred<T>() {
   let settle: ((value: T) => void) | null = null
   const promise = new Promise<T>((resolve) => {
@@ -54,6 +56,10 @@ function deferred<T>() {
   })
   return {
     promise,
+    /**
+     * 完成当前延迟 Promise。
+     * @param value 解析值
+     */
     resolve(value: T): void {
       if (settle === null) throw new Error('deferred 尚未初始化')
       settle(value)
@@ -74,7 +80,9 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+/** 验证嵌入模式首航清密钥与站内跳转契约。 */
 describe('嵌入导航', () => {
+  /** 验证等待换票时移除密钥参数且站内跳转仅触发一次离页守卫。 */
   it('等换票时已清掉密钥，后续站内跳转只执行一次离页守卫', async () => {
     const exchange = deferred<EmbedSessionResult>()
     const exchangeCall = vi
@@ -82,6 +90,7 @@ describe('嵌入导航', () => {
       .mockImplementation(() => exchange.promise)
     let leaveCount = 0
     const Source = defineComponent({
+      /** 注册离页计数守卫并渲染源页面。 */
       setup() {
         onBeforeRouteLeave(() => {
           leaveCount += 1

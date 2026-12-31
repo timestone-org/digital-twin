@@ -1,9 +1,4 @@
-"""每日增量的队列信封：编码、解码与投递。
-
-⚠ 信封里必须带 `traceparent`：消息落进 Redis 再被另一个进程取出时，进程内的
-上下文早就没了，漏了这一条链路会在「任务提交」处齐刷刷断掉
-（docs/agents/observability.md §4.2）。
-"""
+"""提供每日增量任务的队列信封编解码与投递能力。"""
 
 import uuid
 from collections.abc import Mapping, Sequence
@@ -17,29 +12,24 @@ from platform_server.apps.hvac.services.ac_startup_daily import (
     parse_business_date,
 )
 
-# 信封版本。字段改形状时 +1，消费端据此拒掉读不懂的消息而不是猜
-ENVELOPE_VERSION = "1"
+ENVELOPE_VERSION = "1"  # 消息信封版本号
 
-_FIELD_VERSION = "envelope_version"
-_FIELD_ROOM = "room_id"
-_FIELD_DATE = "business_date"
-_FIELD_TRACEPARENT = "traceparent"
+_FIELD_VERSION = "envelope_version"  # 版本号字段名
+_FIELD_ROOM = "room_id"  # 房间标识字段名
+_FIELD_DATE = "business_date"  # 业务日期字段名
+_FIELD_TRACEPARENT = "traceparent"  # 链路追踪字段名
 
 
 @dataclass(frozen=True)
 class DailyMessage:
-    """一天一个房间的增量任务。
-
-    ⚠ 区间不进信封，与分片消息同一个理由：参数一变，躺在队列里的老消息若带着
-    旧区间，跑出来的就是两套规则混在一起的一批事件。消费端按当前规则重算。
-    """
+    """表示单日单个房间的增量任务消息。"""
 
     room_id: uuid.UUID
     business_date: date
     traceparent: str
 
     def to_fields(self) -> dict[str, str]:
-        """摊成扁平的字符串字段，便于用 redis-cli 直接看。"""
+        """将任务消息序列化为字符串字段字典。"""
         return {
             _FIELD_VERSION: ENVELOPE_VERSION,
             _FIELD_ROOM: str(self.room_id),
@@ -49,7 +39,7 @@ class DailyMessage:
 
 
 def build(room_id: uuid.UUID, day: date) -> DailyMessage:
-    """现开一条链路并造一条消息。
+    """构建携带当前链路信息的日增量任务消息。
 
     Args: room_id, day。
     """
@@ -61,10 +51,7 @@ def build(room_id: uuid.UUID, day: date) -> DailyMessage:
 
 
 def decode(fields: Mapping[str, str]) -> DailyMessage | None:
-    """把流里的字段还原成任务；读不懂就给 None。
-
-    ⚠ 读不懂的消息不能当成「跑完了」：调用方要把它记一条错误再确认丢弃，
-    而不是静默跳过。
+    """将队列字段映射解码为日增量任务消息。
 
     Args: fields。
     """
@@ -81,6 +68,7 @@ def decode(fields: Mapping[str, str]) -> DailyMessage | None:
 
 
 def _as_uuid(raw: str | None) -> uuid.UUID | None:
+    """尝试将字符串解析为 UUID。Args: raw。"""
     if not raw:
         return None
     try:
@@ -95,10 +83,7 @@ async def publish_daily(
     target: StreamGroup,
     messages: Sequence[DailyMessage],
 ) -> list[str]:
-    """把一批日增量任务投进流，返回它们的条目 id。
-
-    ⚠ 每条消息的 traceparent 由 `DailyMessage.to_fields` 带上；再加投递路径时
-    信封里也必须有它，否则链路会在这一跳齐断。
+    """将带 traceparent 的日增量任务消息批量投递至目标流。
 
     Args: stream, target, messages。
     """

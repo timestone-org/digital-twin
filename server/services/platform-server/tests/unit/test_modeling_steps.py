@@ -1,15 +1,11 @@
-"""块的算料：分箱、时间轴占用、按列归因、样例值、漏斗、类型对照。
-
-⚠ 这六样是 24 个算子共用的一份，钉的是**算出来的数**而不是形状：形状对而数错
-的块在界面上一样有图有字，只是每个数都不对。
-"""
+"""报告块基础计算工具的数值正确性测试。"""
 
 import math
 
 from platform_server.apps.modeling.operators import steps
 from platform_server.apps.modeling.operators.steps import Stage
 
-MINUTE_MS = 60_000
+MINUTE_MS = 60_000  # 一分钟毫秒数
 
 
 def test_a_funnel_keeps_the_level_it_cannot_count_as_none() -> None:
@@ -27,10 +23,7 @@ def test_a_funnel_keeps_the_level_it_cannot_count_as_none() -> None:
 
 
 def test_a_funnel_hands_every_level_over_for_the_block_to_cut() -> None:
-    """漏斗自己不截：截在这里的话，块上记的「一共几级」恒等于上限。
-
-    六级封顶由 `rows_block` 做，它同时把截断前的级数记进 payload。
-    """
+    """验证漏斗构建保留全部层级而不提前截断。"""
     stages = tuple(Stage(f"第{index}级", index) for index in range(10))
     assert len(steps.funnel_of(stages)) == 10
 
@@ -91,10 +84,7 @@ def test_a_bin_column_carries_the_off_axis_count_and_its_label() -> None:
 
 
 def test_occupancy_is_measured_against_the_median_sampling_step() -> None:
-    """占用率按中位采集间隔折算这一格本该有多少行，不按最忙那一格归一。
-
-    ⚠ 按最忙那一格归一的话，同一段数据换个时间范围画出来的高矮就不一样。
-    """
+    """验证占用率按中位采样间隔折算而非按峰值归一化。"""
     moments = [0, 1000, 2000, 3000, 4000, 50_000]
     span = steps.axis_span(moments, slots=5)
     assert span.step_ms == 1000
@@ -104,11 +94,7 @@ def test_occupancy_is_measured_against_the_median_sampling_step() -> None:
 def test_a_short_run_is_not_spread_over_more_slots_than_it_has_readings() -> (
     None
 ):
-    """行数比格数少时不许把格子切得比采集间隔还细。
-
-    ⚠ 切细了之后每格「本该有多少行」恒为 1，占用率退化成「行数 ÷ 格数」：这一段
-    每 10 秒一行、一个断档都没有，旧算法却会印出「平均占用率 24%」。
-    """
+    """验证短序列不会被划分成细于采集间隔的格子。"""
     moments = [index * 10_000 for index in range(48)]
     span = steps.axis_span(moments, slots=200)
     assert span.gaps == []
@@ -117,10 +103,7 @@ def test_a_short_run_is_not_spread_over_more_slots_than_it_has_readings() -> (
 
 
 def test_a_slot_still_shows_the_share_it_is_missing() -> None:
-    """格子不比间隔细以后，缺行的那一格照旧按缺多少画矮。
-
-    ⚠ 与上一条一起看才有意义：只钉「满格是 1.0」的话，把占用率写死成 1 也能绿。
-    """
+    """验证存在缺行的时间格仍按缺失比例降低占用率。"""
     moments = [0, 10_000, 20_000, 30_000, 60_000, 70_000, 80_000, 90_000]
     span = steps.axis_span(moments, slots=200, factor=10)
     assert len(span.occupancy) == 9

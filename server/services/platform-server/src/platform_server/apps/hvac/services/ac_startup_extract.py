@@ -1,8 +1,9 @@
-"""跑一片：取数、抽取、按归属区间写事件。
+"""开机事件分片抽取服务，负责取数、事件抽取与按归属区间写入。
 
-批次生命周期在 `ac_startup_service.py`。
+批次生命周期见 `ac_startup_service.py`。
 """
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -10,15 +11,12 @@ from functools import partial
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.hvac.crud import (
+    PredictionKey,
     ac_startup_batch_crud,
     ac_startup_episode_crud,
     ac_startup_shard_crud,
 )
-from platform_server.apps.hvac.datasets import (
-    DATASET_RAW_MINUTE,
-    find_dataset,
-    metric_keys,
-)
+from platform_server.apps.hvac.datasets import RAW_MINUTE_METRIC_KEYS
 from platform_server.apps.hvac.models import (
     AcStartupBatch,
     AcStartupEpisode,
@@ -39,6 +37,13 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
     build_frames,
     compliant_at,
 )
+from platform_server.apps.hvac.services.ac_startup_prediction_recorder import (
+    PredictionContext,
+    ResolvedPrediction,
+    episode_key,
+    persist_new_predictions,
+    resolve_for_extraction,
+)
 from platform_server.apps.hvac.services.ac_startup_queue import ShardMessage
 from platform_server.apps.hvac.services.ac_startup_rules import (
     Episode,
@@ -49,6 +54,7 @@ from platform_server.apps.hvac.services.ac_startup_shards import (
     ExtractRange,
     shard_range,
 )
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startups import (
     BATCH_STATUS_RUNNING,
@@ -56,33 +62,25 @@ from platform_server.apps.hvac.startups import (
     SHARD_STATUS_SKIPPED,
 )
 
-# 抽取要读的指标列：判定只用三个，读数留档要全量
-_RAW_DATASET = find_dataset(DATASET_RAW_MINUTE)
-_RAW_COLUMNS = metric_keys(_RAW_DATASET) if _RAW_DATASET else ()
-
-# 一片跑完之后的去向
-SHARD_RUN_EXTRACTED = "extracted"
-SHARD_RUN_SKIPPED = "skipped"
-SHARD_RUN_ORPHANED = "orphaned"
+SHARD_RUN_EXTRACTED = "extracted"  # 分片结果：已抽取
+SHARD_RUN_SKIPPED = "skipped"  # 分片结果：已跳过
+SHARD_RUN_ORPHANED = "orphaned"  # 分片结果：批次不存在
 
 
 @dataclass(frozen=True)
 class ExtractionContext:
-    """跑一片要用的协作对象与参数。"""
+    """执行单分片抽取所需的依赖对象与运行参数。"""
 
     reader: AcSourceReader
     rules: ExtractionRules
     max_rows: int
     configuration: RoomConfiguration | None = None
+    inference: WorkflowInference | None = None
 
 
 @dataclass(frozen=True)
 class ShardRun:
-    """一片跑完之后的去向：抽了就是抽了，跳过了就是跳过了。
-
-    ⚠ 调用方按 `outcome` 记日志，不许一律报成功：把跳过说成「分片抽取完成」，
-    等于让日志替一件没发生的事作证——线上正是这样，43/45 卡了两轮而日志全绿。
-    """
+    """单分片抽取的执行结果。"""
 
     outcome: str
     episode_count: int = 0
@@ -92,11 +90,12 @@ class ShardRun:
 async def run_shard(
     sessions: Sessions, context: ExtractionContext, message: ShardMessage
 ) -> ShardRun:
-    """在库外抽取并锁定批次结算。Args: sessions, context, message。"""
+    """执行单个月份分片的抽取与状态结算。Args: sessions, context, message。"""
     async with sessions.session() as read:
         batch = await ac_startup_batch_crud.get(read, message.batch_id)
         if batch is None or batch.status != BATCH_STATUS_RUNNING:
             return await _inactive(read, batch, message.month)
+        room_id = batch.room_id
         frozen = batch_context(batch, context)
         window = shard_range(
             message.month,
@@ -105,6 +104,7 @@ async def run_shard(
             rules=context.rules,
         )
     episodes = await extract_window(frozen, window=window)
+    predictions = await resolve_predictions(sessions, frozen, room_id, episodes)
     async with sessions.session() as write:
         current = await ac_startup_batch_crud.lock(write, message.batch_id)
         if current is None or current.status != BATCH_STATUS_RUNNING:
@@ -117,15 +117,43 @@ async def run_shard(
         if not settled:
             return ShardRun(outcome=SHARD_RUN_SKIPPED, reason="分片已结算")
         await ac_startup_episode_crud.upsert_many(
-            write, [to_episode_row(current, item) for item in episodes]
+            write,
+            [
+                to_episode_row(
+                    current, item, predictions.get(episode_key(item))
+                )
+                for item in episodes
+            ],
         )
+        await persist_new_predictions(write, current.room_id, predictions)
     return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=len(episodes))
+
+
+async def resolve_predictions(
+    sessions: Sessions,
+    context: ExtractionContext,
+    room_id: uuid.UUID,
+    episodes: Sequence[Episode],
+) -> dict[PredictionKey, ResolvedPrediction]:
+    """抽取后在事务外解析已有留存预测或按时间线计算新预测。
+
+    Args: sessions, context, room_id, episodes。
+    """
+    if not episodes or context.configuration is None:
+        return {}
+    prediction_context = PredictionContext(
+        room_id=room_id,
+        reader=context.reader,
+        inference=context.inference,
+        configuration=context.configuration,
+    )
+    return await resolve_for_extraction(sessions, prediction_context, episodes)
 
 
 async def _inactive(
     session: AsyncSession, batch: AcStartupBatch | None, month: str
 ) -> ShardRun:
-    """跳过抽取，只结算待处理的分片。Args: session, batch, month。"""
+    """当批次不可运行时跳过抽取并结算分片。Args: session, batch, month。"""
     if batch is None:
         return ShardRun(outcome=SHARD_RUN_ORPHANED, reason="批次已不存在")
     reason = f"批次已不在跑（{batch.status}），这一片不再抽取"
@@ -143,10 +171,7 @@ async def extract_window(
     *,
     window: ExtractRange,
 ) -> list[Episode]:
-    """把一个取数区间跑成事件，并只留归这个区间写的那些。
-
-    ⚠ 抽取的核心只有这一份：月分片与每日增量共用它，两边各写一份的话，
-    「向两侧越界取数、按起始时刻归属」这条口径迟早只在一边成立。
+    """抽取指定窗口内的开机事件并仅保留归属本窗口的记录。
 
     Args: context, window。
     """
@@ -160,7 +185,7 @@ async def extract_window(
             bound.unit.serial,
             await context.reader.fetch_samples(
                 source_object=bound.source_object,
-                columns=_RAW_COLUMNS,
+                columns=RAW_MINUTE_METRIC_KEYS,
                 window=TimeWindow(start=window.read_start, end=window.read_end),
                 row_limit=context.max_rows,
             ),
@@ -176,29 +201,26 @@ async def extract_window(
         rules=context.rules,
         compliance=partial(compliant_at, units=room_units, timezone=timezone),
     )
-    # ⚠ 只写归属区间内的：取数越了界，事件也会多出来，不过滤就会与相邻分片
-    # 各写一份同一次开机
     return [item for item in found if window.owns(item.started_at)]
 
 
 def _require_untruncated(
     serial: str, rows: list[SourceRow], *, max_rows: int
 ) -> list[SourceRow]:
-    """取回的行数撞上上限就判失败。
-
-    ⚠ 取数是升序 TOP，撞上上限意味着区间尾部被截掉了：照常抽取的话，月末
-    那几天的开机会静默消失，而分片照样报「跑完了」。
-    Args: serial, rows, max_rows。
-    """
+    """校验读取行数未达到截断上限。Args: serial, rows, max_rows。"""
     if len(rows) >= max_rows:
         raise ValueError(f"{serial} 取数达到上限 {max_rows} 行，结果会被截断")
     return rows
 
 
-def to_episode_row(batch: AcStartupBatch, episode: Episode) -> AcStartupEpisode:
-    """抽取结果 → 事件行。
+def to_episode_row(
+    batch: AcStartupBatch,
+    episode: Episode,
+    prediction: ResolvedPrediction | None = None,
+) -> AcStartupEpisode:
+    """将抽取事件转换为持久化事件行。
 
-    Args: batch, episode。
+    Args: batch, episode, prediction。
     """
     return AcStartupEpisode(
         batch_id=batch.id,
@@ -212,16 +234,29 @@ def to_episode_row(batch: AcStartupBatch, episode: Episode) -> AcStartupEpisode:
             serial: dict(values) for serial, values in episode.readings.items()
         },
         idle_minutes=episode.idle_minutes,
+        predicted_duration_minutes=(
+            prediction.predicted_duration_minutes
+            if prediction is not None
+            else None
+        ),
+        predicted_model_id=(
+            prediction.predicted_model_id if prediction is not None else None
+        ),
+        predicted_model_version_id=(
+            prediction.predicted_model_version_id
+            if prediction is not None
+            else None
+        ),
+        prediction_source=(
+            prediction.prediction_source if prediction is not None else None
+        ),
     )
 
 
 async def merge_extents(
     reader: AcSourceReader, units: Sequence[BoundUnit]
 ) -> SourceExtent | None:
-    """逐个对象问外库跨度再取并集；只碰外库，不碰会话。
-
-    Args: reader, units。
-    """
+    """查询各绑定数据源的时间跨度并计算并集。Args: reader, units。"""
     if not units:
         return None
     found = [
@@ -242,7 +277,7 @@ async def merge_extents(
 def batch_context(
     batch: AcStartupBatch, context: ExtractionContext
 ) -> ExtractionContext:
-    """固定批次快照；缺失或不兼容时要求重算。Args: batch, context。"""
+    """依据批次快照构建并校验抽取上下文。Args: batch, context。"""
     if batch.configuration_snapshot is None:
         raise ValueError("批次缺少季节配置快照，请全量重算")
     configuration = restore_configuration(batch.configuration_snapshot)

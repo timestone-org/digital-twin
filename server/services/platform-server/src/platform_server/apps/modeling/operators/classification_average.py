@@ -1,15 +1,17 @@
-"""分类宏平均和真实样本数加权平均，未定义项不伪造为零。"""
+"""提供分类评估的宏平均与加权平均指标计算能力。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 AverageMode = Literal["macro", "weighted"]
-METRIC_KEYS = ("precision", "recall", "f1")
+METRIC_KEYS = ("precision", "recall", "f1")  # 分类汇总指标键名
 
 
 @dataclass
 class _Counts:
+    """记录单个类别的真实数、预测数与命中数。"""
+
     actual: int = 0
     predicted: int = 0
     true_positive: int = 0
@@ -17,6 +19,8 @@ class _Counts:
 
 @dataclass(frozen=True)
 class _Scores:
+    """记录单个类别的指标值与样本权重。"""
+
     values: tuple[float | None, float | None, float | None]
     support: int
 
@@ -24,7 +28,10 @@ class _Scores:
 def classification_averages(
     truth: Sequence[float], predicted: Sequence[float], mode: AverageMode
 ) -> dict[str, float | None]:
-    """计算主显示口径及两套明确命名的汇总；Args: truth, predicted, mode。"""
+    """计算准确率、指定口径主指标及宏/加权汇总指标。
+
+    Args: truth, predicted, mode。
+    """
     counts = _counts_of(truth, predicted)
     scores = [
         _Scores(
@@ -54,6 +61,7 @@ def classification_averages(
 def _counts_of(
     truth: Sequence[float], predicted: Sequence[float]
 ) -> dict[float, _Counts]:
+    """统计各类别的真实样本数、预测数与真阳性数。Args: truth, predicted。"""
     counts = {label: _Counts() for label in sorted({*truth, *predicted})}
     for actual, guess in zip(truth, predicted, strict=True):
         counts[actual].actual += 1
@@ -64,6 +72,7 @@ def _counts_of(
 
 
 def _mean(scores: Sequence[_Scores], index: int, mode: str) -> float | None:
+    """按指定汇总方式计算有效类别指标的均值。Args: scores, index, mode。"""
     terms = [
         (item.values[index], 1 if mode == "macro" else item.support)
         for item in scores
@@ -79,4 +88,5 @@ def _mean(scores: Sequence[_Scores], index: int, mode: str) -> float | None:
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
+    """计算安全比值，分母为零时返回 None。Args: numerator, denominator。"""
     return None if denominator == 0 else numerator / denominator

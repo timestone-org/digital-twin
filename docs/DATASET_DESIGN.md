@@ -79,7 +79,7 @@
 
 ### 2.3 点位身份：`node_key`
 
-⚠ **本仓的点位身份是 `node_key = {source_id}:{point_code}`**（`server/domain/timeseries/node_key.py`），
+⚠ **本仓的点位身份是 `node_key = {source_id}:{point_code}`**（`server/domain/timeseries/src/timeseries/node_key.py`），
 不是「服务器 + NodeId」那种协议寻址串。台账的点位汇总列绑的就是这个串，与大屏绑定、
 点位历史读侧完全同一套口径。
 
@@ -87,8 +87,7 @@
 
 ### 2.4 可重新汇总的范围 = 点位历史的保留期
 
-台账行一旦写出就是快照。**比点位历史保留期更早的桶重新汇总不出来**——原始样本已被清理，
-重算只会得到一整段空行。界面必须明说这条边界（§7），回填也会据此 clamp（§14.3）。
+台账行是写出时的快照。回填按绑定点位中最短的有限保留期限制读取范围（§14.3）。这是[回填计划](../server/services/platform-server/src/platform_server/apps/dataset/services/backfill_plan.py)的边界，不能据此推断更早的原始样本已被删除。见[点位历史归档](COLLECT_DESIGN.md#6-归档表)。
 
 ## 3. 决策记录（已拍板）
 
@@ -141,13 +140,13 @@ CSV 导出——一律走它，出参里的 `values` **已经是 effective**，�
 
 > ⚠ 这是与参考实现的一处**有意偏离**：那边这条自动化只在前端做，绕开界面就拿不到。
 
-### D6 调度：向前算扫原始表，回填走连续聚合，每 tick 重算最近 2 桶
+### D6 向前采集和历史回填均读原始表
 
 - 向前采集只读原始表——刚关闭的桶在连续聚合里**还没有**，不是慢是没有；
 - 回填在参考实现里可以吃连续聚合的快路，**本仓没有那张视图**，故只走原始表（§14.4）；
 - 每 tick 额外重算最近 `RECOMPUTE_TAIL_BUCKETS` 个已关闭的桶，兜住迟到数据。
 
-### D7 保留期：点位历史按全局配置，台账默认永久
+### D7 点位回填下界与台账行保留期分别配置
 
 `dataset_tables.retention_days` 为 `null` 即永久。夜间清理任务消费它（§15），**默认关**。
 
@@ -560,6 +559,16 @@ UTC 身份网格，并为每个身份恢复全部真实样本的 `source_start` 
 ⚠ 记号树的渲染必须**对不认识的节点降级成 `?`**，绝不白屏：一个能识别的节点类型少了个子字段
 就会让递归撞上 `undefined`，把整个弹窗打黑。
 
+台账列编辑器用校验回执的记号树生成 LaTeX，经应用内的 KaTeX 组件显示。连续加减等
+二元运算沿左侧依次展开，避免变量多时把前面的项当成过深嵌套。校验结果只在原文仍匹配时显示。
+
+公式库、引用列表和列配置只拿到表达式文本。排版预览保留括号、引用和字面量，按明确的参数分组
+显示根式、分段及聚合。遇到不明确的连乘与连除时保留中缀运算符。预览不展开库调用、
+不参与校验或求值。草稿未闭合或超出排版限制时保留原文。
+
+列表中可以展开查看完整公式。长变量名或多变量公式支持切换为带下标的变量简写，
+相同引用在一条公式内复用编号，变量对照表保留全名。复制、编辑和保存均使用原表达式。
+
 ### 5.10 已知边界：下游过期
 
 改一条历史行之后，它**之后**那些行里的 `PREV` / 时间窗 / 全表类公式结果就不准了。
@@ -919,7 +928,7 @@ Dataset/TableDetail/
 │   ├── FormulaEditor.vue           公式编辑（两种面 + 校验 + 试算）
 │   ├── FormulaToolbox.vue          可引用项 / 跨表 / 公式库 / 函数 / 运算符
 │   ├── FormulaBranchEditor.vue     分段编辑面
-│   └── FormulaNotation.vue         记号树（递归自引用）
+│   └── FormulaNotation.vue         记号树的 LaTeX 预览
 └── scripts/
     ├── format.ts                   取值 / 格式化 / 徽标口径
     ├── formulaText.ts              插入与拼接的纯函数
@@ -1284,7 +1293,7 @@ contextvars 不跨任务传播，不绑就取到一串全零。
 
 ### 13.2 运行参数：`dataset` 分组
 
-界面路径 `GET/PUT/POST /api/v1/platform/dataset-tables/runtime-params[/{section}][:reset]`，
+界面读取 `GET /api/v1/platform/dataset-tables/runtime-params`，更新用 `PUT /api/v1/platform/dataset-tables/runtime-params/{section}`，重置用 `POST /api/v1/platform/dataset-tables/runtime-params/{section}:reset`，
 读用 `dataset:view`，写用 `dataset:manage`。
 
 ⚠ 挂在 `dataset-tables/` 之下而不是另起一个顶层资源段：闸 1 的规则表在 **auth-server**，
@@ -1394,7 +1403,7 @@ POST → 取运行参数有效值 + 保留期下界 → 定计划（三道 clamp
 
 | clamp | 口径 | 为什么 |
 |---|---|---|
-| 保留期下界 | `now − min(绑定点位的 archive_retention_days)`，边界桶**向上**取整 | 更早的原始样本已被清理，重算只会得到空行（§2.4）。向上取整是因为跨在边界上的桶只剩半桶样本，折算出来是个**错的数**，而它一旦写出去就永久留在台账里 |
+| 保留期下界 | `now − min(绑定点位的 archive_retention_days)`，边界桶**向上**取整 | 不依赖保留范围以外的样本。排除横跨下界的桶，避免部分样本产生错误汇总（§2.4） |
 | 尾部避让 | `min(最后一个已关闭的桶, 采集器下一拍的起点) − 1 个桶` | 两边同时写同一行只会互相覆盖。⚠ 采集器从**水位**往下算，不是从最后一个已关闭的桶：开关关了很久的表，它的射程整段压在过去 |
 | 桶数上限 | 20 万个桶（= `MAX_RECOMPUTE_ROWS`），留**较新**的那一段 | 补出来的行紧接着就要重算，两个上限不一致的话，多出来的那一截会写出行却永远没有公式值 |
 
@@ -1738,7 +1747,7 @@ Redis 上一个写死不可配的键记着「上一次**真的删过**是什么�
 1. **provider 的 `subscribe` 一律拒绝，不伪造推送。** 已登录大屏、编辑器和孪生
    子编辑器的普通标量槽，由页面按表合并读取 HTTP `/{table_id}/latest`，每分钟刷新，
    隐藏或工作页签失活时暂停。刷新只读取已完成的台账桶，不改变台账自身的周期
-   （例如能源银行每 5 分钟一桶）。公式读取 `computed`，人工修正仍由 `values` 生效。
+   （例如每 5 分钟一桶）。公式读取 `computed`，人工修正仍由 `values` 生效。
    聚合桶超期或网络/5xx 降级必须标陈旧；401/403/404 不保留旧读数。
    匿名公开页不调用台账认证 API，明确提示登录后查看；台账推送仍待发布器接通。
 2. **身份串落在 `detailJson` 而不是 `nodeKey`。** 后者的口径写死是
@@ -1755,5 +1764,9 @@ Redis 上一个写死不可配的键记着「上一次**真的删过**是什么�
 `apps/dashboard/source_kinds.py`、以及 `dashboard_bindings` 上那条 CHECK 约束。
 只改前两处的话，界面配得出来而写库被拒，报的是一句没头没尾的 400。
 
-> 发布器那一侧（SPOP 取走 + 按需推送）仍未接。曲线走 HTTP series，已登录标量
-> 走按表合并的 HTTP latest；两者都不冒充 WebSocket 实时点位。
+> 发布器侧（`SPOP platform:dataset:dirty` + 按需推送）已接通：`platform-publisher`
+> 在单拍内原子排空脏集合后，向大屏 `dashboard:{id}`（公开屏自动经 `public:{token}`
+> 别名接收）推送 `kind: "dataset"` 标量最新值与 `kind: "dataset_changed"` 变更通知，
+> 同时向台账详情页 `dataset:{table_id}` 主题推送变更事件；前端大屏标量与台账曲线在
+> 收到变更事件后立即更新，定时轮询降级为断线与长周期兜底，已登录批量取数统一走
+> `POST /dataset-tables:batch-latest` 并由写侧脏信号同步失效短缓存。

@@ -17,9 +17,6 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [value: ModelingBdmCatalogItem] }>()
 const catalog = useBdmIndicators()
 const { code, page, result, isLoading, error, total } = catalog
-const isAddDisabled = computed(
-  () => props.isReadonly || props.selected.length >= 10,
-)
 const choices = computed(() =>
   catalog.items.value.map((indicator) => ({
     ...indicator,
@@ -31,6 +28,11 @@ const choices = computed(() =>
   })),
 )
 
+/**
+ * 将可查询的指标来源属性添加到选择结果中。
+ * @param indicator 所属指标信息
+ * @param source 待添加的来源属性
+ */
 function add(
   indicator: Pick<ModelingBdmIndicator, 'name'>,
   source: ModelingBdmIndicatorSource,
@@ -39,7 +41,6 @@ function add(
     props.isReadonly ||
     !source.is_selectable ||
     !source.source_id ||
-    props.selected.length >= 10 ||
     props.selected.includes(source.source_id)
   )
     return
@@ -117,7 +118,7 @@ function add(
           </DtTag>
           <DtButton
             v-else-if="source.is_selectable"
-            :disabled="isAddDisabled"
+            :disabled="props.isReadonly"
             @click="add(indicator, source)"
           >
             添加属性

@@ -1,4 +1,4 @@
-"""同一台账的写入与删除由 PostgreSQL 事务决定顺序。"""
+"""验证同一台账的写入与删除操作并发执行时的顺序契约。"""
 
 import asyncio
 import uuid
@@ -9,7 +9,7 @@ from typing import Literal
 
 import pytest
 from conftest import AppContext
-from sqlalchemy import delete, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.dataset_fakes import FakeSetSink
 
@@ -19,7 +19,6 @@ from integration.dataset_helpers import TABLES, ArchiveWriter
 from integration.test_dataset_backfill import a_point_table
 from integration.test_dataset_table_reference_lock import blocks
 from lib.db import Database
-from platform_server.apps.dataset.crud import record_crud
 from platform_server.apps.dataset.errors import (
     DatasetTableNotEmpty,
     DatasetTableNotFound,
@@ -55,6 +54,8 @@ Action = Literal["insert", "delete", "force"]
 
 @dataclass(frozen=True)
 class Ledger:
+    """封装单张并发测试台账的资源标识。"""
+
     database: Database
     table_id: uuid.UUID
 
@@ -63,6 +64,10 @@ class Ledger:
 async def ledger(
     settings: Settings, db_session: AsyncSession
 ) -> AsyncIterator[Ledger]:
+    """创建并清理用于验证写入与删除并发的台账夹具。
+
+    Args: settings, db_session。
+    """
     del db_session
     database = Database(dsn=settings.dsn(), search_path="platform")
     async with database.session() as session:
@@ -90,15 +95,28 @@ async def ledger(
         await database.dispose()
 
 
+async def _count_records(session: AsyncSession, table_id: uuid.UUID) -> int:
+    """统计指定台账当前的持久化记录数。Args: session, table_id。"""
+    rows = await session.execute(
+        select(func.count())
+        .select_from(DatasetRecord)
+        .where(DatasetRecord.table_id == table_id)
+    )
+    return int(rows.scalar_one())
+
+
 async def perform(
     session: AsyncSession, ledger: Ledger, action: Action
 ) -> None:
+    """执行指定的台账记录写入或表删除操作。
+
+    Args: session, ledger, action。
+    """
     if action == "insert":
         writer = record_write.RecordWriter(
             DatasetDirtyLog(FakeSetSink()),
             UTC,
             Actor(name="QA"),
-            ledger.database,
         )
         await record_write.create_record(
             session,
@@ -113,6 +131,10 @@ async def perform(
 
 
 async def follow(case: Ledger, action: Action, pid: asyncio.Future[int]) -> str:
+    """作为后发操作执行并返回最终冲突或成功状态。
+
+    Args: case, action, pid。
+    """
     try:
         async with case.database.session() as session:
             result = await session.execute(text("SELECT pg_backend_pid()"))
@@ -140,6 +162,10 @@ async def test_writing_a_row_serializes_with_deleting_its_table(
     outcome: str,
     remaining: int,
 ) -> None:
+    """验证并发写入记录与删除台账时按先后顺序串行判定。
+
+    Args: ledger, first, next_action, outcome, remaining。
+    """
     pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
     async with (
         asyncio.TaskGroup() as group,
@@ -151,10 +177,7 @@ async def test_writing_a_row_serializes_with_deleting_its_table(
     assert was_blocked
     assert pending.result() == outcome
     async with ledger.database.session() as session:
-        assert (
-            await record_crud.count_by_table(session, ledger.table_id)
-            == remaining
-        )
+        assert await _count_records(session, ledger.table_id) == remaining
 
 
 @pytest.mark.parametrize(
@@ -166,6 +189,10 @@ async def test_a_table_removed_while_history_is_loading_has_no_orphan_records(
     monkeypatch: pytest.MonkeyPatch,
     is_backfill: bool,
 ) -> None:
+    """验证历史聚合期间删除台账后不会写入孤儿记录。
+
+    Args: app_context, archive, monkeypatch, is_backfill。
+    """
     table_id = await a_point_table(app_context, archive)
     start = bucket_ago(6)
     await seed(archive, start, 7.0)
@@ -176,6 +203,10 @@ async def test_a_table_removed_while_history_is_loading_has_no_orphan_records(
         columns: Sequence[PointColumn],
         window: BucketWindow,
     ) -> dict[datetime, dict[str, Cell]]:
+        """在完成聚合读取后删除目标台账以触发竞态场景。
+
+        Args: reader, columns, window。
+        """
         result = await aggregate.aggregate_cells(
             reader, columns=columns, window=window
         )
@@ -203,9 +234,4 @@ async def test_a_table_removed_while_history_is_loading_has_no_orphan_records(
             now=start + timedelta(hours=1, minutes=30),
         )
         assert result is None
-    assert (
-        await record_crud.count_by_table(
-            app_context.session, uuid.UUID(table_id)
-        )
-        == 0
-    )
+    assert await _count_records(app_context.session, uuid.UUID(table_id)) == 0

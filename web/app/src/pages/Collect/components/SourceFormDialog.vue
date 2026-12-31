@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview OPC UA、只读 Modbus TCP 与 HTTP 数据源的配置表单。
- *
- * ⚠ 编码只在新建时定：它是数据源的身份，点位身份 `{source_id}:{code}` 与归档
- * 表的压缩段键都挂在它上面（docs/COLLECT_DESIGN.md §2）。
- * ⚠ 口令三态：不填=不动、填了=改成新的、勾「清空」=删掉。合成两态的话，
- * 每次改端点都会顺手把口令抹掉。
- * ⚠ 安全模式/安全策略存进 `options_json`（`security_mode` / `security_policy`
- * 两个键）：当前驱动不支持的取值在提交前就拦下，不存一个看着生效其实没用的配置。
- * 协议由所在页面定死（每个协议一页），表单里只读展示。
- */
+/** @fileoverview 数据源新增与编辑配置表单弹窗，按协议展示连接与安全配置项。 */
 import { computed, ref, watch } from 'vue'
 import type {
   CollectReadMode,
@@ -34,7 +24,10 @@ import {
 import { useFormDirty } from '@/composables/useFormDirty'
 import { protocolLabel } from '@/features/collect/protocols'
 import {
+  normalizeFingerprint,
   READ_MODES,
+  SECURE_MODE,
+  SECURE_POLICY,
   SECURITY_MODES,
   SECURITY_POLICIES,
   splitOptions,
@@ -47,7 +40,15 @@ import {
 } from '../scripts/sourceFormPayload'
 import { defaultHttpOptions } from '../scripts/httpSourceOptions'
 import { MODBUS_OPTION_KEYS } from '../scripts/modbusOptions'
+import { defaultS7Options } from '../scripts/s7Options'
+import {
+  certificateDiscoveryTarget,
+  useOpcuaCertificateDiscovery,
+} from '../scripts/useOpcuaCertificateDiscovery'
 import HttpSourceFields from './HttpSourceFields.vue'
+import S7SourceFields from './S7SourceFields.vue'
+import { useClientCertificateRequirement } from '../scripts/useClientCertificate'
+import ClientCertificateRequirement from './ClientCertificateRequirement.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import SourceCredentialFields from './SourceCredentialFields.vue'
 
@@ -64,17 +65,18 @@ const emit = defineEmits<{
   update: [input: CollectSourceUpdateInput]
 }>()
 
-/** 周期的取值范围。下限与后端 CHECK 约束同值，越界后端 422。 */
+// 周期取值范围
 const INTERVAL_RANGE: DtNumberRange = {
   min: COLLECT_MIN_INTERVAL_MS,
   step: 100,
 }
 
-/** 名称示例按协议给：HTTP 接口不是 PLC。 */
+// 各协议的名称占位示例
 const NAME_PLACEHOLDERS: Record<CollectProtocol, string> = {
   opcua: '如：1号生产线 PLC',
   modbus_tcp: '如：2号线 Modbus 网关',
   http: '如：能源平台接口',
+  s7: '如：1号装配线 S7-1500',
 }
 
 const isEdit = computed(() => props.source !== null)
@@ -86,6 +88,28 @@ const description = ref('')
 const endpoint = ref('')
 const securityMode = ref('None')
 const securityPolicy = ref('None')
+const serverCertificateSha256 = ref('')
+const confirmedCertificate = ref<{
+  endpoint: string
+  sha256: string
+  der: string
+} | null>(null)
+const isSecure = computed(
+  () =>
+    securityMode.value === SECURE_MODE &&
+    securityPolicy.value === SECURE_POLICY,
+)
+const discoveryTarget = computed(() => {
+  if (!props.modelValue || protocol.value !== 'opcua') return null
+  if (isEdit.value && !isSecure.value) return null
+  return certificateDiscoveryTarget(endpoint.value)
+})
+const {
+  preview,
+  error: discoveryError,
+  isLoading: isDiscovering,
+  reload,
+} = useOpcuaCertificateDiscovery(discoveryTarget)
 const readMode = ref<CollectReadMode>('subscribe')
 const pollIntervalMs = ref<number | undefined>(1000)
 const username = ref('')
@@ -94,12 +118,20 @@ const credential = ref('')
 /** 勾上表示把已存的口令删掉。 */
 const isCredentialCleared = ref(false)
 const isEnabled = ref(true)
-/** 除安全两键外的其它连接参数。 */
+const showClient = computed(
+  () =>
+    props.modelValue &&
+    protocol.value === 'opcua' &&
+    (isSecure.value || preview.value !== null),
+)
+const client = useClientCertificateRequirement(showClient)
+const needsIdentity = computed(() => isEnabled.value && !client.ready)
+const saving = computed(() => props.loading === true || client.writing)
+/** 通用编辑器接管的连接参数。 */
 const extraOptions = ref<Record<string, string>>({})
 
 const error = ref<string | null>(null)
 
-// ⚠ 这一屏十几个字段，误点一下遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     protocol,
@@ -109,6 +141,8 @@ const { isDirty } = useFormDirty(
     endpoint,
     securityMode,
     securityPolicy,
+    serverCertificateSha256,
+    confirmedCertificate,
     readMode,
     pollIntervalMs,
     username,
@@ -120,10 +154,28 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+watch(
+  endpoint,
+  (next, previous) => {
+    if (next.trim() === previous.trim()) return
+    serverCertificateSha256.value = ''
+    confirmedCertificate.value = null
+  },
+  { flush: 'sync' },
+)
+
+const duplicatedOptionKeys = ref<string[]>([])
+
+/**
+ * 根据目标数据源或当前协议重置表单状态。
+ * @param target 待编辑数据源，新建时为 null
+ */
 function reset(target: CollectSource | null): void {
   error.value = null
+  duplicatedOptionKeys.value = []
   credential.value = ''
   isCredentialCleared.value = false
+  confirmedCertificate.value = null
   if (target === null) {
     protocol.value = props.fixedProtocol
     name.value = ''
@@ -132,11 +184,17 @@ function reset(target: CollectSource | null): void {
     endpoint.value = ''
     securityMode.value = 'None'
     securityPolicy.value = 'None'
+    serverCertificateSha256.value = ''
     readMode.value = protocol.value === 'opcua' ? 'subscribe' : 'poll'
     pollIntervalMs.value = 1000
     username.value = ''
-    isEnabled.value = protocol.value !== 'modbus_tcp'
-    extraOptions.value = protocol.value === 'http' ? defaultHttpOptions() : {}
+    isEnabled.value = protocol.value !== 'modbus_tcp' && protocol.value !== 's7'
+    extraOptions.value =
+      protocol.value === 'http'
+        ? defaultHttpOptions()
+        : protocol.value === 's7'
+          ? defaultS7Options()
+          : {}
     return
   }
   const split = splitOptions(target.options_json)
@@ -147,6 +205,13 @@ function reset(target: CollectSource | null): void {
   endpoint.value = target.endpoint
   securityMode.value = split.mode
   securityPolicy.value = split.policy
+  serverCertificateSha256.value = split.fingerprint
+  if (split.certificateDer !== undefined)
+    confirmedCertificate.value = {
+      endpoint: target.endpoint.trim(),
+      sha256: normalizeFingerprint(split.fingerprint),
+      der: split.certificateDer,
+    }
   readMode.value = target.read_mode
   pollIntervalMs.value = target.poll_interval_ms
   username.value = target.username ?? ''
@@ -162,10 +227,7 @@ watch(
   { immediate: true },
 )
 
-/**
- * DtSelect 只认 `string`，而读取方式是闭合集合。
- * ⚠ 收窄靠一次显式比较而不是 `as`：控件回来的字符串真的越界时要落回默认值。
- */
+/** 校验下拉框返回的读取模式。 */
 const readModeValue = computed<string>({
   get: () => readMode.value,
   set: (next) => {
@@ -173,7 +235,7 @@ const readModeValue = computed<string>({
   },
 })
 
-/** 表单此刻的取值，交给纯函数去校验与组装请求体。 */
+/** 汇总当前表单字段值为提交载荷结构。 */
 function values(): SourceFormValues {
   return {
     protocol: protocol.value,
@@ -183,6 +245,8 @@ function values(): SourceFormValues {
     endpoint: endpoint.value,
     securityMode: securityMode.value,
     securityPolicy: securityPolicy.value,
+    serverCertificateSha256: serverCertificateSha256.value,
+    certificateDer: certificateForCurrentEndpoint(),
     readMode: readMode.value,
     pollIntervalMs: pollIntervalMs.value ?? Number.NaN,
     username: username.value,
@@ -194,8 +258,49 @@ function values(): SourceFormValues {
   }
 }
 
+/** 返回与当前端点及指纹匹配的已确认服务端证书内容。 */
+function certificateForCurrentEndpoint(): string | undefined {
+  const trusted = confirmedCertificate.value
+  if (
+    trusted?.endpoint === endpoint.value.trim() &&
+    trusted.sha256 === normalizeFingerprint(serverCertificateSha256.value)
+  )
+    return trusted.der
+  return undefined
+}
+
+/** 确认当前发现的服务端证书并提交表单。 */
+function confirmAndSave(): void {
+  if (needsIdentity.value || saving.value) return
+  const certificate = preview.value
+  if (certificate === null || certificate.endpoint !== discoveryTarget.value)
+    return
+  securityMode.value = SECURE_MODE
+  securityPolicy.value = SECURE_POLICY
+  serverCertificateSha256.value = certificate.sha256
+  confirmedCertificate.value = {
+    endpoint: certificate.endpoint,
+    sha256: certificate.sha256,
+    der: certificate.certificate_der,
+  }
+  submit()
+}
+
+/** 校验表单并触发创建或更新事件。 */
 function submit(): void {
-  if (props.loading === true) return
+  if (
+    saving.value ||
+    (protocol.value === 'opcua' && isSecure.value && needsIdentity.value)
+  )
+    return
+  if (
+    protocol.value !== 'http' &&
+    protocol.value !== 's7' &&
+    duplicatedOptionKeys.value.length > 0
+  ) {
+    error.value = `其它连接参数存在重复键名（${duplicatedOptionKeys.value.join('、')}），请修正后再保存`
+    return
+  }
   const current = values()
   error.value = validateSourceForm(current, isEdit.value)
   if (error.value !== null) return
@@ -211,7 +316,7 @@ function submit(): void {
     :description="`协议：${protocolLabel(protocol)}`"
     width="52rem"
     :dirty="isDirty"
-    @update:model-value="!loading && emit('update:modelValue', $event)"
+    @update:model-value="!saving && emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
       <DtNotice v-if="error" intent="danger" icon="alert-circle">
@@ -231,7 +336,9 @@ function submit(): void {
                 ? 'opc.tcp://host:4840'
                 : protocol === 'http'
                   ? 'https://api.example.com/metrics'
-                  : 'modbus.tcp://host:502'
+                  : protocol === 's7'
+                    ? 's7://192.168.10.20:102'
+                    : 'modbus.tcp://host:502'
             "
           />
         </DtField>
@@ -241,8 +348,8 @@ function submit(): void {
           required
           :hint="
             isEdit
-              ? '编码是数据源的身份，建好之后不可更改。'
-              : '点位身份与历史归档都挂在它上面，建好之后不可更改。'
+              ? '数据源编码用于唯一标识数据源，创建后不可修改。'
+              : '数据源编码用于关联点位及其历史记录，创建后不可修改。'
           "
         >
           <DtInput
@@ -262,16 +369,71 @@ function submit(): void {
         v-if="protocol === 'opcua'"
         class="grid grid-cols-1 gap-3 sm:grid-cols-2"
       >
-        <DtField
+        <DtSelect
+          v-model="securityMode"
           label="安全模式"
-          hint="当前仅支持 None；需要签名或加密的设备暂不能接入。"
-        >
-          <DtSelect v-model="securityMode" :options="SECURITY_MODES" />
-        </DtField>
-        <DtField label="安全策略">
-          <DtSelect v-model="securityPolicy" :options="SECURITY_POLICIES" />
-        </DtField>
+          hint="SignAndEncrypt 搭配 Basic256Sha256。"
+          :options="SECURITY_MODES"
+        />
+        <DtSelect
+          v-model="securityPolicy"
+          label="安全策略"
+          :options="SECURITY_POLICIES"
+        />
       </div>
+
+      <ClientCertificateRequirement v-if="showClient" :client="client" />
+      <DtInput
+        v-if="protocol === 'opcua' && isSecure"
+        v-model="serverCertificateSha256"
+        label="服务端证书 SHA-256 指纹"
+        hint="确认发现的证书，或填写采集器上已登记的指纹。用户身份使用 Anonymous（匿名）。"
+        class="font-mono"
+        placeholder="64 位十六进制指纹"
+        required
+      />
+      <div v-if="discoveryTarget !== null" class="flex flex-col gap-2">
+        <p
+          v-if="isDiscovering"
+          class="text-sm text-text-secondary"
+          role="status"
+        >
+          采集器正在获取服务端证书…
+        </p>
+        <DtNotice v-else-if="discoveryError && isSecure" intent="warning">
+          {{ discoveryError }}
+          <DtButton variant="ghost" @click="reload">重试获取</DtButton>
+        </DtNotice>
+        <div
+          v-else-if="preview?.endpoint === discoveryTarget"
+          class="flex flex-col gap-2"
+        >
+          <DtNotice intent="info">
+            请核对服务端证书指纹。确认后将使用 Basic256Sha256、SignAndEncrypt 和
+            Anonymous 保存。
+            <p class="break-all font-mono">{{ preview.sha256 }}</p>
+            <p class="break-all text-sm">{{ preview.application_uri }}</p>
+          </DtNotice>
+          <div>
+            <DtButton
+              :disabled="saving || needsIdentity"
+              @click="confirmAndSave"
+            >
+              确认证书并保存
+            </DtButton>
+          </div>
+        </div>
+      </div>
+      <DtNotice
+        v-if="
+          protocol === 'opcua' &&
+          isSecure &&
+          (source?.username || source?.has_credential)
+        "
+        intent="info"
+      >
+        保存后将清除该数据源现有的账户和口令。
+      </DtNotice>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <DtSelect
@@ -294,7 +456,7 @@ function submit(): void {
       </div>
 
       <SourceCredentialFields
-        v-if="protocol === 'opcua'"
+        v-if="protocol === 'opcua' && !isSecure"
         v-model:username="username"
         v-model:credential="credential"
         v-model:is-cleared="isCredentialCleared"
@@ -303,16 +465,21 @@ function submit(): void {
       />
 
       <DtField
-        v-if="protocol !== 'http'"
+        v-if="protocol !== 'http' && protocol !== 's7'"
         label="其它连接参数"
         :hint="
           protocol === 'opcua'
-            ? '驱动特有的旁路配置，如证书路径。不清楚就留空。'
+            ? '驱动的其它可选参数。不清楚就留空。'
             : `可配置 ${MODBUS_OPTION_KEYS.join('、')}；不清楚就留空。`
         "
       >
-        <OptionsEditor v-model="extraOptions" />
+        <OptionsEditor
+          v-model="extraOptions"
+          @update:duplicated="duplicatedOptionKeys = $event"
+        />
       </DtField>
+
+      <S7SourceFields v-if="protocol === 's7'" v-model="extraOptions" />
 
       <HttpSourceFields
         v-if="protocol === 'http'"
@@ -334,7 +501,8 @@ function submit(): void {
     <template #footer>
       <DtButton
         variant="ghost"
-        :disabled="loading"
+        intent="neutral"
+        :disabled="saving"
         @click="emit('update:modelValue', false)"
       >
         取消
@@ -342,9 +510,10 @@ function submit(): void {
       <DtButton
         :icon="isEdit ? 'save' : 'plus'"
         :loading="loading === true"
+        :disabled="saving || (isSecure && needsIdentity)"
         @click="submit"
       >
-        {{ isEdit ? '保存' : '创建' }}
+        {{ isEdit ? '保存' : preview && !isSecure ? '明文创建' : '创建' }}
       </DtButton>
     </template>
   </DtModal>

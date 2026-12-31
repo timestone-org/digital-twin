@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest'
 import { validateModbusOptions } from '@/pages/Collect/scripts/modbusOptions'
 
+/** 验证全部受支持的 Modbus 连接参数均通过校验。 */
 it('认得驱动支持的全部参数，含 max_requests_per_cycle', () => {
   expect(
     validateModbusOptions({
@@ -15,6 +16,7 @@ it('认得驱动支持的全部参数，含 max_requests_per_cycle', () => {
   ).toBeNull()
 })
 
+/** 验证非法或拼写错误的 Modbus 参数会被拒绝并返回提示。 */
 it.each([
   [{ byte_oder: 'big' }, '不支持的连接参数 byte_oder'],
   [{ word_order: 'LE' }, 'word_order 只能是 big 或 little'],

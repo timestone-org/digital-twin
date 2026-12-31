@@ -1,9 +1,10 @@
-/** @fileoverview 预览工具栏动作、距离提示与单段选择。 */
+/** @fileoverview 验证预览工具栏的动作命令派发、视距提示与漫游单段选择。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { DtSegmented, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinPreviewControls from '@/pages/TwinEditor/components/TwinPreviewControls.vue'
+/** 验证近远动作与当前视距验证分别发出对应预览命令。 */
 it('近远动作和当前视距验证分别发出命令', async () => {
   const config = normalizeTwinConfig({
     parts: [{ id: 'p', visibility: { visible: false } }],
@@ -43,6 +44,7 @@ it('近远动作和当前视距验证分别发出命令', async () => {
   expect(wrapper.text()).toContain('已打开完整详情')
   wrapper.unmount()
 })
+/** 验证空漫游配置提示缺少视点且单段选择不修改原配置。 */
 it('空漫游提示缺少视点，选择单段与进度不改变配置', () => {
   const config = normalizeTwinConfig({})
   const wrapper = mount(TwinPreviewControls, {

@@ -1,14 +1,8 @@
-/**
- * @fileoverview 画布右键菜单的条目表：按当前状态算出分组、文案、快捷键提示与置灰。
- *
- * 判定收在纯函数里而不是组件内，是为了让「什么时候该置灰」可被单测钉住。
- * ⚠ 对齐那一组只在**选中两张以上**时才摆出来：常摆着的话，一张卡片上右键会
- * 弹出一列点了没反应的灰条，而右键菜单是用户找功能的地方。
- */
+/** @fileoverview 画布右键菜单配置模块，依据当前选择与画布状态生成菜单分组、标签、快捷键与可用状态。 */
 import { ALIGN_KINDS } from './nodeLayout'
 import type { AlignKind } from './nodeLayout'
 
-/** 一条菜单项对应的动作。 */
+/** 右键菜单动作标识联合类型。 */
 export type MenuAction =
   | 'config'
   | 'result'
@@ -25,42 +19,44 @@ export type MenuAction =
   | 'spread:x'
   | 'spread:y'
 
+/** 单条右键菜单项配置。 */
 export interface MenuEntry {
   action: MenuAction
   label: string
-  /** 快捷键展示串；没有绑定快捷键的给空串。 */
+  /** 快捷键提示文案；无快捷键时为空串。 */
   keys: string
   disabled: boolean
-  /** 删除这类不可逆动作，渲染成危险色。 */
+  /** 是否标记为危险操作。 */
   danger: boolean
 }
 
-/** 一组菜单项；组与组之间画一条分隔线。 */
+/** 右键菜单分组。 */
 export interface MenuGroup {
   key: string
   items: readonly MenuEntry[]
 }
 
-/** 算条目要看的全部状态。 */
+/** 计算右键菜单条目所需的画布状态快照。 */
 export interface MenuInput {
-  /** 右键落在哪个节点上；落在别处为 null。 */
+  /** 右键命中的节点标识；未命中时为 null。 */
   nodeId: string | null
-  /** 右键落在哪条边上；落在别处为 null。 */
+  /** 右键命中的边标识；未命中时为 null。 */
   edgeId: string | null
-  /** 选中的节点张数——对齐与分布按它开关。 */
+  /** 当前选中的节点数量。 */
   selectedCount: number
-  /** 这个节点上有没有接进来的线。 */
+  /** 目标节点是否存在入边。 */
   hasIncoming: boolean
-  /** 这个节点有没有结果可看。 */
+  /** 目标节点是否存在可查看结果。 */
   hasResult: boolean
   canPaste: boolean
   hasNodes: boolean
-  /** 只读时除了「看结果」与「适应视图」之外一律置灰。 */
+  /** 是否处于只读模式。 */
   isReadonly: boolean
-  /** 修饰键展示名（⌘ 或 Ctrl）。 */
+  /** 当前平台的修饰键显示名。 */
   mod: string
 }
 
+// 对齐动作对应的中文菜单标签。
 const ALIGN_LABELS: Record<AlignKind, string> = {
   left: '左对齐',
   'center-x': '水平居中',
@@ -70,6 +66,12 @@ const ALIGN_LABELS: Record<AlignKind, string> = {
   bottom: '底对齐',
 }
 
+/**
+ * 构建单条菜单项对象。
+ * @param action 菜单动作标识
+ * @param label 菜单显示标签
+ * @param over 可选的快捷键、禁用与危险状态覆盖项
+ */
 function entry(
   action: MenuAction,
   label: string,
@@ -84,20 +86,25 @@ function entry(
   }
 }
 
-/** 「打开」组：只在右键落在节点上时才有。 */
+/**
+ * 构建节点打开分组菜单。
+ * @param input 当前画布菜单状态
+ */
 function openGroup(input: MenuInput): MenuGroup | null {
   if (input.nodeId === null) return null
   return {
     key: 'open',
     items: [
-      // 只读时也给：弹窗自己是只读的，回看历史时正要看当时的参数
       entry('config', '参数', { keys: '双击' }),
       entry('result', '结果', { disabled: !input.hasResult }),
     ],
   }
 }
 
-/** 对齐与分布。选中不足两张时整组不出现。 */
+/**
+ * 构建节点对齐与分布分组菜单。
+ * @param input 当前画布菜单状态
+ */
 function alignGroup(input: MenuInput): MenuGroup | null {
   if (input.selectedCount < 2 || input.isReadonly) return null
   const spread = input.selectedCount < 3
@@ -111,7 +118,10 @@ function alignGroup(input: MenuInput): MenuGroup | null {
   }
 }
 
-/** 编辑组：改名、剪贴板、断线。 */
+/**
+ * 构建节点编辑与剪贴板分组菜单。
+ * @param input 当前画布菜单状态
+ */
 function editGroup(input: MenuInput): MenuGroup {
   const locked = input.isReadonly
   const onNode = input.nodeId !== null
@@ -141,7 +151,10 @@ function editGroup(input: MenuInput): MenuGroup {
   }
 }
 
-/** 画布组：整体性的那几个动作。 */
+/**
+ * 构建画布整体操作分组菜单。
+ * @param input 当前画布菜单状态
+ */
 function canvasGroup(input: MenuInput): MenuGroup {
   return {
     key: 'canvas',
@@ -158,7 +171,10 @@ function canvasGroup(input: MenuInput): MenuGroup {
   }
 }
 
-/** 删除。落在边上时删的是那条线，落在节点上时删的是整份选中。 */
+/**
+ * 构建删除操作分组菜单。
+ * @param input 当前画布菜单状态
+ */
 function removeGroup(input: MenuInput): MenuGroup | null {
   if (input.isReadonly) return null
   if (input.edgeId === null && input.selectedCount === 0) return null
@@ -173,7 +189,10 @@ function removeGroup(input: MenuInput): MenuGroup | null {
   }
 }
 
-/** 当前该摆哪些菜单项。空组会被丢掉，于是不会画出孤零零的分隔线。 */
+/**
+ * 根据当前状态生成非空的右键菜单分组列表。
+ * @param input 当前画布菜单状态
+ */
 export function groupsFor(input: MenuInput): MenuGroup[] {
   const groups = [
     openGroup(input),

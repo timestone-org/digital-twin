@@ -5,6 +5,8 @@
  * 保证 @dt/ui 可以脱离 app 独立使用。Tailwind 工具类的桥接在 app 的 theme.css。
  */
 
+@use 'animations';
+
 :root {
   /* —— surface —— */
   --surface-base: #010d1e;
@@ -43,12 +45,16 @@
 
   /* —— state —— */
   --state-success: #14e144;
+  --state-success-on-surface: #14e144;
   --state-success-rgb: 20, 225, 68;
   --state-warning: #ffe400;
+  --state-warning-on-surface: #ffe400;
   --state-warning-rgb: 255, 228, 0;
   --state-danger: #ff4d4f;
+  --state-danger-on-surface: #ff686a;
   --state-danger-rgb: 255, 77, 79;
   --state-info: var(--accent-primary);
+  --state-info-on-surface: #00cefc;
   --state-info-rgb: var(--accent-primary-rgb);
   --state-idle: #7aa7be;
   --state-offline: #8a9aa6;
@@ -161,6 +167,32 @@
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* —— 卡片复合层（默认引用语义层）—— */
+  --dashboard-chart-style: classic;
+  --dashboard-stage-image: none;
+  --fx-const-mesh-blue: rgba(30, 58, 138, 0.4);
+  --fx-const-mesh-purple: rgba(76, 29, 149, 0.32);
+  --fx-const-mesh-cyan: rgba(6, 182, 212, 0.16);
+  --dashboard-mesh-image:
+    radial-gradient(
+      ellipse at 9% 0%,
+      var(--fx-const-mesh-blue),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at 100% 10%,
+      var(--fx-const-mesh-purple),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 52% 110%,
+      var(--fx-const-mesh-cyan),
+      transparent 55%
+    );
+  --dashboard-dot-image: radial-gradient(
+    circle at 1px 1px,
+    var(--border-subtle) 1px,
+    transparent 1.4px
+  );
   --card-bg: var(--surface-panel);
   --card-border: var(--border-default);
   --card-border-hover: var(--border-hover);

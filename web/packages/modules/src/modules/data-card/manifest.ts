@@ -1,10 +1,5 @@
 /**
- * @fileoverview data-card —— 可组合卡片：一块摆 1..N 个格，**每格画什么由用户自己拼**。
- * 内容是一张部件列表（名称、读数、进度条、分隔线……），加一种部件是新建一个目录，
- * 这个模块一行不改。见 docs/MODULE_DATA_CARD_DESIGN.md。
- *
- * ⚠ 类型 id 是 `data-card` 而不是 `card`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，`card` 这种常见词会红在一堆与模块毫不相干的属性上。
+ * @fileoverview 可组合卡片模块声明与配置模式定义。
  */
 import type { BindingRowLabel, ConfigField } from '@dt/contracts'
 
@@ -21,10 +16,7 @@ import {
 } from './cells'
 import { BUILTIN_CARD_PARTS } from './parts'
 
-/**
- * 部件档的下拉。取自**静态**的内置清单——运行期登记的第三方部件画得出来，
- * 但进不了构建期导出的目录，故不在这张名单里。
- */
+// 部件类型选择字段
 const KIND_FIELD: ConfigField = {
   key: CARD_PART_KIND_KEY,
   label: '部件',
@@ -37,11 +29,7 @@ const KIND_FIELD: ConfigField = {
   })),
 }
 
-/**
- * 这一件在格里怎么占位。与 `kind` 一样是内建字段，不属于任何一档，故不前缀化。
- * ⚠ 成行规则在 `cardParts/lines.ts`：整行独占；连续的左件聚成左簇、右件聚成右簇；
- * 右件之后再来左件就起新的一行。
- */
+// 部件占位方式字段
 const PLACE_FIELD: ConfigField = {
   key: CARD_PART_PLACE_KEY,
   label: '占位',
@@ -56,11 +44,7 @@ const PLACE_FIELD: ConfigField = {
   ],
 }
 
-/**
- * 部件表的行字段：档位下拉 + 全部内置部件的字段并集。
- * ⚠ 并集靠 `when: { key: 'kind' }` 各露各的，属性面板与助手因此白拿——
- * 这条路完全落在现有机制内，一行适配代码都不用写（§3.1）。
- */
+// 部件列表项字段集合
 const PART_ITEM_SCHEMA: ConfigField[] = [
   KIND_FIELD,
   PLACE_FIELD,
@@ -68,10 +52,8 @@ const PART_ITEM_SCHEMA: ConfigField[] = [
 ]
 
 /**
- * 绑点面板上每一格叫什么。
- * ⚠ 没配名称的格在墙上不画名字，但在绑点面板上仍得有个称呼——十几格全靠数行号
- * 认对象，是这套面板最容易接错的地方。
- * @param cells 归一化后的格列表
+ * 生成绑定面板中各数据格的展示名称与标识。
+ * @param cells 归一化后的数据格列表
  */
 function rowLabels(
   cells: readonly CardCell[],
@@ -137,21 +119,22 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而「新增一行」不在
-      //   最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 1 }],
       span: 'full',
       itemSchema: [
         {
           key: 'label',
+          group: '内容与联动',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏名称',
           help: '数据格名称；是否显示由“名称”部件控制。留空时绑定面板按序号标识。',
         },
         {
           key: 'icon',
+          group: '显示格式',
           label: '图标',
           type: 'image',
           default: '',
@@ -159,6 +142,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '显示格式',
           label: '基色',
           type: 'color',
           default: '',
@@ -166,24 +150,30 @@ export default defineModule({
         },
         {
           key: 'group',
+          group: '内容与联动',
           label: '分组',
           type: 'string',
+          when: { scope: 'root', key: 'grouping', in: ['section', 'tabs'] },
+          span: 'half',
           default: '',
           placeholder: '例如：洗浴 / 空调',
-          help: '用于分段或页签归类；留空归入“其他”。未启用分组时不生效。',
+          help: '名称相同的数据格归入同一组。组按首次出现的顺序排列，留空归入「其他」。',
         },
         {
           key: 'unit',
+          group: '显示格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
           key: 'precision',
+          group: '显示格式',
           label: '小数位',
+          help: '主读数按此位数显示；开启固定小数位时补足末尾的零。每个附加字段有独立的小数位。',
           type: 'range',
           default: 1,
           min: 0,
@@ -192,6 +182,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '内容与联动',
           label: '联动值',
           type: 'string',
           default: '',
@@ -245,15 +236,20 @@ export default defineModule({
       help: '默认选中的页签；留空或名称无效时使用第一个页签。',
     },
     ...scrollConfigFields(),
-    valueRulesField(
-      'rules',
-      '值规则',
-      '命中的格按规则的颜色描边并呼吸；按声明顺序取首个命中，高危规则放前面。',
-    ),
+    {
+      ...valueRulesField(
+        'rules',
+        '值规则',
+        '每个格从上到下匹配自己的读数。第一条命中的规则决定描边颜色与动效，规则文案可作为这条配置的名称。',
+      ),
+      group: '告警',
+    },
     {
       key: 'alarmOn',
       label: '规则数据源',
       type: 'enum',
+      group: '告警',
+      help: '在每个数据格中读取所选数值槽并判断规则。可用副读数做判据，主读数仍显示在原位置。',
       default: 'value',
       span: 'half',
       options: [
@@ -408,13 +404,9 @@ export default defineModule({
     {
       key: DATA_CARD_SLOT_KEY,
       label: '格读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 格钉在配置里的项上：格数由配置决定，绑一部分格是常态（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：摆了四个部件先接一个槽是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '对比值 / 目标', dataType: 'number' },
@@ -427,16 +419,11 @@ export default defineModule({
       ],
     },
   ],
-  // 十格里坏掉一格不该让另外九格一起被浮层盖住，四档由模块自己逐格交代
   ownsStatusDisplay: true,
-  // 点某一格上抛这一格的联动值（配了联动值的格才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；格内点击仅在配了联动值时阻止冒泡，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     rowLabels(readCells(config[DATA_CARD_CELLS_KEY])),
-  // ⚠ 格不是用户在绑点面板上随手加的：行号就是格的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
   bindingRowCounts: (config) => ({
     [DATA_CARD_SLOT_KEY]: readCells(config[DATA_CARD_CELLS_KEY]).length,
   }),

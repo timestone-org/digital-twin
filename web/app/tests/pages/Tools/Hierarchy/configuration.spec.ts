@@ -15,6 +15,7 @@ afterEach(() => {
   useToast().clear()
 })
 
+/** 创建包含默认节点的层级图编辑测试上下文。 */
 function setup() {
   const parent = harness(useHierarchyDocument)
   const editor = parent.state
@@ -31,12 +32,18 @@ function setup() {
     junction: required(nodes[2]),
   }
 }
+/**
+ * 在组件内查找文本完全匹配的按钮。
+ * @param wrapper 已挂载的组件包装器。
+ * @param text 目标按钮文案。
+ */
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   return required(
     wrapper.findAll('button').find((item) => item.text() === text),
   )
 }
 
+/** 验证节点必填项与重复编号提示在修正后消失。 */
 it('节点必填项和重复编号在表单中提示，修正后提示消失', async () => {
   const { parent, editor, first, second } = setup()
   editor.select([first.id])
@@ -60,6 +67,7 @@ it('节点必填项和重复编号在表单中提示，修正后提示消失', a
   parent.wrapper.unmount()
 })
 
+/** 验证切换节点保留草稿且放弃修改只清除草稿。 */
 it('跨节点切换保留草稿，放弃修改只清除草稿并保留已提交的连线', async () => {
   const { parent, editor, first, second } = setup()
   editor.select([first.id])
@@ -85,6 +93,7 @@ it('跨节点切换保留草稿，放弃修改只清除草稿并保留已提交�
   parent.wrapper.unmount()
 })
 
+/** 验证未选、多选、汇流点及预览模式下的配置面板内容。 */
 it('未选择、多选与汇流点提供对应配置，预览自动进入图纸设置', async () => {
   const { parent, editor, first, second, junction } = setup()
   editor.select([])
@@ -111,6 +120,7 @@ it('未选择、多选与汇流点提供对应配置，预览自动进入图纸�
   parent.wrapper.unmount()
 })
 
+/** 验证上下游表单支持添加过滤、定位节点以及移除后撤销。 */
 it('从表单添加上下游，过滤已有连接，移除后可撤销并定位相邻节点', async () => {
   const { parent, editor, first, second, junction } = setup()
   editor.select([first.id])
@@ -146,6 +156,7 @@ it('从表单添加上下游，过滤已有连接，移除后可撤销并定位�
   parent.wrapper.unmount()
 })
 
+/** 验证上下游表单拒绝循环连接并在切换节点后清空待选目标。 */
 it('表单连接沿用循环校验，选择变化清除尚未建立的目标', async () => {
   const { parent, editor, first, second } = setup()
   editor.connect(first.id, second.id)
@@ -166,6 +177,7 @@ it('表单连接沿用循环校验，选择变化清除尚未建立的目标', a
   parent.wrapper.unmount()
 })
 
+/** 验证选中连线展示两端信息、支持移除且只读模式隐藏写入口。 */
 it('选中连线显示两端，移除只删连接且只读账号没有写入入口', async () => {
   const { parent, editor, first, second } = setup()
   editor.connect(first.id, second.id)
@@ -187,6 +199,7 @@ it('选中连线显示两端，移除只删连接且只读账号没有写入入�
   parent.wrapper.unmount()
 })
 
+/** 验证工具栏按选择数量启用对齐分布并暴露导出格式与操作指南。 */
 it('工具栏按选择数量启用对齐与分布，全部导出格式与帮助可访问', async () => {
   const { parent, editor, first, second, junction } = setup()
   editor.select([first.id])
@@ -238,6 +251,63 @@ it('工具栏按选择数量启用对齐与分布，全部导出格式与帮助�
   await wrapper.setProps({ busy: false, readonly: true })
   expect(wrapper.text()).not.toContain('整理画布')
   expect(wrapper.text()).toContain('只读模式')
+  wrapper.unmount()
+  parent.wrapper.unmount()
+})
+
+/** 验证紧凑工具栏的添加、出图及编辑菜单动作。 */
+it('紧凑工具栏直接添加与出图，编辑菜单按选择数量和文档状态执行操作', async () => {
+  const { parent, editor, first, second } = setup()
+  editor.select([])
+  const wrapper = mount(Toolbar, {
+    props: {
+      editor,
+      readonly: false,
+      busy: false,
+      mode: 'edit',
+      compact: true,
+    },
+    global: { stubs: { teleport: true } },
+  })
+  expect(wrapper.find('[aria-label="项目列表"]').exists()).toBe(false)
+  expect(wrapper.find('[aria-label="配置面板"]').exists()).toBe(false)
+  for (const label of ['计量节点', '汇流点', '生成层级图'])
+    await button(wrapper, label).trigger('click')
+  expect(wrapper.emitted('add')).toEqual([['meter'], ['junction']])
+  expect(wrapper.emitted('draw')).toHaveLength(1)
+  const tools = wrapper.get('[aria-label="编辑工具"]')
+  /** 打开紧凑工具栏中的编辑工具菜单。 */
+  const open = () => tools.trigger('click')
+  await open()
+  expect(button(wrapper, '删除选中').attributes('disabled')).toBeDefined()
+  expect(button(wrapper, '左对齐').attributes('disabled')).toBeDefined()
+  expect(button(wrapper, '重做').attributes('disabled')).toBeDefined()
+  await button(wrapper, '整理画布').trigger('click')
+  expect(wrapper.emitted('arrange')).toHaveLength(1)
+  editor.select([first.id, second.id])
+  await open()
+  expect(button(wrapper, '水平等距').attributes('disabled')).toBeDefined()
+  await button(wrapper, '右对齐').trigger('click')
+  expect(required(editor.document.value).nodes[0]?.position.x).toBe(300)
+  await open()
+  await button(wrapper, '撤销').trigger('click')
+  expect(required(editor.document.value).nodes[0]?.position.x).toBe(0)
+  await open()
+  await button(wrapper, '重做').trigger('click')
+  expect(required(editor.document.value).nodes[0]?.position.x).toBe(300)
+  editor.select([first.id])
+  await open()
+  await button(wrapper, '删除选中').trigger('click')
+  expect(required(editor.document.value).nodes).toHaveLength(2)
+  await wrapper.setProps({ busy: true })
+  expect(tools.attributes('disabled')).toBeDefined()
+  await wrapper.setProps({ mode: 'drawing', busy: false })
+  expect(wrapper.find('[aria-label="编辑工具"]').exists()).toBe(false)
+  await button(wrapper, '返回编辑').trigger('click')
+  expect(wrapper.emitted('edit')).toHaveLength(1)
+  await button(wrapper, '导出').trigger('click')
+  await button(wrapper, 'SVG · 可编辑矢量图').trigger('click')
+  expect(wrapper.emitted('export')).toEqual([['svg']])
   wrapper.unmount()
   parent.wrapper.unmount()
 })

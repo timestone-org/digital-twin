@@ -1,10 +1,6 @@
-// ⚠ 这个桶文件的第一行就静态依赖整个 three。启动期代码（app 的 main.ts /
-// bootstrap/ / stores/）**禁止**从这里进——首屏 chunk 会被 three 撑破预算
-// （闸门 check_bundle_budget.py）。注入接缝走深路径 `@dt/three-core/host`，
-// 渲染组件由模块清单异步 import。守这条的用例在
-// app/tests/contract/startup-graph.contract.spec.ts。
+// ⚠ 启动期代码请使用 `@dt/three-core/host` 入口，避免通过本桶文件引入渲染依赖。
+/** @fileoverview `@dt/three-core` 包公共导出入口，聚合场景渲染、模型加载与特效运行时能力。 */
 export { default as TwinScene } from './TwinScene.vue'
-export { MAX_FRAME_S } from './frameClock'
 export type { SceneLayerValues } from './sceneLayers'
 export { loadTwinModel } from './modelLoader'
 export type {
@@ -19,7 +15,6 @@ export {
   disposeScene,
   disposeSceneGraph,
   frameObject,
-  renderScene,
 } from './sceneCore'
 export type {
   SceneCore,
@@ -27,11 +22,17 @@ export type {
   SceneRenderer,
   SceneRendererFactory,
 } from './sceneCore'
-export { registerGlSnapshot } from './glCapture'
-export type { GlSnapshotSource } from './glCapture'
+export { captureSnapshotDataUrl, registerGlSnapshot } from './glCapture'
+export type {
+  GlSnapshotSource,
+  SnapshotDataUrlOptions,
+  SnapshotableCore,
+} from './glCapture'
 export {
   configureTwinModelHost,
   resetTwinModelHost,
+  resolveTwinEffectPluginFileUrl,
+  resolveTwinModelEffectUrl,
   resolveTwinModelUrl,
 } from './host'
 export type { TwinModelHost } from './host'
@@ -53,3 +54,40 @@ export type { ModelAnimationEntry } from './animationCatalog'
 export { default as TwinPanelPreview } from './TwinPanelPreview.vue'
 
 export type { TwinPreviewAction } from './previewActions'
+export { ModelEffectHost } from './modelEffects/effectHost'
+export type {
+  EffectActiveScenario,
+  ModelEffectUserOverrides,
+} from './modelEffects/runtime'
+export type {
+  EffectCameraPresetSpec,
+  EffectLayerSpec,
+  EffectScenarioCondition,
+  EffectScenarioOperator,
+  EffectScenarioSpec,
+  EffectThemeSpec,
+  EffectVariableSpec,
+  ModelEffectPackage,
+} from './modelEffects/schema'
+export {
+  SinglePluginPreviewHost,
+  buildPreviewStageModel,
+  computeAnchorCoordTransform,
+  computeAutoCoordTransform,
+} from './modelEffects/pluginRunner'
+export type {
+  EffectAnchorPreset,
+  StageCoordTransform,
+} from './modelEffects/pluginRunner'
+export {
+  SAFE_THREE_API,
+  inspectModelStructure,
+} from './modelEffects/pluginTypes'
+export type {
+  DisposableResource,
+  EffectPluginDiagnostic,
+  EffectPluginInstanceSpec,
+  EffectPluginRunStatus,
+  ModelStructureSnapshot,
+  SafeThreeApi,
+} from './modelEffects/pluginTypes'

@@ -27,25 +27,27 @@ from platform_server.opcua import NodeWrite, NodeWriter
 from timeseries import split_node_key
 
 _logger = get_logger("platform.compressed_air.publication")
-INTERVAL_S = 15.0
-BUDGET_S = 12.0
-LEASE_TTL_S = 35
-CALIBRATION_REFRESH_S = 900.0
-CALIBRATION_BUDGET_S = 6.0
+INTERVAL_S = 15.0  # 推荐发布循环周期秒数
+BUDGET_S = 12.0  # 单拍推荐执行预算秒数
+LEASE_TTL_S = 35  # 推荐发布单活租约存活期秒数
+CALIBRATION_REFRESH_S = 900.0  # 标定曲线刷新间隔秒数
+CALIBRATION_BUDGET_S = 6.0  # 单次标定查询预算秒数
 
 
 class OnlineSources(Protocol):
     """采集源在线状态读侧。"""
 
-    async def online_ids(
-        self, source_ids: Sequence[UUID]
-    ) -> frozenset[UUID]: ...
+    async def online_ids(self, source_ids: Sequence[UUID]) -> frozenset[UUID]:
+        """筛选当前确认在线的数据源标识集合。Args: source_ids。"""
+        ...
 
 
 class CalibrationSource(Protocol):
     """从站点历史更新代表工况。"""
 
-    async def __call__(self) -> Curves: ...
+    async def __call__(self) -> Curves:
+        """读取并返回当前可用的机组代表工况曲线。"""
+        ...
 
 
 @dataclass(frozen=True)

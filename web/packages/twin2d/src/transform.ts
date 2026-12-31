@@ -1,7 +1,5 @@
 /**
- * @fileoverview 节点位姿的唯一实现：左上角 ↔ 中心盒换算、根 transform 串、端口在画布
- * 坐标系里的位置与朝向，以及 keepUpright 图元的反向变换。复合顺序写死一条：
- * 先镜像 → 再旋转 → 最后平移。口径见 docs/MODULE_TWIN_2D_DESIGN.md §8、§4.4 与 §4.6。
+ * @fileoverview 节点位姿与坐标变换工具，提供盒中心换算、CSS 变换串、端口世界坐标与朝向计算及正向保持变换。
  */
 import { perimeterPoint, resolveSide, sideNormal } from './geometry'
 import { TWIN_2D_SIDE_PRIORITY } from './kinds'
@@ -17,12 +15,7 @@ import type {
   Twin2dPortAt,
 } from './types'
 
-/**
- * 四档旋转的 cos 精确值。
- * ⚠ 不走 `Math.cos(deg * Math.PI / 180)`：`Math.cos(Math.PI / 2)` 是 6.1e-17 而不是 0，
- * 每个端口坐标都会带上一串浮点尾巴，断言只能退化成近似比较，而近似比较盖得住
- * 半个像素的真错位。
- */
+// 四档离散旋转角的余弦精确值
 const TURN_COS: Readonly<Record<Twin2dNodeRotation, number>> = Object.freeze({
   0: 1,
   90: 0,
@@ -30,7 +23,7 @@ const TURN_COS: Readonly<Record<Twin2dNodeRotation, number>> = Object.freeze({
   270: 0,
 })
 
-/** 四档旋转的 sin 精确值 */
+// 四档离散旋转角的正弦精确值
 const TURN_SIN: Readonly<Record<Twin2dNodeRotation, number>> = Object.freeze({
   0: 0,
   90: 1,
@@ -48,10 +41,8 @@ interface NodePose {
 }
 
 /**
- * 从节点实例取位姿。
- * ⚠ 根 transform 串与端口坐标**只从这里**读角度与镜像因子：两处各写一遍，复合顺序
- * 迟早会漂，而顺序错在对称符号上肉眼看不出来，在二极管这种非对称符号上就是极性
- * 反了——图画得挺好，接线是错的（§8）。
+ * 提取节点的旋转与镜像位姿参数。
+ * @param node 节点实例
  */
 function poseOf(node: Twin2dNode): NodePose {
   return {
@@ -63,7 +54,12 @@ function poseOf(node: Twin2dNode): NodePose {
   }
 }
 
-/** 中心参考的一个位移：先镜像 → 再旋转（§8 的复合顺序，不含平移）。 */
+/**
+ * 对相对中心的位移向量应用镜像与旋转变换。
+ * @param x 相对横坐标
+ * @param y 相对纵坐标
+ * @param pose 节点位姿参数
+ */
 function rotateFlip(x: number, y: number, pose: NodePose): Pt {
   const mx = x * pose.sx
   const my = y * pose.sy
@@ -73,27 +69,33 @@ function rotateFlip(x: number, y: number, pose: NodePose): Pt {
   }
 }
 
-/** `rotateFlip` 的逆：先反旋转 → 再撤镜像（逆矩阵顺序也是反的）。 */
+/**
+ * 对相对中心的位移向量执行旋转与镜像的逆变换。
+ * @param x 相对横坐标
+ * @param y 相对纵坐标
+ * @param pose 节点位姿参数
+ */
 function unrotateUnflip(x: number, y: number, pose: NodePose): Pt {
   const rx = x * pose.cos + y * pose.sin
   const ry = -x * pose.sin + y * pose.cos
   return { x: rx * pose.sx, y: ry * pose.sy }
 }
 
-/** 盒内一点 → 变换后的画布坐标。 */
+/**
+ * 将盒内未变换点转换为画布坐标点。
+ * @param p 盒内原始点
+ * @param box 节点中心参考盒
+ * @param pose 节点位姿参数
+ */
 function worldPoint(p: Pt, box: Box, pose: NodePose): Pt {
   const moved = rotateFlip(p.x - box.x, p.y - box.y, pose)
   return { x: box.x + moved.x, y: box.y + moved.y }
 }
 
 /**
- * 节点实例（左上角 `x/y` + 宽高）→ 以**中心**为参考的盒。
- * ⚠ 这是两套坐标系之间的唯一接缝：文档里节点的 `x/y` 是左上角，而几何层的盒以中心
- * 为参考。漏掉这一步的表现是全图连线整体偏半个节点，而它看起来像「锚点算错了」（§4.6）。
- * ⚠ `w`/`h` 为 0 是「跟样式的 `size` 走」的哨兵（归一化把 0 与负数一律判为无值），
- * 所以必须拿样式尺寸兜底，不能直接用节点上的数。
+ * 将节点左上角坐标与尺寸转换为以中心为参考的盒。
  * @param node 节点实例
- * @param size 样式的缺省尺寸，节点自己没给尺寸时用它
+ * @param size 样式默认尺寸
  */
 export function centerBoxOf(node: Twin2dNode, size: Twin2dNodeSize): Box {
   const w = node.w > 0 ? node.w : size.w
@@ -102,14 +104,7 @@ export function centerBoxOf(node: Twin2dNode, size: Twin2dNodeSize): Box {
 }
 
 /**
- * 节点根元素的 `transform` 值。
- * ⚠ 顺序写死 `translate → rotate → scale`：CSS 的变换列表是从右往左作用到点上的，
- * 所以这一串等价的点变换顺序正是「先镜像 → 再旋转 → 最后平移」，与 `portWorldPos`
- * 同源（§8）。
- * ⚠ 三段恒定输出，不按「没转就省掉 rotate」分叉：`rotate(0deg)` 与 `scale(1, 1)`
- * 都是恒等变换，而串形稳定让检查器与用例都只对一种形状。
- * ⚠ 前提是根元素按 `left: 0 / top: 0` 摆、尺寸就是节点盒、`transform-origin` 用缺省
- * 的中心——三者任一变了，端口坐标就与渲染出来的符号对不上。
+ * 生成节点根元素的 CSS transform 变换字符串。
  * @param node 节点实例
  */
 export function nodeTransformCss(node: Twin2dNode): string {
@@ -121,10 +116,10 @@ export function nodeTransformCss(node: Twin2dNode): string {
 }
 
 /**
- * 未变换的画布坐标点 → 节点变换之后它落在哪。
- * @param p 未变换的点（画布坐标）
+ * 将未变换点按节点位姿映射为画布坐标点。
+ * @param p 未变换点
  * @param node 节点实例
- * @param size 样式的缺省尺寸
+ * @param size 样式默认尺寸
  */
 export function applyNodeTransform(
   p: Pt,
@@ -135,11 +130,10 @@ export function applyNodeTransform(
 }
 
 /**
- * `applyNodeTransform` 的逆：画布上的一点 → 节点未变换时它落在哪。
- * 编辑器命中要用它——指针给的是画布坐标，而图元的矩形是按未变换的盒摆的。
- * @param p 变换后的点（画布坐标）
+ * 将变换后的画布坐标点还原到节点未变换坐标系。
+ * @param p 变换后点
  * @param node 节点实例
- * @param size 样式的缺省尺寸
+ * @param size 样式默认尺寸
  */
 export function invertNodeTransform(
   p: Pt,
@@ -151,7 +145,12 @@ export function invertNodeTransform(
   return { x: box.x + back.x, y: box.y + back.y }
 }
 
-/** 找端口：节点上的同 id 覆盖样式里的那一个，两边都没有 → null。 */
+/**
+ * 查找节点上的端口定义，优先使用节点级覆盖。
+ * @param node 节点实例
+ * @param style 节点样式
+ * @param portId 端口 id
+ */
 function resolvePort(
   node: Twin2dNode,
   style: Twin2dNodeStyle,
@@ -163,14 +162,10 @@ function resolvePort(
 }
 
 /**
- * 端口在节点自己盒里的落点，已投到样式声明的外缘上。
- * ⚠ 周长那一档转手给 `perimeterPoint`，本文件不另写一份参数化：两份的表现是只有下边
- * 与左边的端口左右（上下）镜像、其余两段全对，看图基本发现不了（§8）。
- * ⚠ 投影只往里收（`twin2dOutlinePoint` 的口径），所以摆在符号内部的 `xy` 端口原地不动，
- * 只有贴着外接矩形的那些会被拉到画出来的边上。
- * @param box 节点自己的盒（中心参考）
- * @param at 端口的落点声明
- * @param outline 这份样式的外缘
+ * 计算端口在未变换节点盒内的局部落点。
+ * @param box 节点中心参考盒
+ * @param at 端口落点配置
+ * @param outline 样式外缘轮廓
  */
 function portLocalPoint(
   box: Box,
@@ -190,17 +185,19 @@ function portLocalPoint(
   return twin2dOutlinePoint(box, outline, raw).point
 }
 
-/** 轴对齐的单位向量 → 四档朝向。 */
+/**
+ * 将方向向量归类为四向边朝向。
+ * @param dir 单位方向向量
+ */
 function sideOfDir(dir: Pt): Twin2dSide {
   if (Math.abs(dir.x) > Math.abs(dir.y)) return dir.x > 0 ? 'right' : 'left'
   return dir.y > 0 ? 'bottom' : 'top'
 }
 
 /**
- * 端口在**画布坐标系**里的位置；端口寻不到时 null，调用方按「这条线挂不上」处理。
- * 与 `nodeTransformCss` 读同一份位姿，所以引脚永远落在渲染出来的符号上（§8）。
+ * 计算指定端口在画布坐标系中的世界位置。
  * @param node 节点实例
- * @param style 该节点用的样式
+ * @param style 节点样式
  * @param portId 端口 id
  */
 export function portWorldPos(
@@ -219,13 +216,9 @@ export function portWorldPos(
 }
 
 /**
- * 端口的出线方向，跟着节点的旋转与镜像一起转。`'auto'` 的解析交给 `resolveSide`——
- * 并列怎么办全仓只有那一处说了算（§4.4）。
- * ⚠ 端口寻不到时回 `TWIN_2D_SIDE_PRIORITY` 的头一档：朝向没有「没有」这一档，正交
- * 路由只吃四档 Side（§4.4）。这个兜底值到不了路由——同一个端口 `portWorldPos` 已经
- * 回了 null，那条线本来就挂不上。
+ * 计算指定端口经过节点位姿变换后的出线朝向。
  * @param node 节点实例
- * @param style 该节点用的样式
+ * @param style 节点样式
  * @param portId 端口 id
  */
 export function portWorldSide(
@@ -241,12 +234,7 @@ export function portWorldSide(
 }
 
 /**
- * `keepUpright` 图元的反向变换：把节点根上的旋转与镜像逐一撤掉，让这一枚图元
- * （电路图的元件标号）在任何位姿下都正着读。无可撤的时候回 `'none'`。
- * ⚠ 逆变换的串是 `scale · rotate(-θ)` 而不是 `rotate(-θ) · scale`：顺序反了，在
- * 「转 90°/270° 且只镜一轴」的组合上两者差 180°，标号是倒着的（§8）。
- * ⚠ 只是反向那一段，与图元自己的 `rotate` / `transformOrigin` 怎么合成是 paintCommon
- * 的事。
+ * 生成用于抵消节点旋转与镜像的保持正立 CSS 变换串。
  * @param node 节点实例
  */
 export function keepUprightCss(node: Twin2dNode): string {

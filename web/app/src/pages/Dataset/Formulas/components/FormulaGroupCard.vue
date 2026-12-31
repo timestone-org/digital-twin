@@ -1,40 +1,35 @@
 <script setup lang="ts">
-/**
- * @fileoverview 公式库里的一个分类分组：一张按分类切出来的小表。
- *
- * ⚠ `fill=false`：这一页是「若干个分组各一张小表」，滚动归外层那一个容器，
- * 每张小表都按内容高度渲染，否则它们会互相抢高度、谁也拿不到有界高度。
- * ⚠ 视图切换器关掉：整页共用顶部那一个，每组各挂一个会切出互不一致的状态。
- */
+/** @fileoverview 公式库单个分类分组卡片，按表格或卡片视图展示该分类公式列表。 */
+import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import type { DatasetFormulaDef, DtDataColumn } from '@dt/contracts'
 import { DtCard, DtDataView, DtTag } from '@dt/ui'
 import type { DtDataViewLayout } from '@dt/ui'
 
 import FormulaRowActions from './FormulaRowActions.vue'
 
+// 公式分组列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '15rem', card: 'title' },
-  { key: 'signature', label: '调用写法', width: '14rem', card: 'meta' },
+  { key: 'name', label: '名称', width: '12rem', card: 'title' },
+  { key: 'signature', label: '调用写法', width: '14.5rem', card: 'meta' },
   { key: 'expression', label: '公式体' },
-  { key: 'status', label: '状态', width: '8rem' },
+  { key: 'status', label: '状态', width: '6rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '12rem',
+    width: '9.5rem',
     card: 'actions',
   },
 ]
 
+// 分组数据视图布局配置
 const LAYOUT: DtDataViewLayout = {
   toggle: false,
   fill: false,
   fixedLayout: true,
-  // ⚠ 要装得进 1280 宽屏的分组卡（约 62rem），装不下时操作列被裁掉且看不到滚动条
   minWidth: '58rem',
-  // 与台账列表等同类页面同档：够宽铺三列，窄了自己降列
   cardColumns: 3,
-  cardMinWidth: '20rem',
+  cardMinWidth: '27rem',
 }
 
 defineProps<{
@@ -54,10 +49,21 @@ const emit = defineEmits<{
 
 <template>
   <DtCard :title="title" :subtitle="`${items.length} 条`" padding="sm">
-    <DtDataView :columns="COLUMNS" :rows="items" :view="view" :layout="LAYOUT">
+    <DtDataView
+      class="formula-group"
+      :columns="COLUMNS"
+      :rows="items"
+      :view="view"
+      :layout="LAYOUT"
+    >
       <template #cell-name="{ row }">
         <div class="min-w-0">
-          <p class="truncate">{{ row.name }}</p>
+          <p
+            :class="view === 'table' ? 'truncate' : 'text-wrap break-all'"
+            :title="row.name"
+          >
+            {{ row.name }}
+          </p>
           <p
             v-if="row.description"
             class="truncate text-xs text-text-secondary"
@@ -67,20 +73,17 @@ const emit = defineEmits<{
         </div>
       </template>
 
-      <!-- 调用写法直接给出来：台账列里要照着它写 @标识(实参) -->
       <template #cell-signature="{ row }">
-        <DtTag mono size="sm" class="max-w-full" :title="row.signature">
-          <span class="min-w-0 truncate">{{ row.signature }}</span>
-        </DtTag>
+        <code
+          class="signature"
+          :class="view === 'table' ? 'truncate' : 'signature--wrap'"
+          :title="row.signature"
+          >{{ row.signature }}</code
+        >
       </template>
 
       <template #cell-expression="{ row }">
-        <code
-          class="block truncate text-xs text-text-secondary"
-          :title="row.expression"
-        >
-          {{ row.expression }}
-        </code>
+        <FormulaDisplay :source="row.expression" />
       </template>
 
       <template #cell-status="{ row }">
@@ -105,3 +108,21 @@ const emit = defineEmits<{
     </DtDataView>
   </DtCard>
 </template>
+
+<style scoped lang="scss">
+.signature {
+  display: block;
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  &--wrap {
+    max-height: 5rem;
+    overflow: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.formula-group :deep(.dt-data-view__fields) {
+  grid-template-columns: minmax(0, 1fr);
+}
+</style>

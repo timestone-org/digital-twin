@@ -1,22 +1,21 @@
-/**
- * @fileoverview 一键整理：按拓扑分层把整张图重新排开。
- *
- * ⚠ 层号取**最长路径**而不是最短：按最短算的话，一个直接连到末端的旁路会把
- * 末端节点拽到很靠前的一层，于是边要往回画，读起来像是图接反了。
- */
-import type { ModelingGraph } from '@dt/contracts'
+/** @fileoverview 按依赖层级与节点尺寸计算画布节点及观察卡的自动排版位置。 */
+import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 
+import { orderColumns } from './layoutOrder'
+import { CARD_SIZE, OBSERVATION_SIZE } from './nodeCardSize'
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 层与层之间、同层上下之间留的空当（画布像素）。 */
-const COLUMN_GAP = 96
-const ROW_GAP = 40
-/** 量不到实际尺寸时的兜底，与样式表里的卡片宽度一致。 */
-const FALLBACK = { width: 224, height: 88 }
+const COLUMN_GAP = 96 // 相邻层级列之间的横向间距（像素）
+const ROW_GAP = 40 // 同列相邻节点之间的纵向间距（像素）
+const FALLBACK = CARD_SIZE // 缺少实测尺寸时的默认卡片尺寸
 
+/** 节点标识到卡片宽高的只读映射。 */
 type Sizes = ReadonlyMap<string, { width: number; height: number }>
 
-/** 每个节点的层号：没有上游的是第 0 层，其余是上游层号最大值 + 1。 */
+/**
+ * 计算每个节点在依赖图中的层级编号。
+ * @param graph 待排版的建模图
+ */
 function ranksOf(graph: ModelingGraph): Map<string, number> {
   const ranks = new Map<string, number>()
   const incoming = new Map<string, string[]>()
@@ -24,8 +23,6 @@ function ranksOf(graph: ModelingGraph): Map<string, number> {
   for (const edge of graph.edges) {
     incoming.get(edge.to_node)?.push(edge.from_node)
   }
-  // ⚠ 轮数必须封顶：连线时挡过成环，但一份从别处导入或被旧版本存坏的图仍可能
-  // 带环，不封顶的话这里会转死循环——表现是整个页面卡住，连不上原因
   let changed = true
   for (let round = 0; changed && round <= graph.nodes.length; round += 1) {
     changed = false
@@ -43,7 +40,11 @@ function ranksOf(graph: ModelingGraph): Map<string, number> {
   return ranks
 }
 
-/** 把节点按层号分桶，桶内保持它们在图里的原有次序。 */
+/**
+ * 将节点按层级编号分列并保持原始顺序。
+ * @param graph 待排版的建模图
+ * @param ranks 节点层级编号映射
+ */
 function columnsOf(
   graph: ModelingGraph,
   ranks: ReadonlyMap<string, number>,
@@ -57,7 +58,11 @@ function columnsOf(
   return columns
 }
 
-/** 一列的总高。 */
+/**
+ * 计算单列节点的总高度。
+ * @param ids 该列包含的节点标识列表
+ * @param sizes 节点尺寸映射
+ */
 function heightOf(ids: readonly string[], sizes: Sizes): number {
   const boxes = ids.reduce(
     (sum, id) => sum + (sizes.get(id)?.height ?? FALLBACK.height),
@@ -67,29 +72,52 @@ function heightOf(ids: readonly string[], sizes: Sizes): number {
 }
 
 /**
- * 整张图重排后每个节点的新位置。
- *
- * @param graph 当前这张图
- * @param sizes 各卡片的实测尺寸；量不到的按兜底算
- * @param origin 整块版面的左上角
+ * 计算各列在纵向上的摆放位置并避让旁路。
+ * @param sizes 节点尺寸映射
+ */
+function positionColumns(
+  { columns, bypasses }: ReturnType<typeof orderColumns>,
+  sizes: Sizes,
+) {
+  const boxes = columns.map((ids) => {
+    const height = heightOf(ids, sizes)
+    return { ids, height, top: -height / 2 }
+  })
+  for (const { start, end, isAbove } of bypasses) {
+    const clearance =
+      Math.max(boxes[start]?.height ?? 0, boxes[end]?.height ?? 0) / 2 + ROW_GAP
+    for (const box of boxes.slice(start + 1, end)) {
+      if (box.ids.length !== 1) continue
+      box.top = isAbove ? clearance : -clearance - box.height
+    }
+  }
+  const minTop = Math.min(0, ...boxes.map((box) => box.top))
+  for (const box of boxes) box.top -= minTop
+  return boxes
+}
+
+/**
+ * 计算整张建模图自动排版后的各节点新坐标。
+ * @param graph 待排版的建模图
+ * @param sizes 各节点的实测尺寸映射
+ * @param origin 排版区域的左上角坐标
+ * @param operators 各算子的端口定义映射
  */
 export function layoutGraph(
   graph: ModelingGraph,
   sizes: Sizes,
   origin: CanvasPoint = { left: 80, top: 80 },
+  operators?: ReadonlyMap<string, ModelingOperator>,
 ): Map<string, CanvasPoint> {
-  const columns = columnsOf(graph, ranksOf(graph))
-  const tallest = Math.max(
-    0,
-    ...columns.map((column) => heightOf(column, sizes)),
-  )
+  const order = orderColumns(columnsOf(graph, ranksOf(graph)), graph, operators)
   const moves = new Map<string, CanvasPoint>()
   let left = origin.left
-  for (const column of columns) {
-    // 每列在整块版面里居中，读起来像一条主干而不是一排左对齐的阶梯
-    let top = origin.top + (tallest - heightOf(column, sizes)) / 2
+  let bottom = origin.top
+  for (const box of positionColumns(order, sizes)) {
+    let top = origin.top + box.top
+    bottom = Math.max(bottom, top + box.height)
     let widest = FALLBACK.width
-    for (const id of column) {
+    for (const id of box.ids) {
       const size = sizes.get(id) ?? FALLBACK
       moves.set(id, { left, top })
       top += size.height + ROW_GAP
@@ -97,5 +125,35 @@ export function layoutGraph(
     }
     left += widest + COLUMN_GAP
   }
+  layoutObservations(graph, sizes, moves, bottom + ROW_GAP)
   return moves
+}
+
+/**
+ * 在主图下方为观察卡计算互不重叠的摆放位置。
+ * @param graph 待排版的建模图
+ * @param sizes 各卡片的实测尺寸映射
+ * @param moves 节点位置结果映射
+ * @param below 观察卡区域的起始纵坐标
+ */
+function layoutObservations(
+  graph: ModelingGraph,
+  sizes: Sizes,
+  moves: Map<string, CanvasPoint>,
+  below: number,
+): void {
+  const occupied: { left: number; right: number; bottom: number }[] = []
+  for (const chart of graph.observations ?? []) {
+    const source = moves.get(chart.source_node)
+    if (!source) continue
+    const size = sizes.get(chart.id) ?? OBSERVATION_SIZE
+    const left = source.left + ROW_GAP
+    const right = left + size.width
+    const touching = occupied.filter(
+      (box) => box.left < right + ROW_GAP && box.right > left - ROW_GAP,
+    )
+    const top = Math.max(below, ...touching.map((box) => box.bottom + ROW_GAP))
+    moves.set(chart.id, { left, top })
+    occupied.push({ left, right, bottom: top + size.height })
+  }
 }

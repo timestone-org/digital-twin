@@ -14,6 +14,7 @@ from platform_server.settings import Settings
 
 
 async def _seed(database: Database, identity: uuid.UUID) -> uuid.UUID:
+    """写入测试用流水线与待执行训练记录。Args: database, identity。"""
     async with database.session() as session:
         session.add(
             ModelingPipeline(
@@ -36,6 +37,7 @@ async def _seed(database: Database, identity: uuid.UUID) -> uuid.UUID:
 
 
 async def _cleanup(database: Database, identity: uuid.UUID) -> None:
+    """清理测试写入的训练与流水线记录并释放连接。Args: database, identity。"""
     async with database.session() as session:
         await session.execute(
             delete(ModelingRun).where(ModelingRun.pipeline_id == identity)
@@ -50,6 +52,10 @@ async def test_healthy_training_ignores_a_second_message(
     settings: Settings,
     app_context: AppContext,
 ) -> None:
+    """验证运行中的健康训练会忽略重复认领消息。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     identity = uuid7()
@@ -73,6 +79,10 @@ async def test_two_workers_atomically_claim_the_same_pending_training(
     settings: Settings,
     app_context: AppContext,
 ) -> None:
+    """验证并发执行者对同一待执行训练仅能成功认领一次。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     identity = uuid7()

@@ -43,13 +43,17 @@ from lib.db import Database
 
 
 def _loopback_port() -> int:
+    """申请一个本机可用的临时 TCP 端口。"""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
 
 
 async def _serve(context: ModbusServerContext, port: int) -> None:
-    # pymodbus 的服务端入口用未标注的 **kwargs，入口只在本机集成测试调用。
+    """启动本地 Modbus TCP 模拟服务端。
+
+    Args: context, port。
+    """
     start = cast(
         Callable[..., Awaitable[None]],
         modbus_server.StartAsyncTcpServer,  # pyright: ignore[reportUnknownMemberType]
@@ -58,6 +62,7 @@ async def _serve(context: ModbusServerContext, port: int) -> None:
 
 
 async def test_loopback_device_is_read_without_write_capability() -> None:
+    """验证 Modbus TCP 驱动可读回设备数据且拒绝写入操作。"""
     port = _loopback_port()
     device = ModbusDeviceContext(
         hr=ModbusSequentialDataBlock(1, [7, 0x4148, 0x0000])
@@ -101,6 +106,10 @@ async def test_loopback_device_is_read_without_write_capability() -> None:
 
 
 def _plan(source_id: UUID, endpoint: str) -> CollectPlan:
+    """构造用于 Modbus TCP 集成测试的采集计划。
+
+    Args: source_id, endpoint。
+    """
     return CollectPlan(
         version="modbus-loopback",
         sources=(
@@ -124,6 +133,8 @@ def _plan(source_id: UUID, endpoint: str) -> CollectPlan:
 
 @dataclass
 class _Pipeline:
+    """封装 Modbus TCP 集成测试所需的快照与归档管道组件。"""
+
     snapshots: SnapshotSink
     archives: ArchiveBuffer
     writer: ArchiveWriter
@@ -138,6 +149,10 @@ def _pipeline(
     view: Any,
     snapshot_lease: RedisLease,
 ) -> _Pipeline:
+    """初始化 Modbus TCP 集成测试使用的采集管道。
+
+    Args: redis_url, database, view, snapshot_lease。
+    """
     snapshot_store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     archive_stream = RedisArchiveStream(url=redis_url)
     raw_redis = Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
@@ -173,6 +188,10 @@ def _pipeline(
 async def _assert_value(
     pipeline: _Pipeline, database: Database, source_id: UUID, ts_ms: int
 ) -> None:
+    """断言测试读数已同步写入快照与时序历史表。
+
+    Args: pipeline, database, source_id, ts_ms。
+    """
     raw = await pipeline.raw_redis.hget(snapshot_key(source_id), "temperature")
     assert raw is not None
     assert json.loads(raw) == {
@@ -194,6 +213,10 @@ async def _assert_value(
 async def _cleanup(
     pipeline: _Pipeline, database: Database, source_id: UUID
 ) -> None:
+    """清理测试产生的快照、流与历史数据并关闭连接。
+
+    Args: pipeline, database, source_id。
+    """
     await pipeline.raw_redis.delete(
         snapshot_key(source_id), stream_key(source_id)
     )
@@ -215,6 +238,10 @@ async def test_loopback_value_reaches_redis_and_timescale(
     build_plan_view: Any,
     snapshot_lease: RedisLease,
 ) -> None:
+    """验证回环 Modbus TCP 读数可写入实时快照与时序数据库。
+
+    Args: redis_url, database, build_plan_view, snapshot_lease。
+    """
     port = _loopback_port()
     source_id = uuid4()
     endpoint = f"modbus.tcp://127.0.0.1:{port}"

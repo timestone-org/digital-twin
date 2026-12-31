@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
- * @fileoverview 消息条的渲染宿主。全应用挂一次（App.vue），业务侧用 useToast 推送。
+ * @fileoverview 全局消息通知宿主组件，负责渲染、关闭提示消息并避让弹窗与底部固定区域。
  */
 import type { DtIntent } from '@dt/contracts'
 import DtButton from '../DtButton/DtButton.vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
 import { useToast } from '../../composables/useToast'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const { toasts, dismiss } = useToast()
 
+// 各消息意图对应的图标名称
 const ICONS: Record<DtIntent, string> = {
   primary: 'activity',
   info: 'activity',
@@ -17,30 +19,20 @@ const ICONS: Record<DtIntent, string> = {
   danger: 'alert-circle',
   neutral: 'activity',
 }
-
-const ACCENT: Record<DtIntent, string> = {
-  primary: '--accent-primary-rgb',
-  info: '--state-info-rgb',
-  success: '--state-success-rgb',
-  warning: '--state-warning-rgb',
-  danger: '--state-danger-rgb',
-  neutral: '--neutral-fg-rgb',
-}
 </script>
 
 <template>
   <Teleport to="body">
-    <!--
-      ⚠ 外层是 polite live region，aria-atomic=false 保证只播报新增的那一条，
-      而不是每次都把整个堆叠重念一遍。
-    -->
     <div class="dt-toasts" role="status" aria-live="polite" aria-atomic="false">
       <TransitionGroup name="dt-toast">
         <div
           v-for="toast in toasts"
           :key="toast.id"
           class="dt-toast"
-          :style="{ '--_t-rgb': `var(${ACCENT[toast.intent]})` }"
+          :style="{
+            '--_t-rgb': INTENT_COLORS[toast.intent].tintRgb,
+            '--_foreground': INTENT_COLORS[toast.intent].foreground,
+          }"
           :role="
             toast.intent === 'danger' || toast.intent === 'warning'
               ? 'alert'
@@ -81,15 +73,15 @@ const ACCENT: Record<DtIntent, string> = {
   gap: 10px;
   width: 22rem;
   max-width: calc(100vw - 40px);
-  // 容器常驻但不该吃指针；卡片自己再收回来
   pointer-events: none;
 }
 
-// 消息层压在弹窗之上，挂在右下角就正好盖住弹窗底栏里的提交键。
-// ⚠ 收起的页签里弹窗只是 v-show 藏起，节点仍在 body 里，不排除就一直挂右上角
-body:has(.dt-modal:not([style*='display: none'])) .dt-toasts {
-  top: 20px;
-  bottom: auto;
+body:has(.dt-modal:not([style*='display: none'])),
+body:has([data-dt-toast-avoid='bottom']:not([style*='display: none'])) {
+  .dt-toasts {
+    top: 20px;
+    bottom: auto;
+  }
 }
 
 .dt-toast {
@@ -112,7 +104,7 @@ body:has(.dt-modal:not([style*='display: none'])) .dt-toasts {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    color: rgb(var(--_t-rgb));
+    color: var(--_foreground);
     background: rgba(var(--_t-rgb), 0.14);
   }
 
@@ -150,7 +142,6 @@ body:has(.dt-modal:not([style*='display: none'])) .dt-toasts {
   transform: translateX(12px);
 }
 
-// 离场时其余卡片平滑补位，不是瞬移
 .dt-toast-move {
   transition: transform 0.2s ease;
 }

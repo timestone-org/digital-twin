@@ -1,49 +1,69 @@
 <script setup lang="ts">
-/**
- * @fileoverview 引用里的一条：角标 + 位置，点开是原文与那几张图。
- *
- * ⚠ 单拎成一个件是为了让父件的模板嵌套不超过 6 层（闸门守着）。它同时也让
- * 「一条引用长什么样」有了一个可以单测的落点。
- *
- * ⚠ 图**不能把端点地址写进 `<img src>`**：浏览器给图片请求带不上
- * `Authorization`，而知识库的图要认人（与素材那条匿名可读的 `/oss/` 不同）。
- * 写进 src 的表现是整张图 401、界面上一个碎图标，且不报任何错。所以这里取
- * 字节、转 object URL，并在卸载与收起时 revoke。
- */
-import { onUnmounted, ref, watch } from 'vue'
-import { DtIcon } from '@dt/ui'
+/** @fileoverview 单条引用展示组件，显示角标与位置摘要，并支持展开查看原文摘录、PDF 原件及引用图片。 */
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { DtButton, DtIcon } from '@dt/ui'
 import type { KnowledgeCitation } from '@dt/contracts'
 
 import { readFigureBytes } from '@/api/knowledge'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import AiCitationPdf from './AiCitationPdf.vue'
 
 const props = defineProps<{ item: KnowledgeCitation }>()
 
-/** ⚠ 默认收起：依据是给要核对的人看的，摊开会把答案挤到屏幕外。 */
+const location = computed(() => {
+  const { where, heading_path, page, page_end } = props.item
+  const pages = page
+    ? `第 ${page_end && page_end > page ? `${page}–${page_end}` : page} 页`
+    : ''
+  const label = where.trim() || pages
+  const heading = heading_path?.trim() ?? ''
+  return [label, heading && !label.includes(heading) ? heading : '']
+    .filter(Boolean)
+    .join(' · ')
+})
+const preview = computed(() => {
+  const text =
+    props.item.text?.trim() ||
+    props.item.figures?.find((fig) => fig.caption)?.caption
+  return (
+    text || (props.item.figures?.length ? '查看引用图片' : '未保存原文摘录')
+  )
+})
+
 const isOpen = ref(false)
-/** 图 id → 这一张的 object URL。取不回来的那一张不在表里，于是不渲染。 */
+const isPreviewOpen = ref(false)
+const pdfPage = computed(() => {
+  const { document_title, page } = props.item
+  return document_title.toLowerCase().endsWith('.pdf') &&
+    page !== null &&
+    Number.isInteger(page) &&
+    page > 0
+    ? page
+    : null
+})
 const shown = ref<Record<string, string>>({})
-/** ⚠ 快速开合会让先发的那一次后返回：走统一的竞态防护，不手搓序号。 */
 const race = useRacedFetch()
 
-/** 放掉手上全部的 object URL。⚠ 不放的话每翻一条依据就漏一批。 */
+/** 释放当前持有的全部图片预览地址并清空映射。 */
 function release(): void {
   for (const url of Object.values(shown.value)) URL.revokeObjectURL(url)
   shown.value = {}
 }
 
-/** 取回这一条引用带的那几张图的字节。 */
+/**
+ * 拉取当前引用关联的全部图片内容。
+ * @param signal 取消请求信号
+ */
 async function fetched(signal: AbortSignal): Promise<[string, Blob][]> {
   const made: [string, Blob][] = []
-  for (const figure of props.item.figures) {
+  for (const figure of props.item.figures ?? []) {
     try {
       made.push([
         figure.id,
         await readFigureBytes(props.item.document_id, figure.id, signal),
       ])
-    } catch {
-      // 取不回来的那一张就不摆出来。⚠ 不弹错：一张图取不到不该盖住答案
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   }
   return made
 }
@@ -80,7 +100,13 @@ onUnmounted(() => {
       @click="isOpen = !isOpen"
     >
       <span class="cites__mark">{{ item.marker }}</span>
-      <span class="cites__where">{{ item.where }}</span>
+      <span class="cites__summary">
+        <span v-if="location" class="cites__where">{{ location }}</span>
+        <span v-if="!isOpen || !item.text?.trim()" class="cites__preview">{{
+          preview
+        }}</span>
+        <span v-else-if="!location">原文摘录</span>
+      </span>
       <DtIcon
         :name="isOpen ? 'chevron-down' : 'chevron-right'"
         :size="13"
@@ -88,77 +114,131 @@ onUnmounted(() => {
       />
     </button>
     <div v-if="isOpen" class="cites__body">
-      <p class="cites__text">{{ item.text }}</p>
+      <p v-if="item.text?.trim()" class="cites__text">{{ item.text }}</p>
+      <DtButton
+        v-if="pdfPage !== null"
+        class="cites__open-pdf"
+        size="sm"
+        variant="outline"
+        icon="scan-eye"
+        @click="isPreviewOpen = true"
+      >
+        打开原件第 {{ pdfPage }} 页
+      </DtButton>
       <figure v-for="fig in item.figures" :key="fig.id" class="cites__figure">
         <img
           v-if="shown[fig.id]"
           :src="shown[fig.id]"
-          :alt="fig.caption || '资料里的一张图'"
+          :alt="fig.caption || '引用文档中的图片'"
         />
         <figcaption v-if="fig.caption">{{ fig.caption }}</figcaption>
       </figure>
     </div>
+    <AiCitationPdf
+      v-if="isPreviewOpen && pdfPage !== null"
+      :document-id="item.document_id"
+      :title="item.document_title"
+      :page="pdfPage"
+      @close="isPreviewOpen = false"
+    />
   </li>
 </template>
 
 <style scoped lang="scss">
 .cites__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.1875rem 0.25rem;
-  border: none;
+  padding: 0.3125rem 0.4375rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .cites__row:hover {
+  border-color: var(--border-subtle);
   background: var(--surface-raised);
 }
 
-/* 角标：与正文里那个字符同一个字形，靠颜色认出来它是可点的 */
+.cites__row:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -1px;
+}
+
 .cites__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  color: var(--accent-primary);
-  font-size: 0.875rem;
+  padding: 0 0.3125rem;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-size: var(--font-size-compact);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cites__summary {
+  display: grid;
+  gap: 0.125rem;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .cites__where {
-  flex: 1;
-  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.cites__preview {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--text-primary);
+  line-height: 1.5;
 }
 
 .cites__fold {
   flex: none;
+  margin-top: 0.1875rem;
   color: var(--text-disabled);
 }
 
 .cites__body {
-  margin: 0 0 0.375rem 1.5rem;
-  padding-left: 0.5rem;
-  border-left: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.1875rem 0 0.375rem 1.375rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 2px solid rgba(var(--accent-primary-rgb), 0.45);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-sunken);
 }
 
 .cites__text {
   margin: 0;
   color: var(--text-primary);
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--font-size-caption);
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .cites__figure {
-  margin: 0.375rem 0 0;
+  margin: 0;
 }
 
 .cites__figure img {
@@ -171,7 +251,13 @@ onUnmounted(() => {
 
 .cites__figure figcaption {
   padding-top: 0.1875rem;
-  color: var(--text-disabled);
+  color: var(--text-secondary);
   font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cites__row {
+    transition: none;
+  }
 }
 </style>

@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：助手在大屏编辑器上到底能读什么、动什么。
- *
- * **守的是 ADR-0023 的落地**：每一件事都落到已有的 `EditorActions` 上，于是
- * 改动立刻显示在画布上、一次 Ctrl+Z 撤得掉、不保存就能预览。绕过动作层直接
- * 改文档的写法在用例里同样是绿的——只是用户撤不回来了。
- *
- * 另守两条：动手之前先选中那个画布节点（用户得看见助手在动哪一个），
- * 以及认不出的节点/工具一律抛（把「做不到」如实告诉模型）。
+ * @fileoverview 验证大屏编辑器助手能力面的画布读取、绑定写入、配置更新与未知工具异常处理。
  */
 import { computed } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
@@ -27,6 +20,7 @@ import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArra
 import { createEditorSurface } from '@/pages/DashboardEditor/scripts/aiSurface'
 import type { AiSurface } from '@/features/ai/surfaces'
 
+// 演示模块清单样例
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示模块',
@@ -45,6 +39,10 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用大屏节点数据。
+ * @param id 节点标识
+ */
 function node(id: string): DashboardNodePayload {
   return {
     id,
@@ -65,19 +63,27 @@ function node(id: string): DashboardNodePayload {
   }
 }
 
+/**
+ * 构造助手工具调用载荷。
+ * @param name 工具名称
+ * @param args 工具参数对象
+ */
 function call(name: string, args: Record<string, unknown>): AssistantToolCall {
   return { call_id: 'c1', name, arguments: args }
 }
 
+/** 助手能力面测试环境聚合对象。 */
 interface Harness {
   editor: DashboardEditor
   surface: AiSurface
 }
 
+/** 挂载宿主组件并初始化编辑器与助手能力面。 */
 function setup(): Harness {
   let editor!: DashboardEditor
   let surface!: AiSurface
   const host = defineComponent({
+    /** 初始化宿主组件并创建编辑器助手能力面。 */
     setup() {
       editor = useDashboardEditor(() => MANIFEST)
       editor.reset([node('a'), node('b')])
@@ -122,7 +128,9 @@ function setup(): Harness {
   return { editor, surface }
 }
 
+/** 验证画布摘要与分页节点读取工具。 */
 describe('读画布', () => {
+  /** 验证节点列表支持偏移续读与已选中过滤。 */
   it('可以续读摘要之外的画布节点，并限定已选中范围', async () => {
     const { editor, surface } = setup()
     editor.reset(
@@ -146,6 +154,7 @@ describe('读画布', () => {
       nodes: [{ id: 'n120' }],
     })
   })
+  /** 验证画布摘要返回节点数、选中状态与节点列表。 */
   it('给出节点数、选中项与每个节点的摘要', async () => {
     const { surface } = setup()
     const shot = await surface.run(call('dashboard.read_canvas', {}))
@@ -157,6 +166,7 @@ describe('读画布', () => {
     })
   })
 
+  /** 验证多选状态下返回完整选中集合。 */
   it('框选了几个就给几个，不是只给最后点的那一个', async () => {
     const { editor, surface } = setup()
     editor.setSelection(['a', 'b'])
@@ -170,6 +180,7 @@ describe('读画布', () => {
     ).toEqual(['a', 'b'])
   })
 
+  /** 验证多选时保留单选字段指向主选中节点。 */
   it('单选那一格留着——老口径不许主动删', async () => {
     const { editor, surface } = setup()
     editor.setSelection(['a', 'b'])
@@ -180,6 +191,7 @@ describe('读画布', () => {
     expect(shot.selected_id).toBe('b')
   })
 
+  /** 验证节点摘要包含模块类型与显示名称。 */
   it('摘要里带着模块类型与人读名字', async () => {
     const { surface } = setup()
     const shot = (await surface.run(
@@ -195,7 +207,9 @@ describe('读画布', () => {
   })
 })
 
+/** 验证绑定写入工具的选中提示、撤销支持与参数校验。 */
 describe('写绑定', () => {
+  /** 验证写入绑定前自动选中目标节点。 */
   it('动手之前先选中那个画布节点', async () => {
     const { editor, surface } = setup()
     await surface.run(
@@ -205,11 +219,10 @@ describe('写绑定', () => {
         node_key: 'src:K1_TT02_PI',
       }),
     )
-    // 用户得看见助手在动哪一个——改了一个屏幕外的节点而没有任何指示，
-    // 是最容易让人失去信任的地方
     expect(editor.selectedId.value).toBe('b')
   })
 
+  /** 验证点位绑定正确写入目标节点。 */
   it('点位真的写进了那条绑定', async () => {
     const { editor, surface } = setup()
     await surface.run(
@@ -226,6 +239,7 @@ describe('写绑定', () => {
     })
   })
 
+  /** 验证写入绑定可被一步撤销恢复。 */
   it('改动进了撤销栈，一次就能退回去', async () => {
     const { editor, surface } = setup()
     await surface.run(
@@ -241,6 +255,7 @@ describe('写绑定', () => {
     expect(target?.bindings).toEqual([])
   })
 
+  /** 验证缺少必填参数时抛出错误。 */
   it('少了参数就抛，而不是写出一条半截的绑定', async () => {
     const { surface } = setup()
     await expect(
@@ -249,7 +264,9 @@ describe('写绑定', () => {
   })
 })
 
+/** 验证节点配置更新工具的路径写入与参数校验。 */
 describe('改配置', () => {
+  /** 验证按路径将值写入节点配置对象。 */
   it('按路径写进那个节点的配置', async () => {
     const { editor, surface } = setup()
     await surface.run(
@@ -264,6 +281,7 @@ describe('改配置', () => {
     expect(style).toEqual({ borderStyle: 'none' })
   })
 
+  /** 验证配置路径非数组时抛出异常。 */
   it('path 不是数组就抛', async () => {
     const { surface } = setup()
     await expect(
@@ -278,7 +296,9 @@ describe('改配置', () => {
   })
 })
 
+/** 验证未注册工具调用的错误处理。 */
 describe('认不出的工具', () => {
+  /** 验证调用未知工具时抛出错误。 */
   it('一律抛，不静默成功', async () => {
     const { surface } = setup()
     await expect(surface.run(call('nothing.like_this', {}))).rejects.toThrow(

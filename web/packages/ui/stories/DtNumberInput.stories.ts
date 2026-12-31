@@ -48,11 +48,13 @@ const meta = {
 } satisfies Meta<typeof DtNumberInput>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtNumberInput },
+    /** 初始化演练场数字输入值。 */
     setup() {
       const value = ref<number | undefined>(1000)
       return { args, value }
@@ -70,6 +72,7 @@ export const 演练场: Story = {
 export const 取值域与步长: Story = {
   render: (args) => ({
     components: { DtNumberInput },
+    /** 初始化不同取值域与步长的输入值。 */
     setup() {
       const percent = ref<number | undefined>(50)
       const gain = ref<number | undefined>(1)
@@ -111,6 +114,7 @@ export const 取值域与步长: Story = {
 export const 小数位: Story = {
   render: (args) => ({
     components: { DtNumberInput },
+    /** 初始化不同小数位精度的输入值。 */
     setup() {
       const p0 = ref<number | undefined>(3.14159)
       const p2 = ref<number | undefined>(3.14159)
@@ -127,10 +131,11 @@ export const 小数位: Story = {
   }),
 }
 
-/** 步进键可以关掉：窄栏里两个键要吃掉约 76px，方向键仍然能增减。 */
+/** 隐藏步进键展示，仍支持键盘方向键增减。 */
 export const 关掉步进键: Story = {
   render: (args) => ({
     components: { DtNumberInput },
+    /** 初始化开启与关闭步进键的对比输入值。 */
     setup() {
       const a = ref<number | undefined>(1000)
       const b = ref<number | undefined>(1000)

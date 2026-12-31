@@ -1,15 +1,16 @@
-/**
- * @fileoverview 列表页「表格 / 卡片」的展示方式，按页记住。
- * 不记住的话每次进页面都弹回默认视图，切换器就成了摆设。
- */
+/** @fileoverview 管理并按页持久化列表页的表格或卡片视图模式。 */
 
 import { ref, watch, type Ref } from 'vue'
 import type { DtDataViewMode } from '@dt/contracts'
 
-const PREFIX = 'dt.view-mode.'
+const PREFIX = 'dt.view-mode.' // 视图模式存储键前缀
 
+/**
+ * 读取指定页面已保存的视图模式。
+ * @param key 页面标识
+ * @param fallback 未记录时的默认视图模式
+ */
 function read(key: string, fallback: DtDataViewMode): DtDataViewMode {
-  // ⚠ Safari 无痕模式下访问 localStorage 会抛，丢个偏好不该把页面带崩
   try {
     const raw = localStorage.getItem(`${PREFIX}${key}`)
     return raw === 'table' || raw === 'card' ? raw : fallback
@@ -19,8 +20,9 @@ function read(key: string, fallback: DtDataViewMode): DtDataViewMode {
 }
 
 /**
- * @param key 页面标识，作为存储键的后缀
- * @param fallback 没有存过时用哪种
+ * 管理指定页面的视图模式并持久化变更。
+ * @param key 页面标识
+ * @param fallback 未记录时的默认视图模式
  */
 export function useViewMode(
   key: string,
@@ -28,12 +30,10 @@ export function useViewMode(
 ): Ref<DtDataViewMode> {
   const mode = ref<DtDataViewMode>(read(key, fallback))
   watch(mode, (next) => {
-    // ⚠ 同上：写入也会抛
     try {
       localStorage.setItem(`${PREFIX}${key}`, next)
-    } catch {
-      /* 存不下就只在本次会话内有效 */
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   })
   return mode
 }

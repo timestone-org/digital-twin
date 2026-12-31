@@ -1,7 +1,6 @@
-"""外部只读库的适配层：SQL 形状、时区换算与驱动异常收敛只在这里发生。
+"""外部只读数据源适配层，提供对象发现、元数据查询与时序读取能力。
 
-外部既成事实（视图的列形状、CT 的时区口径、厂商台账的尾随回车符）见
-docs/AC_DATA_DESIGN.md §2，直读而不落地的理由见 docs/adr/0006。
+外部口径见 docs/AC_DATA_DESIGN.md §2，直读决策见 docs/adr/0006。
 """
 
 from collections.abc import Mapping, Sequence
@@ -19,14 +18,11 @@ from platform_server.apps.hvac.errors import (
 )
 from platform_server.apps.hvac.schemas import TimeWindow
 
-# 聚合桶的原点，与 DATEDIFF 的基准同一个字面量
-BUCKET_ORIGIN = "2000-01-01"
-# 聚合结果里桶起点的列名
-BUCKET_TIME_COLUMN = "bucket_ts"
-# 对外只说不可用，不外泄外库的地址、库名与 SQL
-_UNAVAILABLE = "外部数据源暂时不可用，请稍后重试"
+BUCKET_ORIGIN = "2000-01-01"  # 聚合桶时间原点
+BUCKET_TIME_COLUMN = "bucket_ts"  # 聚合结果桶起点列名
+_UNAVAILABLE = "外部数据源暂时不可用，请稍后重试"  # 外部数据源不可用提示
 
-_SHAPED_OBJECTS_SQL = (
+_SHAPED_OBJECTS_SQL = (  # 查询列形状齐备的数据对象
     "SELECT TABLE_NAME AS object_name"
     " FROM INFORMATION_SCHEMA.COLUMNS"
     " WHERE COLUMN_NAME IN ({placeholders})"
@@ -34,94 +30,77 @@ _SHAPED_OBJECTS_SQL = (
     " HAVING COUNT(DISTINCT COLUMN_NAME) = :required_count"
     " ORDER BY TABLE_NAME ASC"
 )
-# 厂商自己的空调台账，只用来给下拉框补一个能认出位置的名字
-_CAPTIONS_SQL = "SELECT device_id, Caption FROM [KTInfo]"
-# 取数时间跨度的两端。⚠ 基表的聚簇主键就是这一列，故两端都是索引定位，
-# 不是全扫描——真去 COUNT 才是 190 万行
-_EXTENT_START = "range_start"
-_EXTENT_END = "range_end"
+_CAPTIONS_SQL = "SELECT device_id, Caption FROM [KTInfo]"  # 查询厂商设备名称
+_EXTENT_START = "range_start"  # 数据时间跨度起点列名
+_EXTENT_END = "range_end"  # 数据时间跨度终点列名
 
 
 class SqlSource(Protocol):
-    """只读 SQL 源的最小读取面。真实实现是 `lib.db.ReadOnlySqlSource`。"""
+    """只读 SQL 数据源的最小读取协议。"""
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
-    ) -> list[dict[str, object]]: ...
+    ) -> list[dict[str, object]]:
+        """执行只读查询并返回全部结果行。Args: sql, params。"""
+        ...
 
     async def describe_columns(
         self, object_names: Sequence[str]
-    ) -> dict[str, dict[str, str]]: ...
+    ) -> dict[str, dict[str, str]]:
+        """查询指定对象的列元数据。Args: object_names。"""
+        ...
 
 
 @dataclass(frozen=True)
 class SourceRow:
-    """外库回来的一行：时刻已换算成 UTC，测点值原样带着（含 None）。"""
+    """外部数据源返回的带 UTC 时间戳的测点数据行。"""
 
     ts: datetime
     values: dict[str, object]
 
 
 def to_source_time(moment: datetime, zone: ZoneInfo) -> datetime:
-    """UTC 时刻 → 外库那边的 naive 当地时。
-
-    Args: moment, zone。
-    """
+    """将 UTC 时刻转换为源时区本地时刻。Args: moment, zone。"""
     return moment.astimezone(zone).replace(tzinfo=None)
 
 
 def to_utc(naive: datetime, zone: ZoneInfo) -> datetime:
-    """外库的 naive 当地时 → UTC 时刻。
-
-    ⚠ 前提是源时区没有夏令时（Asia/Shanghai 自 1991 年起没有），故不存在
-    一个本地时刻对应两个 UTC 时刻的情况。换成有夏令时的时区要补歧义处理。
-    Args: naive, zone。
-    """
+    """将源时区本地时刻转换为 UTC 时刻。Args: naive, zone。"""
     return naive.replace(tzinfo=zone).astimezone(UTC)
 
 
-def build_samples_sql(source_object: str, columns: Sequence[str]) -> str:
-    """逐行取数的 SQL。
+def build_samples_sql(
+    source_object: str,
+    columns: Sequence[str],
+    *,
+    is_end_inclusive: bool = False,
+) -> str:
+    """构建按时间升序逐行读取样本的查询语句。
 
-    ⚠ 这里确实在拼 SQL：标识符不能参数化。安全靠三条——对象名与列名全部过
-    `quote_identifier` 的白名单加方括号引用，列名只来自代码里的目录常量，
-    而所有**取值**一律绑定参数。
-    ⚠ 禁用 OFFSET：实测 OFFSET 400000 是 594 ms，游标式是 5 ms。
-    Args: source_object, columns。
+    Args: source_object, columns, is_end_inclusive。
     """
     time_column = quote_identifier(SOURCE_TIME_COLUMN)
     selected = ", ".join(quote_identifier(name) for name in columns)
+    upper = "<=" if is_end_inclusive else "<"
     return (
-        # 理由：两道防线——对象名与列名全部经 quote_identifier 的白名单
-        # 校验并方括号引用（对象名入库前另经同一条正则），且所有取值
-        # 一律走绑定参数，没有任何外部输入以字面量进入这段 SQL
         f"SELECT TOP (:row_limit) {time_column}, {selected}"  # noqa: S608
         f" FROM {quote_identifier(source_object)}"
-        f" WHERE {time_column} >= :anchor AND {time_column} < :range_end"
+        f" WHERE {time_column} >= :anchor AND {time_column} {upper} :range_end"
         f" ORDER BY {time_column} ASC"
     )
 
 
 def build_series_sql(source_object: str, columns: Sequence[str]) -> str:
-    """按分钟桶聚合的 SQL。桶内 AVG 自动跳过 NULL，整桶全空则给 NULL。
-
-    ⚠ 用 DATEDIFF 不用 DATEDIFF_BIG：以 2000-01-01 为原点，分钟差到 2026 年
-    约 1.4×10⁷，离 int 上限很远，而 DATEDIFF 的兼容性更宽。
-    Args: source_object, columns。
-    """
+    """构建按分钟桶聚合平均值的查询语句。Args: source_object, columns。"""
     time_column = quote_identifier(SOURCE_TIME_COLUMN)
     bucket = (
-        f"DATEDIFF(minute, '{BUCKET_ORIGIN}', {time_column})"
-        " / :bucket_minutes"
+        f"DATEDIFF(minute, '{BUCKET_ORIGIN}', {time_column}) / :bucket_minutes"
     )
     averages = ", ".join(
         f"AVG({quote_identifier(name)}) AS {quote_identifier(name)}"
         for name in columns
     )
     return (
-        # 理由：两道防线——对象名与列名全部经 quote_identifier 的白名单
-        # 校验并方括号引用（对象名入库前另经同一条正则），且所有取值
-        # 一律走绑定参数，没有任何外部输入以字面量进入这段 SQL
         f"SELECT DATEADD(minute, ({bucket}) * :bucket_minutes,"  # noqa: S608
         f" '{BUCKET_ORIGIN}') AS {BUCKET_TIME_COLUMN}, {averages}"
         f" FROM {quote_identifier(source_object)}"
@@ -132,16 +111,9 @@ def build_series_sql(source_object: str, columns: Sequence[str]) -> str:
 
 
 def build_extent_sql(source_object: str) -> str:
-    """一个对象里数据的时间跨度。
-
-    ⚠ 这里确实在拼 SQL：标识符不能参数化。对象名经 `quote_identifier` 的白名单
-    校验并方括号引用，且入库前另经同一条正则。
-    Args: source_object。
-    """
+    """构建查询对象时间跨度起止点的语句。Args: source_object。"""
     time_column = quote_identifier(SOURCE_TIME_COLUMN)
     return (
-        # 理由：对象名与列名都经 quote_identifier 的白名单校验并方括号引用，
-        # 没有任何外部输入以字面量进入这段 SQL
         f"SELECT MIN({time_column}) AS {_EXTENT_START},"  # noqa: S608
         f" MAX({time_column}) AS {_EXTENT_END}"
         f" FROM {quote_identifier(source_object)}"
@@ -150,33 +122,49 @@ def build_extent_sql(source_object: str) -> str:
 
 @dataclass(frozen=True)
 class SourceExtent:
-    """一个对象里数据的两端，都是 UTC 时刻。"""
+    """数据对象可用数据的 UTC 时间跨度。"""
 
     start: datetime
     end: datetime
 
 
-class AcSourceReader:
-    """外部只读库的读取面。时区换算与驱动异常收敛都收在这一层。"""
+DEFAULT_LIVE_LOOKBACK_MINUTES = 15  # 默认实时读数回看窗口（分钟）
 
-    def __init__(self, *, source: SqlSource, timezone: str) -> None:
+
+class AcSourceReader:
+    """外部空调只读数据源读取器。"""
+
+    def __init__(
+        self,
+        *,
+        source: SqlSource,
+        timezone: str,
+        live_lookback_minutes: int = DEFAULT_LIVE_LOOKBACK_MINUTES,
+    ) -> None:
+        """初始化只读数据源读取器。
+
+        Args: source, timezone, live_lookback_minutes。
+        """
+        if live_lookback_minutes < 1:
+            raise ValueError("实时回看窗口必须为正整数")
         self._source = source
-        # ⚠ 时区名非法要在装配时就炸，不能拖到第一次查询才发现
         self._zone = ZoneInfo(timezone)
+        self._live_lookback_minutes = live_lookback_minutes
 
     @property
     def timezone(self) -> str:
+        """返回数据源配置的时区名称。"""
         return self._zone.key
+
+    @property
+    def live_lookback_minutes(self) -> int:
+        """返回实时读数回看窗口分钟数。"""
+        return self._live_lookback_minutes
 
     async def list_bindable_objects(
         self, required_columns: Sequence[str]
     ) -> list[str]:
-        """列出列形状齐备的对象。
-
-        ⚠ 按形状过滤，不按名字前缀：同前缀下混着几个只有 4 列、连时间列都
-        没有的非时序视图，按名字过滤会把它们放进下拉框。
-        Args: required_columns。
-        """
+        """列出包含全部所需列的可绑定对象名。Args: required_columns。"""
         params: dict[str, object] = {
             f"column_{position}": name
             for position, name in enumerate(required_columns)
@@ -186,54 +174,55 @@ class AcSourceReader:
         rows = await self._query(
             _SHAPED_OBJECTS_SQL.format(placeholders=placeholders), params
         )
-        return [str(row["object_name"]) for row in rows]
+        return [str(_case_insensitive_map(row)["object_name"]) for row in rows]
 
     async def list_captions(self) -> dict[str, str]:
-        """厂商台账里的设备名，按设备号索引。
-
-        ⚠ 它的文本字段带尾随回车符，不 strip 就会让「按设备号对上」永远失败。
-        """
-        # ⚠ 厂商名称表可缺失，不能因此阻断结构齐备的测点视图。
+        """读取厂商设备台账中按设备号索引的名称映射。"""
         if not await self.describe("KTInfo"):
             return {}
         rows = await self._query(_CAPTIONS_SQL, {})
-        return {
-            str(row["device_id"]).strip(): str(row["Caption"]).strip()
-            for row in rows
-            if row.get("device_id") is not None
-            and row.get("Caption") is not None
-        }
+        captions: dict[str, str] = {}
+        for row in rows:
+            lowered = _case_insensitive_map(row)
+            device_id = lowered.get("device_id")
+            caption = lowered.get("caption")
+            if device_id is not None and caption is not None:
+                captions[str(device_id).strip()] = str(caption).strip()
+        return captions
 
     async def describe(self, source_object: str) -> dict[str, str]:
-        """一个对象的「列名 → 数据类型」，对象不存在时给空字典。
+        """查询指定对象的列名与数据类型映射。Args: source_object。"""
+        described = await self.describe_many([source_object])
+        return described.get(source_object.lower(), {})
 
-        ⚠ 外库的标识符大小写不敏感，回来的表名未必与问的那个逐字相同，
-        故按小写比对，否则存在的对象会被判成不存在。
-        Args: source_object。
-        """
+    async def describe_many(
+        self, source_objects: Sequence[str]
+    ) -> dict[str, dict[str, str]]:
+        """批量查询去重对象的列名与数据类型映射。Args: source_objects。"""
+        unique: dict[str, str] = {}
+        for name in source_objects:
+            unique.setdefault(name.lower(), name)
+        if not unique:
+            return {}
         try:
-            found = await self._source.describe_columns([source_object])
+            found = await self._source.describe_columns(list(unique.values()))
         except DependencyUnavailable as error:
             raise SourceUnavailable(_UNAVAILABLE) from error
         lowered = {name.lower(): columns for name, columns in found.items()}
-        return lowered.get(source_object.lower(), {})
+        return {key: lowered.get(key, {}) for key in unique}
 
     async def fetch_extent(self, source_object: str) -> SourceExtent | None:
-        """一个对象里数据的时间跨度；空表给 None。
-
-        Args: source_object。
-        """
+        """读取数据对象的时间跨度。Args: source_object。"""
         rows = await self._query(build_extent_sql(source_object), {})
         if not rows:
             return None
         return self._to_extent(rows[0])
 
     def _to_extent(self, row: Mapping[str, object]) -> SourceExtent | None:
-        """回包的两端换算成 UTC；任一端不是时间就当作空表。
-
-        Args: row。
-        """
-        start, end = row.get(_EXTENT_START), row.get(_EXTENT_END)
+        """将查询结果行解析为时间跨度。Args: row。"""
+        lowered = _case_insensitive_map(row)
+        start = lowered.get(_EXTENT_START.lower())
+        end = lowered.get(_EXTENT_END.lower())
         if not isinstance(start, datetime) or not isinstance(end, datetime):
             return None
         return SourceExtent(
@@ -248,12 +237,116 @@ class AcSourceReader:
         window: TimeWindow,
         row_limit: int,
     ) -> list[SourceRow]:
-        """区间内的原始行，按时刻升序。
+        """读取指定区间内的原始样本行。
 
         Args: source_object, columns, window, row_limit。
         """
-        rows = await self._query(
+        return await self._sample_rows(
             build_samples_sql(source_object, columns),
+            columns,
+            window,
+            row_limit,
+        )
+
+    async def before_startups(
+        self,
+        source_object: str,
+        moments: Sequence[datetime],
+        columns: Sequence[str],
+    ) -> dict[datetime, SourceRow]:
+        """读取各开机时刻前一分钟内的最新样本行。
+
+        Args: source_object, moments, columns。
+        """
+        result: dict[datetime, SourceRow] = {}
+        selected = ", ".join(quote_identifier(col) for col in columns)
+        ct = quote_identifier(SOURCE_TIME_COLUMN)
+        table = quote_identifier(source_object)
+        for offset in range(0, len(moments), 256):
+            batch = moments[offset : offset + 256]
+            params = {
+                f"t{i}": to_source_time(ts, self._zone)
+                for i, ts in enumerate(batch)
+            }
+            slots = ", ".join(f"(CAST(:{key} AS datetime2))" for key in params)
+            sql = (
+                f"SELECT events.started_at, samples.* FROM (VALUES {slots}) "  # noqa: S608
+                "AS events(started_at) CROSS APPLY "
+                f"(SELECT TOP (1) {ct}, {selected} "
+                f"FROM {table} WHERE {ct} >= "
+                "DATEADD(minute, -1, events.started_at) "
+                f"AND {ct} < events.started_at ORDER BY {ct} DESC) AS samples"
+            )
+            for row in await self._query(sql, params):
+                at = _case_insensitive_map(row).get("started_at")
+                if not isinstance(at, datetime):
+                    raise SourceObjectShapeMismatch("开机时刻不是时间类型")
+                result[to_utc(at, self._zone)] = self._to_row(
+                    row, SOURCE_TIME_COLUMN, columns
+                )
+        return result
+
+    async def startup_history(
+        self,
+        source_object: str,
+        moments: Sequence[datetime],
+        columns: Sequence[str],
+    ) -> dict[datetime, list[SourceRow]]:
+        """读取各开机时刻前半小时内的历史样本行。
+
+        Args: source_object, moments, columns。
+        """
+        if not moments:
+            return {}
+        ct = quote_identifier(SOURCE_TIME_COLUMN)
+        selected = ", ".join(quote_identifier(col) for col in columns)
+        params = {
+            f"t{i}": to_source_time(at, self._zone)
+            for i, at in enumerate(moments)
+        }
+        slots = ", ".join(f"(CAST(:{key} AS datetime2))" for key in params)
+        table = quote_identifier(source_object)
+        sql = (
+            f"SELECT events.started_at, {ct}, {selected} FROM (VALUES {slots}) "  # noqa: S608
+            f"AS events(started_at) JOIN {table} ON {ct} >= "
+            "DATEADD(minute, -30, events.started_at) "
+            f"AND {ct} < events.started_at"
+        )
+        result: dict[datetime, list[SourceRow]] = {}
+        for row in await self._query(sql, params):
+            at = _case_insensitive_map(row).get("started_at")
+            if not isinstance(at, datetime):
+                raise SourceObjectShapeMismatch("开机时刻不是时间类型")
+            result.setdefault(to_utc(at, self._zone), []).append(
+                self._to_row(row, SOURCE_TIME_COLUMN, columns)
+            )
+        return result
+
+    async def fetch_samples_through(
+        self,
+        *,
+        source_object: str,
+        columns: Sequence[str],
+        window: TimeWindow,
+        row_limit: int,
+    ) -> list[SourceRow]:
+        """读取两端均包含的区间样本行。
+
+        Args: source_object, columns, window, row_limit。
+        """
+        sql = build_samples_sql(source_object, columns, is_end_inclusive=True)
+        return await self._sample_rows(sql, columns, window, row_limit)
+
+    async def _sample_rows(
+        self,
+        sql: str,
+        columns: Sequence[str],
+        window: TimeWindow,
+        row_limit: int,
+    ) -> list[SourceRow]:
+        """按指定查询语句读取样本行。Args: sql, columns, window, row_limit。"""
+        rows = await self._query(
+            sql,
             {
                 "row_limit": row_limit,
                 "anchor": to_source_time(window.start, self._zone),
@@ -270,7 +363,7 @@ class AcSourceReader:
         window: TimeWindow,
         bucket_minutes: int,
     ) -> list[SourceRow]:
-        """区间内按桶聚合的行，按桶起点升序。
+        """读取指定区间内按分钟桶聚合的数据行。
 
         Args: source_object, columns, window, bucket_minutes。
         """
@@ -290,18 +383,26 @@ class AcSourceReader:
         time_column: str,
         columns: Sequence[str],
     ) -> SourceRow:
-        moment = row.get(time_column)
+        """将查询结果行转换为测点数据行。Args: row, time_column, columns。"""
+        lowered = _case_insensitive_map(row)
+        moment = lowered.get(time_column.lower())
         if not isinstance(moment, datetime):
             raise SourceObjectShapeMismatch("数据源对象的时间列不是时间类型")
         return SourceRow(
             ts=to_utc(moment, self._zone),
-            values={name: row.get(name) for name in columns},
+            values={name: lowered.get(name.lower()) for name in columns},
         )
 
     async def _query(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """执行只读查询并转换依赖异常。Args: sql, params。"""
         try:
             return await self._source.fetch_all(sql, params)
         except DependencyUnavailable as error:
             raise SourceUnavailable(_UNAVAILABLE) from error
+
+
+def _case_insensitive_map(row: Mapping[str, object]) -> dict[str, object]:
+    """将结果行的列名统一转换为小写键。Args: row。"""
+    return {key.lower(): value for key, value in row.items()}

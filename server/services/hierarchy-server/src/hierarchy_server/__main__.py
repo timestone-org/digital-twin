@@ -7,6 +7,7 @@ from lib.web import serve_http
 
 
 def main() -> None:
+    """加载配置并启动层级图 HTTP 服务。"""
     settings = load_settings_or_exit(Settings)
     serve_http(build_app(settings), settings)
 

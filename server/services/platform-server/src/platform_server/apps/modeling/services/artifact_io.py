@@ -1,12 +1,4 @@
-"""二进制产物与对象存储之间的那一段：取回来、搬过去、缓一份。
-
-`artifact_store` 是纯的（封存、护栏、拼键），本模块是它碰存储的那一半——分开
-是因为求值路径要 import 前者却绝不许碰后者
-（docs/MODELING_PLATFORM_DESIGN.md D9）。
-
-开放调用只使用 read_bytes 读取字节，校验、解码与预测由推理工作进程完成。
-fetch 为本地求值提供按摘要缓存的模型本体。
-"""
+"""提供模型产物的读取、归档搬运与本地缓存能力。"""
 
 from collections import OrderedDict
 from typing import Any
@@ -22,38 +14,26 @@ from platform_server.apps.modeling.services.jsonshape import as_dict, as_text
 
 _logger = get_logger("platform.modeling.artifact")
 
-# 每个进程缓存几份模型本体。⚠ 一片森林在内存里可以比它的字节数还大，缓太多的
-# 表现是副本被 OOM 杀掉重启，而日志里只有一行「容器退出」
-_CACHE_CAPACITY = 4
+_CACHE_CAPACITY = 4  # 单进程最大缓存模型数量
 
 
 class ArtifactCache:
-    """按摘要缓存加载好的模型本体。
-
-    ⚠ 键是**内容摘要**不是版本 id：模型版本本就不可变，按摘要建键让「同一份
-    产物被两个版本引用」时只解一次；而万一某个版本的字节真被换过，摘要跟着变，
-    缓存自然不会命中旧的那一份。
-    """
+    """按内容摘要缓存已加载模型对象的容器。"""
 
     def __init__(self, capacity: int = _CACHE_CAPACITY) -> None:
+        """初始化缓存容器及容量上限。Args: capacity。"""
         self._capacity = capacity
         self._items: OrderedDict[str, Any] = OrderedDict()
 
     def get(self, digest: str) -> Any | None:
-        """缓存里那一份；没有给 `None`。
-
-        Args: digest。
-        """
+        """按内容摘要读取缓存的模型对象。Args: digest。"""
         if digest not in self._items:
             return None
         self._items.move_to_end(digest)
         return self._items[digest]
 
     def put(self, digest: str, estimator: Any) -> None:
-        """放一份进去，满了就淘汰最久没用的。
-
-        Args: digest, estimator。
-        """
+        """写入模型对象并按容量淘汰旧条目。Args: digest, estimator。"""
         self._items[digest] = estimator
         self._items.move_to_end(digest)
         while len(self._items) > self._capacity:
@@ -63,10 +43,8 @@ class ArtifactCache:
 async def fetch(
     store: ObjectStore, meta: dict[str, Any], cache: ArtifactCache | None = None
 ) -> Any:
-    """把一份产物取回来、过完护栏、反序列化成模型本体。
+    """读取并加载模型产物，支持按摘要复用缓存。
 
-    ⚠ 失败一律抛 `ArtifactRejected` 并带人话原因：调用点要把它落成「这个版本
-    为什么用不了」，而不是一格莫名其妙的空白。
     Args: store, meta, cache。
     """
     digest = as_text(meta.get("digest"))
@@ -91,11 +69,8 @@ async def fetch(
 async def promote(
     store: ObjectStore, meta: dict[str, Any], target_key: str
 ) -> dict[str, Any]:
-    """把运行期那份产物搬到模型版本自己的键下，回一份指向新键的元信息。
+    """将产物复制至目标版本键并返回更新后的元信息。
 
-    ⚠ 必须**搬一份**而不是让版本指着运行期那个键：运行记录有保留期，到期整片
-    删掉之后，指着它的那些模型版本会一起变成算不出数的版本（D9）。
-    ⚠ 搬的是存储侧的 copy，字节不进本进程。
     Args: store, meta, target_key。
     """
     source = as_text(meta.get("object_key"))
@@ -117,10 +92,7 @@ async def promote(
 
 
 async def read_bytes(store: ObjectStore, key: str) -> bytes:
-    """读回字节，顺带把体积卡住。
-
-    Args: store, key。
-    """
+    """读取指定键的模型产物字节并校验大小上限。Args: store, key。"""
     if not key:
         raise ArtifactRejected("这个模型版本没有记下产物的位置")
     try:
@@ -140,10 +112,7 @@ async def read_bytes(store: ObjectStore, key: str) -> bytes:
 
 
 def _as_int(value: object) -> int:
-    """JSONB 里读回来的整数。不是整数就给 0，让格式那道闸去拒。
-
-    Args: value。
-    """
+    """将非布尔整数值原样返回，其余返回零。Args: value。"""
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return value

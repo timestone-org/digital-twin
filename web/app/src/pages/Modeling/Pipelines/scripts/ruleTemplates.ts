@@ -2,6 +2,7 @@
 import type { ModelingGraph } from '@dt/contracts'
 import { bdmSourceConfig } from './templateGraph'
 
+/** 确定性规则模板定义。 */
 interface RuleTemplate {
   kind: string
   label: string
@@ -10,12 +11,14 @@ interface RuleTemplate {
   parameters: Record<string, number>
 }
 
+// 示例表计折标配置
 const METERS = ['生产', '空调', '照明'].map((category) => ({
   category,
   column: `${category}电量`,
   unit: 'kWh',
   standard_coal_factor: '0.1229',
 }))
+// 示例能源流向拓扑配置
 const TOPOLOGY = [
   {
     source: '进线',
@@ -33,6 +36,7 @@ const TOPOLOGY = [
   })),
 ]
 
+// 内置确定性规则模板列表
 const RULES: readonly RuleTemplate[] = [
   {
     kind: 'hvac_compliance',
@@ -117,6 +121,10 @@ const RULES: readonly RuleTemplate[] = [
   },
 ]
 
+/**
+ * 根据规则模板构建建模流程图。
+ * @param rule 规则模板定义
+ */
 function graphOf(rule: RuleTemplate): ModelingGraph {
   const config: Record<string, unknown> = {
     kind: rule.kind,
@@ -157,6 +165,7 @@ function graphOf(rule: RuleTemplate): ModelingGraph {
   }
 }
 
+// 可选的规则模板选项列表
 export const ENERGY_RULE_TEMPLATES = RULES.map((rule) => ({
   key: `rule_${rule.kind}`,
   label: rule.label,

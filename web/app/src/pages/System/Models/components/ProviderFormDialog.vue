@@ -1,23 +1,14 @@
 <script setup lang="ts">
-/**
- * @fileoverview 新建 / 编辑一路供应商的弹窗：先选形态，再配这一形态自己的那几格。
- *
- * ⚠ 摆哪几格由**后端下发的形态清单**说了算，不在这里另写一份判断：靠登录的
- * 那些形态没有端点与密钥，摆出来的话人会填、填了后端拒，而那句话指不回是
- * 哪一格多余。
- * ⚠ 形态**只在新建时选得了**：改形态等于换一路接法，密钥、登录态与模型清单
- * 全部作废——那是删了重建。
- * ⚠ 密钥只在这里出现一次：编辑态那一格留空即沿用旧的，界面上永远拿不回明文。
- * ⚠ 「测试连接」不落任何东西：新建态拿表单里的地址与密钥探，编辑态没填新密钥
- * 就拿库里那一把探——两条路后端分开，前端不许把旧密钥拼进请求。
- */
+/** @fileoverview 模型供应商的创建、编辑与连接测试表单弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type {
   DtSelectOption,
+  LlmModelKind,
   LlmProvider,
   LlmProviderKind,
 } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtInput,
@@ -30,9 +21,11 @@ import {
   DtIconButton,
 } from '@dt/ui'
 
+import ModelReasoningField from './ModelReasoningField.vue'
 import * as llm from '@/api/llmProviders'
 import { describeError } from '@/composables/useAsyncList'
 import { useFormDirty } from '@/composables/useFormDirty'
+import { MODEL_KIND_LABELS } from '../scripts/modelLabels'
 import {
   DEFAULT_KIND,
   emptyForm,
@@ -46,46 +39,40 @@ import {
   validateForm,
   type ProviderForm,
 } from '../scripts/providerForm'
+import { useProviderProbe } from '../scripts/useProviderProbe'
 
 const props = defineProps<{
   modelValue: boolean
   provider: LlmProvider | null
-  /** 后端下发的形态清单；空着说明目录还没拉到 */
+  /** 可选的供应商类型清单。 */
   kinds: readonly LlmProviderKind[]
+  defaultModelKind?: LlmModelKind | undefined
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  saved: [message: string]
+  saved: [message: string, providerId: string]
 }>()
 
-const MODEL_KIND_LABELS: Readonly<Record<string, string>> = {
-  chat: '对话',
-  embedding: '嵌入',
-  rerank: '重排',
-}
-// 方言体那一格的示例。⚠ 绑成表达式而不是写在模板属性里：JSON 里的双引号会让
-// 模板属性的引号风格在 prettier 与 eslint 之间打架
-const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}'
+const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}' // 额外请求体输入占位示例
 
 const form = ref<ProviderForm>(emptyForm())
 const busy = ref(false)
-const probing = ref(false)
 const error = ref<string | null>(null)
-const probe = ref<{ isOk: boolean; message: string; names: string[] } | null>(
-  null,
+const { probe, probing, mustSaveBeforeProbe, onProbe } = useProviderProbe(
+  form,
+  props,
+  error,
 )
 
 const isEdit = computed(() => props.provider !== null)
 
-/** 此刻选中的那一形态；认不出（清单还没拉到）时是 null。 */
 const kind = computed(() => kindOf(props.kinds, form.value.kind))
 
 const kindOptions = computed<DtSelectOption[]>(() =>
   props.kinds.map((one) => ({ value: one.code, label: one.label })),
 )
 
-/** 这一形态登记得了哪几种模型；认不出时按两种都行，由后端兜底。 */
 const modelKindOptions = computed<DtSelectOption[]>(() =>
   (kind.value?.model_kinds ?? Object.keys(MODEL_KIND_LABELS)).map((one) => ({
     value: one,
@@ -98,7 +85,6 @@ const effortOptions = computed<DtSelectOption[]>(() => [
   ...(kind.value?.efforts ?? []).map((one) => ({ value: one, label: one })),
 ])
 
-/** 后端下发的清单里第一个就是默认那一路，缺省项照着它说话。 */
 const dialectOptions = computed<DtSelectOption[]>(() => {
   const listed = kind.value?.rerank_dialects ?? []
   const first = listed[0]
@@ -108,24 +94,40 @@ const dialectOptions = computed<DtSelectOption[]>(() => {
   ]
 })
 
-/** 此刻选中的那一套线形要怎么填端点，说给人听。 */
 const dialectHint = computed(
   () =>
     (kind.value?.rerank_dialects ?? []).find(
       (one) => one.code === form.value.rerankDialect,
-    )?.description ?? '只有登记了重排模型才用得上；各家的路径与请求体不同',
+    )?.description ?? '仅在登记重排模型后生效，需与供应商的接口格式一致。',
 )
 
-/** 端点那几格只在这一形态真要它们时才摆。 */
 const hasEndpoint = computed(() => kind.value?.is_endpoint_required !== false)
-const mustSaveBeforeProbe = computed(
+const isMineru = computed(() => form.value.kind === 'mineru')
+const supportsMrl = computed(
   () =>
-    props.provider !== null &&
-    form.value.apiKey.trim() === '' &&
-    form.value.baseUrl.trim() !== (props.provider.base_url ?? '').trim(),
+    form.value.kind === DEFAULT_KIND &&
+    form.value.models.some((row) => row.kind === 'embedding'),
 )
-// ⚠ 摆不摆的判断写成 computed 而不是模板里的表达式：模板里出现 `>` 会把
-// 嵌套层数那道闸的标签匹配截断，报出来的是一句「嵌套 7 层」，指不回这里
+const isFunAsr = computed(() => form.value.kind === 'funasr')
+const usesFixedModel = computed(() => isMineru.value || isFunAsr.value)
+const endpointField = computed(() => {
+  if (isFunAsr.value) {
+    return {
+      label: 'WebSocket 地址',
+      placeholder: 'wss://asr.example.com/funasr',
+      hint: '填写支持 FunASR 2pass 的完整 WebSocket 地址',
+    }
+  }
+  return {
+    label: '端点地址',
+    placeholder: isMineru.value
+      ? 'https://host/mineru/deployments/…'
+      : 'https://host/v1',
+    hint: isMineru.value
+      ? '填写完整部署地址，保留部署 ID，结尾省略 /health 或 /tasks'
+      : '兼容 OpenAI 接口的基础地址，通常以 /v1 结尾。',
+  }
+})
 const hasPresets = computed(
   () => !isEdit.value && (kind.value?.presets.length ?? 0) > 0,
 )
@@ -134,17 +136,33 @@ const hasDialects = computed(
   () => (kind.value?.rerank_dialects.length ?? 0) > 0,
 )
 
-/** 换类型清掉上一类专属的格子，名称与备注是各类共有的，留着。 */
+/**
+ * 切换供应商类型并重置类型专属字段。
+ * @param code 供应商类型编码
+ */
 function pickKind(code: string): void {
   const { name, notes } = form.value
-  form.value = { ...emptyForm(code), name, notes }
+  form.value = { ...newForm(code), name, notes }
 }
 
+/**
+ * 创建指定类型的初始表单草稿。
+ * @param code 供应商类型编码
+ */
+function newForm(code: string): ProviderForm {
+  const draft = emptyForm(code)
+  if (props.defaultModelKind) draft.models = [emptyRow(props.defaultModelKind)]
+  return draft
+}
+
+/**
+ * 将预设端点地址填入表单。
+ * @param baseUrl 预设端点地址
+ */
 function applyPreset(baseUrl: string): void {
   form.value.baseUrl = baseUrl
 }
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   () => form.value,
   () => props.modelValue,
@@ -155,33 +173,44 @@ watch(
   (open) => {
     if (!open) return
     error.value = null
-    probe.value = null
     form.value = props.provider
       ? formOf(props.provider)
-      : emptyForm(props.kinds[0]?.code ?? DEFAULT_KIND)
+      : newForm(props.kinds[0]?.code ?? DEFAULT_KIND)
   },
-  // 组件在「已经是打开态」时挂载，只监听变化的 watch 一次都不会跑
   { immediate: true },
 )
 
-/** 自报清单里还没登记的那几个，给「一键登记」用。 */
 const unregistered = computed(() => {
   const known = new Set(form.value.models.map((one) => one.name.trim()))
-  return (probe.value?.names ?? []).filter((name) => !known.has(name))
+  return (probe.value?.model_names ?? []).filter((name) => !known.has(name))
 })
 
+/** 新增一条空白模型登记行。 */
 function addRow(): void {
   form.value.models.push(emptyRow())
 }
 
+/**
+ * 按建议模型名新增登记行。
+ * @param name 模型名称
+ */
 function addSuggested(name: string): void {
   form.value.models.push(suggestedRow(name))
 }
 
+/**
+ * 移除指定索引的模型登记行。
+ * @param index 行索引
+ */
 function removeRow(index: number): void {
   form.value.models.splice(index, 1)
 }
 
+/**
+ * 修改指定模型登记行的模型种类并清理不适用字段。
+ * @param index 行索引
+ * @param kind 目标模型种类
+ */
 function setKind(index: number, kind: string): void {
   const row = form.value.models[index]
   if (row === undefined || !isModelKind(kind)) return
@@ -190,31 +219,7 @@ function setKind(index: number, kind: string): void {
   else row.dimensions = ''
 }
 
-async function onProbe(): Promise<void> {
-  if (mustSaveBeforeProbe.value) return
-  probing.value = true
-  probe.value = null
-  error.value = null
-  try {
-    const result =
-      form.value.apiKey.trim() === '' && props.provider
-        ? await llm.probeProvider(props.provider.id)
-        : await llm.probeDraft({
-            base_url: form.value.baseUrl.trim(),
-            api_key: form.value.apiKey.trim(),
-          })
-    probe.value = {
-      isOk: result.is_ok,
-      message: result.message,
-      names: result.model_names,
-    }
-  } catch (caught) {
-    error.value = describeError(caught)
-  } finally {
-    probing.value = false
-  }
-}
-
+/** 校验并提交供应商创建或更新请求。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const rejected = validateForm(form.value, kind.value, isEdit.value)
@@ -226,14 +231,16 @@ async function onSubmit(): Promise<void> {
   error.value = null
   try {
     if (props.provider) {
-      await llm.updateProvider(
+      const provider = await llm.updateProvider(
         props.provider.id,
         toUpdateInput(form.value, kind.value),
       )
-      emit('saved', '供应商已更新')
+      emit('saved', '供应商已更新', provider.id)
     } else {
-      await llm.createProvider(toCreateInput(form.value, kind.value))
-      emit('saved', '供应商已创建')
+      const provider = await llm.createProvider(
+        toCreateInput(form.value, kind.value),
+      )
+      emit('saved', '供应商已创建', provider.id)
     }
     emit('update:modelValue', false)
   } catch (caught) {
@@ -248,10 +255,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     :dirty="isDirty"
+    :prevent-close="busy"
     :title="isEdit ? '编辑供应商' : '新建供应商'"
-    :description="kind?.description ?? '一路模型来源，助手与知识库共用这份目录'"
+    :description="kind?.description ?? '配置 AI 助手与知识库可用的模型来源'"
     width="52rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtSelect
@@ -259,10 +271,9 @@ async function onSubmit(): Promise<void> {
         :model-value="form.kind"
         :options="kindOptions"
         label="供应商类型"
-        hint="选定之后不能改：换类型等于换一路接法，要删了重建"
+        hint="创建后无法修改供应商类型。如需更换类型，请新建供应商。"
         @update:model-value="pickKind"
       />
-      <!-- 编辑态只报类型不给改：换类型等于换一路接法，要删了重建 -->
       <p v-else class="dt-form-grid__wide m-0">
         <DtTag size="sm">类型：{{ kind?.label ?? form.kind }}</DtTag>
       </p>
@@ -271,15 +282,13 @@ async function onSubmit(): Promise<void> {
         v-model="form.name"
         label="名称"
         required
-        placeholder="例如：阿里云百炼"
+        placeholder="例如：文本生成服务"
       />
       <div
         v-if="hasPresets"
         class="dt-form-grid__wide flex flex-wrap items-center gap-1.5"
       >
-        <span class="text-2xs text-text-secondary"
-          >常见的一家，点一下填上：</span
-        >
+        <span class="text-2xs text-text-secondary">常用供应商预设</span>
         <button
           v-for="preset in kind?.presets ?? []"
           :key="preset.code"
@@ -293,22 +302,24 @@ async function onSubmit(): Promise<void> {
       <DtInput
         v-if="hasEndpoint"
         v-model="form.baseUrl"
-        label="端点地址"
+        :label="endpointField.label"
         required
-        placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
-        hint="OpenAI 兼容口径的根，通常以 /v1 结尾"
+        :placeholder="endpointField.placeholder"
+        :hint="endpointField.hint"
       />
       <DtInput
         v-if="hasEndpoint"
         v-model="form.apiKey"
         label="API 密钥"
         type="password"
-        :required="!isEdit"
+        :required="!isEdit && !isFunAsr"
         autocomplete="off"
         :hint="
-          isEdit
-            ? `留空即沿用现在这把（${provider?.api_key_hint ?? ''}）`
-            : '只在这里填一次，之后任何地方都拿不回明文'
+          isEdit && provider?.api_key_hint
+            ? `留空即沿用已保存的密钥（${provider.api_key_hint}）`
+            : isFunAsr
+              ? '仅在端点要求 Bearer 鉴权时填写'
+              : '保存后无法再次查看密钥明文'
         "
       />
       <DtSelect
@@ -316,16 +327,42 @@ async function onSubmit(): Promise<void> {
         v-model="form.defaultEffort"
         :options="effortOptions"
         label="默认推理档位"
-        hint="没在面板里单选时按这一档发"
+        hint="未单独指定推理强度时使用此设置。"
       />
       <DtSelect
         v-if="hasDialects"
         v-model="form.rerankDialect"
         :options="dialectOptions"
-        label="重排线形"
+        label="重排接口格式"
         :hint="dialectHint"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="重排接口格式说明"
+            text="不同供应商的重排接口可能使用不同的请求路径和数据结构。请按所接入服务的接口规范选择。"
+        /></template>
+      </DtSelect>
 
+      <DtInput
+        v-if="supportsMrl"
+        v-model="form.mrlSourceDimensions"
+        label="原始嵌入维数（可选）"
+        help="模型原始输出向量的长度。登记的向量维数较小时，系统会将向量截短至登记维数。"
+        hint="仅适用于支持 Matryoshka 的嵌入模型。"
+      />
+      <template v-if="isMineru">
+        <DtInput
+          v-model="form.lang"
+          label="OCR 语言"
+          required
+          :maxlength="32"
+          hint="简体中文使用 ch"
+        />
+        <div class="flex items-center gap-3">
+          <DtSwitch v-model="form.formulaEnabled" label="公式识别" />
+          <DtSwitch v-model="form.tableEnabled" label="表格识别" />
+        </div>
+      </template>
       <div class="dt-form-grid__wide flex items-center gap-3">
         <DtButton
           v-if="hasEndpoint"
@@ -343,14 +380,14 @@ async function onSubmit(): Promise<void> {
       <DtNotice v-if="hasEndpoint && mustSaveBeforeProbe" intent="info">
         端点地址已修改，请先保存后再测试连接；也可填写新密钥测试当前表单。
       </DtNotice>
-      <DtNotice v-if="probe" :intent="probe.isOk ? 'success' : 'warning'">
+      <DtNotice v-if="probe" :intent="probe.is_ok ? 'success' : 'warning'">
         {{ probe.message }}
       </DtNotice>
       <div
         v-if="unregistered.length > 0"
         class="dt-form-grid__wide flex flex-wrap gap-1.5"
       >
-        <span class="text-2xs text-text-secondary">端点自报，点一下登记：</span>
+        <span class="text-2xs text-text-secondary">接口返回的可用模型</span>
         <button
           v-for="name in unregistered"
           :key="name"
@@ -362,15 +399,18 @@ async function onSubmit(): Promise<void> {
         </button>
       </div>
 
-      <section class="dt-form-grid__wide flex flex-col gap-2">
+      <section
+        v-if="!usesFixedModel"
+        class="dt-form-grid__wide flex flex-col gap-2"
+      >
         <div class="flex items-center justify-between">
-          <span class="text-sm text-text-title">登记的模型</span>
+          <span class="text-sm text-text-title">已登记模型</span>
           <DtIconButton
             variant="ghost"
             size="sm"
             intent="primary"
             icon="plus"
-            label="加一行"
+            label="添加模型"
             @click="addRow"
           />
         </div>
@@ -378,7 +418,7 @@ async function onSubmit(): Promise<void> {
           v-if="form.models.length === 0"
           class="m-0 text-2xs text-text-secondary"
         >
-          还没登记模型。用途分配只能从这里登记过的模型里挑。
+          暂无已登记模型。请先登记模型，再为其分配用途。
         </p>
         <div
           v-for="(row, index) in form.models"
@@ -402,29 +442,35 @@ async function onSubmit(): Promise<void> {
           <DtCheckbox
             v-else-if="row.kind === 'chat'"
             v-model="row.hasVision"
-            label="接图"
+            label="支持图像输入"
           />
-          <!-- 重排模型既没有维数也不接图；留一格空位撑住这一行的网格 -->
+
           <span v-else />
           <DtButton
             variant="ghost"
             intent="danger"
             size="xs"
             icon="trash"
-            aria-label="删这一行"
+            aria-label="移除模型"
+            title="移除模型"
             @click="removeRow(index)"
+          />
+          <ModelReasoningField
+            v-if="row.kind === 'chat'"
+            v-model="row.knowledgeEffort"
+            class="model-row__effort"
           />
         </div>
       </section>
 
       <DtTextarea
-        v-if="hasEndpoint"
+        v-if="hasEndpoint && !usesFixedModel"
         v-model="form.extraBody"
         class="dt-form-grid__wide"
         label="额外请求体（可选）"
         mono
         :placeholder="EXTRA_BODY_EXAMPLE"
-        hint="透传给端点的 JSON 对象，思考开关一类各家不同的键放这里"
+        hint="以 JSON 对象填写供应商特有的请求参数，例如推理开关。"
       />
       <DtTextarea
         v-model="form.notes"
@@ -434,10 +480,9 @@ async function onSubmit(): Promise<void> {
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
       <DtTag v-if="isEdit && provider?.assigned_purposes.length" size="sm">
-        改动会立刻影响指着这一路的 {{ provider?.assigned_purposes.length }}
+        保存后将立即影响使用该供应商的 {{ provider?.assigned_purposes.length }}
         个用途
       </DtTag>
-      <!-- 保存键在页脚、表单之外；多输入框的表单没有提交键时浏览器不做回车提交 -->
       <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" />
     </form>
 
@@ -445,7 +490,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>
@@ -455,6 +505,9 @@ async function onSubmit(): Promise<void> {
 </template>
 
 <style scoped lang="scss">
+.model-row__effort {
+  grid-column: 1 / -1;
+}
 .model-row {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) 7rem minmax(0, 1fr) auto;
@@ -462,7 +515,6 @@ async function onSubmit(): Promise<void> {
   align-items: center;
 }
 
-/* 自报的模型名做成可点的小片，与标签同一套底色，按下去就登记 */
 .model-chip {
   padding: 0.125rem 0.5rem;
   border: 1px solid var(--border-default);

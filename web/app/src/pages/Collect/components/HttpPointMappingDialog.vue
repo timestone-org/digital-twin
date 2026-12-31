@@ -29,7 +29,7 @@ const emit = defineEmits<{
   imported: []
 }>()
 const sample = ref('')
-const RESPONSE_SAMPLE = '{"data":{"temperature":23.5,"running":true}}'
+const RESPONSE_SAMPLE = '{"data":{"temperature":23.5,"running":true}}' // JSON 响应样例占位文本
 const rows = ref<HttpPointDraft[]>([])
 const selected = ref(new Set<string>())
 const parseError = ref<string | null>(null)
@@ -120,7 +120,7 @@ watch(
 )
 onUnmounted(state.cancel)
 
-/** 中文键名按拼音推编码；字典按需加载，加载不动就退回不转写。 */
+/** 解析 JSON 响应样例并刷新字段预览与默认勾选状态。 */
 async function parse(): Promise<void> {
   const result = parseHttpSample(sample.value, await loadRomanize())
   rows.value = result.rows
@@ -130,12 +130,23 @@ async function parse(): Promise<void> {
   unsafeIntegers.value = result.unsafeIntegers
   state.outcome.value = null
 }
+/**
+ * 切换指定字段路径的勾选状态。
+ * @param address 字段路径
+ * @param enabled 是否选中
+ */
 function select(address: string, enabled: boolean): void {
   const next = new Set(selected.value)
   if (enabled) next.add(address)
   else next.delete(address)
   selected.value = next
 }
+/**
+ * 更新指定字段的草稿属性。
+ * @param address 字段路径
+ * @param key 待更新的属性键
+ * @param value 新属性值
+ */
 function change(
   address: string,
   key: 'name' | 'code' | 'fieldType',
@@ -151,6 +162,7 @@ function change(
     return { ...row, [key]: value }
   })
 }
+/** 校验并批量提交已选字段的点位创建请求。 */
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   if (chosen.value.some((row) => row.name.trim() === '')) {
@@ -166,7 +178,6 @@ async function submit(): Promise<void> {
   })
   await state.submit(items, () => emit('imported'))
   const outcome = state.outcome.value
-  // 全部进去了就关弹窗报喜；结果写在正文底部，用户多半已滚到别处看不见
   if (
     outcome !== null &&
     outcome.created > 0 &&
@@ -185,10 +196,11 @@ async function submit(): Promise<void> {
     title="从 JSON 响应生成点位"
     width="68rem"
     :close-on-backdrop="!isBusy"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      ($event || !isBusy) && emit('update:modelValue', $event)
+    "
   >
     <div class="flex flex-col gap-3">
-      <!-- 部分批次失败时弹窗留着：结果放最上面，不压在滚动区底部 -->
       <DtNotice
         v-if="state.outcome.value"
         :intent="state.outcome.value.failures.length ? 'danger' : 'success'"
@@ -206,7 +218,7 @@ async function submit(): Promise<void> {
       </DtNotice>
       <p class="m-0 text-sm text-text-secondary">
         粘贴接口 JSON
-        响应样例，选择需要采集的字段。一个响应可解析多个点位；每个点位均可用于实时展示、历史归档与业务绑定。
+        响应样例并选择采集字段。可从同一响应中创建多个点位，供实时展示、历史归档和业务绑定使用。
       </p>
       <DtTextarea
         v-model="sample"
@@ -245,7 +257,7 @@ async function submit(): Promise<void> {
       <DtEmpty
         v-if="rows.length === 0 && !parseError"
         size="inline"
-        title="解析后在这里选择字段；数组使用下标，键名中的 / 与 ~ 会自动转义。"
+        title="解析后请选择字段。数组按下标定位，键名中的 / 和 ~ 将自动转义。"
       />
       <HttpPointMappingTable
         v-if="hasRows"
@@ -268,7 +280,7 @@ async function submit(): Promise<void> {
           /></DtField>
           <DtSwitch
             v-model="archiveEnabled"
-            label="导入后默认开启记录历史"
+            label="导入时启用历史归档"
             :disabled="isBusy"
           />
         </div>
@@ -276,13 +288,16 @@ async function submit(): Promise<void> {
           v-if="archiveEnabled"
           class="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
-          <DtField label="归档死区"
+          <DtField
+            label="归档死区"
+            help="数值与上次归档值的差值绝对值超过死区时，系统记录新值。质量变化或心跳到期也会触发归档。"
+            hint="设为 0 时，数值变化即归档。"
             ><DtNumberInput
               v-model="deadband"
               :range="{ min: 0, step: 0.1 }"
               :disabled="isBusy"
           /></DtField>
-          <DtField label="保留期（天）" hint="0 = 跟随全局策略。"
+          <DtField label="保留期（天）" hint="设为 0 时使用全局保留策略。"
             ><DtNumberInput
               v-model="retentionDays"
               :range="{ min: 0, step: 1 }"

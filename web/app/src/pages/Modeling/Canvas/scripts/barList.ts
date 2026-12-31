@@ -1,35 +1,25 @@
 /**
- * @fileoverview 横条图元件的取数：把一组条目按 mode 折成能直接画的行、参考线与
- * 图例。四种 mode 对应规格 §5 里 18 处横条用法的四种语义（设计规格 §7）。
- *
- * ⚠ 这里不排序：折序、小时序、类目序被排一遍就读不成了，顺序一律由调用方定。
- * ⚠ 零永远在轴上、基准是实际最大值——轴从别处起或钉死成 1，条长就不能按面积读，
- * 系数全小于 1 时整排会缩成看不见的一丝。
+ * @fileoverview 横条图视图数据构建器，按显示模式将条目折算为可直接渲染的行、参考线、标签与图例，
+ * 并保持调用方传入的顺序与包含零点的统一比例尺。
  */
 import type { CSSProperties } from 'vue'
 
 import { niceNumber } from './numbers'
 
-/**
- * 条的语义色。每一档另有一重非颜色编码，颜色不作唯一编码（规格 §2-P6）：
- * before 空心描边、dropped 斜纹、danger 实边框。
- */
+/** 横条语义色调。 */
 export type BarTone = 'primary' | 'before' | 'dropped' | 'danger' | 'neutral'
 
+/** 横条图展示模式。 */
 export type BarListMode = 'single' | 'pairs' | 'stacked' | 'range'
 
-/** 堆叠模式里的一段。 */
+/** 堆叠模式中的单个分段定义。 */
 export interface BarSegment {
   readonly label: string
   readonly value: number | null
   readonly tone?: BarTone
 }
 
-/**
- * 一行。字段按 mode 取用：single 取 value/spread、pairs 取 before/after、
- * stacked 取 segments、range 取 low/mid/high/mark。
- * ⚠ 取不到的一律给 null 而不是 0——「算不出来」画成「—」（规格 §2-P4）。
- */
+/** 单行横条的输入数据项，缺失数值使用 null 表示。 */
 export interface BarListItem {
   readonly name: string
   readonly value?: number | null
@@ -44,35 +34,24 @@ export interface BarListItem {
   readonly tone?: BarTone
 }
 
-/** 一条竖参考线：参考线灰虚线，阈值线警示色虚线，两者都带文字标签。 */
+/** 竖向参考线或阈值线定义。 */
 export interface BarListRule {
   readonly value: number
   readonly label: string
 }
 
-/** 项数上限：再多横条就读不成排行了，超出的部分必须明说截了多少。 */
-export const MAX_BAR_ROWS = 60
+export const MAX_BAR_ROWS = 60 // 横条图最大展示行数
 
-/** pairs 两侧的缺省叫法。 */
-export const DEFAULT_PAIR_LABELS: readonly [string, string] = ['之前', '之后']
+export const DEFAULT_PAIR_LABELS: readonly [string, string] = ['之前', '之后'] // 对比模式默认图例标签
 
-/**
- * 标签避让用的估算：轨道按这么宽算，全角字与半角字各占这么宽（都是 rem）。
- *
- * ⚠ 轨道是 `minmax(0, 1fr)`，真实宽度只有浏览器知道；这里只用来判两块标签会不
- * 会挨上，估宽了多错开一行，读起来照旧，估窄了才会叠。
- */
-const TRACK_REM = 28
-const WIDE_REM = 0.8
-const NARROW_REM = 0.5
-/** 全角起点：这个码位往上按一个全角字算。 */
-const WIDE_FROM = 0x2e80
-/** 两块标签之间至少留这么宽（轨道宽的百分数），挨得更近就换一行摆。 */
-const LABEL_CLEAR = 2
-/** 标签最多错开这么多行；再多这一栏就比条子还高了。 */
-const MAX_LABEL_ROW = 1
+const TRACK_REM = 28 // 标签避让估算使用的参考轨道宽度（rem）
+const WIDE_REM = 0.8 // 宽字符估算宽度（rem）
+const NARROW_REM = 0.5 // 窄字符估算宽度（rem）
+const WIDE_FROM = 0x2e80 // 宽字符起始码位
+const LABEL_CLEAR = 2 // 相邻标签最小间隔（轨道宽百分比）
+const MAX_LABEL_ROW = 1 // 标签错行的最大行索引
 
-/** 堆叠段没指定语义色时按这个顺序取。 */
+// 堆叠分段缺省语义色轮换顺序
 const STACK_TONES: readonly BarTone[] = [
   'primary',
   'dropped',
@@ -80,25 +59,30 @@ const STACK_TONES: readonly BarTone[] = [
   'danger',
 ]
 
+/** 横条在行内的纵向带位。 */
 type Band = 'full' | 'top' | 'bottom'
+/** 竖向辅助线类别。 */
 type RuleKind = 'zero' | 'reference' | 'threshold'
+/** 图例项标识类型。 */
 export type BarKeyKind = BarTone | RuleKind | 'tick' | 'dot'
 
-// ⚠ 两个内联定位都继承 `CSSProperties`：Vue 的 `:style` 只收这个形状，
-// 自建的窄对象少一条索引签名就整个不收
+/** 横条片段的水平定位样式。 */
 export interface BarSpan extends CSSProperties {
   readonly left: string
   readonly width: string
 }
+/** 单点标记或竖线的水平定位样式。 */
 export interface BarSpot extends CSSProperties {
   readonly left: string
 }
+/** 单行中的一个横条绘制片段。 */
 export interface BarPiece {
   readonly key: string
   readonly tone: BarTone
   readonly band: Band
   readonly style: BarSpan
 }
+/** 可直接渲染的单行横条视图数据。 */
 export interface BarRow {
   readonly key: string
   readonly name: string
@@ -108,15 +92,13 @@ export interface BarRow {
   readonly dot: BarSpot | null
   readonly text: string
 }
+/** 可直接渲染的竖向参考线视图数据。 */
 export interface BarRule {
   readonly key: string
   readonly kind: RuleKind
   readonly style: BarSpot
 }
-/**
- * 竖线正上方那块标签。`place` 是它相对自己那条线怎么摆（贴边时不许写出轨道），
- * `row` 是错开的第几行，0 挨着轨道。
- */
+/** 竖向参考线对应的顶部标签视图数据。 */
 export interface BarRuleLabel {
   readonly key: string
   readonly kind: RuleKind
@@ -125,15 +107,18 @@ export interface BarRuleLabel {
   readonly row: number
   readonly style: BarSpot
 }
+/** 待布局的参考线条目。 */
 interface Line {
   readonly kind: RuleKind
   readonly rule: BarListRule
 }
+/** 图例条目视图数据。 */
 export interface BarKey {
   readonly key: string
   readonly kind: BarKeyKind
   readonly label: string
 }
+/** 横条图构建选项。 */
 export interface BarListOptions {
   readonly mode: BarListMode
   readonly unit: string
@@ -142,18 +127,22 @@ export interface BarListOptions {
   readonly threshold: BarListRule | null
   readonly maxItems: number
 }
+/** 整张横条图的视图输出。 */
 export interface BarListView {
   readonly rows: readonly BarRow[]
   readonly rules: readonly BarRule[]
   readonly ruleLabels: readonly BarRuleLabel[]
-  /** 标签这一栏占了几行，1 或 2。 */
+  /** 标签栏占用的行数。 */
   readonly ruleRows: number
   readonly legend: readonly BarKey[]
   readonly shown: number
   readonly hidden: number
 }
 
-/** 只有有限数参与定标；null 与 NaN 是「算不出来」，不当 0 用。 */
+/**
+ * 筛选出可参与计算和定标的有限数值。
+ * @param values 待筛选的候选值列表
+ */
 function finite(values: readonly (number | null | undefined)[]): number[] {
   return values.filter(
     (value): value is number =>
@@ -161,13 +150,20 @@ function finite(values: readonly (number | null | undefined)[]): number[] {
   )
 }
 
-/** 堆叠条的总长；一段都算不出来就是 null。 */
+/**
+ * 计算堆叠条目各有效分段的数值总和。
+ * @param item 堆叠数据项
+ */
 function totalOf(item: BarListItem): number | null {
   const parts = finite((item.segments ?? []).map((part) => part.value))
   return parts.length === 0 ? null : parts.reduce((sum, one) => sum + one, 0)
 }
 
-/** 这一行里参与定标的所有端点。 */
+/**
+ * 提取条目在指定模式下参与比例尺定标的全部数值。
+ * @param item 数据项
+ * @param mode 横条图展示模式
+ */
 function reachOf(item: BarListItem, mode: BarListMode): number[] {
   if (mode === 'pairs') return finite([item.before, item.after])
   if (mode === 'range')
@@ -180,9 +176,9 @@ function reachOf(item: BarListItem, mode: BarListMode): number[] {
 }
 
 /**
- * 轴：下界与跨度。
- * ⚠ 全零、单项、全同值时跨度是 0，量尺一律给 0% 而不是除以 0。
- * Args: shown 要画的条目；options 定标还要算上参考线与阈值线。
+ * 根据展示条目与参考线构建统一的比例尺转换工具。
+ * @param shown 实际展示的数据项列表
+ * @param options 横条图构建选项
  */
 function rulerOf(shown: readonly BarListItem[], options: BarListOptions) {
   const edges = [
@@ -192,11 +188,26 @@ function rulerOf(shown: readonly BarListItem[], options: BarListOptions) {
   ]
   const lo = Math.min(...edges)
   const span = Math.max(...edges) - lo
+  /**
+   * 将数据值换算为轨道百分比位置。
+   * @param value 目标数值
+   */
   const at = (value: number): number =>
     span > 0 ? ((value - lo) / span) * 100 : 0
-  // 两位小数，再多是浮点噪声
+  /**
+   * 对百分比位置执行显示精度取整。
+   * @param value 待取整的百分比
+   */
   const round = (value: number): number => Math.round(value * 100) / 100
+  /**
+   * 将百分比数值格式化为样式字符串。
+   * @param value 百分比数值
+   */
   const px = (value: number): string => `${round(value)}%`
+  /**
+   * 将可空数值映射为轨道百分比位置。
+   * @param value 目标数值
+   */
   const place = (value: number | null | undefined): number | null => {
     const [found] = finite([value])
     return found === undefined ? null : round(at(found))
@@ -215,13 +226,26 @@ function rulerOf(shown: readonly BarListItem[], options: BarListOptions) {
   }
 }
 
+/** 比例尺转换工具类型。 */
 type Ruler = ReturnType<typeof rulerOf>
 
+/**
+ * 解析堆叠分段的语义色调。
+ * @param part 堆叠分段定义
+ * @param seat 分段序号
+ */
 function toneOf(part: BarSegment, seat: number): BarTone {
   return part.tone ?? STACK_TONES[seat % STACK_TONES.length] ?? 'primary'
 }
 
-/** 从零长到 value 的一块；算不出来就不画。 */
+/**
+ * 生成从零点延伸至目标数值的横条片段。
+ * @param key 片段标识
+ * @param value 目标数值
+ * @param tone 语义色调
+ * @param band 纵向带位
+ * @param ruler 比例尺工具
+ */
 function grown(
   key: string,
   value: number | null | undefined,
@@ -235,6 +259,12 @@ function grown(
     : [{ key, tone, band, style: ruler.span(0, found) }]
 }
 
+/**
+ * 生成堆叠模式下各分段的横条片段列表。
+ * @param item 数据项
+ * @param key 行标识
+ * @param ruler 比例尺工具
+ */
 function stacked(item: BarListItem, key: string, ruler: Ruler): BarPiece[] {
   const found: BarPiece[] = []
   let cursor = 0
@@ -252,6 +282,13 @@ function stacked(item: BarListItem, key: string, ruler: Ruler): BarPiece[] {
   return found
 }
 
+/**
+ * 根据展示模式生成单行数据对应的横条片段列表。
+ * @param item 数据项
+ * @param key 行标识
+ * @param mode 横条图展示模式
+ * @param ruler 比例尺工具
+ */
 function piecesOf(
   item: BarListItem,
   key: string,
@@ -275,7 +312,12 @@ function piecesOf(
   return grown(key, item.value, item.tone ?? 'primary', 'full', ruler)
 }
 
-/** 误差棒：置换重要性那类「重复 R 次」的散布，只有 single 档有。 */
+/**
+ * 生成单值模式的误差棒区间样式。
+ * @param item 数据项
+ * @param mode 横条图展示模式
+ * @param ruler 比例尺工具
+ */
 function whiskerOf(
   item: BarListItem,
   mode: BarListMode,
@@ -288,12 +330,19 @@ function whiskerOf(
   return ruler.span(value - spread, value + spread)
 }
 
-/** undefined 与 null 是同一件事：这一格算不出来。 */
+/**
+ * 将未定义值归一化为 null。
+ * @param value 候选数值
+ */
 function orNull(value: number | null | undefined): number | null {
   return value ?? null
 }
 
-/** 读数由哪几个数、用什么连起来写。 */
+/**
+ * 按模式提取右侧读数所需的数值片段与连接符。
+ * @param item 数据项
+ * @param mode 横条图展示模式
+ */
 function readoutOf(
   item: BarListItem,
   mode: BarListMode,
@@ -312,7 +361,11 @@ function readoutOf(
     : { parts, joiner: '' }
 }
 
-/** 右侧读数：单位只挂一次，一个数都算不出来时连单位都不挂。 */
+/**
+ * 格式化单行右侧的数值读数文本。
+ * @param item 数据项
+ * @param options 横条图构建选项
+ */
 function textOf(item: BarListItem, options: BarListOptions): string {
   const { parts, joiner } = readoutOf(item, options.mode)
   const body = parts.map(niceNumber).join(joiner)
@@ -320,7 +373,10 @@ function textOf(item: BarListItem, options: BarListOptions): string {
   return known && options.unit !== '' ? `${body} ${options.unit}` : body
 }
 
-/** 同名两行会撞 key，撞上了按出现次数排号。 */
+/**
+ * 为名称列表生成唯一的渲染键值。
+ * @param names 原始名称列表
+ */
 function keyed(names: readonly string[]): string[] {
   const seen = new Map<string, number>()
   return names.map((name) => {
@@ -330,7 +386,10 @@ function keyed(names: readonly string[]): string[] {
   })
 }
 
-/** 配了的那几条竖线；没配的整条不出现。 */
+/**
+ * 收集配置中启用的参考线与阈值线列表。
+ * @param options 横条图构建选项
+ */
 function linesOf(options: BarListOptions): Line[] {
   const found: Line[] = []
   if (options.reference !== null) {
@@ -342,6 +401,10 @@ function linesOf(options: BarListOptions): Line[] {
   return found
 }
 
+/**
+ * 生成对比模式的图例项。
+ * @param options 横条图构建选项
+ */
 function pairKeys(options: BarListOptions): BarKey[] {
   const [head = '之前', tail = '之后'] = options.pairLabels
   return [
@@ -350,6 +413,10 @@ function pairKeys(options: BarListOptions): BarKey[] {
   ]
 }
 
+/**
+ * 生成堆叠模式的图例项。
+ * @param shown 实际展示的数据项列表
+ */
 function stackKeys(shown: readonly BarListItem[]): BarKey[] {
   const found: BarKey[] = []
   for (const item of shown) {
@@ -362,6 +429,10 @@ function stackKeys(shown: readonly BarListItem[]): BarKey[] {
   return found
 }
 
+/**
+ * 生成区间模式的图例项。
+ * @param rows 已构建的行视图列表
+ */
 function rangeKeys(rows: readonly BarRow[]): BarKey[] {
   const found: BarKey[] = []
   if (rows.some((row) => row.tick !== null)) {
@@ -373,6 +444,12 @@ function rangeKeys(rows: readonly BarRow[]): BarKey[] {
   return found
 }
 
+/**
+ * 根据展示模式生成对应的主体图例项。
+ * @param shown 实际展示的数据项列表
+ * @param rows 已构建的行视图列表
+ * @param options 横条图构建选项
+ */
 function modeKeys(
   shown: readonly BarListItem[],
   rows: readonly BarRow[],
@@ -385,10 +462,11 @@ function modeKeys(
 }
 
 /**
- * 图例：语义靠这行字第二次编码，读不出颜色差别的人也读得懂。
- *
- * ⚠ 参考线与阈值线不进图例：它们的名字挂在线的正上方（`ruleLabelsOf`）。摆进
- * 图例的话，读者要横跨大半张图才能把字与线对上，两条线的色块还长得差不多。
+ * 构建横条图底部图例项（含负值时的零线提示）。
+ * @param shown 实际展示的数据项列表
+ * @param rows 已构建的行视图列表
+ * @param options 横条图构建选项
+ * @param ruler 比例尺工具
  */
 function legendOf(
   shown: readonly BarListItem[],
@@ -401,7 +479,10 @@ function legendOf(
   return found
 }
 
-/** 标签在轨道上大致占多宽，按轨道宽的百分数算。 */
+/**
+ * 估算标签文本占用的轨道宽度百分比。
+ * @param text 标签文本
+ */
 function labelWidth(text: string): number {
   let wide = 0
   for (const glyph of text) {
@@ -410,7 +491,7 @@ function labelWidth(text: string): number {
   return (wide / TRACK_REM) * 100
 }
 
-/** 一块标签占的横向区间；`row` 由避让那一趟填，0 是挨着轨道那一行。 */
+/** 竖线标签在轨道上的横向占位与行号。 */
 interface Slot {
   readonly kind: RuleKind
   readonly label: string
@@ -421,7 +502,11 @@ interface Slot {
   row: number
 }
 
-/** 贴着轨道两端的标签改成单边对齐；居中摆的话半块字会写到轨道外面去。 */
+/**
+ * 计算竖线标签的对齐方式与横向占位区间。
+ * @param line 参考线条目
+ * @param at 竖线所在的轨道百分比位置
+ */
 function slotOf(line: Line, at: number): Slot {
   const wide = labelWidth(line.rule.label)
   const half = wide / 2
@@ -439,14 +524,13 @@ function slotOf(line: Line, at: number): Slot {
 }
 
 /**
- * 标签避让：按左端排一遍，落进第一条塞得下的行。
- * Args: slots 就地写回 `row`；返回一共用了几行。
+ * 为多个参考线标签分配避免重叠的行号并返回总行数。
+ * @param slots 待排布的标签占位列表
  */
 function stagger(slots: readonly Slot[]): number {
   const ends: number[] = []
   for (const slot of [...slots].sort((one, two) => one.from - two.from)) {
     const found = ends.findIndex((end) => end + LABEL_CLEAR <= slot.from)
-    // 哪一行都塞不下就另起一行；行数封顶后只能与最后一行挤着
     const seat = found >= 0 ? found : Math.min(ends.length, MAX_LABEL_ROW)
     ends[seat] = slot.to
     slot.row = seat
@@ -455,8 +539,9 @@ function stagger(slots: readonly Slot[]): number {
 }
 
 /**
- * 竖线的名字：贴着自己那条线站（规格 §7「阈值线 = 虚线 + 文字标签」）。
- * Args: options 见 `BarListOptions`；ruler 用来把值折成落位。
+ * 构建所有竖向参考线对应的标签与所需行数。
+ * @param options 横条图构建选项
+ * @param ruler 比例尺工具
  */
 function ruleLabelsOf(
   options: BarListOptions,
@@ -479,7 +564,11 @@ function ruleLabelsOf(
   return { labels, rows }
 }
 
-/** 零线只在真有负值时才画：没有负值时零就是左边缘，再画一条是噪声。 */
+/**
+ * 构建包含零线、参考线与阈值线的竖向辅助线列表。
+ * @param options 横条图构建选项
+ * @param ruler 比例尺工具
+ */
 function rulesOf(options: BarListOptions, ruler: Ruler): BarRule[] {
   const found: BarRule[] = []
   const zero = ruler.spot(0)
@@ -496,8 +585,9 @@ function rulesOf(options: BarListOptions, ruler: Ruler): BarRule[] {
 }
 
 /**
- * 一次算出整张图：要画的行、竖线与图例，外加截断的账。
- * Args: items 调用方给的顺序即画的顺序；options 见 `BarListOptions`。
+ * 构建完整横条图的渲染数据及截断统计。
+ * @param items 按展示顺序排列的输入数据项
+ * @param options 横条图构建选项
  */
 export function buildBarList(
   items: readonly BarListItem[],

@@ -1,8 +1,4 @@
-"""权限码目录、内置角色与内置路由规则 —— 全系统权限口径的唯一真源。
-
-数据按职责分文件（`permissions` / `roles` / `rules_<服务>`），这里把它们拼成
-消费方看到的那三个名字。划分口径与三道闸见 auth-server 的 CONTEXT.md。
-"""
+"""汇总并导出权限码目录、内置角色与内置路由规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     AC_MANAGE,
@@ -24,6 +20,7 @@ from auth_server.apps.auth.catalog.permissions import (
     DATASET_RECORD_EXPORT,
     DATASET_RECORD_WRITE,
     DATASET_VIEW,
+    EFFECT_PLUGIN_MANAGE,
     FORMULA_MANAGE,
     FORMULA_VIEW,
     HIERARCHY_MANAGE,
@@ -53,7 +50,6 @@ from auth_server.apps.auth.catalog.permissions import (
     USER_MANAGE,
     USER_VIEW,
     VIEW_CODES,
-    grouped_permissions,
 )
 from auth_server.apps.auth.catalog.roles import ROLE_ADMIN, ROLE_VIEWER, ROLES
 from auth_server.apps.auth.catalog.rules_assistant import ASSISTANT_RULES
@@ -69,13 +65,12 @@ from auth_server.apps.auth.catalog.rules_platform import PLATFORM_RULES
 from auth_server.apps.auth.catalog.rules_realtime import REALTIME_RULES
 from auth_server.apps.auth.catalog.rules_report import REPORT_RULES
 from auth_server.apps.auth.catalog.specs import (
-    PermissionGroup,
     PermissionSpec,
     RoleSpec,
     RouteRuleSpec,
 )
 
-ROUTE_RULES: tuple[RouteRuleSpec, ...] = (
+ROUTE_RULES: tuple[RouteRuleSpec, ...] = (  # 全部内置路由规则
     *AUTH_RULES,
     *PLATFORM_RULES,
     *MODELING_RULES,
@@ -109,6 +104,7 @@ __all__ = [
     "DATASET_RECORD_EXPORT",
     "DATASET_RECORD_WRITE",
     "DATASET_VIEW",
+    "EFFECT_PLUGIN_MANAGE",
     "FORMULA_MANAGE",
     "FORMULA_VIEW",
     "HIERARCHY_MANAGE",
@@ -149,9 +145,7 @@ __all__ = [
     "USER_MANAGE",
     "USER_VIEW",
     "VIEW_CODES",
-    "PermissionGroup",
     "PermissionSpec",
     "RoleSpec",
     "RouteRuleSpec",
-    "grouped_permissions",
 ]

@@ -3,6 +3,10 @@ import type { FormulaContext } from './formulaArgs'
 import { textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 
+/**
+ * 生成去重算子的口径说明。
+ * @param context 公式上下文。
+ */
 function deduplicate(context: FormulaContext) {
   const keep = textAt(context.config, 'keep')
   const rule: Record<string, string> = {
@@ -12,7 +16,7 @@ function deduplicate(context: FormulaContext) {
   }
   return tableExplanation(context, {
     id: 'deduplicate',
-    title: '哪些重复行会被保留',
+    title: '重复记录保留规则',
     expressions: ['K_i = (x_i,c : c ∈ C)', 'R_out = 按 keep 选出的原始行'],
     parameters: [
       ['columns', '判重列'],
@@ -28,6 +32,10 @@ function deduplicate(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成排序算子的口径说明。
+ * @param context 公式上下文。
+ */
 function sortRows(context: FormulaContext) {
   const nulls = textAt(context.config, 'nulls')
   return tableExplanation(context, {
@@ -53,6 +61,10 @@ function sortRows(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成抽样算子的口径说明。
+ * @param context 公式上下文。
+ */
 function sampleRows(context: FormulaContext) {
   const mode = textAt(context.config, 'size_mode')
   const method = textAt(context.config, 'method')
@@ -84,6 +96,10 @@ function sampleRows(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成分组汇总算子的口径说明。
+ * @param context 公式上下文。
+ */
 function groupAggregate(context: FormulaContext) {
   const agg = textAt(context.config, 'agg')
   const expressions: Record<string, string> = {
@@ -97,7 +113,7 @@ function groupAggregate(context: FormulaContext) {
   }
   return tableExplanation(context, {
     id: 'aggregate',
-    title: '按组汇总哪些有效观测',
+    title: '分组汇总与有效观测范围',
     expressions: [expressions[agg] ?? 'y_g,c = aggregate(V_g,c)'],
     parameters: [
       ['group_columns', '分组列'],
@@ -114,11 +130,15 @@ function groupAggregate(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成业务键关联算子的口径说明。
+ * @param context 公式上下文。
+ */
 function keyJoin(context: FormulaContext) {
   const how = textAt(context.config, 'how')
   return tableExplanation(context, {
     id: 'key-match',
-    title: '业务键如何匹配左右表',
+    title: '业务键关联规则',
     expressions: ['match(i) = 唯一满足 L_i,k = R_j,k 的右表行'],
     parameters: [
       ['left_key', '左表键'],
@@ -139,11 +159,15 @@ function keyJoin(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成纵向合并算子的口径说明。
+ * @param context 公式上下文。
+ */
 function concatRows(context: FormulaContext) {
   const mode = textAt(context.config, 'columns_mode')
   return tableExplanation(context, {
     id: 'concat',
-    title: '两路数据如何纵向拼接',
+    title: '数据表纵向合并规则',
     expressions: ['R_out = project(L, C) 后接 project(R, C)'],
     parameters: [['columns_mode', '列匹配口径']],
     legend: [{ symbol: 'C', text: '左表列序在前，右表新增列随后' }],
@@ -158,6 +182,7 @@ function concatRows(context: FormulaContext) {
     ],
   })
 }
+// 表格操作算子公式注册表。
 export const TABLE_FORMULAS = {
   deduplicate: [deduplicate],
   sort_rows: [sortRows],

@@ -7,6 +7,7 @@ import { POINT } from '@/testing/knowledgeLive'
 
 enableAutoUnmount(afterEach)
 
+/** 挂载写值弹窗并等待异步渲染完成。 */
 async function render(): Promise<VueWrapper> {
   const wrapper = mount(WriteValueDialog, {
     props: {
@@ -21,6 +22,11 @@ async function render(): Promise<VueWrapper> {
   return wrapper
 }
 
+/**
+ * 输入待写入值并触发下发，返回派发的幂等键。
+ * @param wrapper 已挂载的组件包装器
+ * @param value 待下发的数值文本
+ */
 async function send(wrapper: VueWrapper, value: string): Promise<string> {
   await wrapper.find('input').setValue(value)
   const button = wrapper.findAll('button').find((one) => one.text() === '下发')
@@ -32,6 +38,7 @@ async function send(wrapper: VueWrapper, value: string): Promise<string> {
   return last[0].key
 }
 
+/** 验证重复提交相同值沿用幂等键，修改值后更换新幂等键。 */
 it('改了要下发的值就换幂等键，免得服务端回放上一次的成功', async () => {
   const wrapper = await render()
   const first = await send(wrapper, '1')

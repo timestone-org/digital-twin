@@ -1,4 +1,4 @@
-"""空压站求解、模型作用域与 OPC UA 布尔值约定。"""
+"""空压站求解、模型作用域、运行时装配与 OPC UA 布尔值约定。"""
 
 from collections.abc import Sequence
 from uuid import UUID
@@ -12,20 +12,26 @@ from platform_server.apps.compressed_air.config import (
     MachinePoints,
 )
 from platform_server.apps.compressed_air.models import Curves, Knot
+from platform_server.apps.compressed_air.runtime import build_compressed_air
 from platform_server.apps.compressed_air.services.dispatch import recommend
 from platform_server.apps.compressed_air.services.publication import (
     CompressedAirPublisher,
     PublicationSources,
     recommended_machines,
 )
+from platform_server.container import build_container
+from platform_server.lease import RedisLease
+from platform_server.settings import ROLE_WORKER
 from unit.opcua_fakes import FakeNodeWriter
 from unit.publish_fakes import FakeLease, FakeSnapshotSource
+from unit.wiring_fakes import build_settings
 
-SOURCE = UUID(int=80)
-DEMAND = f"{SOURCE}:demand"
+SOURCE = UUID(int=80)  # 测试采集数据源标识
+DEMAND = f"{SOURCE}:demand"  # 测试需气量点位身份
 
 
 def _config() -> CompressedAirConfig:
+    """构造单点需气量与点位归档标定的空压站测试配置。"""
     return CompressedAirConfig(
         demand_node_key=DEMAND,
         opcua_instance_id=UUID(int=81),
@@ -45,6 +51,7 @@ def _config() -> CompressedAirConfig:
 
 
 def _machine(index: int, *, is_fixed: bool = False) -> MachinePoints:
+    """构造单台空压机的归档标定点位绑定。Args: index, is_fixed。"""
     return MachinePoints(
         volume=f"{SOURCE}:q{index}",
         power=f"{SOURCE}:p{index}",
@@ -54,6 +61,7 @@ def _machine(index: int, *, is_fixed: bool = False) -> MachinePoints:
 
 
 def _curves() -> Curves:
+    """构造四台空压机的代表工况标定曲线。"""
     return {
         1: (Knot(30, 230),),
         2: (Knot(10, 70), Knot(25, 150)),
@@ -63,6 +71,7 @@ def _curves() -> Curves:
 
 
 def test_dispatch_minimizes_power_at_exact_demand() -> None:
+    """验证调度求解在精确目标流量下返回总功率最低组合。"""
     result = recommend(50, (1, 2, 3, 4), _curves())
     assert result is not None
     assert result.machines == (1, 2)
@@ -70,6 +79,7 @@ def test_dispatch_minimizes_power_at_exact_demand() -> None:
 
 
 def test_dispatch_leaves_unattainable_load_outside_the_model() -> None:
+    """验证超出已标定产气能力范围的目标流量返回无解。"""
     assert recommend(2, (1, 2, 3, 4), _curves()) is None
     assert recommend(70, (2, 3, 4), _curves()) is None
 
@@ -77,6 +87,7 @@ def test_dispatch_leaves_unattainable_load_outside_the_model() -> None:
 def test_recommendation_requires_a_current_input_and_all_available_curves() -> (
     None
 ):
+    """验证推荐计算要求输入点位为当前良好读数且全部可用机组曲线齐全。"""
     configuration = _config()
     good = {DEMAND: PointReading(50, 1, "good")}
     assert recommended_machines(configuration, good, _curves()) == (1, 2)
@@ -86,15 +97,20 @@ def test_recommendation_requires_a_current_input_and_all_available_curves() -> (
 
 
 class _Online:
+    """返回全部输入数据源均在线的测试替身。"""
+
     async def online_ids(self, source_ids: Sequence[UUID]) -> frozenset[UUID]:
+        """直接将传入数据源集合视为全部在线。Args: source_ids。"""
         return frozenset(source_ids)
 
 
 async def _calibration() -> Curves:
+    """返回预置的四台空压机代表工况曲线。"""
     return _curves()
 
 
 async def test_publication_writes_four_booleans_in_order() -> None:
+    """验证发布循环按机号顺序写入四个布尔值并在输入失效时清零。"""
     config = _config()
     nodes = FakeNodeWriter()
     for node_id in config.recommendation_node_ids:
@@ -119,6 +135,7 @@ async def test_publication_writes_four_booleans_in_order() -> None:
 
 
 def _estimated_config() -> CompressedAirConfig:
+    """构造四台机组估算产气量与台账标定模式的空压站配置。"""
     return CompressedAirConfig.model_validate(
         _config().model_dump()
         | {
@@ -135,6 +152,7 @@ def _estimated_config() -> CompressedAirConfig:
 
 
 def _estimated_readings() -> dict[str, PointReading]:
+    """构造四台机组估算产气所需的完整良好实时快照读数。"""
     values = {
         "p1": 120,
         "eta1": 10,
@@ -154,6 +172,7 @@ def _estimated_readings() -> dict[str, PointReading]:
 def test_recommendation_uses_total_estimated_flow_of_all_four_machines() -> (
     None
 ):
+    """验证四台机组估算产气总量模式能正确汇总并计算最优推荐组合。"""
     config = _estimated_config()
     readings = _estimated_readings()
     assert set(config.input_keys) == set(readings)
@@ -178,6 +197,10 @@ def test_recommendation_uses_total_estimated_flow_of_all_four_machines() -> (
 def test_bad_input_of_off_machine_prevents_partial_total(
     reading: PointReading | None,
 ) -> None:
+    """验证任一停机或运行机组输入异常时拒绝使用残缺总量推荐。
+
+    Args: reading。
+    """
     config = _estimated_config()
     readings = _estimated_readings()
     if reading is None:
@@ -204,6 +227,10 @@ def test_estimated_configuration_rejects_ambiguous_bindings(
     replacement: dict[str, object],
     message: str,
 ) -> None:
+    """验证冲突或重复的需气量、输出节点与标定来源配置被启动校验拒绝。
+
+    Args: replacement, message。
+    """
     with pytest.raises(ValidationError, match=message):
         CompressedAirConfig.model_validate(
             _estimated_config().model_dump() | replacement
@@ -213,6 +240,7 @@ def test_estimated_configuration_rejects_ambiguous_bindings(
 async def test_publication_writes_total_flow_and_clears_invalid_outputs() -> (
     None
 ):
+    """验证估算产气模式下同时写入布尔推荐与状态文案并在失效时复位。"""
     config = _estimated_config()
     nodes = FakeNodeWriter()
     for node_id in config.recommendation_node_ids:
@@ -240,3 +268,25 @@ async def test_publication_writes_total_flow_and_clears_invalid_outputs() -> (
         [False, False, False, False, "等待四台机组有效采集"],
     ]
     assert all(nodes.keys)
+
+
+async def test_build_compressed_air_wires_container_and_unique_lease() -> None:
+    """验证未配置时停用循环，配置后按容器依赖装配独立令牌租约。"""
+    base = build_settings(role=ROLE_WORKER, instance="worker-air")
+    empty_container = build_container(base)
+    try:
+        assert build_compressed_air(empty_container) == ()
+    finally:
+        await empty_container.close()
+
+    configured = base.model_copy(update={"compressed_air": _estimated_config()})
+    container = build_container(configured)
+    try:
+        built = build_compressed_air(container)
+        assert len(built) == 1
+        publisher = built[0]
+        assert isinstance(publisher._lease, RedisLease)
+        assert publisher._lease._token.startswith("worker-air:")
+        await publisher.release()
+    finally:
+        await container.close()

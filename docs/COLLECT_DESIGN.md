@@ -1,7 +1,7 @@
 # 数据采集与归档 — 设计
 
 > 采集运行时在 `collector-server`，配置面在 `platform-server/apps/collect`（[ADR-0001](adr/0001-采集运行时独立成服务而配置面留在平台.md)）。
-> 多协议靠驱动适配器，归档在协议无关侧（[ADR-0011](adr/0011-采集按驱动适配器分协议而采集计划保持协议无关.md)）。
+> 多协议通过驱动适配，归档使用统一的采样格式。
 > 已实现 OPC UA、只读 Modbus TCP 与 HTTP JSON；PLC 直连边界见 ADR-0056 与
 > [PLC_COLLECTION.md](PLC_COLLECTION.md)。
 > HTTP 接口的接入步骤与运行时允许清单见 [HTTP_COLLECT_GUIDE.md](HTTP_COLLECT_GUIDE.md)。
@@ -91,33 +91,15 @@ collector-server 的迁移里，读侧的查询在 platform 里，两边引用�
 
 PLC 直连的只读与负载边界见 [PLC_COLLECTION.md](PLC_COLLECTION.md)：Modbus TCP
 按数据源独立建会话，按点位周期调度、连续地址合批，并在进程级限制总在途请求数。
-`COLLECT_PLC_READ_ENABLED` 默认关闭，现场目标须精确列入允许清单。
+`COLLECT_PLC_READ_ENABLED` 默认关闭，现场目标须精确列入允许清单。 新建 Modbus 点位省略数据类型时按地址的解码类型填写；
+显式填写须与解码类型相符。更新和 CSV 导入已有编码时，未提交的类型保持原值；
+改变解码类型需同时更新数据类型。配置面在提交现场寻址校验前检查这两项，写入时再按锁定的记录核对。
 
-新代码单元。端口 **8007**，schema **`collect`**，环境变量前缀 **`COLLECT_`**，
-无业务 HTTP 面（只有 `/health` 与 `/ready` 探针）。骨架照 `opcua-server` 抄
-（`settings.py` / `container.py` / `app.py` / `__main__.py` 四件套）。
+端口 **8007**，schema **`collect`**，环境变量前缀 **`COLLECT_`**。HTTP 只提供 `/api/v1/collector/health` 与 `/api/v1/collector/ready` 两个探针。
 
 ### 4.1 驱动接口
 
-```python
-# apps/collect/drivers/base.py
-class Driver(Protocol):
-    """一种协议的实现。协议知识只允许存在于本接口的实现里。"""
-
-    capabilities: DriverCapabilities        # supports_subscribe / supports_browse / supports_write
-
-    async def connect(self) -> None
-    async def disconnect(self) -> None
-    async def healthcheck(self) -> None                     # 心跳探针，抛异常即判断线
-    async def subscribe(self, points, on_value: ValueSink) -> SubscribeResult
-    async def unsubscribe(self, point_codes: Sequence[str]) -> int
-    async def read_many(self, point_codes) -> list[Sample]
-    async def write(self, point_code: str, value: object) -> None
-    async def browse(self, parent: str | None) -> list[BrowseItem]  # 完整小目录，超限明确失败
-    async def browse_page(self, parent, *, limit=200, continuation_token=None) -> BrowsePage
-    async def release_browse(self, continuation_token: str) -> None
-    def classify_error(self, error: BaseException) -> ErrorCategory
-```
+完整签名见 [Driver 与 DriverCapabilities](../server/services/collector-server/src/collector_server/apps/collect/drivers/base.py)。`load_points` 登记点位编码和寻址串，返回可读点位数。按 `is_subscribe_supported`、`is_browse_supported`、`is_write_supported` 分别判断能力。大目录使用 `browse_page` 续读，并用 `release_browse` 释放未消费的游标。
 
 ```python
 ValueSink = Callable[[str, object, int, Quality], None]     # (point_code, value, ts_ms, quality)
@@ -130,7 +112,7 @@ Sample = tuple[object, int, Quality]
   只要有一个 `await`，事件循环当场被压垮。参考实现在这里踩过，注释写死了这条。
 - **`browse` 不支持时抛 `BrowseNotSupported`，不返回空列表。** 空列表与"这台设备确实没有点位"
   分不开，会让配置界面静默摆出一棵空树。
-- **`capabilities.supports_subscribe` 为假时，运行时自动降级为轮询**，
+- **`capabilities.is_subscribe_supported` 为假时，运行时自动降级为轮询**，
   轮询循环由运行时提供，不由每个驱动各写一遍。
 - **驱动内部就要把协议特有信息决断掉**：取哪个时间戳、状态码映射到哪一档，
   理由写在驱动里。管道侧只看得到干净的四元组，信息在哪一步丢的必须在驱动里查得到。
@@ -143,20 +125,21 @@ apps/collect/
 │   ├── base.py          Driver 协议、Sample、BrowseItem、DriverCapabilities、异常
 │   ├── registry.py      protocol -> 驱动工厂；新增协议只在这里加一行
 │   ├── opcua/           OPC UA 驱动（asyncua 只许出现在这个目录里）
+│   ├── http/            只读 HTTP JSON 驱动
 │   └── modbus_tcp/      只读 PLC 驱动（pymodbus 只许出现在这个目录里）
 ├── runtime/
 │   ├── supervisor.py    租约选主 + 计划比对 + 收敛（哪些连接该活着）
 │   ├── session.py       单个数据源的一生：连→订阅/轮询→心跳→退避→拆
 │   ├── sink.py          buffer/archive_buffer 的原子交换与定期落 Redis
-│   └── poller.py        supports_subscribe 为假时的通用轮询循环
+│   └── poller.py        is_subscribe_supported 为假时的通用轮询循环
 ├── archive/
 │   ├── buffer.py        Redis Stream 生产端
 │   └── writer.py        Stream → TimescaleDB，先写库成功再 XDEL
 ├── plan/
 │   ├── client.py        从 platform 拉全量计划（HTTP，5s 超时）
 │   └── store.py         本地缓存 + 版本比对
-├── bus/consumer.py      命令总线消费端（browse / browse_subtree / read / write）
-└── models/, migrations/ collect schema
+├── bus/consumer.py      命令总线消费端（浏览、证书发现、读与写）
+└── models/             collect schema 的模型，迁移在服务根目录 migrations/
 ```
 
 **`asyncua` 只许出现在 `drivers/opcua/` 下**，由结构闸守住——这是"协议知识不外泄"这条
@@ -246,7 +229,7 @@ TimescaleDB collect.point_history
   重新启用后的值由新建立的会话现产，点位清单则随计划从库里重新下发。
 - **拿不到计划时空转并响亮告警，不许用过期缓存猜**（ADR-0001）。
   用错的计划采数据比不采更糟：它会写出看似正常的错误历史。
-- 启动时做一次工控网可达性自检，**连不通就响亮失败**（ARCHITECTURE §7）。
+- 启动时对支持探测的来源做 TCP 自检，不可达记录 `plant_unreachable`。实际连接状态仍由采集会话上报（ARCHITECTURE §7）。
 
 **滚动发布。** 先部署可空的运行态上报顺序列，再升级采集副本，确认旧采集写者全部
 退出后再启用新平台发布器。旧二进制仍能用原来的三字段快照和运行态列，但它不会在
@@ -280,9 +263,10 @@ Redis 校验写入租约，也不会在 PostgreSQL 比较上报顺序。混跑�
 `/internal/` 端点**就地解密**，`username` / `password` 随计划走服务级密钥的内部
 HTTP 下发——不经 Redis、不进日志、不进任何对外出参。解不开（换过密钥或一期的
 "configured" 占位行）按未配置下发并响亮记日志：采集器匿名连接，连不上以 auth 类
-错误暴露，重填一次口令即恢复。安全模式/安全策略存在 `options_json` 的
-`security_mode` / `security_policy` 两个键里，驱动按自身能力消费，暂不支持的
-取值只存不生效。
+错误暴露，重填一次口令即恢复。OPC UA 安全配置使用 `options_json` 的
+`security_mode`、`security_policy` 和 `server_certificate_sha256`。驱动支持
+`None / None`，以及使用 Anonymous 的 `Basic256Sha256 / SignAndEncrypt`。
+后者的部署材料和证书更换流程见 [OPC UA 加密采集](#512-opc-ua-加密采集)。
 
 `collect_points`：`id`、`source_id`、`code`、`name`、`address`、`data_type`、`unit`、
 `sampling_interval_ms`、`deadband`、`archive_enabled`、`archive_max_interval_ms`、
@@ -329,6 +313,107 @@ Bearer、API key 和 OAuth client_secret 使用 `credential`，写入后以 Fern
 总线由 collector 校验；未获取现场结论时保留 `unverified`。HTTP 数据源不提供
 地址空间浏览和点位写值，这两类操作明确返回不支持。
 
+### 5.1.2 OPC UA 加密采集
+
+新建 OPC UA 数据源时，填写含端口的 Endpoint 后自动查找可用的匿名签名加密端点。
+配置面通过 `POST /api/v1/platform/collect-sources:discover-certificate`（`collect:manage`）
+委托当前租约持有者读取端点公开证书。请求体只包含 `endpoint`。成功回包提供
+`sha256`、`certificate_der`（Base64 编码的公开叶证书）和 `application_uri`。
+发现只到 GetEndpoints，不会生成或发送客户端证书。操作员通过可信渠道核验服务端指纹后，
+点击「确认证书并保存」，启用数据源。采集计划生效后，采集器按
+`Basic256Sha256 / SignAndEncrypt` 建立安全通道，用 Anonymous 激活会话。
+
+#### 手动创建与现场信任
+
+1. 有采集管理权限的账号在 OPC UA 采集页顶栏打开「客户端证书」，点击「创建客户端证书」。
+   采集器在本地生成 RSA 私钥，自签一张有效期 365 天的
+   [客户端应用证书](https://reference.opcfoundation.org/specs/OPC-10000-6/6.2.2)。
+   新建、编辑或启用加密连接时缺少证书会提示先创建。发现、查看、建连和重连均不签发。
+2. 下载 DER 公钥证书，交给现场管理员核对 SHA-256 后加入受信任客户端列表。
+   **不要发送私钥或整个证书目录。** 同一部署的所有 OPC UA 加密数据源共用一套身份。
+3. 核验服务端应用证书的指纹，确认并保存数据源。采集器校验指纹、有效期、主机名和
+   Application URI，在[安全通道握手](https://reference.opcfoundation.org/specs/OPC-10000-6/6.7.2.3)
+   中出示客户端公钥证书。若收到 `BadCertificateUntrusted` 或 `BadSecurityChecksFailed`，
+   核对离线详情中的客户端指纹和现场安全策略。服务器信任后，采集器按退避设置自动重连。
+
+#### 更换证书
+
+在「客户端证书」中点击「更换证书」，核对影响范围与当前指纹，再点击「确认更换」。
+取消不产生写操作。更换时保留 Application URI，生成新密钥对和证书。已建立的会话不会
+被主动断开，新连接及重连读取新证书。请及时下载新证书并让所有相关现场服务器重新信任，
+再安排重连。根目录手工挂载的身份由部署管理员换证，页面不覆盖。
+
+Docker 使用独立的 `collector-opcua-pki` 持久卷。原生进程默认使用服务账号的
+`~/.digitaltwin/collector-opcua-pki`。可用 `COLLECT_OPCUA_PKI_DIR` 指向已有可写目录。
+热备副本应共享同一套身份。原有 `generated/` 证书作为首版继续使用，后续版本按序号
+保存在其下的独立目录。各版私钥和签发记录仅限部署管理员及采集进程访问。
+请从页面下载当前证书，保护卷和备份，按现场密钥保留规定清理已退役版本的私钥。
+回退到不识别版本目录的采集器前，应先按旧版手工挂载方式提供当前身份，避免回到初版。
+
+#### 管理接口
+
+以下动作均在 `/api/v1/platform/collect-sources` 下使用 POST，要求 `collect:manage`。
+操作跟随当前采集租约持有者，不接受数据源、端点或文件路径。
+
+- `:read-client-certificate` 只读取现有公钥证书，尚未创建返回 `data: null`。
+- `:create-client-certificate` 只在没有身份时创建。已有身份返回 409。
+- `:replace-client-certificate` 要求 `expected_sha256` 为已查看的指纹且 `confirmed` 为 true。
+  指纹过期、身份缺失或由外部管理时拒绝换证。两个写动作必须携带 `Idempotency-Key`。
+  超时或结果未知时先重新读取核对，不自动重做。
+
+平台从返回的 DER 计算指纹和证书详情。证书无效、采集器不可达分别返回 502、503。
+发布时依次升级采集器、平台和前端。在旧版采集器仍可能接管的情况下不要开始换证。
+
+#### 手工挂载
+
+目录根部的 `client.der` 和 `client.key.pem` 优先于采集器签发的身份。已在页面确认并保存
+服务端证书时，可以省去下方获取和挂载服务端叶证书的操作。仅手填指纹时必须提供
+`trusted/<指纹>.der`。
+
+1. 从现场管理员处取得并核验 AVEVA 服务端的 OPC UA **应用叶证书**。若拿到的是
+   PEM，用 `openssl x509 -in aveva.pem -outform DER -out aveva.der` 转成 DER；
+   用 `openssl dgst -sha256 aveva.der` 计算 64 位十六进制指纹。
+2. 在采集器的证书目录放置 `client.der` 和 `client.key.pem`。两者为同一套
+   OPC UA 客户端应用身份，证书为 DER，私钥为未加密的 RSA PEM（至少 2048 位），
+   证书 SAN 含一个 Application URI。将 **client.der 公钥证书**加入 AVEVA 的
+   受信任客户端应用证书列表。将 AVEVA 叶证书保存为
+   `trusted/<64位小写SHA-256指纹>.der`。采集器校验指纹、有效期、证书 SAN 中的
+   Endpoint 主机名和服务端 Application URI。
+
+   现场允许自签名客户端证书时，可在采集主机的证书目录生成一套应用身份。
+   将 `collector-host` 替换为采集进程使用的主机名。
+
+   ```sh
+   umask 077
+   openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 365 \
+     -subj '/O=DigitalTwin/CN=DigitalTwin Collector' \
+     -addext 'subjectAltName=URI:urn:collector-host:DigitalTwin:Collector,DNS:collector-host' \
+     -addext 'basicConstraints=critical,CA:FALSE' \
+     -addext 'keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign' \
+     -addext 'extendedKeyUsage=clientAuth' \
+     -keyout client.key.pem -outform DER -out client.der
+   ```
+
+3. Docker 部署时将 `COLLECT_OPCUA_PKI_HOST_DIR` 设为宿主机证书目录的绝对路径，
+   确保容器 UID 10001 能读取文件，并把只读的
+   [证书挂载编排](../docker/compose.collector-opcua.yml) 叠加在当前应用编排上。
+   例如，从 `docker/` 目录执行：
+
+   ```sh
+   docker compose -f compose.yml -f compose.collector-opcua.yml up -d collector-server
+   ```
+
+   无 AI 部署用 `compose.without_ai.yml`、保留现有的 `--env-file` 参数。
+   原生部署设置 `COLLECT_OPCUA_PKI_DIR` 为证书目录路径。采集器热备副本使用
+   同一套证书和私钥，私钥只授予采集进程和证书管理员读取权限。
+4. 在「OPC UA 数据源」填写现场 Endpoint，选择安全模式 `SignAndEncrypt`、
+   安全策略 `Basic256Sha256`，填入服务端证书指纹。用户身份采用 Anonymous。
+   保存并启用数据源后，测试连接、浏览地址并核对采集值。
+
+服务端证书更换时，先登记新叶证书，在 AVEVA 切换后将数据源指纹改为新值并重连。
+手工挂载的采集器应用证书更换时，先把新公钥证书加入 AVEVA 信任列表，再替换本地配对的证书和
+私钥并重连。确认新会话正常后，可移除旧的信任条目。采集器在每次建连时读取证书。
+
 ### 5.2 接口
 
 ```
@@ -354,10 +439,18 @@ PUT    /api/v1/platform/collect-runtime-params/{section}  写覆盖值（写完�
 POST   /api/v1/platform/collect-runtime-params/{section}:reset  整组恢复默认
 
 GET    /api/v1/platform/point-histories?node_keys=&range_start=&range_end=&limit=&after=   游标分页
+GET    /api/v1/platform/point-histories/latest?node_key=   单个点位保留的最近原始归档，按采样时刻倒序取一条
 POST   /api/v1/platform/point-histories:aggregate         分桶聚合，回 is_truncated
 
 GET    /internal/v1/platform/collect-plan                collector 拉计划，服务级密钥
 ```
+
+点位详情分别展示源的最后上报状态、实时通道观察到的最近有效采样和归档库实际保留的最近一行。
+数值点位的「在趋势分析中比较」带入详情已查询的 UTC 窗口、桶宽和统计方式。
+趋势页按原点位记录 ID 与点位身份重新读取配置并预选，可追加其他点位。关闭当前归档后仍可比较保留的历史数据。
+陈旧快照、空值、错误或异常质量不会推进有效采样时间。单点最新归档沿用 `collect:view`，
+按 `(source_id, point_code)` 精确查询并取最大采样时刻，保留布尔、文本、零值和质量。
+设备给出的源时刻可能早于配置创建时间，因此这项单点查询不使用浏览器时间窗；多点历史查询继续要求起止时刻。
 
 点位列表的 `status` 是可选白名单参数，默认 `all`。`code` 按原编码区分大小写，和
 `source_id` 一起可定位一个点位。`q` 仍按名称和编码模糊匹配，所有已提供的条件共同
@@ -492,8 +585,7 @@ timestamptz 与 interval，喂字符串是当场 `DataError`，对外表现为�
 这一条**假件测不出来**——只断言 SQL 文本的用例会全绿放行，故读侧必须有一条
 对着真库跑的用例（`test_collect_history_archive.py`）。
 
-保留期：全局 Timescale 策略是上限；按点位的 `archive_retention_days` 由
-`platform-worker` 的夜间批处理执行——**迁移里禁止回填数据**。
+[归档迁移](../server/services/collector-server/migrations/versions/2026_08_14_1500-9b7d4e2a61c8_add_point_history_hypertable.py)仅设置压缩策略，没有设置全局自动删除。`archive_retention_days` 约束[台账回填范围](DATASET_DESIGN.md#14-历史回填)，平台 worker 尚未按点位执行清理。若后续启用清理，应使用独立批处理，迁移中禁止回填和清理历史数据。
 批删除有三条硬约束（实测）：谓词必须是字面量数组不能是子查询（否则触发解压元组上限），
 必须带双向有界的 `ts` 范围，且删除后要周期性 `REINDEX`（压缩块上的 DML 会让索引膨胀 29×）。
 
@@ -628,8 +720,7 @@ CSV，而带 BOM 的 UTF-8 CSV 在 Excel 里双击就能开、改完另存回 CS
 
 ## 10. 一期不做
 
-- Modbus TCP 之外的新 PLC 驱动（第二个驱动已按实测差异调整接口，
-  那时有两个实现可以互相校验——现在预留字段是在猜）。
+- Modbus TCP 之外的新 PLC 驱动。
 - 归档的 continuous aggregate（先让原始表跑起来，聚合查询直接扫原始表）。
 - 采集侧的 consumer group（单活租约已经保证单消费者）。
 - 配置页上的历史趋势（点位历史接口已经有了，趋势页另算一件事）。

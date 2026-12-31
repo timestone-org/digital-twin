@@ -1,12 +1,4 @@
-"""闸 1 对组态大屏那一组的规则 —— 项目、大屏、画布节点、绑定、模块清单、
-整屏模板与卡片样式库。
-
-从 `rules_platform` 里分出来的一组：那一份把 platform 前缀下的九个面堆在一处，
-过了模块行数上限。分域切法与 `rules_auth` / `rules_opcua` 那几份一致。
-
-⚠ 阶梯必须在同一处看得见：`fnmatch` 的 `*` **跨斜杠**、首条命中即终局，
-窄规则的 priority 压不过兜底就等于没写。
-"""
+"""定义组态大屏相关接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     DASHBOARD_EDIT,
@@ -15,12 +7,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PLATFORM = "/api/v1/platform"
+_PLATFORM = "/api/v1/platform"  # 平台接口前缀
 
-# 组态大屏（`dashboard-projects` / `dashboards` / `dashboard-nodes` /
-# `dashboard-bindings` / `module-types`）。阶梯自下而上：
-# 910 写兜底 → 912 读 → 915 建删 → 920 动作端点（自检、发布、取消发布）。
-DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
+DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (  # 组态大屏路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/dashboard*",
         "*",
@@ -85,13 +74,20 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         description="删大屏，它的节点与绑定一并消失",
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*/draft-bridge/*",
+        "DELETE",
+        codes=(DASHBOARD_EDIT,),
+        priority=918,
+        description="撤销草稿桥接",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/dashboard-projects/*/themes*",
         "*",
         codes=(DASHBOARD_EDIT,),
         priority=918,
         description=(
             "项目自定义主题的增删改。⚠ 必须比上面 915 那两条项目规则更窄、"
-            "更靠前：`fnmatch` 的 `*` **跨斜杠**，`dashboard-projects/*` 的 "
+            "更靠前：`fnmatch` 的 `*` 跨斜杠，`dashboard-projects/*` 的 "
             "PATCH/DELETE 同样匹配 `/{id}/themes/{id}`，排在后面就会让改一个"
             "主题需要删项目的码——只有编辑权的人配不了色"
         ),
@@ -112,7 +108,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(DASHBOARD_MANAGE,),
         priority=915,
         description=(
-            "另存为模板。⚠ 模板是**全局**的：建一份等于给所有项目加一个"
+            "另存为模板。⚠ 模板是全局的：建一份等于给所有项目加一个"
             "可复制的起点，故与建屏同档而不是落到 910 的 edit"
         ),
     ),
@@ -168,7 +164,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(DASHBOARD_MANAGE,),
         priority=920,
         description=(
-            "复制大屏。⚠ 归 manage 不归 910 兜底的 edit：它**建出一张新屏**，"
+            "复制大屏。⚠ 归 manage 不归 910 兜底的 edit：它建出一张新屏，"
             "与「建大屏」同一类，而不是改一张已有的"
         ),
     ),
@@ -183,12 +179,40 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         ),
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:verify-interactions",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="隔离交互验证",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:live-runtime",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="实时运行态检查",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:twin3d-inspect",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="3D 孪生只读诊断",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*/snapshots:compare",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="历史快照对比",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/dashboards:import",
         "POST",
         codes=(DASHBOARD_MANAGE,),
         priority=920,
         description=(
-            "导入大屏。⚠ 模式**不带 `*`**：它是集合上的动作端点，"
+            "导入大屏。⚠ 模式不带 `*`：它是集合上的动作端点，"
             "写成 `dashboards/*:import` 匹配不上，写成带 `*` 的宽模式则会把 "
             "`/dashboards/*` 底下一切 POST 一并收进 manage"
         ),
@@ -203,7 +227,3 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         ),
     ),
 )
-
-# 运行参数。⚠ 它不匹配 `dashboard*` 也不匹配 `collect-*`，没有这两条就会掉进
-# 900 的按方法兜底，表现是「改推送节拍要 `ac:manage`」——一个管空调的角色能调
-# 全平台大屏的推送行为，而管大屏的角色反而调不了。

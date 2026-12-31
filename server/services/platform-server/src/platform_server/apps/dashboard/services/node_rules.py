@@ -1,8 +1,4 @@
-"""节点树的结构校验：父节点、成环、模块类型、`client_key` 撞键。
-
-⚠ 成环检查做在服务端。参考实现把它写在模型注释里交给前端，那条注释本身
-就是这个洞的自述——前端拖不出环，Agent 与直接调接口的人拖得出。
-"""
+"""提供大屏节点树的模块类型、父子关系与键唯一性校验能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -17,7 +13,7 @@ from platform_server.apps.dashboard.services.module_catalog import (
 def check_nodes(
     nodes: Sequence[NodeDraft], *, catalog: ModuleCatalog
 ) -> list[FieldError]:
-    """把一棵**最终形态**的节点树查一遍，返回全部问题。
+    """校验最终形态的节点树并返回全部结构问题。
 
     Args: nodes, catalog。
     """
@@ -31,6 +27,10 @@ def check_nodes(
 def _check_module_types(
     nodes: Sequence[NodeDraft], *, catalog: ModuleCatalog
 ) -> list[FieldError]:
+    """校验所有节点的模块类型是否已注册。
+
+    Args: nodes, catalog。
+    """
     known = catalog.known_types()
     return [
         FieldError(
@@ -44,6 +44,10 @@ def _check_module_types(
 
 
 def _check_parents(nodes: Sequence[NodeDraft]) -> list[FieldError]:
+    """校验节点父子引用的有效性及是否存在成环。
+
+    Args: nodes。
+    """
     known = {node.node_id for node in nodes}
     found: list[FieldError] = []
     for node in nodes:
@@ -62,13 +66,10 @@ def _check_parents(nodes: Sequence[NodeDraft]) -> list[FieldError]:
 
 
 def _check_cycles(nodes: Sequence[NodeDraft]) -> list[FieldError]:
-    """找出全部落在环上的节点。
+    """检查节点树中是否存在成环引用并返回对应问题。
 
-    ⚠ 只查「父节点存在吗」拦不住成环：A 的父是 B、B 的父是 A，两条引用各自
-    都指向真实存在的节点。
     Args: nodes。
     """
-    # 自指已经由 `parent_is_self` 报过，别再让它多出一条成环
     parents = {
         node.node_id: (
             None if node.parent_id == node.node_id else node.parent_id
@@ -86,7 +87,7 @@ def _check_cycles(nodes: Sequence[NodeDraft]) -> list[FieldError]:
 def _cycle_members(
     parents: dict[uuid.UUID, uuid.UUID | None],
 ) -> set[uuid.UUID]:
-    """沿 parent 指针走，落在环上的节点集合。
+    """找出父节点映射关系中处于环上的全部节点标识。
 
     Args: parents。
     """
@@ -108,6 +109,10 @@ def _cycle_members(
 
 
 def _check_client_keys(nodes: Sequence[NodeDraft]) -> list[FieldError]:
+    """校验同一大屏内节点自定义键的唯一性。
+
+    Args: nodes。
+    """
     seen: dict[str, uuid.UUID] = {}
     found: list[FieldError] = []
     for node in nodes:
@@ -128,6 +133,10 @@ def _check_client_keys(nodes: Sequence[NodeDraft]) -> list[FieldError]:
 
 
 def _parent_error(node: NodeDraft, code: str, message: str) -> FieldError:
+    """构造指向节点父级引用字段的校验错误。
+
+    Args: node, code, message。
+    """
     return FieldError(
         field=at_field(node.field_path, "parent_id"),
         code=code,

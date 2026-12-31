@@ -21,6 +21,7 @@
     font-size: var(--font-size-section);
     font-weight: 600;
     color: var(--text-title);
+    overflow-wrap: anywhere;
   }
 
   &__card-meta {
@@ -37,6 +38,11 @@
     gap: 8px 16px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin: 0;
+
+    > div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
 
     dt {
       margin: 0;

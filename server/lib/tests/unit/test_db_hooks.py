@@ -1,8 +1,4 @@
-"""提交后副作用的登记表：跑完就清空，且单个钩子抛错不牵连其余。
-
-⚠ 钩子跑在事务已经不可回滚之后：让一个失败的通知把已落库的写入变成 500，
-是拿已经成功的事去赌一件本来就有兜底的事。
-"""
+"""验证提交后钩子登记表的执行顺序、清空行为与错误隔离契约。"""
 
 from typing import Any
 
@@ -13,22 +9,20 @@ from lib.db import after_commit, run_after_commit_hooks
 
 
 class FakeSession:
-    """只提供 `info` 的会话替身——登记表就挂在它上面。"""
+    """提供会话扩展信息容器的轻量替身。"""
 
     def __init__(self) -> None:
-        """一本空的登记表。"""
+        """初始化空的会话扩展信息容器。"""
         self.info: dict[str, Any] = {}
 
 
 def as_session(fake: FakeSession) -> AsyncSession:
-    """cast 的理由：登记表只用到 `session.info`，不碰会话的其余任何一面。
-
-    Args: fake。
-    """
+    """将会话替身适配为异步会话类型。Args: fake。"""
     return fake  # pyright: ignore[reportReturnType]
 
 
 async def test_hooks_run_in_the_order_they_were_registered() -> None:
+    """验证提交后钩子按注册顺序依次执行。"""
     session = FakeSession()
     seen: list[str] = []
 
@@ -40,7 +34,7 @@ async def test_hooks_run_in_the_order_they_were_registered() -> None:
 
 
 async def test_the_ledger_is_empty_after_a_run() -> None:
-    # ⚠ 不清空的话，同一个会话上的下一次提交会把上一次的通知再发一遍
+    """验证钩子执行完成后登记表会被清空且不重复触发。"""
     session = FakeSession()
     seen: list[str] = []
     after_commit(as_session(session), _record(seen, "once"))
@@ -52,6 +46,7 @@ async def test_the_ledger_is_empty_after_a_run() -> None:
 
 
 async def test_a_failing_hook_neither_escapes_nor_stops_the_rest() -> None:
+    """验证单个钩子抛出异常不会向外传播也不会阻断后续钩子。"""
     session = FakeSession()
     seen: list[str] = []
     after_commit(as_session(session), _boom)
@@ -63,6 +58,7 @@ async def test_a_failing_hook_neither_escapes_nor_stops_the_rest() -> None:
 
 
 async def test_running_an_empty_ledger_is_a_no_op() -> None:
+    """验证对空登记表执行钩子时不产生副作用。"""
     session = FakeSession()
 
     await run_after_commit_hooks(as_session(session))
@@ -71,18 +67,23 @@ async def test_running_an_empty_ledger_is_a_no_op() -> None:
 
 
 def _record(seen: list[str], name: str) -> Any:
+    """构造向列表追加指定名称的异步钩子。Args: seen, name。"""
+
     async def hook() -> None:
+        """记录当前钩子名称。"""
         seen.append(name)
 
     return hook
 
 
 async def _boom() -> None:
+    """模拟执行失败并抛出异常的钩子。"""
     raise RuntimeError("通知发不出去")
 
 
 @pytest.mark.parametrize("count", [1, 3])
 async def test_every_registered_hook_runs(count: int) -> None:
+    """验证所有已注册的钩子均会被执行。Args: count。"""
     session = FakeSession()
     seen: list[str] = []
     for index in range(count):
@@ -96,7 +97,7 @@ async def test_every_registered_hook_runs(count: int) -> None:
 async def test_a_failing_hook_is_logged_with_its_name_and_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """⚠ 只记异常类型的话，看不出是哪一个副作用没执行、错在哪。"""
+    """验证钩子失败时会记录钩子名称及异常详情。Args: caplog。"""
     session = FakeSession()
     after_commit(as_session(session), _boom)
 

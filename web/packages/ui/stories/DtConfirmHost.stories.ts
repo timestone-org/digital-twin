@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtConfirmHost 与 useConfirm 的展示：危险确认、普通确认、
- * 自定义按钮文案，以及「除确定外的所有关闭路径都 resolve 为 false」这条契约。
+ * @fileoverview 二次确认宿主（DtConfirmHost）与 useConfirm 的展示场景，涵盖气泡确认、危险与普通确认、关闭路径及连续弹出。
  */
 import { ref } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -25,14 +24,20 @@ const meta = {
 } satisfies Meta<typeof DtConfirmHost>
 
 export default meta
+/** 二次确认宿主组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 气泡确认: Story = {
   render: () => ({
     components: { DtButton, DtConfirmHost, DtNotice },
+    /** 初始化气泡确认示例状态与触发动作。 */
     setup() {
       const { ask } = useConfirm()
       const result = ref('')
+      /**
+       * 触发关闭全部页签的锚定气泡确认。
+       * @param event 按钮点击事件
+       */
       async function closeTabs(event: MouseEvent): Promise<void> {
         if (!(event.currentTarget instanceof HTMLElement)) return
         const confirmed = await ask(
@@ -56,9 +61,11 @@ export const 气泡确认: Story = {
 export const 危险操作: Story = {
   render: () => ({
     components: { DtButton, DtConfirmHost, DtNotice },
+    /** 初始化危险操作确认示例状态与触发动作。 */
     setup() {
       const { ask } = useConfirm()
       const result = ref('')
+      /** 弹出删除采集通道的危险确认框。 */
       async function remove(): Promise<void> {
         const confirmed = await ask({
           title: '删除采集通道 CH-04',
@@ -85,9 +92,11 @@ export const 危险操作: Story = {
 export const 普通确认: Story = {
   render: () => ({
     components: { DtButton, DtConfirmHost, DtNotice },
+    /** 初始化普通确认示例状态与触发动作。 */
     setup() {
       const { ask } = useConfirm()
       const result = ref('')
+      /** 弹出下发配置的普通确认框。 */
       async function publish(): Promise<void> {
         const confirmed = await ask({
           title: '下发到边缘网关',
@@ -114,9 +123,11 @@ export const 普通确认: Story = {
 export const 关闭路径: Story = {
   render: () => ({
     components: { DtButton, DtConfirmHost, DtNotice },
+    /** 初始化关闭路径示例状态与日志记录动作。 */
     setup() {
       const { ask } = useConfirm()
       const log = ref<string[]>([])
+      /** 弹出确认框并记录不同关闭路径的返回值。 */
       async function tryIt(): Promise<void> {
         const confirmed = await ask({
           title: '试试各种关闭方式',
@@ -146,9 +157,11 @@ export const 关闭路径: Story = {
 export const 连续弹出: Story = {
   render: () => ({
     components: { DtButton, DtConfirmHost, DtNotice },
+    /** 初始化连续弹出确认示例状态与触发动作。 */
     setup() {
       const { ask } = useConfirm()
       const log = ref<string[]>([])
+      /** 连续发起两次确认请求并记录各自结果。 */
       function askTwice(): void {
         void ask({ title: '第一个', message: '这个会被下面那个顶掉。' }).then(
           (confirmed) => {

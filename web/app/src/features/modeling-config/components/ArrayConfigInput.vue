@@ -52,6 +52,10 @@ const status = computed<ConfigStatus>(() => {
 })
 watch(status, (value) => emit('status', value), { immediate: true })
 
+/**
+ * 更新文本草稿并在合法时同步列表值。
+ * @param raw 原始输入文本
+ */
 function input(raw: string): void {
   draft.value = raw
   if (props.isReadonly) return
@@ -59,6 +63,11 @@ function input(raw: string): void {
   if (next.value !== null) emit('update:modelValue', next.value)
 }
 
+/**
+ * 切换指定可选项的选中状态并按原顺序输出列表。
+ * @param key 选项值
+ * @param isOn 是否选中
+ */
 function toggle(key: string, isOn: boolean): void {
   if (props.isReadonly) return
   const selected = new Set(values.value)

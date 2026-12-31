@@ -1,33 +1,24 @@
-/**
- * @fileoverview 面板标题栏那个「用哪一路模型」的下拉背后的一格状态。
- *
- * ⚠ 说了算的是**会话行**，不是能力端点报的 `default_model_id`：后者只是
- * 会话还没建起来时的占位。两处各填各的话，界面显示订阅账号而回合走按量计费，
- * 运行期一点迹象都没有——差异只出现在账单上。
- */
+/** @fileoverview 助手模型选择状态与会话级模型切换同步函数。 */
 import { ref, type Ref } from 'vue'
 import type { AssistantCapability, AssistantSession } from '@dt/contracts'
 
 import { patchSession } from '@/api/assistant'
 
-/** 面板上那个下拉此刻选中的东西。 */
+/** 当前选中的模型配置与思考档位。 */
 export interface ModelChoice {
   profile: string
   effort: string
 }
 
-/** 造一格还没选过的选择。 */
+/** 创建初始的模型选择状态。 */
 export function newModelChoice(): Ref<ModelChoice> {
   return ref<ModelChoice>({ profile: '', effort: '' })
 }
 
 /**
- * 会话行上存的那一路此刻不在册时，退回部署的默认。
- * ⚠ 档位名会随配置变：一路供应商删了、或环境变量那一路让位给目录里配的那一路，
- * 而会话行是历史。不退的话下拉是空的、发出去的却是服务端退回的第一路——
- * 显示与生效各算各的，而差异只出现在账单上。
- * @param choice 面板此刻选中的那一路
- * @param capability 探到的能力；探不到时是 null
+ * 若当前所选模型不在可用列表内，则回退为默认模型与默认档位。
+ * @param choice 当前模型选择状态
+ * @param capability 服务端能力描述，不可用时为 null
  */
 export function keepInRange(
   choice: Ref<ModelChoice>,
@@ -43,10 +34,9 @@ export function keepInRange(
 }
 
 /**
- * 会话还没建起来时，先拿部署的默认占着下拉。
- * ⚠ 只在还没选过时填：填过头会把用户在别的标签页里换的那一路盖回去。
- * @param choice 面板此刻选中的那一路
- * @param capability 探到的能力；探不到时是 null
+ * 在尚未选中模型时填充部署默认模型与默认档位。
+ * @param choice 当前模型选择状态
+ * @param capability 服务端能力描述，不可用时为 null
  */
 export function fillDefaults(
   choice: Ref<ModelChoice>,
@@ -60,11 +50,9 @@ export function fillDefaults(
 }
 
 /**
- * 把服务端那一行的选择抄到下拉上。
- * ⚠ 下拉显示的必须是**行上真正生效的那一路**：显示与生效各算各的话，
- * 差异只会出现在账单上。
- * @param choice 面板此刻选中的那一路
- * @param row 服务端回的会话行；请求没成时是 null
+ * 将服务端会话记录上的模型选择同步到本地状态。
+ * @param choice 当前模型选择状态
+ * @param row 服务端返回的会话记录，失败时为 null
  */
 export function adoptRow(
   choice: Ref<ModelChoice>,
@@ -78,16 +66,11 @@ export function adoptRow(
 }
 
 /**
- * 换一路模型。
- * ⚠ 写回**会话**而不是只改这一屏：工具回填那几次推进是循环自己发的，
- * 那时界面手上没有用户的选择。
- * ⚠ 改完以服务端回的那一行为准：换路时思考档那一格是清在本地的，而没带上
- * 这一格的 PATCH 不会动行上的旧值——不抄回来的话，下拉是空的、回合却仍按
- * 行上那一档在跑。
- * @param next 用户刚选的那一路
- * @param choice 面板此刻选中的那一路
- * @param sessionId 这一页的会话；还没建起来时是 null
- * @param isCurrent 响应仍属于当前存活会话
+ * 切换模型选择；存在会话时同步持久化到服务端并以返回记录为准。
+ * @param next 目标模型选择
+ * @param choice 当前模型选择状态
+ * @param sessionId 当前会话标识状态，未创建时为 null
+ * @param isCurrent 判定响应是否仍属于当前存活会话
  */
 export async function pickModel(
   next: ModelChoice,

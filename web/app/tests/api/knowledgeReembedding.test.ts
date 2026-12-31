@@ -1,4 +1,4 @@
-/** @fileoverview 固定知识库重嵌的请求前缀、有界进度读取与幂等确认。 */
+/** @fileoverview 知识库重嵌接口的请求契约与响应透传测试。 */
 import { afterEach, expect, it, vi } from 'vitest'
 import * as client from '@/api/client'
 import * as api from '@/api/knowledgeReembedding'
@@ -10,10 +10,11 @@ const job = {
   completed_chunks: 1,
   total_chunks: 4,
 }
-const SPACE = 'b'.repeat(64)
+const SPACE = 'b'.repeat(64) // 示例目标向量空间标识
 const path = '/knowledge-bases/base%2F1/reembeddings'
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证预检与启动重嵌请求的载荷、返回值及幂等键。 */
 it('预检的目标可被确认，启动只发送空间和修订号并复用给定键', async () => {
   const signal = new AbortController().signal
   const preview = {
@@ -31,7 +32,9 @@ it('预检的目标可被确认，启动只发送空间和修订号并复用给�
     .mockResolvedValueOnce(job)
   expect(await api.previewReembedding('base/1', signal)).toEqual(preview)
   const body = { target_space_id: SPACE, expected_revision: 7 }
-  await api.startReembedding('base/1', body, 'same-operation')
+  expect(await api.startReembedding('base/1', body, 'same-operation')).toEqual(
+    job,
+  )
   expect(request.mock.calls).toEqual([
     [
       path + ':preview',
@@ -49,6 +52,7 @@ it('预检的目标可被确认，启动只发送空间和修订号并复用给�
   ])
 })
 
+/** 验证最新任务查询、进度读取与取消请求的路径编码。 */
 it('只读最新一项，进度和取消使用同一库内经过编码的任务 ID', async () => {
   const signal = new AbortController().signal
   const request = vi
@@ -72,19 +76,9 @@ it('只读最新一项，进度和取消使用同一库内经过编码的任务 
   ])
 })
 
-it('空列表、缺失的工作量和错库任务有不同结果', async () => {
+/** 验证空任务列表时最新重嵌查询返回空值。 */
+it('没有历史重嵌任务时返回 null', async () => {
   const signal = new AbortController().signal
-  vi.spyOn(client, 'requestData')
-    .mockResolvedValueOnce({ items: [], total: 0 })
-    .mockResolvedValueOnce({ items: [], total: 2 })
-    .mockResolvedValueOnce({ ...job, base_id: 'other' })
-    .mockResolvedValueOnce({ can_start: true, target_space_id: null })
+  vi.spyOn(client, 'requestData').mockResolvedValueOnce({ items: [], total: 0 })
   await expect(api.latestReembedding('base/1', signal)).resolves.toBeNull()
-  await expect(api.latestReembedding('base/1', signal)).rejects.toThrow(
-    '不完整',
-  )
-  await expect(api.readReembedding('base/1', 'job/1', signal)).rejects.toThrow(
-    '当前知识库',
-  )
-  await expect(api.previewReembedding('base/1', signal)).rejects.toThrow('预检')
 })

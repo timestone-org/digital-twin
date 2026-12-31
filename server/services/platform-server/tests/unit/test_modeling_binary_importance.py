@@ -14,6 +14,7 @@ from unit.modeling_fakes import (
 
 
 async def test_binary_model_feeds_permutation_importance_across_nodes() -> None:
+    """验证上游模型节点输出可直接供给置换重要性节点评估。"""
     graph = PipelineGraph(
         nodes=[
             node(

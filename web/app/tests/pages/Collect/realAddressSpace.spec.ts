@@ -1,10 +1,4 @@
-/**
- * @fileoverview 拿现场那台 KEPServerEX 的真实地址空间跑一遍勾选。
- *
- * ⚠ 手编的夹具编不出「声称有子节点、浏览回来却是空的对象节点」这种形状，而
- * 它正是现场「有些能勾、有些勾了没反应」的来源：驱动把 `has_children` 定成
- * 「不是变量就是有子节点」，于是每个空文件夹也长出一个勾选框。
- */
+/** @fileoverview OPC UA 真实结构地址空间的树节点展开、变量勾选与空对象节点防护契约测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -40,14 +34,15 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/** 构造测试用 OPC UA 数据源对象。 */
 function source(): CollectSource {
   return {
     id: 's1',
-    name: '保定SCADA',
+    name: '演示监控系统',
     code: 'scada_opcua',
     description: null,
     protocol: 'opcua',
-    endpoint: 'opc.tcp://192.168.1.11:49320',
+    endpoint: 'opc.tcp://scada.example.test:4840',
     username: null,
     has_credential: false,
     options_json: {},
@@ -69,6 +64,7 @@ function source(): CollectSource {
   }
 }
 
+/** 设置具有采集全权限的登录用户状态。 */
 function signIn(): void {
   const codes = ['collect:view', 'collect:operate', 'collect:manage']
   const auth = useAuthStore()
@@ -82,6 +78,7 @@ function signIn(): void {
   auth.accessToken = 'token'
 }
 
+/** 挂载地址空间浏览面板并等待根节点加载完成。 */
 async function render(): Promise<VueWrapper> {
   vi.spyOn(collectApi, 'browseSource').mockImplementation(
     (_sourceId: string, parent: string | null) =>
@@ -106,7 +103,10 @@ async function render(): Promise<VueWrapper> {
   return wrapper
 }
 
-/** 把树上所有还能展开的节点都展开，直到没有折叠的箭头。 */
+/**
+ * 展开浏览树中所有可展开的节点。
+ * @param wrapper 已挂载的浏览面板包装器
+ */
 async function expandAll(wrapper: VueWrapper): Promise<void> {
   for (let round = 0; round < 8; round += 1) {
     const closed = wrapper.findAll('button[aria-label="展开"]')
@@ -118,15 +118,27 @@ async function expandAll(wrapper: VueWrapper): Promise<void> {
   }
 }
 
+/**
+ * 获取浏览树中全部复选框输入元素。
+ * @param wrapper 已挂载的浏览面板包装器
+ */
 function boxes(wrapper: VueWrapper): DOMWrapper<Element>[] {
   return wrapper.findAll('label.dt-checkbox').map((one) => one.find('input'))
 }
 
-/** 变量的框有可见 label；上层节点的框只有 aria-label。 */
+/**
+ * 判断复选框是否属于叶子变量节点。
+ * @param target 目标复选框元素包装器
+ */
 function isVariableBox(target: DOMWrapper<Element>): boolean {
   return target.attributes('aria-label') === undefined
 }
 
+/**
+ * 按无障碍标签查找对应的复选框元素。
+ * @param wrapper 已挂载的浏览面板包装器
+ * @param aria 目标无障碍标签文本
+ */
 function findByAria(
   wrapper: VueWrapper,
   aria: string,
@@ -137,6 +149,11 @@ function findByAria(
     .find((one) => one.attributes('aria-label') === aria)
 }
 
+/**
+ * 按无障碍标签获取对应的复选框元素，缺失时抛错。
+ * @param wrapper 已挂载的浏览面板包装器
+ * @param aria 目标无障碍标签文本
+ */
 function boxByAria(wrapper: VueWrapper, aria: string): DOMWrapper<Element> {
   const found = findByAria(wrapper, aria)
   if (found === undefined) throw new Error(`找不到 aria=${aria} 的勾选框`)
@@ -144,9 +161,9 @@ function boxByAria(wrapper: VueWrapper, aria: string): DOMWrapper<Element> {
 }
 
 /**
- * 一层层展开，直到目标节点**露出来**就停。
- * ⚠ 不能用 expandAll：展开目标自己会把「声称有子节点其实没有」就地纠正掉，
- * 而那正是这几条用例要复现的东西。
+ * 逐层展开节点直到目标复选框可见。
+ * @param wrapper 已挂载的浏览面板包装器
+ * @param aria 目标复选框的无障碍标签文本
  */
 async function openUntil(
   wrapper: VueWrapper,
@@ -180,7 +197,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 真实地址空间浏览与节点勾选契约。 */
 describe('真实地址空间', () => {
+  /** 验证树可展开且同时包含变量节点与对象节点。 */
   it('展得开，且树上确实既有变量也有对象节点', async () => {
     const wrapper = await render()
     await expandAll(wrapper)
@@ -190,6 +209,7 @@ describe('真实地址空间', () => {
     expect(all.filter((one) => !isVariableBox(one)).length).toBeGreaterThan(3)
   })
 
+  /** 验证所有可见变量节点均可正常勾选。 */
   it('⚠ 每一个变量都勾得上——一个勾不上就是现场那个「有些不行」', async () => {
     const wrapper = await render()
     await expandAll(wrapper)
@@ -206,8 +226,8 @@ describe('真实地址空间', () => {
     expect(stuck).toEqual([])
   })
 
+  /** 验证空对象节点勾选后不会保持选中状态。 */
   it('⚠ 空对象节点勾了之后不许留下一个「看起来勾上了」的框', async () => {
-    // `i=2295`（VendorServerInfo）声称有子节点，浏览回来却是空的
     const wrapper = await render()
     const target = await openUntil(wrapper, '全选「VendorServerInfo」下的点位')
 
@@ -218,6 +238,7 @@ describe('真实地址空间', () => {
     expect(wrapper.text()).not.toContain('已选')
   })
 
+  /** 验证勾选空节点未选中任何点位时给出提示信息。 */
   it('⚠ 勾了没选上任何点位时要说出来，不许一声不吭', async () => {
     const wrapper = await render()
     const target = await openUntil(wrapper, '全选「VendorServerInfo」下的点位')
@@ -226,9 +247,10 @@ describe('真实地址空间', () => {
     await flushPromises()
 
     expect(toastInfo).toHaveBeenCalledTimes(1)
-    expect(toastInfo.mock.calls[0]?.[0]).toContain('没有')
+    expect(toastInfo.mock.calls[0]?.[0]).toContain('当前节点下无可选点位')
   })
 
+  /** 验证展开确认空节点后不再渲染其勾选框。 */
   it('⚠ 展开过一次之后，空节点连勾选框都不该留着', async () => {
     const wrapper = await render()
     await expandAll(wrapper)
@@ -244,6 +266,7 @@ describe('真实地址空间', () => {
     expect(empty).toBeUndefined()
   })
 
+  /** 验证勾选对象节点时仅发起一次整棵子树请求。 */
   it('⚠ 勾一个上层节点只打一次接口，不是一层一趟', async () => {
     const wrapper = await render()
     const browse = vi.mocked(collectApi.browseSource)
@@ -256,6 +279,7 @@ describe('真实地址空间', () => {
     expect(browse.mock.calls.length).toBe(afterRoot)
   })
 
+  /** 验证包含变量的对象节点可正常整棵勾选。 */
   it('有变量的对象节点照常整棵勾上', async () => {
     const wrapper = await render()
     await expandAll(wrapper)

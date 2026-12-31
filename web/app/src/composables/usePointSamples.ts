@@ -1,46 +1,44 @@
-/**
- * @fileoverview 一批点位的实时快照缓存：跟着「当前是哪张屏 + 要订哪些点位」重订，收到就记一份。
- *
- * ⚠ 换一批点位要先退旧订阅：不退的话每改一次绑定就多挂一份，
- * 一张开一天的大屏能攒出几百份，表现是「越用越卡」。
- * ⚠ 换一张屏也要重订，哪怕点位表一模一样：订阅的主题是订阅**那一刻**从
- * `createPointSubscribe` 里取的屏级主题，而总览屏与明细屏绑同一批点位是常态。
- * 只看点位表的话，人已经在 B 屏、订阅还挂在 A 的主题上——画面照样有值
- * （同一批点位），坏的是 hub 那边观看者永远算在 A 头上、publisher 为一张没人看的
- * 屏一直推，而 A 一改绑定 B 屏当场没数据，且现场看不出这跟改 A 有什么关系。
- * 各页传入自己的订阅函数，工作区的其它页签不会影响本页重订。
- */
+/** @fileoverview 维护按点位细粒度隔离的实时快照缓存，并随页面激活、作用域与点位集合变化同步订阅状态。 */
 
-import { onUnmounted, shallowRef, triggerRef, watch, type Ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onDeactivated,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from 'vue'
 import type {
   ModuleConnectionState,
   PointSample,
   Unsubscribe,
 } from '@dt/contracts'
 
+import { useWorkspacePage } from '@/features/workspace/context'
 import type { ReadPointSample } from '@/runtime/bindingReader'
 
 import type { SubscribePoints } from '@/runtime/pointStream'
 
-/** 重订依据里「屏」与「点位表」之间的分隔符，点位身份里不会出现它。 */
-const SCOPE_SEPARATOR = '\n'
+const SCOPE_SEPARATOR = '\n' // 订阅作用域与点位键列表的分隔符
 
+/** 点位实时快照访问接口。 */
 export interface PointSamples {
-  /** 收到过读数的点位数，供状态条显示。 */
+  /** 收到过读数的点位数。 */
   sampleCount: Ref<number>
-  /**
-   * 取一个点位当前的快照；没收到过给 undefined。
-   * ⚠ 每次调用都现取：把它在 computed 外面取好再传下去，值再变也不会重算。
-   */
+  /** 获取指定点位当前快照；未收到时为空。 */
   read: ReadPointSample
 }
 
 /**
- * 订上这批点位并缓存它们的快照。须在 setup 内调用。
- * @param keys 当前要订的点位身份，**定序**——次序抖动会让这里反复退订重订
- * @param scope 当前的大屏 id 或公开令牌
- * @param subscribe 该页的订阅入口
- * @param currentConnection 编辑器连接状态；断开时清空本次连接的读数
+ * 订阅指定点位并维护按点位隔离的响应式快照缓存。
+ * @param keys 需订阅的点位身份列表取值函数
+ * @param scope 当前作用域标识取值函数
+ * @param subscribe 点位订阅入口函数
+ * @param currentConnection 当前连接状态取值函数
  */
 export function usePointSamples(
   keys: () => readonly string[],
@@ -48,47 +46,102 @@ export function usePointSamples(
   subscribe: SubscribePoints | undefined,
   currentConnection?: () => ModuleConnectionState | undefined,
 ): PointSamples {
-  const store = new Map<string, PointSample>()
-  const samples = shallowRef(store)
+  const slots = new Map<string, ShallowRef<PointSample | undefined>>()
+  const present = new Set<string>()
   const sampleCount = shallowRef(0)
+  const scopeGeneration = shallowRef(0)
   let stop: Unsubscribe | null = null
-  // ⚠ 初值取不到的哨兵用 null 而不是空串：空串是「还没打开任何一张屏」这个真值
   let subscribedScope: string | null = null
 
-  function record(nodeKey: string, sample: PointSample): void {
-    const state = currentConnection?.()
-    if (state !== undefined && state !== 'open') return
-    // ⚠ 就地 set 之后必须 triggerRef：shallowRef 只认引用变化，不触发的话画面上的值
-    // 永远停在第一帧；也不能每点复制一份表，一帧几百个点就是几百次整表拷贝
-    store.set(nodeKey, sample)
-    sampleCount.value = store.size
-    triggerRef(samples)
+  /**
+   * 获取或按需创建指定点位的独立响应式槽。
+   * @param nodeKey 点位身份标识
+   */
+  function slotOf(nodeKey: string): ShallowRef<PointSample | undefined> {
+    let slot = slots.get(nodeKey)
+    if (slot === undefined) {
+      slot = shallowRef<PointSample | undefined>(undefined)
+      slots.set(nodeKey, slot)
+    }
+    return slot
   }
 
   /**
-   * ⚠ 只在**换屏**时清快照，换点位表时不清：编辑器里改一次绑定点位表就变一次，
-   * 跟着清会让整屏的值闪一下。换屏时不清则相反——上一屏的读数会冒充新屏的首帧。
+   * 记录单个点位的最新快照，仅唤醒依赖该点位的计算属性。
+   * @param nodeKey 点位身份标识
+   * @param sample 点位快照数据
    */
-  function forgetSamples(): void {
-    store.clear()
-    sampleCount.value = 0
-    triggerRef(samples)
+  function record(nodeKey: string, sample: PointSample): void {
+    const state = currentConnection?.()
+    if (state !== undefined && state !== 'open') return
+    slotOf(nodeKey).value = sample
+    if (!present.has(nodeKey)) {
+      present.add(nodeKey)
+      sampleCount.value = present.size
+    }
   }
 
+  /** 清空全部已缓存的点位快照值。 */
+  function forgetSamples(): void {
+    for (const key of present) {
+      const slot = slots.get(key)
+      if (slot !== undefined) slot.value = undefined
+    }
+    present.clear()
+    sampleCount.value = 0
+  }
+
+  /**
+   * 移除已不在目标列表中的点位快照。
+   * @param wanted 当前保留的点位身份列表
+   */
+  function pruneRemovedSamples(wanted: readonly string[]): void {
+    const keep = new Set(wanted)
+    let removed = false
+    for (const key of [...present]) {
+      if (!keep.has(key)) {
+        present.delete(key)
+        const slot = slots.get(key)
+        if (slot !== undefined) slot.value = undefined
+        removed = true
+      }
+    }
+    if (removed) sampleCount.value = present.size
+  }
+
+  /**
+   * 按新作用域和点位列表重新建立订阅。
+   * @param nextScope 目标作用域标识
+   * @param wanted 目标点位身份列表
+   */
   function resubscribe(nextScope: string, wanted: readonly string[]): void {
     stop?.()
     stop = null
     if (nextScope !== subscribedScope) {
       subscribedScope = nextScope
       forgetSamples()
+      slots.clear()
+      scopeGeneration.value += 1
+    } else {
+      pruneRemovedSamples(wanted)
     }
     if (wanted.length > 0 && subscribe !== undefined)
       stop = subscribe(wanted, record)
   }
 
+  const isPageActive = usePageActive()
+
   watch(
-    () => [scope(), keys().join(' ')].join(SCOPE_SEPARATOR),
+    () =>
+      [isPageActive.value ? '1' : '0', scope(), keys().join(' ')].join(
+        SCOPE_SEPARATOR,
+      ),
     () => {
+      if (!isPageActive.value) {
+        stop?.()
+        stop = null
+        return
+      }
       resubscribe(scope(), keys())
     },
     { immediate: true },
@@ -99,11 +152,42 @@ export function usePointSamples(
   onUnmounted(() => {
     stop?.()
     stop = null
+    forgetSamples()
+    slots.clear()
   })
 
-  return { sampleCount, read: (nodeKey) => samples.value.get(nodeKey) }
+  return {
+    sampleCount,
+    read: (nodeKey) => {
+      void scopeGeneration.value
+      return slotOf(nodeKey).value
+    },
+  }
 }
 
+/** 追踪当前页面在工作页签与 KeepAlive 下的激活状态。 */
+function usePageActive(): Readonly<Ref<boolean>> {
+  const workspacePage =
+    getCurrentInstance() !== null ? useWorkspacePage() : null
+  const isKeepAliveActive = ref(true)
+  if (getCurrentInstance() !== null) {
+    onActivated(() => {
+      isKeepAliveActive.value = true
+    })
+    onDeactivated(() => {
+      isKeepAliveActive.value = false
+    })
+  }
+  return computed(
+    () => isKeepAliveActive.value && workspacePage?.active.value !== false,
+  )
+}
+
+/**
+ * 监听连接状态，断开时清空缓存快照。
+ * @param currentConnection 当前连接状态取值函数
+ * @param forgetSamples 清空快照回调
+ */
 function watchConnection(
   currentConnection: (() => ModuleConnectionState | undefined) | undefined,
   forgetSamples: () => void,

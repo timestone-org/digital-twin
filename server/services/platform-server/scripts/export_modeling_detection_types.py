@@ -7,9 +7,10 @@ from pathlib import Path
 
 from scripts.export_report_types import OpenApi, type_of
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+# 输出契约文件路径
 OUTPUT = ROOT / "web/packages/contracts/src/modelingDetection.ts"
-ALIASES = (
+ALIASES = (  # 导出的契约类型别名映射
     ("BuiltinTemplateCategory", "ModelingBuiltinTemplateCategory"),
     ("BuiltinModelingTemplateOut", "ModelingBuiltinTemplate"),
     ("DetectionRow", "DetectionRow"),
@@ -27,6 +28,7 @@ ALIASES = (
     ("OpenModelCalculateIn", "OpenModelCalculateRequest"),
     ("OpenModelCalculateOut", "OpenModelCalculate"),
     ("ModelVersionUpdateIn", "ModelingVersionUpdateInput"),
+    ("ModelVersionFolderOut", "ModelingVersionFolder"),
     ("BdmCatalogItemOut", "ModelingBdmCatalogItem"),
     ("BdmKind", "ModelingBdmKind"),
     ("BdmCatalogOut", "ModelingBdmCatalog"),
@@ -46,7 +48,7 @@ ALIASES = (
     ("ModelingInstanceDeployIn", "ModelingInstanceDeployInput"),
     ("ModelingInstanceOut", "ModelingInstance"),
 )
-REFERENCES = (
+REFERENCES = (  # 需替换为本地别名的引用映射
     *ALIASES,
     ("FiniteSensor", "number"),
     ("OpenModelInfoOut", "OpenModelInfo"),
@@ -57,6 +59,7 @@ REFERENCES = (
 
 
 def render() -> str:
+    """读取 OpenAPI 并生成分析建模扩展 TypeScript 契约内容。"""
     schema = OpenApi.model_validate_json(
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
@@ -75,7 +78,7 @@ def render() -> str:
     if pnpm is None:
         raise RuntimeError("生成契约需要 pnpm")
     return subprocess.run(  # noqa: S603
-        [pnpm, "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
+        [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input="\n".join(rows),
         text=True,
         capture_output=True,
@@ -86,6 +89,7 @@ def render() -> str:
 
 
 def main() -> None:
+    """校验或写出分析建模扩展 TypeScript 契约文件。"""
     made = render()
     if "--check" in sys.argv:
         if OUTPUT.read_text() != made:

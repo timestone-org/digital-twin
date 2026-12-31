@@ -1,4 +1,4 @@
-"""列配置的合法性检查：来源与它必需的那几项要对得上。"""
+"""提供台账列配置的合法性校验。"""
 
 from uuid import UUID
 
@@ -12,19 +12,17 @@ from platform_server.apps.dataset.errors import DatasetColumnInvalid
 from platform_server.apps.dataset.protocols import AggFunc, ColumnSource
 from timeseries import InvalidNodeKey, split_node_key
 
-_MISSING_MESSAGE = "点位汇总列必须绑定一个点位"
-_SHAPE_MESSAGE = "点位身份的形状应为「数据源 id : 点位编码」"
-_NO_FORMULA_MESSAGE = "公式列必须写一条公式"
-_NUMERIC_AGGREGATION_MESSAGE = "平均和求和只支持数值点位"
+_MISSING_MESSAGE = "点位汇总列必须绑定一个点位"  # 缺少点位绑定提示
+_SHAPE_MESSAGE = "点位身份的形状应为「数据源 id : 点位编码」"  # 格式提示
+_NO_FORMULA_MESSAGE = "公式列必须写一条公式"  # 缺少公式表达式提示
+_NUMERIC_AGGREGATION_MESSAGE = "平均和求和只支持数值点位"  # 非数值聚合提示
 
 
 def check_point_binding(
     *, source: ColumnSource, node_key: str | None
 ) -> tuple[UUID, str] | None:
-    """点位汇总列必须绑一个形状合法的 `node_key`。
+    """校验点位汇总列的点位绑定格式（docs/DATASET_DESIGN.md §4.2）。
 
-    ⚠ 只验形状不验存在：点位可以晚于台账建，也可以先于台账删——列绑的是点位
-    **身份**而不是外键，删点位不连坐台账历史（docs/DATASET_DESIGN.md §4.2）。
     Args: source, node_key。
     """
     if source != "point":
@@ -44,7 +42,7 @@ def check_point_binding(
 async def check_point_aggregate(
     session: AsyncSession, point: tuple[UUID, str] | None, agg: AggFunc
 ) -> None:
-    """平均和求和需数值类型，未登记的点位允许先配。
+    """校验聚合方式与点位数据类型是否兼容。
 
     Args: session, point, agg。
     """
@@ -64,10 +62,8 @@ async def check_point_aggregate(
 
 
 def check_formula_present(*, source: ColumnSource, formula: str | None) -> None:
-    """公式列必须带一条公式。
+    """校验公式列是否已提供公式文本。
 
-    ⚠ 不拦的话这一列永远算不出数，而它在配置界面上与一列真的空数据长得一模
-    一样——没有任何一处会报错。
     Args: source, formula。
     """
     if source != "formula" or (formula and formula.strip()):
@@ -85,7 +81,7 @@ def check_formula_present(*, source: ColumnSource, formula: str | None) -> None:
 
 
 def _detail(code: str, message: str) -> FieldError:
-    """把一条列配置错误标到 `node_key` 输入框上。
+    """构造字段级点位校验错误详情。
 
     Args: code, message。
     """

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 部件点击动作、共用取景目标与可选的远近距离分界。
- * 动作语义见 docs/TWIN_PART_INTERACTION_DESIGN.md。
+ * @fileoverview 部件点击动作、共用取景目标与远近距离分界配置组件。
  */
 import type {
   TwinCamera,
@@ -19,9 +18,9 @@ import DistanceField from './DistanceField.vue'
 
 const props = defineProps<{
   modelValue: TwinPartClick
-  /** 三条距离阈值；与动作同属一节，分开摆会让人对不上远近两档说的是哪个数。 */
+  /** 远近点击动作的距离阈值配置。 */
   distance: TwinClickDistanceRule
-  /** 预设视点，「飞到取景」可以挑一个。 */
+  /** 可供切换视角选择的目标预设视点列表。 */
   cameras: readonly TwinCamera[]
 }>()
 
@@ -32,18 +31,21 @@ const emit = defineEmits<{
   captureView: []
 }>()
 
+// 远距点击动作选项
 const FAR_OPTIONS = [
   { value: 'approach', label: '聚焦部件' },
   { value: 'view', label: '切换至指定视角' },
   { value: 'none', label: '不响应' },
 ] as const
 
+// 近距或普通点击动作选项
 const NEAR_OPTIONS = [
   { value: 'none', label: '仅触发联动' },
   { value: 'view', label: '切换至指定视角' },
   { value: 'detail', label: '弹出部件详情' },
 ] as const
 
+// 目标视角来源选项
 const VIEW_SOURCES = [
   { value: 'camera', label: '预设视点' },
   { value: 'snapshot', label: '取景快照' },
@@ -75,7 +77,7 @@ const viewText = computed(() => {
   return `机位 (${position}) → 注视 (${target})，视野 ${view.fov.toFixed(0)}°`
 })
 
-/** 选了远档动作却没配分界：每一下都算近距点击，远档整个不存在。 */
+/** 是否配置了远距切换视角但未启用远近距离分界。 */
 const noFarThreshold = computed(
   () =>
     props.modelValue.far === 'view' &&
@@ -83,7 +85,7 @@ const noFarThreshold = computed(
     props.distance.farThreshold === null,
 )
 
-/** 选了「飞到取景」却什么都没配：运行态会退回自动框住。 */
+/** 是否启用了切换视角动作但未配置有效目标视角。 */
 const missingTarget = computed(
   () =>
     usesView.value &&
@@ -97,37 +99,69 @@ const danglingCamera = computed(
     !props.cameras.some((item) => item.id === props.modelValue.cameraId),
 )
 
+/**
+ * 更新部件点击动作配置的局部字段。
+ * @param patch 需要合并的点击配置字段
+ */
 function write(patch: Partial<TwinPartClick>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新远距点击动作。
+ * @param next 选中的动作标识
+ */
 function writeFar(next: string): void {
   const found = FAR_OPTIONS.find((item) => item.value === next)
   if (found !== undefined) write({ far: found.value })
 }
 
+/**
+ * 更新近距或普通点击动作。
+ * @param next 选中的动作标识
+ */
 function writeNear(next: string): void {
   const found = NEAR_OPTIONS.find((item) => item.value === next)
   if (found !== undefined) write({ near: found.value })
 }
 
+/**
+ * 更新目标视角来源。
+ * @param next 选中的视角来源标识
+ */
 function writeViewSource(next: string): void {
   const found = VIEW_SOURCES.find((item) => item.value === next)
   if (found !== undefined) write({ viewSource: found.value })
 }
 
+/**
+ * 更新点击距离阈值配置的局部字段。
+ * @param patch 需要合并的距离配置字段
+ */
 function writeDistance(patch: Partial<TwinClickDistanceRule>): void {
   emit('update:distance', { ...props.distance, ...patch })
 }
 
+/**
+ * 更新远近距离分界阈值。
+ * @param farThreshold 新的远近分界规则
+ */
 function writeFarThreshold(farThreshold: TwinDistanceRule | null): void {
   writeDistance({ farThreshold })
 }
 
+/**
+ * 更新最小响应距离阈值。
+ * @param min 新的最小距离规则
+ */
 function writeMin(min: TwinDistanceRule | null): void {
   writeDistance({ min })
 }
 
+/**
+ * 更新最大响应距离阈值。
+ * @param max 新的最大距离规则
+ */
 function writeMax(max: TwinDistanceRule | null): void {
   writeDistance({ max })
 }

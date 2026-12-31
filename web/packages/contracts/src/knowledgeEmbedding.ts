@@ -1,4 +1,5 @@
-/** @fileoverview 知识库当前已发布向量索引的可用状态。 */
+/** @fileoverview 知识库向量索引状态与重嵌入任务契约。 */
+// 知识库向量索引状态列表
 export const KNOWLEDGE_VECTOR_STATUSES = [
   'unindexed',
   'ready',
@@ -7,8 +8,10 @@ export const KNOWLEDGE_VECTOR_STATUSES = [
   'space_mismatch',
 ] as const
 
+/** 知识库向量索引状态。 */
 export type KnowledgeVectorStatus = (typeof KNOWLEDGE_VECTOR_STATUSES)[number]
 
+// 向量重嵌入任务状态列表
 export const KNOWLEDGE_REEMBEDDING_STATUSES = [
   'pending',
   'running',
@@ -16,9 +19,11 @@ export const KNOWLEDGE_REEMBEDDING_STATUSES = [
   'failed',
   'cancelled',
 ] as const
+/** 向量重嵌入任务状态。 */
 export type KnowledgeReembeddingStatus =
   (typeof KNOWLEDGE_REEMBEDDING_STATUSES)[number]
 
+/** 向量重嵌入任务预检结果。 */
 export interface KnowledgeReembeddingPreview {
   target_model: string | null
   target_dimensions: number | null
@@ -30,11 +35,13 @@ export interface KnowledgeReembeddingPreview {
   note: string
 }
 
+/** 启动向量重嵌入任务的请求参数。 */
 export interface KnowledgeReembeddingStart {
   target_space_id: string
   expected_revision: number
 }
 
+/** 向量重嵌入任务详情与进度。 */
 export interface KnowledgeReembeddingJob {
   id: string
   base_id: string

@@ -1,13 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一端的端点标记：没有 / 箭头两档，箭头再摊出大小、张开角、实心与
- * 不透明度四格。起点与终点共用这一副面。
- *
- * ⚠ 张开角在文档里是**弧度**，摆在面上的是度：直接把弧度摆出来的话，用户看到的是
- *   `0.52` 这种数，调一次要在脑子里换算一次，而换错了只是箭头变形、不报错。
- * ⚠ 换回「没有」时不留住箭头那几格：`{ kind: 'none' }` 是完整的一档，塞着几个用不上
- *   的键会在归一化那一步被丢掉，于是「切回箭头」时那几格已经不是原来的值了。
- * ⚠ 控件自己不碰文档，只 emit；连续输入并成一帧撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 连线端点标记编辑器，支持切换无/箭头并配置箭头长度、张开半角、实心与不透明度。
  */
 import { TWIN_2D_EDGE_MARKER_KINDS } from '@dt/twin2d'
 import type { Twin2dEdgeMarker, Twin2dEdgeMarkerKind } from '@dt/twin2d'
@@ -26,20 +19,20 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 一格张开角是半度；再细就调不动了。 */
-const SPREAD_RANGE = { min: 1, max: 89, step: 0.5, precision: 1 }
+const SPREAD_RANGE = { min: 1, max: 89, step: 0.5, precision: 1 } // 箭头张开半角范围（度）
 
-/** 箭头长度（设计像素）。 */
-const SIZE_RANGE = { min: 1, step: 1 }
+const SIZE_RANGE = { min: 1, step: 1 } // 箭头长度范围（px）
 
+// 端点标记类型文案映射
 const KIND_LABELS: Readonly<Record<Twin2dEdgeMarkerKind, string>> = {
   none: '没有',
   arrow: '箭头',
 }
 
+// 端点标记下拉选项
 const KIND_OPTIONS = enumOptions(TWIN_2D_EDGE_MARKER_KINDS, KIND_LABELS)
 
-/** 切到箭头那一档时给的一份；与归一化的缺省同源，用户一切过去就看得见。 */
+// 默认新建箭头标记参数
 const NEW_ARROW: Twin2dEdgeMarker = Object.freeze({
   kind: 'arrow',
   size: 8,

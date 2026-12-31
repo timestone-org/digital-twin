@@ -1,4 +1,4 @@
-/** @fileoverview 建模列表省略空搜索参数，实例列表遵循非空查询词契约。 */
+/** @fileoverview 建模模板与实例列表查询参数序列化测试。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { configureApiClient } from '@/api/client'
 import * as api from '@/api/modelingTemplates'
@@ -10,6 +10,7 @@ const readers = [
   { path: '/modeling-instances', read: api.listInstances },
 ]
 
+/** 读取最近一次请求生成的完整地址对象。 */
 function requestUrl(): URL {
   const input = fetch.mock.calls.at(-1)?.[0]
   if (typeof input !== 'string') throw new Error('缺少真实序列化URL')
@@ -47,6 +48,7 @@ afterEach(() => {
   configureApiClient({ getToken: () => null })
 })
 
+/** 验证空搜索词不会写入查询参数。 */
 it.each(readers)(
   '$path 省略空搜索词，初始列表和清空搜索均可读取',
   async ({ path, read }) => {
@@ -63,6 +65,7 @@ it.each(readers)(
   },
 )
 
+/** 验证非空搜索词会去除首尾空白并透传取消信号。 */
 it.each(readers)(
   '$path 发送去除首尾空格的查询词并保留取消信号',
   async ({ path, read }) => {
@@ -81,6 +84,7 @@ it.each(readers)(
   },
 )
 
+/** 验证读取历史配置时仅附加运行标识参数。 */
 it('共享读包装保留历史配置run_id且不附加搜索参数', async () => {
   await api.getInstanceConfiguration('instance-1', undefined, 'run-1')
   expect(requestUrl().pathname).toBe(

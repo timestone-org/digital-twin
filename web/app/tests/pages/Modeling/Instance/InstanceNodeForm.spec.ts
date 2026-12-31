@@ -58,6 +58,7 @@ const node: ModelingParameterNode = {
     },
   },
 }
+/** 校验默认值、中文选项、列候选与数值界限在实例表单中生效。 */
 it('默认值、中文选项、列候选与数值界限在实例表单中生效', () => {
   const wrapper = mount(InstanceNodeForm, {
     props: { node, config: {}, disabled: false },
@@ -72,6 +73,7 @@ it('默认值、中文选项、列候选与数值界限在实例表单中生效'
   expect(wrapper.text()).not.toContain('隐藏层')
   wrapper.unmount()
 })
+/** 校验切换模型后的列表显示、非法草稿拦截及隐藏错误清理。 */
 it('切换模型显示整数列表，非法草稿阻止提交，隐藏错误不继续阻断', async () => {
   const wrapper = mount(InstanceNodeForm, {
     props: {
@@ -92,6 +94,7 @@ it('切换模型显示整数列表，非法草稿阻止提交，隐藏错误不�
   expect(wrapper.emitted('change')).toBeUndefined()
   wrapper.unmount()
 })
+/** 校验恢复默认与只读状态保持预期配置语义。 */
 it('恢复默认和只读保持配置语义', async () => {
   const wrapper = mount(InstanceNodeForm, {
     props: { node, config: { algorithm: 'ridge', alpha: 2 }, disabled: false },
@@ -107,6 +110,7 @@ it('恢复默认和只读保持配置语义', async () => {
   wrapper.unmount()
 })
 
+/** 校验业务算子保留既有 JSON 参数形状与草稿保护。 */
 it.each(['bdm_source', 'energy_rules'])(
   '%s 保留既有业务JSON参数形状与草稿保护',
   async (code) => {

@@ -1,26 +1,23 @@
-/**
- * @fileoverview 实时测试弹窗的状态机：取当下工况 → 自动推荐 → 允许微调重算。
- *
- * ⚠ 打开即出结果，用户不用点第二次——这是这个弹窗存在的全部意义。
- * ⚠ 外库不可达时不拿旧数据顶上（后端 503，这里如实说读不到）。
- */
+/** @fileoverview 实时测试弹窗组合式控制器，协调实时工况读取、推荐试算与状态派生。 */
+
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { AcModel } from '@dt/contracts'
 
 import {
   hasAnyReading,
-  isDraftEdited,
+  hasRoomCondition,
   missingSetKeys,
   staleStats,
+  toRecommendReadings,
 } from '@/features/hvac/liveTest'
 import { createLiveActions } from './liveTestActions'
 import { createLiveState, type LiveState } from './liveTestState'
 
-/** 相对时间自己不会走，弹窗开着期间按这个间隔推一下参照时刻。 */
-const TICK_MS = 30_000
+const TICK_MS = 30_000 // 参照时刻刷新间隔毫秒数
 
 /**
- * @param model 当前模型，null = 还没加载回来
+ * 组合实时测试弹窗的状态、派生视图与操作方法。
+ * @param model 当前模型访问器
  */
 export function useLiveTest(model: () => AcModel | null) {
   const state = createLiveState()
@@ -32,9 +29,13 @@ export function useLiveTest(model: () => AcModel | null) {
     ...derive(model, state),
     now: clock.now,
     recommend: actions.recommend,
-    /** 丢弃手动改动，重新拉 live-readings 再推荐。 */
+    compare: (units: string[]): Promise<void> => {
+      state.comparisonUnits.value = units
+      return actions.recommend()
+    },
     reload: actions.loadReadings,
     setTuning: actions.setTuning,
+    startManual: actions.startManual,
     start: (): void => {
       clock.start()
       actions.start()
@@ -46,11 +47,12 @@ export function useLiveTest(model: () => AcModel | null) {
   }
 }
 
-/** 30 秒推一次参照时刻。⚠ 关弹窗与卸载都要停，否则它会一直转。 */
+/** 维护实时测试弹窗的当前参照时刻。 */
 function useLiveClock() {
   const now = ref(new Date())
   let timer: ReturnType<typeof setInterval> | null = null
 
+  /** 停止参照时刻更新。 */
   function stop(): void {
     if (timer === null) return
     clearInterval(timer)
@@ -70,39 +72,50 @@ function useLiveClock() {
   }
 }
 
+/**
+ * 计算实时测试弹窗的派生展示状态。
+ * @param model 当前模型访问器
+ * @param state 实时测试弹窗状态
+ */
 function derive(model: () => AcModel | null, state: LiveState) {
-  const units = computed(() => state.readings.value?.units ?? [])
+  const units = computed(
+    () => state.readings.value?.units ?? state.manualUnits.value,
+  )
   const stale = computed(() => staleStats(state.readings.value))
-  const isEdited = computed(() => isDraftEdited(state.draft.value, units.value))
   return {
     units,
-    isEdited,
-    /** 屏幕上的条件与算出这份结果时用的不一样了，才谈得上「重算」。 */
     canRecompute: computed(
       () =>
-        isEdited.value || state.idleMinutes.value !== state.appliedIdle.value,
+        JSON.stringify(toRecommendReadings(state.draft.value)) !==
+          state.appliedReadings.value ||
+        state.idleMinutes.value !== state.appliedIdle.value,
     ),
-    /** 房间一台机组都没绑：终止，指向台账页。 */
     hasNoUnits: computed(
       () => state.readings.value !== null && units.value.length === 0,
     ),
-    /** 回看窗内一台都没读到。 */
+    onlyExternal: computed(
+      () =>
+        state.readings.value !== null &&
+        units.value.some((unit) => hasAnyReading(unit.readings)) &&
+        !units.value.some(hasRoomCondition),
+    ),
     allMissing: computed(
       () =>
+        state.readings.value !== null &&
         units.value.length > 0 &&
-        units.value.every((unit) => unit.sampled_at === null),
+        units.value.every(
+          (unit) => unit.sampled_at === null || !hasAnyReading(unit.readings),
+        ),
     ),
     missingCount: computed(
       () =>
-        units.value.filter(
+        (state.readings.value?.units ?? []).filter(
           (unit) => unit.sampled_at === null || !hasAnyReading(unit.readings),
         ).length,
     ),
     staleCount: computed(() => stale.value.count),
     staleMinutes: computed(() => Math.round(stale.value.minutes)),
-    /** 工件里没有这些机组，后端跳过了它们——必须列出来。 */
     missingSets: computed(() => missingSetKeys(model(), state.result.value)),
-    /** 弹窗开着的时候这个模型重训完了。 */
     isModelRetrained: computed(
       () =>
         state.openedTrainedAt.value !== null &&

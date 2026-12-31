@@ -1,8 +1,4 @@
-"""发布计划的读侧打真库：只取实时绑定、按版本判断要不要重读。
-
-⚠ `archive` 绑定也指向点位，但它要的是历史序列——被当成现值推出去，客户端会
-把一条历史曲线的最后一点当作实时读数。
-"""
+"""验证大屏发布计划的实时点位筛选、版本增量刷新与发布名单契约。"""
 
 import uuid
 from collections.abc import Iterator
@@ -40,12 +36,12 @@ from platform_server.apps.dashboard.services.publish_plan import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-HTTP_NO_CONTENT = 204
+HTTP_NO_CONTENT = 204  # 删除成功无内容状态码
 
 
 @contextmanager
 def counted_selects() -> Iterator[list[str]]:
-    """收集这段时间里发出的全部 SELECT 语句。"""
+    """收集上下文期间发出的全部查询语句。"""
     seen: list[str] = []
 
     def record(
@@ -56,6 +52,11 @@ def counted_selects() -> Iterator[list[str]]:
         _context: Any,
         _is_executemany: object,
     ) -> None:
+        """记录以查询关键字开头的执行语句。
+
+        Args: _connection, _cursor, statement, _parameters, _context,
+            _is_executemany。
+        """
         if statement.lstrip().upper().startswith("SELECT"):
             seen.append(statement)
 
@@ -69,6 +70,10 @@ def counted_selects() -> Iterator[list[str]]:
 async def test_only_realtime_bindings_enter_the_plan(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证发布计划仅包含实时绑定点位而排除历史绑定。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, node_id = await make_twin_node(app_client)
     await bind(app_client, node_id, "anchorValues[0].value", "opcua", KNOWN_KEY)
     await bind(
@@ -87,6 +92,10 @@ async def test_only_realtime_bindings_enter_the_plan(
 async def test_a_point_bound_twice_is_read_once(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证同一大屏重复绑定的点位在计划中去重。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, node_id = await make_twin_node(app_client)
     await bind(app_client, node_id, "anchorValues[0].value", "opcua", KNOWN_KEY)
     await bind(app_client, node_id, "anchorValues[1].value", "opcua", KNOWN_KEY)
@@ -99,6 +108,10 @@ async def test_a_point_bound_twice_is_read_once(
 async def test_another_dashboards_bindings_stay_out_of_the_plan(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证其他大屏的绑定点位不会混入当前大屏计划。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, node_id = await make_twin_node(app_client)
     await bind(app_client, node_id, "anchorValues[0].value", "opcua", KNOWN_KEY)
     _other_id, other_node = await make_twin_node(app_client)
@@ -114,6 +127,10 @@ async def test_another_dashboards_bindings_stay_out_of_the_plan(
 async def test_an_unchanged_dashboard_is_not_read_again(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证版本未变化的大屏直接复用既有发布计划。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, node_id = await make_twin_node(app_client)
     await bind(app_client, node_id, "anchorValues[0].value", "opcua", KNOWN_KEY)
     plans = DatabasePlanSource(database=SessionDatabase(db_session))
@@ -126,6 +143,10 @@ async def test_an_unchanged_dashboard_is_not_read_again(
 async def test_a_new_binding_bumps_the_version_and_forces_a_reread(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证新增绑定推进版本后触发计划重新加载。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, node_id = await make_twin_node(app_client)
     await bind(app_client, node_id, "anchorValues[0].value", "opcua", KNOWN_KEY)
     plans = DatabasePlanSource(database=SessionDatabase(db_session))
@@ -142,12 +163,20 @@ async def test_a_new_binding_bumps_the_version_and_forces_a_reread(
 async def test_asking_for_no_dashboards_touches_no_row(
     db_session: AsyncSession,
 ) -> None:
+    """验证查询空大屏列表版本时返回空映射。
+
+    Args: db_session。
+    """
     assert await publish_crud.versions_of(db_session, []) == {}
 
 
 async def test_a_dashboard_that_no_longer_exists_has_no_plan(
     db_session: AsyncSession,
 ) -> None:
+    """验证不存在的大屏不会生成发布计划。
+
+    Args: db_session。
+    """
     plans = DatabasePlanSource(database=SessionDatabase(db_session))
     lookup = await load_one(plans, uuid.uuid4())
     assert lookup.plan is None
@@ -157,6 +186,10 @@ async def test_a_dashboard_that_no_longer_exists_has_no_plan(
 async def test_a_dashboard_without_bindings_plans_no_points(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证无绑定的大屏生成空点位发布计划。
+
+    Args: app_client, db_session。
+    """
     project_id = await make_project(app_client, name="空项目")
     dashboard = await make_dashboard(app_client, project_id=project_id)
     await make_node(app_client, dashboard_id=str(dashboard["id"]))
@@ -169,6 +202,10 @@ async def test_a_dashboard_without_bindings_plans_no_points(
 async def test_every_dashboard_shows_up_in_the_index_topics_reconcile_with(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证已创建大屏均出现在活跃大屏索引中。
+
+    Args: app_client, db_session。
+    """
     project_id = await make_project(app_client, name="对账项目")
     first = await make_dashboard(app_client, project_id=project_id, name="一")
     second = await make_dashboard(app_client, project_id=project_id, name="二")
@@ -181,6 +218,10 @@ async def test_every_dashboard_shows_up_in_the_index_topics_reconcile_with(
 async def test_a_deleted_dashboard_leaves_the_index(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证已删除大屏从活跃大屏索引中移除。
+
+    Args: app_client, db_session。
+    """
     project_id = await make_project(app_client, name="删除项目")
     dashboard = await make_dashboard(app_client, project_id=project_id)
     response = await app_client.delete(f"{DASHBOARDS_URL}/{dashboard['id']}")
@@ -192,6 +233,10 @@ async def test_a_deleted_dashboard_leaves_the_index(
 async def test_a_node_under_another_node_still_contributes_its_points(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证子节点的绑定点位同样纳入发布计划。
+
+    Args: app_client, db_session。
+    """
     dashboard_id, parent_id = await make_twin_node(app_client)
     child = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard_id}/nodes",
@@ -212,7 +257,10 @@ async def test_a_node_under_another_node_still_contributes_its_points(
 async def test_only_published_dashboards_carry_a_ticket(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    # 匿名授权对账拿这条查询当权威：多取一行就是一条撤不掉的公开授权
+    """验证已发布名单仅包含已公开的大屏及其令牌。
+
+    Args: app_client, db_session。
+    """
     project_id = await make_project(app_client, name="发布态项目")
     published = await make_dashboard(app_client, project_id=project_id)
     hidden = await make_dashboard(
@@ -232,6 +280,10 @@ async def test_only_published_dashboards_carry_a_ticket(
 async def test_a_withdrawn_dashboard_drops_out_of_the_ticket_list(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证取消发布的大屏立即从已发布名单移除。
+
+    Args: app_client, db_session。
+    """
     project_id = await make_project(app_client, name="撤回项目")
     dashboard = await make_dashboard(app_client, project_id=project_id)
     await app_client.post(f"{DASHBOARDS_URL}/{dashboard['id']}:publish")
@@ -239,17 +291,15 @@ async def test_a_withdrawn_dashboard_drops_out_of_the_ticket_list(
 
     rows = await publish_crud.published_dashboards(db_session)
 
-    # 撤回把令牌置空，这一行必须当场消失，否则 hub 上那条授权注销不掉
     assert uuid.UUID(str(dashboard["id"])) not in [row[0] for row in rows]
 
 
 async def test_a_batch_of_unchanged_dashboards_costs_one_query(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """在看的屏有多少张不影响查询条数——版本表只问一次。
+    """验证批量读取未变更大屏的计划时仅执行一次查询。
 
-    ⚠ 这是发布循环每一拍都要走的一步：按张各问一次的话，屏数就是每拍的
-    往返数，而绝大多数拍里一张都没变。
+    Args: app_client, db_session。
     """
     first_id, first_node = await make_twin_node(app_client)
     await bind(

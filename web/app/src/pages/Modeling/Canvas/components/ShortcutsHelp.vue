@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 快捷键速查表。清单在 `../scripts/shortcutHelp`。
- */
+/** @fileoverview 画布快捷键速查表组件，按分组展示当前平台可用的快捷键说明。 */
 import { computed } from 'vue'
 
 import { shortcutSections } from '../scripts/shortcutHelp'

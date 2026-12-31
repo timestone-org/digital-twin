@@ -14,6 +14,10 @@ from platform_server.apps.report.schemas.api_variable import (
 
 
 def render(token: str, base: date) -> str:
+    """解析并格式化指定日期变量。
+
+    Args: token, base。
+    """
     variable = parse_date_variable(token)
     assert variable is not None
     return format_date_variable(variable, base)
@@ -40,6 +44,10 @@ def render(token: str, base: date) -> str:
     ],
 )
 def test_calendar_shift_and_layout(token, base, expected):
+    """验证日期变量的日历偏移与格式化输出。
+
+    Args: token, base, expected。
+    """
     assert render(token, base) == expected
 
 
@@ -57,15 +65,24 @@ def test_calendar_shift_and_layout(token, base, expected):
     ],
 )
 def test_unknown_variables_are_rejected(token):
+    """验证非法或不支持的日期变量会被拒绝。
+
+    Args: token。
+    """
     assert not is_known_variable(token)
 
 
 @pytest.mark.parametrize("token", ["period", "start", "end", "timezone"])
 def test_period_variables_stay_known(token):
+    """验证内置报告期变量始终被识别为已知变量。
+
+    Args: token。
+    """
     assert is_known_variable(token)
 
 
 def test_template_save_rejects_unknown_variable_in_path_and_query():
+    """验证模板保存时拒绝路径和查询参数中的未知变量。"""
     with pytest.raises(ValidationError, match="报告期变量"):
         source(path="/report/{{week}}")
     with pytest.raises(ValidationError, match="报告期变量"):
@@ -73,6 +90,7 @@ def test_template_save_rejects_unknown_variable_in_path_and_query():
 
 
 def test_template_save_accepts_date_variables_with_spaces():
+    """验证模板保存时接受带空白符的合法日期变量占位符。"""
     wanted = source(query={"m": "{{ month-1:YYYY-MM }}"})
 
     assert wanted.query == {"m": "{{ month-1:YYYY-MM }}"}

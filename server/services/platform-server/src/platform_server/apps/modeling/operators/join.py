@@ -1,11 +1,4 @@
-"""多台账按时间对齐。
-
-⚠ 两边的列名会撞——同一个「温度」在两张台账上是两回事。右侧前缀可以留空，但
-加完前缀之后只要还撞名就当场拒绝：放过去就成了静默覆盖，下游拿到的是哪一张表的
-数看不出来。
-⚠ 对齐按**时刻就近**，不是按行号：两张台账的采集周期常常不同，按行号并起来的
-每一行都是错的，而每个数看着都正常。
-"""
+"""多台账对齐算子：按时间就近合并两份数据并处理列名冲突。"""
 
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -51,24 +44,21 @@ from platform_server.apps.modeling.operators.steps import (
 )
 from platform_server.apps.modeling.operators.tabular import merged_provenance
 
-# 对齐容差的上限：一天。⚠ 无界的话「就近」会退化成「随便找一行」
-MAX_TOLERANCE_MS = 86_400_000
-# 这个算子只有一路输出，讲解全挂在它上面
-PORT = "frame"
-# 时刻差的箱数：容差那一段切这么细就够看出「贴着容差边缘对上的」有多少
-GAP_BUCKETS = 30
+MAX_TOLERANCE_MS = 86_400_000  # 对齐时间容差上限（毫秒）
+PORT = "frame"  # 报告挂载的输出端口
+GAP_BUCKETS = 30  # 时间差分布直方图区间数
 
 type JoinHow = Literal["inner", "left"]
 
 
 class LedgerJoinConfig(OperatorConfig):
-    """多台账对齐的参数。"""
+    """多台账对齐算子的配置参数。"""
 
     how: JoinHow = Field(
         default="inner",
-        title="怎么并",
+        title="连接方式",
         description=(
-            "inner=两边都有才留；left=以左边为准，右边没有的那几列留空"
+            "inner=仅保留匹配行；left=保留全部左表行，未匹配的右表值为空"
         ),
     )
     tolerance_ms: int = Field(
@@ -76,55 +66,45 @@ class LedgerJoinConfig(OperatorConfig):
         ge=0,
         le=MAX_TOLERANCE_MS,
         title="对齐容差（毫秒）",
-        description="两边时刻相差不超过它才算同一时刻；0 表示必须完全相等",
+        description="设为 0 时要求时间戳完全一致",
     )
     right_prefix: str = Field(
         default="",
         max_length=16,
         title="右侧列名前缀",
-        description="右边每一列都加上它；留空则不加，此时两边有同名列会报错",
+        description="为右表各列添加前缀。留空且两表存在同名列时将报错",
     )
 
 
 @register_operator
-class LedgerJoin(OperatorBase):
-    """把两份数据按时刻就近并成一份。"""
+class LedgerJoin(OperatorBase[LedgerJoinConfig]):
+    """按最接近的时间戳合并两份数据帧。"""
 
-    CODE = "ledger_join"
-    NAME = "多台账对齐"
-    DESCRIPTION = "把两份数据按时刻就近并成一份，右侧列名可加前缀"
-    CATEGORY = "source"
-    ICON = "link"
-    CONFIG_MODEL = LedgerJoinConfig
-    INPUTS = (
+    CODE = "ledger_join"  # 算子编码
+    NAME = "多台账对齐"  # 算子显示名
+    # 算子描述
+    DESCRIPTION = "按最接近的时间戳合并两份数据，可为右表列名添加前缀"
+    CATEGORY = "source"  # 算子分类
+    ICON = "link"  # 算子图标
+    CONFIG_MODEL = LedgerJoinConfig  # 参数模型
+    INPUTS = (  # 输入端口定义
         PortSpec(name="left", contract=CONTRACT_FRAME, label="左"),
         PortSpec(name="right", contract=CONTRACT_FRAME, label="右"),
     )
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    CHANGES_ROW_COUNT = True
-    # 推理时数据由调用方逐行给，对齐这一步整个跳过
-    ENABLED_IN_SERVING = False
-
-    @property
-    def _config(self) -> LedgerJoinConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, LedgerJoinConfig):  # pragma: no cover
-            raise OperatorError("多台账对齐拿到了不匹配的参数")
-        return self.config
+    CHANGES_ROW_COUNT = True  # 是否改变输出行数
+    ENABLED_IN_SERVING = False  # 推理阶段不执行多表对齐
+    CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LedgerJoinConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """左边原样，右边每一列加前缀；加完仍撞名就推不出来。
-
-        Args: config, inputs。
-        """
+        """推断对齐后的输出列名，存在冲突时返回未知。Args: config, inputs。"""
         left = inputs.get("left")
         right = inputs.get("right")
         if left is None or right is None:
-            return {"frame": None}
-        if not isinstance(config, LedgerJoinConfig):
             return {"frame": None}
         prefix = config.right_prefix
         added = tuple(f"{prefix}{key}" for key in right)
@@ -132,16 +112,14 @@ class LedgerJoin(OperatorBase):
             return {"frame": None}
         return {"frame": (*left, *added)}
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LedgerJoinConfig) -> None:
+        """初始化多台账对齐算子实例。Args: config。"""
         super().__init__(config)
         self._aligned: _Aligned | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """按时刻就近并。两边都必须带时刻。
-
-        Args: inputs。
-        """
-        config = self._config
+        """按时间戳就近对齐并合并左右数据帧。Args: inputs。"""
+        config = self.config
         left = frame_input(inputs, "left")
         right = frame_input(inputs, "right")
         if left.index is None or right.index is None:
@@ -157,11 +135,11 @@ class LedgerJoin(OperatorBase):
         return {"frame": frame}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """对齐的三块：三分账、并进来的列、时刻差与复用次数。"""
+        """生成多台账对齐结果报告块。"""
         aligned = self._aligned
         if aligned is None:
             return ()
-        config = self._config
+        config = self.config
         return (
             _tally_block(aligned, config),
             _columns_block(aligned, config),
@@ -171,7 +149,7 @@ class LedgerJoin(OperatorBase):
 
 @dataclass(frozen=True)
 class _Match:
-    """一条左行配到的右行与两者的时刻差；`position=None` = 容差内没有。"""
+    """记录单条左表行的匹配位置与时间差。"""
 
     position: int | None
     gap: int | None
@@ -179,7 +157,7 @@ class _Match:
 
 @dataclass(frozen=True)
 class _Aligned:
-    """对齐这一步实际发生了什么，`report()` 照它讲。"""
+    """记录单次多台账对齐的输入与匹配结果。"""
 
     left: Frame
     right: Frame
@@ -188,10 +166,7 @@ class _Aligned:
 
 
 def _refuse_prefix_clashes(left: Frame, right: Frame, prefix: str) -> None:
-    """加完前缀之后仍与左边撞名就当场说清楚。
-
-    Args: left, right, prefix。
-    """
+    """校验加前缀后的右表列名不与左表冲突。Args: left, right, prefix。"""
     taken = set(left.keys) & {f"{prefix}{key}" for key in right.keys}
     if not taken:
         return
@@ -204,13 +179,7 @@ def _refuse_prefix_clashes(left: Frame, right: Frame, prefix: str) -> None:
 def _matches(
     left: tuple[int, ...], right: tuple[int, ...], tolerance: int
 ) -> tuple[_Match, ...]:
-    """每条左行在容差内离得最近的那条右行，连时刻差一起。
-
-    ⚠ 双指针，不是逐行全扫：全扫是 O(左行 × 右行)，两边各五万行就是 25 亿次
-    比较，而这一步在图上只是「并一下」。
-    ⚠ 两边的时刻都不保证有序，故先各自按时刻排一遍再走指针。
-    Args: left, right, tolerance。
-    """
+    """为每条左表时间查找容差内最近的右表行。Args: left, right, tolerance。"""
     first = _first_positions(right)
     moments = sorted(first)
     found = [_Match(None, None)] * len(left)
@@ -224,11 +193,7 @@ def _matches(
 
 
 def _first_positions(index: tuple[int, ...]) -> dict[int, int]:
-    """每个时刻上**最靠前**的那一行的行号。
-
-    ⚠ 同一时刻有多行时只留最靠前的那一行：不定的话同一份数据两次跑出来的行不同。
-    Args: index。
-    """
+    """记录每个时间戳首次出现的行下标。Args: index。"""
     first: dict[int, int] = {}
     for position, moment in enumerate(index):
         first.setdefault(moment, position)
@@ -242,9 +207,8 @@ def _closest(
     first: dict[int, int],
     tolerance: int,
 ) -> _Match:
-    """指针左右这两个时刻里离得最近、超不出容差的那一个。
+    """从相邻候选时间中选取容差内最近的匹配。
 
-    ⚠ 一样近时取行号小的那一行——与逐行全扫的取法一致。
     Args: moment, moments, cursor, first, tolerance。
     """
     picks = [
@@ -259,7 +223,7 @@ def _closest(
 
 
 def _prefixed(right: Frame, prefix: str) -> tuple[FrameColumn, ...]:
-    """右侧每一列的 key 与显示名都加上前缀。Args: right, prefix。"""
+    """为右表各列键名与显示名添加前缀。Args: right, prefix。"""
     return tuple(
         replace(
             column, key=f"{prefix}{column.key}", name=f"{prefix}{column.name}"
@@ -274,10 +238,7 @@ def _joined(
     matched: list[int | None],
     config: LedgerJoinConfig,
 ) -> Frame:
-    """按匹配结果拼出并起来的帧。
-
-    Args: left, right, matched, config。
-    """
+    """按匹配结果组装对齐后的数据帧。Args: left, right, matched, config。"""
     kept = [
         position
         for position, found in enumerate(matched)
@@ -314,14 +275,12 @@ def _joined(
 
 
 def _joined_provenance(left: Frame, right: Frame) -> Provenance:
+    """合并左右数据帧的来源元数据。Args: left, right。"""
     return merged_provenance(left.provenance, right.provenance)
 
 
 def _tally_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
-    """三分账：两边都有 / 左有右无 / 右侧从没被用上。
-
-    Args: aligned, config。
-    """
+    """构建对齐行数统计报告块。Args: aligned, config。"""
     rows = aligned.left.row_count
     return rows_block(
         BlockAt(zone="step", title="对齐三分账", port=PORT, tier=TIER_SCALAR),
@@ -338,10 +297,7 @@ def _tally_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
 def _tally_stages(
     aligned: _Aligned, config: LedgerJoinConfig
 ) -> tuple[Stage, ...]:
-    """六级账，从两边各自的行数一路数到输出行数。
-
-    Args: aligned, config。
-    """
+    """生成对齐过程各阶段行数统计。Args: aligned, config。"""
     rows = aligned.left.row_count
     used = {found.position for found in aligned.matches}
     hit = sum(1 for found in aligned.matches if found.position is not None)
@@ -363,10 +319,7 @@ def _tally_stages(
 
 
 def _columns_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
-    """并进来的是右边哪几列。
-
-    Args: aligned, config。
-    """
+    """构建并入列变更报告块。Args: aligned, config。"""
     prefix = config.right_prefix
     return columns_block(
         BlockAt(zone="step", title="并进来的列", port=PORT, tier=TIER_SMALL),
@@ -385,12 +338,7 @@ def _columns_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
 
 
 def _spread_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
-    """时刻差与右行复用次数两条分布。
-
-    ⚠ 复用次数不是可有可无的一张图：一条右行被几十条左行命中时，这一步事实上
-    做的是一次前向填充，而输出帧上一个字都看不出来。
-    Args: aligned, config。
-    """
+    """构建时间差与右表行命中次数分布报告块。Args: aligned, config。"""
     return bins_block(
         BlockAt(
             zone="charts",
@@ -404,10 +352,7 @@ def _spread_block(aligned: _Aligned, config: LedgerJoinConfig) -> ReportBlock:
 
 
 def _gap_bins(aligned: _Aligned, config: LedgerJoinConfig) -> ColumnBins:
-    """对上的那些行差了多少毫秒；没对上的落在轴外。
-
-    Args: aligned, config。
-    """
+    """构建对齐时间差直方图数据。Args: aligned, config。"""
     tolerance = config.tolerance_ms
     gaps = [
         None if found.gap is None else float(found.gap)
@@ -428,19 +373,13 @@ def _gap_bins(aligned: _Aligned, config: LedgerJoinConfig) -> ColumnBins:
 
 
 def _median_gap(gaps: list[float | None]) -> float | None:
-    """对上的那些时刻差的中位数；一条都没对上给 `None` 不给 0。
-
-    Args: gaps。
-    """
+    """计算有效时间差序列的中位数。Args: gaps。"""
     found = sorted(gap for gap in gaps if gap is not None)
     return found[len(found) // 2] if found else None
 
 
 def _reuse_bins(aligned: _Aligned) -> ColumnBins:
-    """每条右行被几条左行命中；从没被用上的落在轴外。
-
-    Args: aligned。
-    """
+    """构建右表行命中次数分布直方图数据。Args: aligned。"""
     hits = Counter(
         found.position
         for found in aligned.matches

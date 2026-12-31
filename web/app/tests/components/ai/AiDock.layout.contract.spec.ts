@@ -1,6 +1,5 @@
 /**
- * @fileoverview 助手入口的贴边几何、唤醒方式与命中范围契约。
- * ⚠ happy-dom 不排版，因此编译 scoped SCSS 后检查这组用户可见行为。
+ * @fileoverview 助手入口与展开面板布局契约测试：验证入口可视定位、面板锚定位置、默认形态与减弱动效规则。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { compileString } from 'sass-embedded'
 import { describe, expect, it } from 'vitest'
 
+// AiDock 组件文件路径
 const COMPONENT = join(
   process.cwd(),
   'app',
@@ -16,15 +16,16 @@ const COMPONENT = join(
   'ai',
   'AiDock.vue',
 )
-const SOURCE = readFileSync(COMPONENT, 'utf8')
+const SOURCE = readFileSync(COMPONENT, 'utf8') // AiDock 组件源码
+// scoped SCSS 样式片段
 const STYLE = /<style scoped lang="scss">([\s\S]*?)<\/style>/.exec(SOURCE)?.[1]
 if (!STYLE) throw new Error('AiDock 的 scoped SCSS 块没了')
-const CSS = compileString(STYLE, { url: pathToFileURL(COMPONENT) }).css
+const CSS = compileString(STYLE, { url: pathToFileURL(COMPONENT) }).css // 编译后的 CSS
 
 /**
- * 取编译后 CSS 中指定选择器的声明块。
+ * 提取指定 CSS 选择器的声明块内容。
  * @param selector 目标选择器
- * @param source 要搜索的 CSS 片段
+ * @param source 待搜索的样式文本
  */
 function ruleBody(selector: string, source = CSS): string {
   const start = source.indexOf(`${selector} {`)
@@ -41,46 +42,51 @@ function ruleBody(selector: string, source = CSS): string {
   throw new Error(`${selector} 的声明块没有闭合`)
 }
 
-describe('AiDock 贴边布局契约', () => {
-  it('收起态只在屏幕内留 28px', () => {
-    const body = ruleBody('.ai-dock.is-peeking')
-
-    expect(body).toMatch(/^\s*right:\s*0;$/m)
-    expect(body).toMatch(
-      /^\s*transform:\s*translateX\(calc\(100% - 28px\)\);$/m,
-    )
+/** 验证 AiDock 顶栏入口与展开面板的布局规则。 */
+describe('AiDock 顶栏布局契约', () => {
+  /** 验证入口完整留在可视区内且独立挂载时固定于右上角。 */
+  it('入口不再向视口外平移裁切，脱离外壳时也完整留在右上角可视区内', () => {
+    expect(CSS).not.toContain('translateX(calc(100% - 54px))')
+    const standalone = ruleBody('.ai-dock__call.is-standalone')
+    expect(standalone).toMatch(/^\s*position:\s*fixed;$/m)
+    expect(standalone).toMatch(/^\s*top:\s*1rem;$/m)
+    expect(standalone).toMatch(/^\s*right:\s*1rem;$/m)
   })
 
-  it('指针悬停或键盘聚焦时完整露出', () => {
-    const hoverMedia = ruleBody('@media (hover: hover)')
+  /** 验证展开面板锚定在顶栏右下方。 */
+  it('展开面板锚定在顶栏右下方，不遮挡页面底部分页与操作栏', () => {
+    const dock = ruleBody('.ai-dock')
+    expect(dock).toMatch(/^\s*position:\s*fixed;$/m)
+    expect(dock).toMatch(/^\s*top:\s*4\.5rem;$/m)
+    expect(dock).toMatch(/^\s*right:\s*1rem;$/m)
 
-    expect(ruleBody('.ai-dock.is-peeking:hover', hoverMedia)).toMatch(
-      /^\s*transform:\s*translateX\(0\);$/m,
-    )
-    expect(ruleBody('.ai-dock.is-peeking:focus-within')).toMatch(
-      /^\s*transform:\s*translateX\(0\);$/m,
-    )
+    const panel = ruleBody('.ai-dock__panel')
+    expect(panel).toMatch(/^\s*transform-origin:\s*top right;$/m)
   })
 
-  it('光晕不命中底下的页面操作', () => {
-    expect(ruleBody('.ai-dock__call::before')).toMatch(
-      /^\s*pointer-events:\s*none;$/m,
-    )
+  /** 验证入口默认显示圆形图标并在有文案时自适应展宽。 */
+  it('入口默认仅显示圆形图标并使用语义表面变量，有状态文案时再展开宽度', () => {
+    const call = ruleBody('.ai-dock__call')
+    expect(call).toMatch(/^\s*width:\s*var\(--ctl-h-sm\);$/m)
+    expect(call).toMatch(/^\s*height:\s*var\(--ctl-h-sm\);$/m)
+    expect(call).toMatch(/^\s*padding:\s*0;$/m)
+    expect(call).toMatch(/^\s*background:\s*var\(--surface-raised\);$/m)
+
+    const withCaption = ruleBody('.ai-dock__call.has-caption')
+    expect(withCaption).toMatch(/^\s*width:\s*auto;$/m)
   })
 
-  it('减弱动效时关掉贴边过渡', () => {
+  /** 验证减弱动效偏好下关闭过渡与入场动画。 */
+  it('减弱动效时关掉按钮过渡与面板入场动画', () => {
     const reducedMotionMedia = ruleBody(
       '@media (prefers-reduced-motion: reduce)',
     )
 
     expect(reducedMotionMedia).toMatch(
-      /\.ai-dock,\s*\.ai-dock__call\s*{\s*transition:\s*none;/,
+      /\.ai-dock__call,\s*\.ai-dock__panel\s*{\s*transition:\s*none;/,
     )
-    expect(
-      ruleBody(
-        '.ai-dock.is-peeking:hover .ai-dock__call::before',
-        reducedMotionMedia,
-      ),
-    ).toMatch(/^\s*animation:\s*none;$/m)
+    expect(reducedMotionMedia).toMatch(
+      /\n\s*\.ai-dock__panel\s*{\s*animation:\s*none;/,
+    )
   })
 })

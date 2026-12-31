@@ -1,27 +1,28 @@
-/**
- * @fileoverview 模型库页：不可用要说出原因、孤儿绑定照实标出来、形参按位置
- * 对应特征列、换绑回执里的影响面要报给用户。
- */
+/** @fileoverview 模型库页面的版本列表、改名防竞态、分页隔离、公式绑定与工作流筛选验证。 */
+import '@/testing/katexDom'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
+  DatasetFormulaDef,
   ModelingBinding,
   ModelingVersion,
   ModelingVersionSummary,
 } from '@dt/contracts'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as clipboard from '@/utils/clipboard'
 import * as modeling from '@/api/modeling'
+import * as formulas from '@/api/datasetFormulas'
 import ModelsPage from '@/pages/Modeling/Models/index.vue'
 import { impactText } from '@/pages/Modeling/Models/scripts/useBindingOps'
 import { useAuthStore } from '@/stores/auth'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 固定测试时间戳
 
-/** 地址栏的查询串；带工作流筛选的那条用例会改它。 */
+// 模拟路由查询参数表
 const query: Record<string, string> = {}
-const replace = vi.fn()
+const replace = vi.fn() // 模拟路由替换方法
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace, push: vi.fn() }),
@@ -29,6 +30,10 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造模型版本摘要测试夹具。
+ * @param over 需覆盖的版本字段
+ */
 function version(
   over: Partial<ModelingVersionSummary> = {},
 ): ModelingVersionSummary {
@@ -51,6 +56,10 @@ function version(
   }
 }
 
+/**
+ * 构造模型公式绑定测试夹具。
+ * @param over 需覆盖的绑定字段
+ */
 function binding(over: Partial<ModelingBinding> = {}): ModelingBinding {
   return {
     id: 'b1',
@@ -69,6 +78,10 @@ function binding(over: Partial<ModelingBinding> = {}): ModelingBinding {
   }
 }
 
+/**
+ * 写入指定权限集合的登录态信息。
+ * @param permissions 用户权限码列表
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -81,6 +94,11 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 桩化模型版本与公式绑定列表接口响应。
+ * @param versions 模型版本列表
+ * @param bindings 公式绑定列表
+ */
 function stub(versions: ModelingVersionSummary[], bindings: ModelingBinding[]) {
   vi.spyOn(modeling, 'listModelingVersions').mockResolvedValue({
     items: versions,
@@ -96,6 +114,7 @@ function stub(versions: ModelingVersionSummary[], bindings: ModelingBinding[]) {
   })
 }
 
+/** 挂载模型库页面组件。 */
 function open() {
   return mount(ModelsPage, {
     attachTo: document.body,
@@ -109,11 +128,14 @@ beforeEach(() => {
   replace.mockReset()
 })
 
+enableAutoUnmount(afterEach)
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证模型库页面的权限控制、改名交互、分页隔离与绑定状态展示。 */
 describe('模型库', () => {
+  /** 验证规则计算版本展示规则任务说明并禁用公式绑定按钮。 */
   it('规则计算版本显示规则任务且不给绑定数值公式', async () => {
     stub([version({ task: 'rule_calculation', target_key: null })], [])
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
@@ -127,6 +149,33 @@ describe('模型库', () => {
     expect(bind?.attributes('disabled')).toBeDefined()
   })
 
+  /**
+   * 打开指定行的更多操作菜单并点击目标菜单项。
+   * @param wrapper 已挂载的模型库页面组件
+   * @param label 目标菜单项文案
+   * @param rowIndex 目标行索引
+   */
+  async function pickMoreAction(
+    wrapper: ReturnType<typeof open>,
+    label: string,
+    rowIndex = 0,
+  ): Promise<void> {
+    const trigger = wrapper.findAll('button[aria-label="模型更多操作"]')[
+      rowIndex
+    ]
+    if (!trigger)
+      throw new Error(`找不到第 ${rowIndex} 行的「模型更多操作」按钮`)
+    await trigger.trigger('click')
+    await flushPromises()
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((node) => node.textContent?.trim() === label)
+    if (!item) throw new Error(`找不到菜单项：${label}`)
+    item.click()
+    await flushPromises()
+  }
+
+  /** 验证拥有发布权限时可通过菜单改名并保存名称与说明。 */
   it('发布权限允许改名并保存名称和说明', async () => {
     stub([version()], [])
     vi.spyOn(modeling, 'updateModelingVersion').mockResolvedValue({
@@ -146,11 +195,7 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((button) => button.attributes('aria-label') === '改名')
-      ?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名')
     await wrapper
       .get('input[aria-label="模型名称"]')
       .setValue('设备能效评估模型')
@@ -166,22 +211,23 @@ describe('模型库', () => {
     })
   })
 
+  /** 验证只读权限账号不显示模型改名操作入口。 */
   it('只读账号没有模型版本改名入口', async () => {
     stub([version()], [])
     signIn([PERMISSION_CODES.modelingView])
     const wrapper = open()
     await flushPromises()
-    expect(
-      wrapper
-        .findAll('button')
-        .some((button) => button.attributes('aria-label') === '改名'),
-    ).toBe(false)
+    expect(wrapper.find('button[aria-label="模型更多操作"]').exists()).toBe(
+      false,
+    )
   })
 
+  /** 验证快速切换改名对象时忽略先前请求的迟到响应。 */
   it('快速切换改名对象时迟到的详情不会覆盖当前对象', async () => {
     const first = version({ id: 'v1', name: '设备异常检测模型' })
     const second = version({ id: 'v2', name: '能耗预测模型' })
     stub([first, second], [])
+    /** 占位详情解析回调，用于控制首个请求返回时机。 */
     let finishFirst: (value: ModelingVersion) => void = () => {}
     vi.spyOn(modeling, 'getModelingVersion').mockImplementation((id) =>
       id === 'v1'
@@ -199,12 +245,8 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    const buttons = wrapper
-      .findAll('button')
-      .filter((button) => button.attributes('aria-label') === '改名')
-    await buttons[0]?.trigger('click')
-    await buttons[1]?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名', 0)
+    await pickMoreAction(wrapper, '改名', 1)
     finishFirst({
       ...first,
       signature: {},
@@ -220,6 +262,7 @@ describe('模型库', () => {
     ).toBe('能耗预测模型')
   })
 
+  /** 验证名称为空时禁用保存且取消操作不发起更新请求。 */
   it('空名称不可提交，取消改名不写入', async () => {
     stub([version()], [])
     vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue({
@@ -233,11 +276,7 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((button) => button.attributes('aria-label') === '改名')
-      ?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名')
     await wrapper.get('input[aria-label="模型名称"]').setValue('')
     expect(
       wrapper
@@ -251,18 +290,19 @@ describe('模型库', () => {
       ?.trigger('click')
     expect(update).not.toHaveBeenCalled()
   })
-  it('两块列表分别显示分页器，空绑定列表也保留分页区', async () => {
+  /** 验证仅非空列表渲染分页器而空列表隐藏分页区。 */
+  it('有数据的列表显示分页器，空绑定列表自动隐藏空分页区', async () => {
     stub([version()], [])
     signIn([PERMISSION_CODES.modelingView])
     const wrapper = open()
     await flushPromises()
 
     const pagers = wrapper.findAll('nav[aria-label="分页"]')
-    expect(pagers).toHaveLength(2)
+    expect(pagers).toHaveLength(1)
     expect(pagers[0]?.text()).toContain('共 1 条')
-    expect(pagers[1]?.text()).toContain('共 0 条')
   })
 
+  /** 验证切换分页或每页条数时仅重新请求当前分区列表。 */
   it.each([
     ['模型版本', 'listModelingVersions', 'listModelingBindings'],
     ['公式绑定', 'listModelingBindings', 'listModelingVersions'],
@@ -333,6 +373,7 @@ describe('模型库', () => {
     expect(modeling[other]).not.toHaveBeenCalled()
   })
 
+  /** 验证详情弹窗依据冻结标志控制时间特征提示的显隐。 */
   it.each([
     [true, true],
     [false, false],
@@ -356,6 +397,7 @@ describe('模型库', () => {
     expect(wrapper.text().includes('重新训练并发布新版本')).toBe(visible)
   })
 
+  /** 验证不可用模型版本展示具体不可用原因。 */
   it('不可用的版本要说出原因，不是只标一个「不可用」', async () => {
     stub(
       [
@@ -374,6 +416,7 @@ describe('模型库', () => {
     expect(wrapper.text()).toContain('不在台账里')
   })
 
+  /** 验证关联公式被删除的绑定显示孤儿标记。 */
   it('公式条目被删掉的绑定照实标成孤儿', async () => {
     stub([version()], [binding({ is_orphaned: true })])
     signIn([PERMISSION_CODES.modelingView])
@@ -384,6 +427,7 @@ describe('模型库', () => {
     expect(wrapper.text()).toContain('公式已删')
   })
 
+  /** 验证绑定列表展示可读版本名称而非内部标识。 */
   it('绑定表里显示的是版本名而不是一串 id', async () => {
     stub([version()], [binding()])
     signIn([PERMISSION_CODES.modelingView])
@@ -395,6 +439,7 @@ describe('模型库', () => {
     expect(wrapper.text()).not.toContain('v1")')
   })
 
+  /** 验证绑定记录清晰展示形参位置与特征列对应关系。 */
   it('形参按位置对应特征列，界面上写出这层关系', async () => {
     stub([version()], [binding()])
     signIn([PERMISSION_CODES.modelingView])
@@ -406,6 +451,7 @@ describe('模型库', () => {
     expect(wrapper.text()).toContain('2→load')
   })
 
+  /** 验证缺少发布权限时启停状态以只读标签展示。 */
   it('没有发布码时启停开关换成只读标签', async () => {
     stub([version()], [binding()])
     signIn([PERMISSION_CODES.modelingView])
@@ -417,6 +463,7 @@ describe('模型库', () => {
     expect(wrapper.text()).toContain('启用')
   })
 
+  /** 验证不可用版本禁用绑公式按钮。 */
   it('不可用的版本不给绑', async () => {
     stub(
       [version({ is_servable: false, unservable_reason: '还没训练出来' })],
@@ -432,7 +479,9 @@ describe('模型库', () => {
   })
 })
 
+/** 验证换绑回执影响面文案的生成规则。 */
 describe('换绑回执里的影响面', () => {
+  /** 验证存在引用列时逐项列出受影响的台账列。 */
   it('有引用时把台账列一条条说清楚', () => {
     const text = impactText({
       ...binding(),
@@ -447,15 +496,17 @@ describe('换绑回执里的影响面', () => {
     expect(text).toContain('回填')
   })
 
+  /** 验证无引用列时明确输出暂无引用提示。 */
   it('一条引用都没有时也明说，不给一句空话', () => {
     const text = impactText({ ...binding(), usages: [] })
 
-    expect(text).toContain('还没有台账列引用')
+    expect(text).toContain('暂无台账列引用')
   })
 })
 
+/** 验证绑公式弹窗的形参契约、失败保留、公式选择、复制与换版确认。 */
 describe('绑公式弹窗', () => {
-  /** 带入口契约的版本详情：入口两列，独热之后的特征列有三列。 */
+  /** 构造含入口契约的模型版本详情夹具。 */
   function detailed(): ModelingVersion {
     return {
       ...version({ feature_keys: ['temp', 'shift=day', 'shift=night'] }),
@@ -496,10 +547,18 @@ describe('绑公式弹窗', () => {
     }
   }
 
-  async function openBind() {
+  /**
+   * 挂载页面并打开首行版本的绑公式弹窗。
+   * @param canReadFormula 是否授予公式查看权限
+   */
+  async function openBind(canReadFormula = false) {
     stub([version({ feature_keys: ['temp', 'shift=day', 'shift=night'] })], [])
     vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue(detailed())
-    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
+    signIn([
+      PERMISSION_CODES.modelingView,
+      PERMISSION_CODES.modelingPublish,
+      ...(canReadFormula ? [PERMISSION_CODES.formulaView] : []),
+    ])
     const wrapper = open()
     await flushPromises()
     await wrapper
@@ -510,6 +569,7 @@ describe('绑公式弹窗', () => {
     return wrapper
   }
 
+  /** 验证弹窗按入口契约顺序展示形参对应关系。 */
   it('形参按入口契约逐位列出，不是特征工程之后的列', async () => {
     const wrapper = await openBind()
 
@@ -522,12 +582,16 @@ describe('绑公式弹窗', () => {
     ])
   })
 
+  /** 验证绑定请求失败时保持弹窗打开并保留已输入编码。 */
   it('绑定失败时弹窗不关，填好的编码还在', async () => {
     const wrapper = await openBind()
     vi.spyOn(modeling, 'createModelingBinding').mockRejectedValue(
       new Error('公式库里没有这条条目'),
     )
     await wrapper.get('.dt-modal input').setValue('predict_power')
+    expect(wrapper.get('.dt-predict-formula .katex-html').text()).toContain(
+      'predict_power',
+    )
     await wrapper
       .findAll('button')
       .find((b) => b.text() === '绑定')
@@ -539,9 +603,163 @@ describe('绑公式弹窗', () => {
       'predict_power',
     )
   })
+
+  /** 桩化数据集公式列表接口返回测试公式条目。 */
+  function mockFormula() {
+    const formula: DatasetFormulaDef = {
+      id: 'f1',
+      code: 'predict_power',
+      name: '生产功率预测',
+      category: 'energy',
+      expression: "PREDICT('predict_power', {进气温度}, {运行班次})",
+      params: ['进气温度', '运行班次'].map((name) => ({
+        name,
+        kind: 'column',
+        label: '',
+        hint: '',
+        default: null,
+      })),
+      is_builtin: false,
+      is_enabled: true,
+      description: null,
+      signature: '@predict_power(进气温度, 运行班次)',
+      created_at: STAMP,
+      updated_at: STAMP,
+    }
+    vi.spyOn(formulas, 'listDatasetFormulas').mockResolvedValue([formula])
+  }
+
+  /**
+   * 在公式选择器中按关键词检索并选中目标公式。
+   * @param searchText 用于过滤的公式名称或编码
+   */
+  async function pickFormula(searchText: string) {
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="选择已有公式"]')
+      ?.click()
+    await flushPromises()
+    const search = document.querySelector<HTMLInputElement>(
+      'input[placeholder="搜索公式名称或编码"]',
+    )
+    expect(search).not.toBeNull()
+    if (!search) return
+    search.value = searchText
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role=option]'),
+    ].find((node) => node.textContent?.includes('生产功率预测'))
+    expect(option).toBeDefined()
+    option?.click()
+    await flushPromises()
+  }
+
+  /** 验证注册预览的形参标签非法或重复时回退至入口列键名。 */
+  it.each(['重复列', '含 空格'])(
+    '注册预览形参不合法或重名时回退入口键 %s',
+    async (label) => {
+      stub([version()], [])
+      const item = detailed()
+      for (const input of item.signature.inputs) input.label = label
+      vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue(item)
+      signIn([
+        PERMISSION_CODES.modelingView,
+        PERMISSION_CODES.modelingPublish,
+        PERMISSION_CODES.datasetManage,
+      ])
+      const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
+      const wrapper = open()
+      await flushPromises()
+      await wrapper.get('button[aria-label="详情"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="复制台账公式"]').trigger('click')
+      expect(copy).toHaveBeenCalledWith(
+        expect.stringContaining('{temp}, {shift}'),
+      )
+    },
+  )
+
+  /** 验证复制已选台账公式时完整保留列形参花括号语法。 */
+  it('复制已选台账公式保留列形参花括号', async () => {
+    mockFormula()
+    const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
+    const wrapper = await openBind(true)
+    await pickFormula('predict_power')
+    await wrapper.get('[aria-label="复制台账公式"]').trigger('click')
+    expect(copy).toHaveBeenCalledWith(
+      "PREDICT('predict_power', {进气温度}, {运行班次})",
+    )
+  })
+
+  /** 验证按编码选择公式完成首次绑定后关闭弹窗。 */
+  it('可按编码选已有公式，首次绑定成功后根据绑定回执关闭弹窗', async () => {
+    mockFormula()
+    const wrapper = await openBind(true)
+    const create = vi
+      .spyOn(modeling, 'createModelingBinding')
+      .mockResolvedValue(binding())
+    await pickFormula('predict_power')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '绑定')
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith({
+      fx_code: 'predict_power',
+      model_version_id: 'v1',
+    })
+    expect(wrapper.find('.dt-ml-bind__params').exists()).toBe(false)
+  })
+
+  /** 验证按名称选择已绑定公式并在确认映射变更后更新原绑定。 */
+  it('可按名称选已有公式，确认旧映射变化后更新原绑定', async () => {
+    mockFormula()
+    const wrapper = await openBind(true)
+    const existing = binding({
+      model_version_id: 'v-old',
+      param_map: [
+        { param: '进气温度', feature: 'inlet' },
+        { param: '运行班次', feature: 'period' },
+      ],
+    })
+    vi.spyOn(modeling, 'listModelingBindings').mockResolvedValue({
+      items: [existing],
+      page: 1,
+      size: 20,
+      total: 1,
+    })
+    const create = vi.spyOn(modeling, 'createModelingBinding')
+    const update = vi
+      .spyOn(modeling, 'updateModelingBinding')
+      .mockResolvedValue({
+        ...existing,
+        model_version_id: 'v1',
+        usages: [],
+      })
+    await pickFormula('生产功率')
+    expect(wrapper.text()).toContain('进气温度')
+    expect(wrapper.text()).toContain('inlet')
+    const submit = wrapper
+      .findAll('button')
+      .find((button) => button.text() === '确认换版')
+    expect(submit?.attributes('disabled')).toBeDefined()
+    await wrapper
+      .get('input[type=checkbox][aria-label="确认新的形参与入口列对应关系"]')
+      .setValue(true)
+    await submit?.trigger('click')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith('b1', {
+      model_version_id: 'v1',
+      is_remap_confirmed: true,
+    })
+    expect(create).not.toHaveBeenCalled()
+  })
 })
 
+/** 验证携带工作流查询参数进入模型库页时的筛选展示与清除行为。 */
 describe('从画布带着工作流筛选进来', () => {
+  /** 验证存在工作流筛选时展示筛选标签并支持一键清空。 */
   it('摆出筛选并能一键清掉', async () => {
     query['pipeline_id'] = 'p1'
     stub([version()], [])
@@ -559,6 +777,7 @@ describe('从画布带着工作流筛选进来', () => {
     expect(wrapper.text()).toContain('公式绑定不按工作流筛选')
   })
 
+  /** 验证未携带工作流筛选参数时隐藏筛选标签。 */
   it('没有筛选时不摆', async () => {
     stub([version()], [])
     signIn([PERMISSION_CODES.modelingView])

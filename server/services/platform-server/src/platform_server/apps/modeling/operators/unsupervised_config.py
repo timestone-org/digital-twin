@@ -28,6 +28,7 @@ type AnomalyAlgorithm = Literal[
 
 
 def visible(*algorithms: str) -> dict[str, JsonValue]:
+    """构造按算法名称控制显隐的表单元数据。Args: algorithms。"""
     return {"x-dt-visible-when": {"algorithm": list(algorithms)}}
 
 

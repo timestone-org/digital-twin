@@ -1,4 +1,4 @@
-/** @fileoverview 当前页训练记录的串行批量取消与删除。 */
+/** @fileoverview 当前页训练记录的批量取消与删除操作。 */
 import type { ModelingRunSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
@@ -6,25 +6,22 @@ import { computed } from 'vue'
 import * as modeling from '@/api/modeling'
 import { deleteModelingRun } from '@/api/modelingWorkflow'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 import type { ModelingBatchAction } from '../../scripts/modelingBatch'
 
+/** 构造批量删除训练记录的操作配置。 */
 function buildDeletion(): ModelingBatchAction<ModelingRunSummary> {
-  return {
-    label: '批量删除训练记录',
-    message:
-      '永久删除选中训练的配置快照、节点结果和未引用模型。正在训练、正在发布的记录将跳过；被部署、公式或切换历史引用的记录由服务端保护。',
-    danger: true,
-    skip: (row) =>
-      !['succeeded', 'failed', 'cancelled'].includes(row.status)
-        ? '训练仍在进行，请先取消并等待结束'
-        : row.publication_status === 'pending'
-          ? '正在发布模型，请等待发布结束'
-          : null,
-    action: (row) => deleteModelingRun(row.id),
-  }
+  return batchDeletion('run', deleteModelingRun, (row) =>
+    !['succeeded', 'failed', 'cancelled'].includes(row.status)
+      ? '训练仍在进行，请先取消并等待结束'
+      : row.publication_status === 'pending'
+        ? '正在发布模型，请等待发布结束'
+        : null,
+  )
 }
 
+/** 构造批量取消训练记录的操作配置。 */
 function buildCancellation(): ModelingBatchAction<ModelingRunSummary> {
   return {
     label: '批量取消训练',
@@ -39,6 +36,13 @@ function buildCancellation(): ModelingBatchAction<ModelingRunSummary> {
   }
 }
 
+/**
+ * 管理当前页训练记录的批量选择、取消与删除操作。
+ * @param rows 当前页训练记录读取函数
+ * @param scope 列表作用域标识读取函数
+ * @param onDone 批量操作完成后的刷新回调
+ * @param isDisabled 外部禁用状态读取函数
+ */
 export function useRunBatch(
   rows: () => readonly ModelingRunSummary[],
   scope: () => string,
@@ -64,11 +68,13 @@ export function useRunBatch(
         }
       : undefined,
   )
+  /** 执行当前选中训练记录的批量删除。 */
   async function remove(): Promise<void> {
     if (!canRemove.value || isDisabled()) return
     const report = await batch.run(buildDeletion())
     if (report !== null) await onDone()
   }
+  /** 执行当前选中训练记录的批量取消。 */
   async function cancel(): Promise<void> {
     if (!canCancel.value || isDisabled()) return
     const report = await batch.run(buildCancellation())

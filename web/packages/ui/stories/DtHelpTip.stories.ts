@@ -4,6 +4,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DT_OVERLAY_SIDES, DtHelpTip, DtInput, DtNumberInput } from '../src'
 
+// 示例长说明文案
 const LONG_TEXT =
   '轮询周期指两次读取之间的间隔。改小会增加网关与设备的负载，' +
   '设备侧可能因此丢帧；改大则会让曲线出现台阶，报警的发现时间也会相应变长。' +
@@ -33,6 +34,7 @@ const meta = {
 } satisfies Meta<typeof DtHelpTip>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {

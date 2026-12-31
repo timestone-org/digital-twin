@@ -1,7 +1,6 @@
-"""离群裁剪：训练期定界、推理期回灌，两侧走同一份参数。
+"""验证离群裁剪算子的定界范围、空值保留与参数往返契约。
 
-⚠ 这一组反复验的是**上下界只能来自训练行**：拿整帧定界，测试集的信息就进了
-训练；拿推理时那一行定界，界就是那个值本身，等于什么都没裁。
+参见 docs/MODELING_DESIGN.md §7.3。
 """
 
 from typing import Any
@@ -21,10 +20,11 @@ from platform_server.apps.modeling.operators.fitting import (
     PLAN_TEST_RATIO,
 )
 
-KEY = "读数"
+KEY = "读数"  # 测试列名
 
 
 def _frame(values: list[float | None]) -> Frame:
+    """构造单列数值测试帧。Args: values。"""
     return Frame(
         columns=(FrameColumn(key=KEY, name=KEY, dtype="number"),),
         rows=tuple((value,) for value in values),
@@ -32,27 +32,26 @@ def _frame(values: list[float | None]) -> Frame:
 
 
 def _built(**config: Any) -> Any:
+    """构建并绑定运行时的离群裁剪算子。Args: config。"""
     operator, _ = registry.build("clip_outlier", config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     return operator
 
 
 def _capped(value: float | None, ceiling: float) -> float:
-    """夹回来之后必然小于原值。空值在这里就是用例写错了，不是被测行为。
-
-    Args: value, ceiling。
-    """
+    """断言值非空且被裁剪至上限以下。Args: value, ceiling。"""
     assert value is not None
     assert value < ceiling
     return value
 
 
 def _values(frame: Frame) -> list[float | None]:
+    """提取测试列的值列表。Args: frame。"""
     return [value for value in frame.values_of(KEY)]  # noqa: C416
 
 
 def test_an_outlier_is_pulled_back_to_the_bound() -> None:
-    """离群值被夹回上界，其余原样。"""
+    """验证离群值被裁剪至上界且正常值保持不变。"""
     operator = _built(method="zscore", threshold=1.0)
     got = operator.run({"frame": _frame([10.0, 11.0, 12.0, 100.0])})["frame"]
     assert _values(got)[:3] == [10.0, 11.0, 12.0]
@@ -60,14 +59,14 @@ def test_an_outlier_is_pulled_back_to_the_bound() -> None:
 
 
 def test_a_blank_stays_blank_through_clipping() -> None:
-    """空值不参与定界，也不会被夹成某个数。"""
+    """验证空值在离群裁剪后保持为 None。"""
     operator = _built(method="zscore", threshold=2.0)
     got = operator.run({"frame": _frame([1.0, 2.0, 3.0, None])})["frame"]
     assert _values(got)[3] is None
 
 
 def test_the_iqr_method_uses_the_quartiles() -> None:
-    """四分位距那一档定出来的界能把远处那个点夹住。"""
+    """验证四分位距模式可将远端离群点裁剪至界内。"""
     operator = _built(method="iqr", threshold=1.5)
     rows = [1.0, 2.0, 3.0, 4.0, 5.0, 500.0]
     got = _values(operator.run({"frame": _frame(rows)})["frame"])
@@ -76,10 +75,7 @@ def test_the_iqr_method_uses_the_quartiles() -> None:
 
 
 def test_the_bounds_come_only_from_the_training_rows() -> None:
-    """定界只看将来会进训练集的那些行。
-
-    ⚠ 拿整帧定界就是泄漏：测试集里那个离群点会把上界撑大，指标虚高而上线崩。
-    """
+    """验证裁剪上下界仅基于训练集行计算。"""
     plan = {
         PLAN_TARGET: "",
         PLAN_METHOD: "time_order",
@@ -94,11 +90,7 @@ def test_the_bounds_come_only_from_the_training_rows() -> None:
 
 
 def test_the_fitted_bounds_round_trip() -> None:
-    """训出来的界回灌得进去——校验器不许比生成器严。
-
-    ⚠ 严格度不对齐的表现是「模型训出来了、发布那一刻被自己拒掉」
-    （docs/MODELING_DESIGN.md §7.3）。
-    """
+    """验证拟合得到的上下界参数支持完整导出与重新加载。"""
     trained = _built(threshold=2.0)
     trained.run({"frame": _frame([1.0, 2.0, 3.0, 4.0, 5.0])})
     dumped = trained.dump_fitted() or {}
@@ -108,13 +100,13 @@ def test_the_fitted_bounds_round_trip() -> None:
 
 
 def test_a_column_that_cannot_be_bounded_is_refused_by_default() -> None:
-    """取值太少定不出界时默认报错，并说清该怎么办。"""
+    """验证样本不足无法定界时默认抛出算子错误。"""
     with pytest.raises(OperatorError, match="定不出上下界"):
         _built(threshold=2.0).run({"frame": _frame([1.0, None])})
 
 
 def test_that_column_can_be_waved_through_instead() -> None:
-    """挑明了要放过时就放过，那一列不记界、推理时也不裁。"""
+    """验证 skip 模式下无法定界的列原样放行且不记录参数。"""
     operator = _built(threshold=2.0, on_no_bound="skip")
     got = operator.run({"frame": _frame([1.0, None])})["frame"]
     assert _values(got) == [1.0, None]
@@ -122,10 +114,7 @@ def test_that_column_can_be_waved_through_instead() -> None:
 
 
 def test_reloading_the_bounds_clips_the_same_way() -> None:
-    """回灌之后，推理那一行按训练期的界裁——而不是拿它自己重新定界。
-
-    ⚠ 空参数会让这一步在推理期拿单行重新定界，界就是那个值本身，等于没裁。
-    """
+    """验证加载已拟合上下界后推理输入按该界裁剪。"""
     trained = _built(threshold=1.0)
     trained.run({"frame": _frame([10.0, 11.0, 12.0])})
     served = _built(threshold=1.0)
@@ -136,6 +125,6 @@ def test_reloading_the_bounds_clips_the_same_way() -> None:
 
 
 def test_bounds_that_are_the_wrong_way_round_are_refused() -> None:
-    """下界比上界还大的一份参数当场拒掉，不硬算。"""
+    """验证下界大于上界的非法参数在加载时被拒绝。"""
     with pytest.raises(OperatorError, match="下界"):
         _built(threshold=1.0).load_fitted({KEY: {"low": 9.0, "high": 1.0}})

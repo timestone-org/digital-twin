@@ -51,6 +51,7 @@ onBeforeUnmount(() => operation.cancel())
 onBeforeRouteLeave(() => !busy.value)
 onBeforeRouteUpdate(() => !busy.value)
 
+/** 基于当前模型实例的流水线创建新的可编辑设计并跳转至流程图。 */
 async function create(): Promise<void> {
   const instance = props.instance
   if (!instance || !canManage.value || !valid.value || busy.value) return
@@ -129,7 +130,12 @@ async function create(): Promise<void> {
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     </div>
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         取消
       </DtButton>
       <DtButton :disabled="!valid || busy" @click="void create()">

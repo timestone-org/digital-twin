@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from platform_server.apps.collect.services import ReadOnlyHistorySource
+from lib.utils.ids import uuid7
 from platform_server.apps.collect.services.state_source import SourceStateSource
 from platform_server.apps.compressed_air.config import CompressedAirConfig
 from platform_server.apps.compressed_air.crud.calibration import (
@@ -18,6 +18,8 @@ from platform_server.apps.compressed_air.services.publication import (
 from platform_server.container import Container
 from platform_server.lease import RedisLease
 
+COMPRESSED_AIR_LEASE_KEY = "platform:compressed-air:leader"  # 空压推荐租约键
+
 
 def build_compressed_air(
     container: Container,
@@ -29,8 +31,8 @@ def build_compressed_air(
         return ()
     lease = RedisLease(
         url=settings.url(),
-        key="platform:compressed-air:leader",
-        token=settings.app_instance,
+        key=COMPRESSED_AIR_LEASE_KEY,
+        token=f"{settings.app_instance}:{uuid7()}",
         ttl_s=LEASE_TTL_S,
         timeout_s=settings.redis_timeout_s,
     )
@@ -39,7 +41,10 @@ def build_compressed_air(
             config,
             PublicationSources(
                 container.snapshots,
-                SourceStateSource(container.history),
+                SourceStateSource(
+                    history=container.history,
+                    database=container.state_database,
+                ),
                 _calibration_source(container, config),
             ),
             container.nodes,
@@ -55,8 +60,9 @@ def _calibration_source(
     table_id = config.calibration_table_id
     if table_id is not None:
         return partial(
-            load_dataset_curves, container.database, config, table_id
+            load_dataset_curves,
+            container.resolved_timeseries_database,
+            config,
+            table_id,
         )
-    return partial(
-        load_curves, ReadOnlyHistorySource(container.history_database), config
-    )
+    return partial(load_curves, container.history, config)

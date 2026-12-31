@@ -1,16 +1,11 @@
-/**
- * @fileoverview 新建染色规则与新建档位的模板。
- *
- * ⚠ 缺省值只有 `normalizeParts` 那一份：在这里抄一遍的话，抄的那份一旦与它
- * 不一致，新建的规则会在「存一次再读回来」之后悄悄变样。
- */
+/** @fileoverview 部件染色规则与色阶档位的初始模板创建。 */
 import {
   DEFAULT_TINT_GRADIENT,
   type TwinPartTint,
   type TwinTintStop,
 } from '@dt/twin-config'
 
-/** 新规则里预置的两档：开关量点位最常见的一对。 */
+// 新染色规则的预置初始档位
 const SEED_STOPS: readonly TwinTintStop[] = [
   {
     id: 'stop-1',
@@ -32,10 +27,7 @@ const SEED_STOPS: readonly TwinTintStop[] = [
   },
 ]
 
-/**
- * 一条新的染色规则。
- * ⚠ 预置两档而不是空表：开了开关却什么都没有，用户会以为开关没生效。
- */
+/** 创建带预置档位的新染色规则。 */
 export function newTintRule(): TwinPartTint {
   return {
     mode: 'stops',
@@ -46,9 +38,8 @@ export function newTintRule(): TwinPartTint {
 }
 
 /**
- * 一档新的取色，id 在同一条规则里不重名。
- * ⚠ 重名的两档在 `v-for` 的 key 上会撞，表现是「改这一档，另一档跟着变」。
- * @param stops 这条规则现有的档位
+ * 创建一个在现有规则内标识不重复的新染色档位。
+ * @param stops 当前规则已有的档位列表
  */
 export function blankTintStop(stops: readonly TwinTintStop[]): TwinTintStop {
   const taken = new Set(stops.map((stop) => stop.id))

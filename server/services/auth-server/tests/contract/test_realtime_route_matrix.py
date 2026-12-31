@@ -1,14 +1,4 @@
-"""闸 1 对 `/api/v1/realtime` 的判定钉死。
-
-realtime-hub 的端点定义在另一个代码单元里，auth-server 看不见它的路由表，
-因此这里按**文档化的端点清单**逐条断言（同 `test_opcua_route_matrix.py`）。
-
-⚠ 这一段守的核心是「WS 端点不带权限码」这条**反向**不变式。它看着像漏写，
-其实是 ADR-0007 第 3 条：hub 的订阅授权只比一次——用户持有的码是否包含
-主题声明的码。
-哪天有人顺手给这条规则补上一个码，订阅链路上就出现了第二处判断，而表现是
-「某些用户连都连不上，日志里只有一条 403」——查起来要跨两个服务。
-"""
+"""验证 `/api/v1/realtime` 各端点在边缘规则目录中的权限判定契约。"""
 
 import pytest
 
@@ -16,9 +6,9 @@ from auth_server.apps.auth import catalog
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
-REALTIME_PREFIX = "/api/v1/realtime"
+REALTIME_PREFIX = "/api/v1/realtime"  # 实时服务接口前缀
 
-# 端点 → 期望的权限码。空 frozenset = 任意已登录用户放行。
+# 端点与期望权限码映射（空集合表示任意已登录用户放行）
 EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (f"{REALTIME_PREFIX}/health", "GET", frozenset()),
     (f"{REALTIME_PREFIX}/ready", "GET", frozenset()),
@@ -33,13 +23,17 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 def test_each_endpoint_resolves_to_the_intended_codes(
     path: str, method: str, expected: frozenset[str]
 ) -> None:
+    """验证各实时服务端点命中的规则权限码与预期一致。
+
+    Args: path, method, expected。
+    """
     rule = find_rule(catalog_rule_views(), path=path, method=method)
     assert rule is not None, f"{method} {path} 没有任何规则命中，闸 1 会直接拒"
     assert rule.permission_codes == expected
 
 
 def test_websocket_endpoint_carries_no_permission_code() -> None:
-    """⚠ 反向不变式：给它补码就是 ADR-0007 否掉的第二处判断。"""
+    """验证 WebSocket 端点不绑定边缘权限码。"""
     rule = find_rule(
         catalog_rule_views(), path=f"{REALTIME_PREFIX}/ws", method="GET"
     )
@@ -48,12 +42,12 @@ def test_websocket_endpoint_carries_no_permission_code() -> None:
 
 
 def test_realtime_section_adds_no_permission_code() -> None:
-    """整个 realtime 段不许引入 `realtime:*` 码——没有消费方的码不进目录。"""
+    """验证权限目录不包含 `realtime:` 前缀的权限码。"""
     assert not any(code.startswith("realtime:") for code in catalog.ALL_CODES)
 
 
 def test_internal_push_endpoint_has_no_seeded_rule() -> None:
-    """推送端点在 `/internal/` 下，走服务级密钥，不该出现在闸 1 的表里。"""
+    """验证内部推送端点不在边缘规则目录中。"""
     assert (
         find_rule(
             catalog_rule_views(),

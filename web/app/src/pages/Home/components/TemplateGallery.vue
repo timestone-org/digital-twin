@@ -1,11 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 整屏模板网格：自己取数、四态（加载 / 出错 / 空 / 网格），
- * 选中与删除都只抛事件。新建大屏与模板库两处共用，故取数放在这里而不是各自弹窗。
- *
- * ⚠ 取数走 `useRacedFetch`：宿主弹窗可能被连着开关，慢的那次后返回会盖掉快的
- * 那次的结果，界面显示的是上一轮的模板列表且没有任何报错。
- */
+/** @fileoverview 大屏模板列表视图，支持模板加载、选择与删除。 */
+
 import { onUnmounted, ref, watch } from 'vue'
 import { DtButton, DtIcon, DtPageState } from '@dt/ui'
 import type { DashboardTemplateSummary } from '@dt/contracts'
@@ -15,7 +10,7 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 
 const props = withDefaults(
   defineProps<{
-    /** 关着的时候不取数，也不渲染网格。 */
+    /** 是否激活并加载模板列表。 */
     active: boolean
     selectedId?: string | null
     deletable?: boolean
@@ -28,8 +23,7 @@ const emit = defineEmits<{
   delete: [template: DashboardTemplateSummary]
 }>()
 
-/** 一次拉够：模板是人工另存出来的，量级在几十条。 */
-const PAGE_SIZE = 100
+const PAGE_SIZE = 100 // 单次拉取的模板数量上限
 
 const templates = ref<DashboardTemplateSummary[]>([])
 const loading = ref(false)
@@ -37,6 +31,7 @@ const error = ref<string | null>(null)
 const raced = useRacedFetch()
 let disposed = false
 
+/** 加载大屏模板列表。 */
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
@@ -63,7 +58,6 @@ watch(
   { immediate: true },
 )
 
-// 组件卸载后在途那次回来仍会走 ok/fail，写一个已经不在的状态
 onUnmounted(() => {
   disposed = true
 })
@@ -77,8 +71,8 @@ defineExpose({ reload: load })
     :error="error"
     :empty="templates.length === 0"
     empty-icon="layers"
-    empty-title="还没有模板"
-    empty-hint="在大屏卡片菜单里选「另存为模板」即可攒下可复用的整屏。"
+    empty-title="暂无大屏模板"
+    empty-hint="在大屏卡片菜单中选择「另存为模板」，即可保存当前大屏的配置。"
     @retry="load"
   >
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -116,7 +110,7 @@ defineExpose({ reload: load })
           icon="trash"
           aria-label="删除模板"
           title="删除模板"
-          @click="emit('delete', template)"
+          @click.stop="emit('delete', template)"
         />
       </div>
     </div>
@@ -178,13 +172,18 @@ defineExpose({ reload: load })
     color: var(--text-disabled);
   }
 
-  /* 只管把删除键钉到卡片右上角。⚠ 长相（尺寸/描边/底色/悬停色）一律交给
-     DtButton —— 在这里再写一份等于把按钮的皮重做一遍，换肤时它不会跟着变 */
   &__del {
     position: absolute;
     top: 6px;
     right: 6px;
     background: var(--surface-overlay);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:hover &__del,
+  &:focus-within &__del {
+    opacity: 1;
   }
 }
 </style>

@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { buildNodeIndex } from '../src/nodeIndex'
 import { PreviewIsolation } from '../src/previewIsolation'
 import { modelAnimationCatalog } from '../src/animationCatalog'
+/** 验证隔离仅显示选中节点及祖先并在恢复时保留原始隐藏状态。 */
 it('仅选中节点及祖先可见，恢复保留原始隐藏状态', () => {
   const root = new THREE.Group()
   const parent = new THREE.Group()
@@ -35,6 +36,7 @@ it('仅选中节点及祖先可见，恢复保留原始隐藏状态', () => {
   pump.material.dispose()
   wall.material.dispose()
 })
+/** 验证动画目录提取目标节点并标记重名动画。 */
 it('目录提取轨道目标、标记重复名称', () => {
   const track = new THREE.NumberKeyframeTrack(
     'pump.position[x]',

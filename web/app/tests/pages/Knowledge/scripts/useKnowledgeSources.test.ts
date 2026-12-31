@@ -1,4 +1,6 @@
-/** @fileoverview 来源动作的取消、竞态、错误和实际同步计数。 */
+/**
+ * @fileoverview 知识库来源动作的取消、竞态、错误处理与同步计数测试。
+ */
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/api/knowledge'
@@ -10,6 +12,7 @@ vi.mock('@dt/ui', async () => ({
   ...(await vi.importActual('@dt/ui')),
   useConfirm: () => ({ ask: confirm }),
 }))
+// 示例台账来源
 const SOURCE: KnowledgeSource = {
   id: 's1',
   baseId: 'b1',
@@ -19,6 +22,7 @@ const SOURCE: KnowledgeSource = {
   lastSyncedAt: null,
   lastError: '',
 }
+// 示例来源配置
 const CONFIG = {
   path: '/api/v1/platform/tables',
   id_field: 'row_id',
@@ -28,7 +32,9 @@ const CONFIG = {
 }
 const scopes: ReturnType<typeof effectScope>[] = []
 
+/** 创建可手动控制的延迟 Promise。 */
 function deferred<T>() {
+  /** 解析延迟结果。 */
   let resolve: (value: T) => void = () => undefined
   const promise = new Promise<T>((done) => {
     resolve = done
@@ -36,6 +42,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+/** 创建挂载在独立作用域下的来源状态与控制方法。 */
 function pageOf() {
   let baseId = 'b1'
   let isOpen = true
@@ -77,7 +84,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 来源动作相关测试。 */
 describe('来源动作', () => {
+  /** 验证取消同步时不发起请求，确认后正确展示同步计数与后续分页提示。 */
   it('同步取消不打写API，实际计数和还有更多如实显示', async () => {
     const { page } = pageOf()
     confirm.mockResolvedValueOnce(false)
@@ -89,6 +98,7 @@ describe('来源动作', () => {
     expect(page.result.value).toContain('还有更多')
   })
 
+  /** 验证添加来源不触发同步、重复提交仅创建一次且失败时保留原因。 */
   it('添加不触发同步，重复提交只创建一次，失败保留可重试原因', async () => {
     const { page } = pageOf()
     const slow = deferred<KnowledgeSource>()
@@ -105,6 +115,7 @@ describe('来源动作', () => {
     expect(page.isBusy.value).toBe(false)
   })
 
+  /** 验证关闭或切换知识库时中止旧列表请求并避免覆盖新库数据。 */
   it('关闭或切库取消旧列表，不让旧结果覆盖新库', async () => {
     const context = pageOf()
     const slow = deferred<KnowledgeSource[]>()
@@ -121,6 +132,7 @@ describe('来源动作', () => {
     expect(await context.page.add('台账', CONFIG)).toBe(false)
   })
 
+  /** 验证卸载时中止列表请求、加载期间禁止写入且拒绝同步不匹配的来源。 */
   it('卸载中止列表，加载中不能写；不对不匹配的来源发同步', async () => {
     const context = pageOf()
     const slow = deferred<KnowledgeSource[]>()
@@ -138,6 +150,7 @@ describe('来源动作', () => {
     expect(api.syncSource).not.toHaveBeenCalled()
   })
 
+  /** 验证配置为台账记录游标路径的来源不会执行同步。 */
   it('现有来源若配置为台账记录游标接口也不执行同步', async () => {
     const { page } = pageOf()
     expect(
@@ -150,6 +163,7 @@ describe('来源动作', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  /** 验证等待确认期间卸载后不会在确认完成时触发同步。 */
   it('确认等待中卸载不会在用户稍后确认时发同步', async () => {
     const context = pageOf()
     const answer = deferred<boolean>()
@@ -161,6 +175,7 @@ describe('来源动作', () => {
     expect(api.syncSource).not.toHaveBeenCalled()
   })
 
+  /** 验证同步失败展示实际原因、取消后清理错误且切库后忽略旧写入结果。 */
   it('同步错误显示实际原因，重开清旧错误；换库后不收旧写结果', async () => {
     const context = pageOf()
     vi.mocked(api.syncSource).mockRejectedValueOnce(

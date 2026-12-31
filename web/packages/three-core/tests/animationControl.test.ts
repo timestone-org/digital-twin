@@ -8,14 +8,24 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { ModelAnimations } from '../src/modelAnimations'
 
+/**
+ * 构造仅含动画控制项的场景配置。
+ * @param controls 动画控制配置列表
+ */
 function config(controls: unknown[]) {
   return normalizeTwinConfig({ model: { animations: { controls } } })
 }
+/**
+ * 构造按点位值触发暂停的单动画控制项。
+ * @param clip 动画剪辑名称
+ */
 function control(clip: string) {
   return { clip, mode: 'point', operator: 'eq', threshold: 1, stop: 'pause' }
 }
 
+/** 验证独立动画控制、无效值过滤与绑定重排语义。 */
 describe('独立动画', () => {
+  /** 验证多个点位独立控制动画且暂停后从原位置继续播放。 */
   it('两个点位独立控制，重复值不重播，暂停后从原位置继续', () => {
     const root = new THREE.Object3D()
     const clips = ['a', 'b'].map(
@@ -46,6 +56,7 @@ describe('独立动画', () => {
     expect(root.position.x).toBeCloseTo(0.6)
     layer.dispose()
   })
+  /** 验证空值和无效值不会误判为启动或停止状态。 */
   it('空值和无效值不误当作停止状态0或启动状态1', () => {
     const layer = new ModelAnimations(new THREE.Object3D(), [
       new THREE.AnimationClip('a', 1, []),
@@ -60,6 +71,7 @@ describe('独立动画', () => {
     expect(layer.playingNames).toEqual([])
     layer.dispose()
   })
+  /** 验证动画绑定按身份重排且与运行态值缝合一致。 */
   it('绑定按动画身份重排，并与运行态缝合一致', () => {
     const before = config([control('a'), control('b')])
     const after = config([control('b'), control('a')])
@@ -78,6 +90,7 @@ describe('独立动画', () => {
   })
 })
 
+/** 验证单次动画播至末尾后持续触发值不重播，复位后重新播放。 */
 it('单次播放到末尾后持续运行值不重播，复位后重新启动', () => {
   const root = new THREE.Object3D()
   const clip = new THREE.AnimationClip('a', 1, [

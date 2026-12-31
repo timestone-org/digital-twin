@@ -9,10 +9,11 @@ const props = defineProps<{ run: ModelingRunSummary; canPublish: boolean }>()
 const emit = defineEmits<{
   detail: [run: ModelingRunSummary]
   publish: [run: ModelingRunSummary]
+  cancel: [run: ModelingRunSummary]
   remove: [run: ModelingRunSummary]
 }>()
 const auth = useAuthStore()
-const disabled = computed(
+const publishOrRemoveDisabled = computed(
   () => !props.canPublish || props.run.publication_status === 'pending',
 )
 const items = computed<readonly DtMenuItem[]>(() => {
@@ -25,7 +26,17 @@ const items = computed<readonly DtMenuItem[]>(() => {
       value: 'publish',
       label: '发布模型',
       icon: 'share',
-      disabled: disabled.value,
+      disabled: publishOrRemoveDisabled.value,
+    })
+  }
+  const isActive = ['pending', 'running'].includes(props.run.status)
+  if (isActive && auth.can([PERMISSION_CODES.modelingRun])) {
+    actions.push({
+      value: 'cancel',
+      label: '取消训练',
+      icon: 'power-off',
+      danger: true,
+      disabled: !props.canPublish,
     })
   }
   const isTerminal = ['succeeded', 'failed', 'cancelled'].includes(
@@ -37,20 +48,25 @@ const items = computed<readonly DtMenuItem[]>(() => {
       label: '删除记录',
       icon: 'trash',
       danger: true,
-      disabled: disabled.value,
+      disabled: publishOrRemoveDisabled.value,
     })
   }
   return actions
 })
+/**
+ * 根据选中的菜单项触发对应的训练记录操作事件。
+ * @param item 被选中的菜单项
+ */
 function select(item: DtMenuItem): void {
   if (item.value === 'publish') emit('publish', props.run)
+  if (item.value === 'cancel') emit('cancel', props.run)
   if (item.value === 'remove') emit('remove', props.run)
 }
 </script>
 <template>
   <div class="run-actions">
     <DtButton
-      variant="soft"
+      variant="ghost"
       size="sm"
       icon="eye"
       aria-label="查看训练结果"
@@ -68,7 +84,7 @@ function select(item: DtMenuItem): void {
         <DtTooltip v-slot="{ describedby }" content="训练记录更多操作">
           <DtButton
             variant="ghost"
-            intent="neutral"
+            intent="primary"
             size="sm"
             icon="more-horizontal"
             aria-label="训练记录更多操作"

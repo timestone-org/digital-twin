@@ -7,9 +7,19 @@
 
 `nginx/nginx.conf.template` 是 envsubst 模板，由官方镜像在启动时渲染。
 
-> ⚠ 必须设 `NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_)'`，且过滤器只能这么窄：放开的话
+> ⚠ 使用 Compose 固定的 `NGINX_ENVSUBST_FILTER` 白名单。放开过滤器会把
 > `$uri` / `$host` 这些 nginx 变量会被 envsubst 一起替换成空串，表现为
 > 「路由全乱、鉴权全过」。
+
+部署可用 `OPCUA_UPSTREAM` 指向唯一运行的 OPC UA 管理面，取值为 `host:port`，
+默认 `opcua-server:8008`。点位读取和管理仍通过原有边缘鉴权规则。原生客户端使用
+实例通告的 `opc.tcp` 地址。
+
+助手与知识库的 API 默认都指向 `ai-server:8009`。切换和回滚时可分别设置
+`ASSISTANT_UPSTREAM` 与 `KNOWLEDGE_UPSTREAM`，值为私网 `host:port`。单实例边缘
+使用 `nginx -t` 验证配置并热重载，使原工作进程继续处理已有 SSE 与 WebSocket。
+再把同一上游写入 Compose 环境文件，供后续启动时渲染。多副本边缘也可逐实例摘流和更新。
+两套位置块各自处理鉴权、SSE 与 WebSocket。
 
 ### 三处不能改的配置
 
@@ -82,19 +92,56 @@ HTTP/WS 与 HTTPS/WSS 都是受支持的部署形态。
 ⚠ HTTP 下的嵌入 URL 和 API 密钥会以明文经过网络，被动抓包即可复制。永久密钥
 泄漏后不会自动到期，只能人工吊销。HTTPS 仍是推荐部署形态，但不是嵌入的运行时前置。
 
-## compose
+## Compose 部署入口
+
+| 编排 | 用途 | 环境变量模板 |
+| --- | --- | --- |
+| [compose.yml](compose.yml) | 默认含 AI 应用栈，连接独立存储 | [根目录 .env.template](../.env.template) |
+| [compose.without_ai.yml](compose.without_ai.yml) | 无 AI 应用栈，自带 PostgreSQL、Redis 和 MinIO | [without_ai.env.example](without_ai.env.example) |
+| [compose.storage.yml](compose.storage.yml) | 独立 PostgreSQL、Redis、MinIO 和素材桶初始化 | [storage.env.example](storage.env.example) |
+
+### 独立存储
+
+```bash
+cd docker
+cp storage.env.example .env.storage
+# 填写数据库、Redis 和 MinIO 凭据。
+docker compose --env-file .env.storage -f compose.storage.yml config --quiet
+docker compose --env-file .env.storage -f compose.storage.yml up -d --build
+docker compose --env-file .env.storage -f compose.storage.yml ps -a
+```
+
+存储编排使用含 TimescaleDB、pgvector 和 pg_trgm 的 PostgreSQL 18 镜像。
+默认发布端口绑定宿主机回环地址。跨主机使用时，按部署网络设置
+`STORAGE_BIND_ADDRESS` 和宿主端口。等待三项服务健康且 `minio-init` 以 0 退出后，
+再启动连接它的应用。
+
+独立存储项目默认名为 `digitaltwin-storage`，数据保存在其专用卷中。已有独立存储
+可继续使用原部署配置，切换到本编排时按现有 PostgreSQL 版本和数据目录安排迁移。
+
+### 默认含 AI 应用栈
 
 ```bash
 cd docker
 cp ../.env.template .env   # 填数据库、Redis、对象存储、外部 EMS 库与几个密钥
 docker compose up -d --build
 
-# 要 MinerU（PDF 与扫描件的解析后端，ADR-0043）才加这个 profile：
-# 镜像 2.4 GB、权重另有 2.4 GB，而没有它整套照样跑得起来，只是不收 PDF
-docker compose --profile mineru up -d --build
+# 已有远端 MinerU 时，以上启动命令即可。
+# 仅需在本机自建解析器时使用可选 profile：
+# docker compose --profile mineru up -d --build
 ```
 
-普通编排与 no-ai 编排共用 `web/Dockerfile`：构建阶段安装锁定的 pnpm 依赖并打包
+与独立存储同机部署时，在 `docker/.env` 中设置
+`APP_NETWORK_NAME=digitaltwin-storage`、`APP_NETWORK_EXTERNAL=true`、
+`POSTGRES_HOST=postgres`、`REDIS_HOST=redis`、`OSS_ENDPOINT=http://minio:9000` 和
+`OSS_UPSTREAM=minio:9000`。使用容器内端口，并让数据库名、账号、凭据和素材桶与
+`.env.storage` 一致。若存储设置了 `STORAGE_NETWORK_NAME`，应用应填写同一个网络名。
+应用可通过 Compose 的外部网络使用存储服务名，停止两套编排时先停应用。
+[Compose 网络说明](https://docs.docker.com/compose/how-tos/networking/)
+
+在「系统 → 模型管理」新建「MinerU 文档解析」供应商，填写完整的部署地址与专用访问密钥，点击「测试连接」，保存后分配给「知识库文档解析」用途。
+
+含 AI 与无 AI 编排共用 `web/Dockerfile`：构建阶段安装锁定的 pnpm 依赖并打包
 前端，运行阶段只把 `app/dist` 复制进 Nginx 镜像。默认网关不再依赖宿主机的
 `web/app/dist`，无需预先在宿主机运行前端构建。普通镜像为
 `digitaltwin/web:${IMAGE_TAG:-dev}`，保留 AI 页面；发布时 `IMAGE_TAG` 使用版本号和
@@ -106,13 +153,13 @@ docker compose --profile mineru up -d --build
 docker compose up -d --build --no-deps edge-gateway
 ```
 
-开发时需要直接使用宿主机产物，可显式叠加 `compose.web-host.yml`；默认命令不会
+开发时需要直接使用宿主机产物，可显式叠加 `web-host.override.yml`；默认命令不会
 读取该文件。先在仓库根构建，再执行：
 
 ```bash
 corepack pnpm@11.21.0 --dir web build
 cd docker
-docker compose -f compose.yml -f compose.web-host.yml up -d --build --no-deps edge-gateway
+docker compose -f compose.yml -f web-host.override.yml up -d --build --no-deps edge-gateway
 ```
 
 该覆盖只增加只读的 HTML 目录挂载，保留原网关镜像、配置和依赖。之后重新构建宿主
@@ -122,19 +169,19 @@ docker compose -f compose.yml -f compose.web-host.yml up -d --build --no-deps ed
 少写一处就是非对称失效——发送端有值、接收端没有，一律 403，
 而现象与原因隔得极远。
 
-### 内置基础设施、关闭 AI 页面
+### 无 AI 应用栈
 
-使用完整编排 `compose.no-ai.yml` 和 `docker compose` 命令。该文件显式声明全部非 AI
+使用完整编排 `compose.without_ai.yml` 和 `docker compose` 命令。该文件显式声明全部非 AI
 服务与参数，不依赖或叠加 `compose.yml`。从完整仓库构建时仍需 `server/`、`web/`
 源码、各 Dockerfile、`docker/minio/` 和 `docker/nginx/` 配置；单独复制 YAML 不是完整的离线部署包。
 
 ```bash
 cd docker
-cp no-ai.env.example .env.no-ai
-# 编辑 .env.no-ai，填写所有必填项；IMAGE_TAG 使用版本号-提交SHA-no-ai。
-docker compose --env-file .env.no-ai -f compose.no-ai.yml config --quiet
-docker compose --env-file .env.no-ai -f compose.no-ai.yml up -d --build
-docker compose --env-file .env.no-ai -f compose.no-ai.yml ps -a
+cp without_ai.env.example .env.without_ai
+# 编辑 .env.without_ai，填写所有必填项；IMAGE_TAG 使用版本号-提交SHA-no-ai。
+docker compose --env-file .env.without_ai -f compose.without_ai.yml config --quiet
+docker compose --env-file .env.without_ai -f compose.without_ai.yml up -d --build
+docker compose --env-file .env.without_ai -f compose.without_ai.yml ps -a
 ```
 
 页面入口为 `http://localhost:8080/ai/`（端口由 `EDGE_HTTP_PORT` 控制）。
@@ -169,9 +216,23 @@ MinIO 与客户端由 `docker/minio/Dockerfile` 构建，不依赖 `minio/minio`
 
 前端由 `web/Dockerfile` 在容器内构建，新入口固定传入 `VITE_AI_ENABLED=false`：
 隐藏各工作面的 AI 助手、知识库和系统模型供应商管理入口，相关页面 URL 返回
-前端 404；分析建模、达标预测、报告等业务页面保留。不启动 `ai-assistant`、
-`knowledge-server`、`knowledge-worker` 或 MinerU。该开关控制界面和路由，
+前端 404；分析建模、达标预测、报告等业务页面保留。该编排不启动 `ai-server`、
+`ai-worker` 或 MinerU。该开关控制界面和路由，
 不替代后端权限校验。原部署的前端默认仍启用这些功能；修改开关后必须重新构建。
+
+无 AI 网关会提前对助手、知识库和模型供应商目录 API 返回 HTTP 404，业务接口仍走原有路由。
+内置 PostgreSQL 的就绪探针连接容器内 TCP 端口，等待初始化进程结束后数据库接受 TCP 连接。
+
+无 AI 网关同时拦截 `/api/v1/ai` 及其子路径，并通过 `disable-ai-page.conf` 在 SPA
+页面中添加禁用标记。使用宿主机静态资源覆盖时，需要使用支持该标记的前端版本。
+构建开关或网关任一处禁用，助手、工作流建议、知识库、模型管理和智能检索开关均隐藏。
+系统鉴权与已有权限记录保持不变。
+
+平台所有角色的 `PLATFORM_AI_BASE_URL` 固定为 `null`，不会注册语义索引任务。
+点位选择器保留名称、编码、描述、单位、来源与协议的关键词查找，精确编码优先。
+只有已配置 AI 服务但模型缺失或异常的站点才显示语义降级提醒。
+在仓库根运行 `bash scripts/ai-harness.sh --no-ai` 可用独立空库检查这些约定。
+详见[统一服务的回归说明](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md#回归-harness)。
 
 现有平台启动配置仍要求 `ACSOURCE_HOST/USER/PASSWORD/DB`，须填写现场只读 EMS
 连接；本编排不部署 EMS。该系统暂时不可达时，仅相关空调数据查询不可用，其他业务
@@ -179,13 +240,13 @@ MinIO 与客户端由 `docker/minio/Dockerfile` 构建，不依赖 `minio/minio`
 `POSTGRES_USER` 同时用于内置库初始化与业务连接；若要分离迁移和业务权限，须另外
 配置数据库角色、授权及 `MIGRATION_POSTGRES_*`。
 
-`no-ai.env.example` 按业务分组列出本编排全部输入变量，包含 BDM、报告 API 连接与定时
+`without_ai.env.example` 按业务分组列出本编排全部输入变量，包含 BDM、报告 API 连接与定时
 生成、台账聚合与保留期、建模队列与预算、PLC/HTTP 采集允许清单、连接池、迁移账号、
 日志和实时订阅参数。可选项保持代码默认值；带 `#` 的项取消注释后才生效。
-**新部署只读取命令指定的 `.env.no-ai`，不会自动合并旧的 `docker/.env`**。
+**新部署只读取命令指定的 `.env.without_ai`，不会自动合并旧的 `docker/.env`**。
 已有现场配置需按需迁入该文件；不要直接覆盖整份模板里的内置数据库和对象存储地址。
 
-需要能管取数时，在 `.env.no-ai` 的 BDM 分组配置以下六项；模型算子的
+需要能管取数时，在 `.env.without_ai` 的 BDM 分组配置以下六项；模型算子的
 `PLATFORM_MODELING_NODE_TIMEOUT_S` 默认 300 秒：
 
 ```dotenv
@@ -206,20 +267,31 @@ PLATFORM_BDM_LOAD_TIMEOUT_S=120.0
 层级图继续作为非 AI 可选服务提供，默认只建空 schema：
 
 ```bash
-docker compose --env-file .env.no-ai -f compose.no-ai.yml --profile hierarchy up -d --build
+docker compose --env-file .env.without_ai -f compose.without_ai.yml --profile hierarchy up -d --build
 ```
 
 启用后入口为“工具 → 层级图”；单独恢复该服务不需要 AI 助手或知识库。
 
-新栈默认项目名为 `digitaltwin-no-ai`，命名卷与原栈隔离，前端产物也存于独立镜像。
-同机并行启动时要在 `.env.no-ai` 为 HTTP、MinIO 管理台与 OPC UA 端口池选择空闲端口。
+无 AI 栈继续使用项目名 `digitaltwin-no-ai`，便于接续现有命名卷。已有部署可将
+原环境文件路径继续传给 `--env-file`，启动时指定新的 `compose.without_ai.yml`。
+同机并行启动时要在 `.env.without_ai` 为 HTTP、MinIO 管理台与 OPC UA 端口池选择空闲端口。
 数据库和 Redis 不发布宿主端口；MinIO 管理台仅可从本机
 `http://127.0.0.1:9001` 访问，对象字节经页面同源 `/oss/` 访问。
 MinIO 初始化只公开 `models/`、`images/`、`icons/`，`staging/` 保持私有。
 
 停止时使用同样的参数执行 `down`（不加 `-v`，保留数据）。备份须包含
-`postgres-data`、`redis-data`、`minio-data` 与 `opcua-pki` 四个命名卷。
+`postgres-data`、`redis-data`、`minio-data`、`opcua-pki` 及 `collector-opcua-pki` 五个命名卷。
 PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码须通过数据库另行修改。
+
+### 内置素材
+
+完整应用栈和无 AI 应用栈在素材桶就绪后执行平台种子。种子校验随部署镜像提供的
+[素材包清单](../server/services/platform-server/seed-assets/manifest.json)，把缺失的文件写入
+MinIO，并在素材库登记固定的 ID。大屏可通过这些 `asset:<uuid>` 引用选择模型、图片和图标。
+重复执行保留已经登记的素材名称及其当前内容版本。MinIO 恢复时，种子会根据登记的
+类型、大小和内容摘要补齐可核对的内置原件。同名对象与登记记录或素材包冲突时，初始化
+会报错。已上传的素材、替换版本和压缩档须从对象存储备份恢复。
+ [素材来源和许可证](../server/services/platform-server/seed-assets/SOURCES.md)
 
 ### 必配项
 
@@ -229,10 +301,10 @@ PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码
 | 变量 | 谁读它 | 说明 |
 |---|---|---|
 | `POSTGRES_*` / `REDIS_*` | 全部七个代码单元 | 一库多 schema、一个 Redis 实例同一个 `db` |
-| `AUTH_JWT_SECRET` / `AUTH_EDGE_SIGNING_SECRET` / `AUTH_EDGE_SERVICE_KEY` | auth（后两个 platform ×3 / opcua / realtime / assistant / knowledge ×2 / 边缘也读） | 各 32 字节以上 |
-| `OSS_ENDPOINT` `OSS_ACCESS_KEY` `OSS_SECRET_KEY` | `minio-init` / platform ×3 / knowledge ×2 | 对象存储在本编排之外（ADR-0015）。`OSS_UPSTREAM` 另给边缘，**只能是 `host:port`、不带 scheme**——带了 nginx 直接起不来 |
+| `AUTH_JWT_SECRET` / `AUTH_EDGE_SIGNING_SECRET` / `AUTH_EDGE_SERVICE_KEY` | auth（后两个 platform ×3 / opcua / realtime / AI API 与 worker / 边缘也读） | 各 32 字节以上 |
+| `OSS_ENDPOINT` `OSS_ACCESS_KEY` `OSS_SECRET_KEY` | `minio-init` / platform ×3 / AI API 与 worker | 对象存储在本编排之外（ADR-0015）。`OSS_UPSTREAM` 另给边缘，**只能是 `host:port`、不带 scheme**——带了 nginx 直接起不来 |
 | `COLLECT_CREDENTIAL_SECRET` | platform ×3 | 数据源口令的加密密钥（≥32 字符）。换钥后旧密文解不开，界面上重填即恢复 |
-| `LLM_PROVIDER_SECRET` | platform ×3 | 模型供应商目录与凭据的加密密钥（ADR-0041）。留空即目录整个缺席 |
+| `LLM_PROVIDER_SECRET` | ai-server | 模型供应商目录与凭据的加密密钥（ADR-0041）。留空即目录整个缺席 |
 | `AUTH_SEED_ADMIN_PASSWORD` | `database-migrate` | **绝不给默认值**——弱默认的管理员口令等于没有口令 |
 | `ACSOURCE_HOST` `ACSOURCE_USER` `ACSOURCE_PASSWORD` `ACSOURCE_DB` | platform | 现场 EMS 的 SQL Server，**只读**；compose 把它们转成 `PLATFORM_SQLSERVER_*` |
 | `ACSOURCE_PORT`（默认 1433）`ACSOURCE_TIMEZONE`（默认 `Asia/Shanghai`） | platform | 有默认值，取值差异不是行为差异 |
@@ -245,8 +317,8 @@ PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码
 
 ### 能管取数
 
-使用默认 `compose.yml` 时在 `docker/.env` 中配置；使用 `compose.no-ai.yml` 时在
-`docker/.env.no-ai` 中配置。设置 `PLATFORM_BDM_ENABLED=true`、`PLATFORM_BDM_BASE_URL`
+使用默认 `compose.yml` 时在 `docker/.env` 中配置；使用 `compose.without_ai.yml` 时在
+`docker/.env.without_ai` 中配置。设置 `PLATFORM_BDM_ENABLED=true`、`PLATFORM_BDM_BASE_URL`
 和 `PLATFORM_BDM_API_KEY`，共用环境段会传给 platform 各角色。时间口径与请求预算
 由 `PLATFORM_BDM_TIMEZONE`、`PLATFORM_BDM_TIMEOUT_S`、
 `PLATFORM_BDM_LOAD_TIMEOUT_S` 配置。Key 仅由后端发送，不写入镜像或前端构建参数。
@@ -279,6 +351,13 @@ WS 的 token 走 `Sec-WebSocket-Protocol` 子协议，而 `auth_request` 的子�
 值是给请求-响应用的；套在长连接上，**每条空闲 25 秒的连接都会被切断**，表现是
 「前端每隔半分钟重连一次」，查起来会一路怀疑到应用层。客户端的心跳周期必须小于它。
 
+### collector-server 的 OPC UA 客户端证书
+
+两套应用编排均使用独立的 `collector-opcua-pki` 卷持久保存采集器的客户端应用身份。
+首次加密连接前在 OPC UA 采集页手动创建客户端证书。请保护证书卷与备份，换证后需让现场服务端信任新证书。
+若使用手工只读挂载，请单独保护和备份宿主机证书目录。
+首次信任、公钥证书导出与手工挂载见[加密采集指南](../docs/COLLECT_DESIGN.md#512-opc-ua-加密采集)。
+
 ### opcua-server 的两处部署前置
 
 **端口段必须与 `OPCUA_PORT_POOL` 逐字一致。** compose 里的 `ports` 映射决定了哪些端口
@@ -289,10 +368,59 @@ WS 的 token 走 `Sec-WebSocket-Protocol` 子协议，而 `auth_request` 的子�
 **不随数据库备份一起走**。卷丢了等于全部实例的证书作废，每台上位机都要重新信任新证书。
 备份策略要单独覆盖它。
 
-### ai-assistant 接几路模型
+### AI 服务与助手模型
 
-助手整套是**可缺席**的：不起这个服务，前端探测不到就干净地不出现入口，别的功能
-一件不少。起了它，**接几路模型在界面上配**：系统管理 → 模型管理 里新建供应商，
+`ai-server` 提供助手与知识库 API，监听默认私网端口 `8009`。`ai-worker` 使用同一
+镜像处理知识库后台任务。完整编排默认启用两组 API，`AI_ASSISTANT_ENABLED=false`
+或 `AI_KNOWLEDGE_ENABLED=false` 可单独关闭其中一组，迁移作业也只运行启用模块的链。
+仅部署助手时无需 pgvector。在 Compose 环境文件中设置 `AI_KNOWLEDGE_ENABLED=false`
+和 `ASSISTANT_KNOWLEDGE_BASE_URL=`，禁用知识库入口和工具。启动时将 worker 副本数设为零。
+
+```bash
+docker compose up -d --build --scale ai-worker=0
+```
+
+已有知识库时先暂停新任务入口，等待在途任务交接后再关闭 worker。仅部署知识库时设置
+`AI_ASSISTANT_ENABLED=false`，正常启动 API 和 worker。整套禁用 AI 使用无 AI 编排。
+
+平台通过 `PLATFORM_AI_BASE_URL` 转交原模型管理路径与点位嵌入请求。API 使用
+`AI_LLM_PROVIDER_SECRET` 解密存量凭据，Compose 兼容 `PLATFORM_LLM_PROVIDER_SECRET`
+和 `LLM_PROVIDER_SECRET`。保留原值及 `AI_CATALOG_REDIS_DB` 的平台 Redis 库号。
+worker 经 `KNOWLEDGE_LLM_BASE_URL` 取目录，无需解密密钥。两条内部地址默认都指向
+`ai-server:8009`。切换前核对目录表授权，见[发布步骤](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md)。
+
+#### 从双服务部署切换
+
+助手、知识库、平台转发和摄取 worker 默认使用同一 API 地址。升级时清除原有的
+`ASSISTANT_KNOWLEDGE_BASE_URL`、`ASSISTANT_UPSTREAM` 和 `KNOWLEDGE_UPSTREAM`
+旧地址覆盖，再用 `docker compose config` 核对解析结果。助手不使用知识库工具时可以
+显式将 `ASSISTANT_KNOWLEDGE_BASE_URL` 设为空串。服务无需旧容器的 DNS 别名。
+
+已使用当前网关模板的站点可按下例将两组原 URL 一并切到通过验收的 API。
+
+```bash
+docker compose exec -T \
+  -e ASSISTANT_UPSTREAM=ai-server:8009 \
+  -e KNOWLEDGE_UPSTREAM=ai-server:8009 \
+  edge-gateway sh -eu <<'SH'
+config=$(mktemp /etc/nginx/nginx.conf.candidate.XXXXXX)
+trap 'rm -f "$config"' EXIT
+envsubst '${AUTH_EDGE_SERVICE_KEY} ${OSS_BUCKET} ${OSS_UPSTREAM} ${OPCUA_UPSTREAM} ${ASSISTANT_UPSTREAM} ${KNOWLEDGE_UPSTREAM}' \
+  < /etc/nginx/templates/nginx.conf.template > "$config"
+nginx -t -c "$config"
+mv "$config" /etc/nginx/nginx.conf
+nginx -s reload
+SH
+```
+
+逐前缀验证后，将通过验收的上游写入 Compose 环境文件。按
+[整合方案](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md) 交接 worker，并在回滚窗口内保留原配置、备份和旧镜像。
+
+既有 `ASSISTANT_*` 与 `KNOWLEDGE_*` 可直接复用。统一 HTTP 关停预算可通过
+`AI_APP_DRAIN_TIMEOUT_S` 与 `AI_APP_READINESS_WITHDRAW_S` 配置，未设置时 Compose
+依次使用知识库、助手的旧值，再回到默认值。
+
+**接几路模型在界面上配**。在系统管理 → 模型管理里新建供应商，
 先选类型（OpenAI 兼容端点 / Codex 订阅），再配这一类要的那几项
 （[ADR-0041](../docs/adr/0041-订阅账号凭据归平台持有.md)）。
 配出来的每一路都是面板下拉里的一档，会话自己选走哪一路。
@@ -306,7 +434,7 @@ WS 的 token 走 `Sec-WebSocket-Protocol` 子协议，而 `auth_request` 的子�
 | `ASSISTANT_MODEL_BASE_URL` / `_CHAT` / `_VISION` / `_TIMEOUT_S` | 端点与模型代号。换供应商是改这几行，不是改代码 |
 | `ASSISTANT_MODEL_STREAM_ENABLED` / `_EXTRA_BODY` | 逐字流式开关、透传的额外请求体（一段 JSON 对象） |
 | `ASSISTANT_MODEL_CONTEXT_TOKENS` | 上下文总容量，默认 32768；按实际端点容量配置，自动压缩会预留输出空间。前端估算用量明确标注“约” |
-| 订阅账号那一路 | **不在环境变量里**：去「系统管理 → 模型管理」建一路「Codex 订阅」形态的供应商并登录一次（ADR-0041），加密用的是 `PLATFORM_LLM_PROVIDER_SECRET` |
+| 订阅账号那一路 | **不在环境变量里**：去「系统管理 → 模型管理」建一路「Codex 订阅」形态的供应商并登录一次（ADR-0041），加密用的是 `AI_LLM_PROVIDER_SECRET` |
 | `ASSISTANT_CODEX_REASONING_EFFORT` | 那一路没配推理档位时的缺省（`low`/`medium`/`high`/`xhigh` 闭合集合） |
 | `LLM_PROVIDER_SECRET` | 模型供应商目录与凭据的加密密钥（ADR-0041）。**配上它才配得出供应商**；留空即目录整个缺席，两边各用各的环境变量 |
 
@@ -327,22 +455,19 @@ no-ai 编排固定传入 `VITE_AI_ENABLED=false`，不会从容器运行时环�
 ⚠ **订阅那一路配好之后还要登录一次。** 去 系统管理 → 模型管理 页面，在那一路
 供应商下面走设备码登录（需要 `llm:manage`）；不登录的话面板上这一路是灰的，
 标「未登录」。令牌整包加密存在 `platform.llm_provider_credentials`，**一路供应商
-一行**、助手与知识库共用（ADR-0041）——换掉 `PLATFORM_LLM_PROVIDER_SECRET` 等于
+一行**、助手与知识库共用（ADR-0041）——换掉 `AI_LLM_PROVIDER_SECRET` 等于
 那些行解不开，界面上会变回「从来没登录过」。
 
 ⚠ **`ASSISTANT_MODEL_TIMEOUT_S` 要小于边缘那条事件流 location 的
 `proxy_read_timeout`（300s）**，否则边缘先掐断，服务端这条超时与它的失败分档一次
 都轮不到，而现象是「助手转了半分钟然后什么都没发生」。
 
-### knowledge-server 的五处部署前置
+### 知识库的部署前置
 
-**一份镜像两个角色，`KNOWLEDGE_APP_ROLE` 分叉，两个都要起。**
-`api` 只做读写与检索；解析、切块、嵌入、来源同步全在 `worker`
-（[ADR-0032](../docs/adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md)）。
-只起 api 的表现是**检索面好好的、传上去的文档永远停在「处理中」**。
-⚠ 两个角色**共用一份 Settings**，所以对象存储那四项每个角色都要给全，
-哪怕 worker 一个字节都不读——`compose.yml` 里那两段是逐条抄齐的，改一处要改两处。
-⚠ worker **可以多副本**（消费组自动分活），这与 publisher 那种单活租约不是一回事。
+启用知识库时同时运行 `ai-server` 和 `ai-worker`。API 登记来源与文档并提供检索，
+worker 负责解析、向量摄取、来源版本发布及重嵌。
+两个角色从同一 Compose 环境配置读取队列、对象存储与知识库连接。可增加 worker
+副本，由 Redis 消费组分配任务。见 [ADR-0066](../docs/adr/0066-助手与知识库由同一AI服务承载.md)。
 
 **pgvector 是硬依赖。** `database-migrate` 装 `vector` 与 `pg_trgm` 并建三个索引
 （[ADR-0045](../docs/adr/0045-向量与关键词索引改为硬依赖.md)）。库上装不了 = 迁移
@@ -352,13 +477,14 @@ no-ai 编排固定传入 `VITE_AI_ENABLED=false`，不会从容器运行时环�
 exist」，与「装没装扩展」这件事看着毫无关系。
 
 **桶与素材共用，但 `knowledge/` 前缀不许匿名可读。** 原件与插图落在同一个桶的
-`knowledge/` 下，一律经 knowledge-server 的受管端点取字节。匿名可读的**只有**
+`knowledge/` 下，一律经知识库的受管端点取字节。匿名可读的**只有**
 `models` / `images` / `icons` 那三个给现场大屏机取素材的前缀。
 
-**DOCX 图形预览依赖 LibreOffice。** knowledge 镜像内置无 GUI Writer 与中文字体；
+**DOCX 图形预览依赖 LibreOffice。** AI 服务镜像内置无 GUI Writer 与中文字体。
+夜间 CI 对镜像导出的根文件系统执行 800 MiB 体积检查，并验证实际 DOCX 预览。
 worker 把 DOCX 派生为私有 PDF，浏览器优先画 PDF。关掉生成开关或单份转换失败时，
 正文照常摄取，前端退回兼容预览并提示复杂图形可能缺失（ADR-0054）。
-升级存量部署时先让 `KNOWLEDGE_INGEST_GENERATION_WRITE_ENABLED=false` 随新代码滚完；
+首次从不支持摄取期次的版本升级时，让 `KNOWLEDGE_INGEST_GENERATION_WRITE_ENABLED=false` 随新代码滚完；
 确认所有旧 knowledge worker 消失后再改 `true` 做第二次滚动。fresh install 可直接开。
 开闸后若回滚到旧镜像，先暂停知识库写入口并停完新版 worker，再回滚 API/worker；
 不能让旧 API 发出的无 generation 消息被仍在运行的新版 worker 消费。
@@ -417,13 +543,14 @@ python3 docker/minio/merge_staging_lifecycle.py --check lifecycle.after.json
 
 ## 迁移与种子（自动）
 
-一个 `database-migrate` 作业依次调用八个服务的 Alembic 链，并执行 auth/platform
-种子；全部成功后才启动后端角色。各 schema 的版本表与迁移归属保持独立，
+一个 `database-migrate` 作业依次调用各属主的 Alembic 链，并执行 auth/platform
+种子。完整部署包含八条链，其中 AI 服务分别执行助手与知识库两条链，各有版本表。
+全部成功后才启动后端角色。
 任一步失败立即退出，已经成功的链不会回滚；排除故障后再运行可继续推进。
 设计取舍见 [ADR-0058](../docs/adr/0058-数据库迁移由单一部署作业调度.md)。
 
 专用迁移镜像不安装 Node、LibreOffice 或业务模型工具，运行账号为非 root。
-platform API/worker/publisher 共用一个服务镜像，knowledge API/worker 共用另一个；
+platform API/worker/publisher 共用一个服务镜像，AI API/worker 共用另一个。
 Compose 各角色引用同一份构建定义，单独启动 worker 时也能构建所需镜像。`IMAGE_TAG` 建议填版本与 Git SHA。
 
 ```bash
@@ -435,7 +562,14 @@ docker compose run --rm --no-deps database-migrate
 
 # 只执行一个属主迁移与其种子，不改正在运行的应用。
 docker compose run --rm --no-deps database-migrate --service auth-server
+
+# 执行 AI 服务启用的迁移链。
+docker compose run --rm --no-deps database-migrate --service ai-server
 ```
+
+`--service ai-server/assistant` 与 `--service ai-server/knowledge` 可预先执行指定的一条链。
+旧脚本的单链参数会映射到同一目录，不会启动额外进程。
+`--skip-ai` 可只运行非 AI 迁移。
 
 `MIGRATION_POSTGRES_USER` / `MIGRATION_POSTGRES_PASSWORD` 可配置具有 DDL/扩展权限的
 独立账号，不配置时沿用 `POSTGRES_USER` / `POSTGRES_PASSWORD`；业务容器只接收
@@ -496,3 +630,19 @@ Nginx 模板；用 `docker compose exec edge-gateway nginx -t` 验证加载配�
 
 项目默认按账号隔离。JSON 与 Excel 可与 Layerflow v1 案例互导；PDF 导出打开
 浏览器打印窗口，选择“保存为 PDF”。SVG / PNG 均导出完整图纸。
+
+### local16 额外开机组合点位
+
+额外组合发布器使用包含该入口的 `digitaltwin/platform-server` 镜像。发布程序及训练窗口校验随镜像交付。现场保留 `platform-server.env` 和 `hvac-observed/observed.json`；迁移主机时须一并恢复这两份配置。映射内每个房间包含 `name`、`room`（房间 UUID）、`model`（已训练模型 UUID）、`instance`（OPC UA 实例 UUID）及 `nodes`。每个点位包含 `id`、`identifier` 和按序号排序的精确 `group`，例如 `A+B`。
+
+将本目录的 `compose.hvac-observed.yml` 随版本复制到 local16 的 `compose.yaml` 旁。在主文件的 `services` 中保留以下服务，并将 `<版本和提交>` 换成此发布的实际平台镜像标签。升级旧部署时用该段替换原服务定义，只保留点位配置文件挂载。
+
+```yaml
+  hvac-observed-publisher:
+    image: digitaltwin/platform-server:<版本和提交>
+    extends:
+      file: ./compose.hvac-observed.yml
+      service: hvac-observed-publisher
+```
+
+在部署目录运行 `docker compose config --quiet` 和 `docker compose up -d --no-deps --force-recreate hvac-observed-publisher`。用 `docker compose exec -T hvac-observed-publisher cat /tmp/hvac-observed-status.json` 查看本轮实测时刻、模型、写值数与各组合的 P50 分钟数，并通过原生 OPC UA 客户端核对值、质量与源时间戳。每个目标变量由一个发布器写入，正式推荐和正式组合沿用原发布配置。

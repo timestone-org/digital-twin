@@ -1,7 +1,15 @@
-/** 报告按需取数的本地合成接口；不代表任何第三方供应商契约。 */
+/**
+ * @fileoverview 报告按需取数接口的本地合成服务，不代表第三方供应商契约。
+ */
 const http = require('node:http');
-const counts = Object.create(null);
+const counts = Object.create(null); // 各场景调用次数统计
 
+/**
+ * 发送 JSON 响应。
+ * @param response HTTP 响应对象
+ * @param data 响应体数据
+ * @param status HTTP 状态码
+ */
 function send(response, data, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json' });
   response.end(JSON.stringify(data));

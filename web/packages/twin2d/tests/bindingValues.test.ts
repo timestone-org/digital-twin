@@ -1,9 +1,5 @@
 /**
- * @fileoverview 一袋模块 values 缝回实体：读数落在哪个节点的哪个槽位、状态落在哪个
- * 节点、三个子槽落在哪条连线。
- *
- * ⚠ 这一层与 `twin2dBindingRows` 必须共用同一套文档序。两边各算各的时候，每一行都会
- * 有值、每一层都不报错，但全都接错了对象——所以这里有一条用例把行与缝合结果逐行对上。
+ * @fileoverview 测试 2D 孪生绑定值到节点槽位、节点状态与连线数据的缝合逻辑。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -11,12 +7,15 @@ import { twin2dBindingRows } from '../src/bindingRows'
 import { twin2dValues } from '../src/bindingValues'
 import { normalizeTwin2dConfig } from '../src/normalize'
 
-/** 一枚引用某个槽键的文本图元：槽位要被静态引用到才算有效槽位（§14.2）。 */
+/**
+ * 构造引用指定槽键的文本图元。
+ * @param slot 槽位键
+ */
 function txt(slot: string) {
   return { id: `t-${slot}`, kind: 'txt', src: { kind: 'slot', slot } }
 }
 
-/** 一个槽位要哪几项。 */
+/** 测试槽位配置规格。 */
 interface SlotSpec {
   key: string
   label?: string
@@ -27,12 +26,16 @@ interface SlotSpec {
   expr?: unknown
 }
 
-/** 一个样式：每个槽位都配一枚引用它的文本图元，于是每个非派生槽都占一行。 */
+/**
+ * 构造每个槽位均被文本图元引用的测试样式。
+ * @param id 样式 id
+ * @param slots 槽位规格列表
+ */
 function style(id: string, slots: readonly SlotSpec[]) {
   return { id, slots, prims: slots.map((slot) => txt(slot.key)) }
 }
 
-/** 两个节点一条连线，节点上两个槽位。 */
+// 双节点单连线测试基准配置
 const CONFIG = normalizeTwin2dConfig({
   styles: [
     style('s1', [
@@ -47,6 +50,7 @@ const CONFIG = normalizeTwin2dConfig({
   edges: [{ id: 'e1', from: { nodeId: 'n1' }, to: { nodeId: 'n2' } }],
 })
 
+/** 验证三类绑定值各自缝回对应实体。 */
 describe('三个槽各自缝回实体', () => {
   const values = twin2dValues(CONFIG, {
     nodeValues: [{ value: 60 }, { value: 12 }, { value: 55 }, { value: 9 }],
@@ -54,6 +58,7 @@ describe('三个槽各自缝回实体', () => {
     edgeValues: [{ active: true, direction: -1, value: 42 }],
   })
 
+  /** 验证节点读数按文档序落回各自槽位。 */
   it('节点读数按「节点 × 槽位」扁平的行序落回各自的槽位', () => {
     expect([...(values.slots['n1'] ?? [])]).toEqual([
       ['temp', 60],
@@ -65,16 +70,19 @@ describe('三个槽各自缝回实体', () => {
     ])
   })
 
+  /** 验证节点状态按文档序原样落回节点。 */
   it('状态按节点文档序落回节点，原值不做任何归一', () => {
     expect(values.status).toEqual({ n1: 1, n2: 3 })
   })
 
+  /** 验证连线三个子槽一起缝回对应连线。 */
   it('连线三个子槽一起落回同一条连线', () => {
     expect(values.edges).toEqual({
       e1: { active: true, direction: -1, value: 42 },
     })
   })
 
+  /** 验证空输入返回空结果表。 */
   it('一袋值都没给时三张表都是空的，而不是造出一堆空条目', () => {
     const empty = twin2dValues(CONFIG, {})
 
@@ -84,9 +92,9 @@ describe('三个槽各自缝回实体', () => {
   })
 })
 
+/** 验证空行、缺字段、非法类型与非有限值的处理。 */
 describe('索引留空的行', () => {
-  // ⚠ 一张图上四十个槽位只接三个点位是常态（isEntityPinned），空着的行不许把它
-  //   后面的整体挤上来——挤上来之后每一条绑定都改喂前一个实体，而画面上一切正常
+  /** 验证空行不会挤占或前移后续实体的读数。 */
   it('空着的行不让其后的读数整体前移', () => {
     const values = twin2dValues(CONFIG, {
       nodeValues: [null, undefined, { value: 55 }],
@@ -96,12 +104,14 @@ describe('索引留空的行', () => {
     expect([...(values.slots['n2'] ?? [])]).toEqual([['temp', 55]])
   })
 
+  /** 验证缺少目标子槽的行按未接数据处理。 */
   it('行给了却没给那个子槽，按没接数据处理', () => {
     const values = twin2dValues(CONFIG, { nodeValues: [{}, { value: 12 }] })
 
     expect([...(values.slots['n1'] ?? [])]).toEqual([['flow', 12]])
   })
 
+  /** 验证非对象行按未接数据处理。 */
   it('行不是对象一律按没接数据处理', () => {
     const values = twin2dValues(CONFIG, {
       nodeValues: ['60'],
@@ -112,7 +122,7 @@ describe('索引留空的行', () => {
     expect(values.status).toEqual({})
   })
 
-  // ⚠ 让 NaN 流下去，墙上会出现一个「NaN」而每一层都不报错
+  /** 验证非有限数值被视为空值。 */
   it('非有限数按没有值处理', () => {
     const values = twin2dValues(CONFIG, {
       nodeValues: [{ value: Number.NaN }, { value: Number.POSITIVE_INFINITY }],
@@ -121,6 +131,7 @@ describe('索引留空的行', () => {
     expect(values.slots).toEqual({})
   })
 
+  /** 验证数字 0 被正确保留为有效值。 */
   it('显式的 0 是有值，与没接数据分得开', () => {
     const values = twin2dValues(CONFIG, {
       nodeValues: [{ value: 0 }],
@@ -132,8 +143,8 @@ describe('索引留空的行', () => {
   })
 })
 
+/** 验证缝合结果与绑定行列表共享一致的文档序。 */
 describe('行序与缝合同源', () => {
-  /** 三个节点，中间那个多一个槽位——按「第 i 个节点」对齐就会从它之后整片错开。 */
   const MIXED = normalizeTwin2dConfig({
     styles: [
       style('two', [{ key: 'a' }, { key: 'b' }]),
@@ -153,6 +164,7 @@ describe('行序与缝合同源', () => {
     nodeValues: rows.map((_, index) => ({ value: index })),
   })
 
+  /** 验证每行读数精确对应行定义中的节点与槽位。 */
   it('第 i 行的读数缝到的正是这一行记着的那个节点与槽位', () => {
     expect(rows).toHaveLength(7)
     expect(
@@ -160,6 +172,7 @@ describe('行序与缝合同源', () => {
     ).toEqual(rows.map((row) => row.index))
   })
 
+  /** 验证缝合读数总数与绑定行数一致。 */
   it('缝出来的读数条数与行数相等：没有两行挤进同一个槽位', () => {
     const stitched = Object.values(values.slots).reduce(
       (sum, slots) => sum + slots.size,
@@ -170,6 +183,7 @@ describe('行序与缝合同源', () => {
   })
 })
 
+/** 验证派生槽的求值与占位规则。 */
 describe('派生槽', () => {
   const sum = {
     kind: 'sum',
@@ -194,6 +208,7 @@ describe('派生槽', () => {
     nodes: [{ id: 'n1', styleId: 's1' }],
   })
 
+  /** 验证派生槽就地求值并写入读数表。 */
   it('派生槽就地求值，与实时槽摆在同一张读数表里', () => {
     const values = twin2dValues(DERIVED, {
       nodeValues: [{ value: 60 }, { value: 12 }],
@@ -202,6 +217,7 @@ describe('派生槽', () => {
     expect(values.slots['n1']?.get('total')).toBe(72)
   })
 
+  /** 验证派生槽不占用绑定行。 */
   it('派生槽自己不占行：两个实时槽就只有两行', () => {
     const rows = twin2dBindingRows(DERIVED).filter(
       (row) => row.slotKey === 'nodeValues',
@@ -210,14 +226,14 @@ describe('派生槽', () => {
     expect(rows.map((row) => row.entitySlot)).toEqual(['temp', 'flow'])
   })
 
-  // ⚠ 缺一路就整式为空：两路之和会被当成总量读走，而画面上没有任何迹象说少了一路
+  /** 验证缺少操作数时派生槽不产生值。 */
   it('算式缺一个操作数时那一格干脆没有值', () => {
     const values = twin2dValues(DERIVED, { nodeValues: [{ value: 60 }] })
 
     expect(values.slots['n1']?.has('total')).toBe(false)
   })
 
-  // ⚠ 让派生互相引用，结果就跟着槽位的文档序走，而那个顺序在编辑器里一点也看不出来
+  /** 验证派生槽不依赖其他派生槽的值。 */
   it('派生槽只读实时槽，引另一个派生槽求不出值', () => {
     const values = twin2dValues(DERIVED, {
       nodeValues: [{ value: 60 }, { value: 12 }],
@@ -226,8 +242,7 @@ describe('派生槽', () => {
     expect(values.slots['n1']?.has('double')).toBe(false)
   })
 
-  // ⚠ 口径表就是这个节点的槽位表本身：缝合层不传它，读数行拼出来的就是几个没有单位、
-  //   没有小数位的裸数，而每一层都不报错（§7.4 #29）
+  /** 验证字符串拼接算子使用各槽位的单位与精度格式化。 */
   it('join 一档按各自槽位的单位与精度拼串', () => {
     const JOINED = normalizeTwin2dConfig({
       styles: [
@@ -258,7 +273,9 @@ describe('派生槽', () => {
   })
 })
 
+/** 验证 readSlot 对槽位口径与读数的读取行为。 */
 describe('按槽键取口径与读数', () => {
+  /** 验证已绑定槽位返回口径和读数。 */
   it('绑上了的槽给口径加读数', () => {
     const values = twin2dValues(CONFIG, { nodeValues: [{ value: 60 }] })
     const read = values.readSlot('n1', 'temp')
@@ -267,8 +284,7 @@ describe('按槽键取口径与读数', () => {
     expect(read?.slot.unit).toBe('℃')
   })
 
-  // ⚠ 「声明了没绑上」给的是 value: null 而不是整个 null：前者在墙上显示这个槽位
-  //   自己的占位符，后者退到全局那个「—」
+  /** 验证已声明但未绑定的槽位返回空值与槽位口径。 */
   it('声明了没绑上的槽给的是空读数，不是整条没有', () => {
     const read = twin2dValues(CONFIG, {}).readSlot('n1', 'flow')
 
@@ -276,6 +292,7 @@ describe('按槽键取口径与读数', () => {
     expect(read?.slot.placeholder).toBe('未接')
   })
 
+  /** 验证未声明槽位或不存在节点返回 null。 */
   it('这个节点没声明的槽给 null，节点本身不在册也给 null', () => {
     const values = twin2dValues(CONFIG, {})
 
@@ -284,7 +301,9 @@ describe('按槽键取口径与读数', () => {
   })
 })
 
+/** 验证不同样式来源下的槽位表合并与缝合。 */
 describe('槽位表从哪儿来', () => {
+  /** 验证内置预置样式节点能正常缝合绑定值。 */
   it('样式落在预置库里的节点照样缝得上', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1', styleId: 'solar-source' }],
@@ -302,6 +321,7 @@ describe('槽位表从哪儿来', () => {
     ).toEqual(rows.map((row) => row.index))
   })
 
+  /** 验证节点追加槽位参与缝合且同键以样式口径为准。 */
   it('节点追加的槽位一起缝，同键以样式那一份的口径为准', () => {
     const config = normalizeTwin2dConfig({
       styles: [style('s1', [{ key: 'temp', unit: '℃' }])],
@@ -325,7 +345,7 @@ describe('槽位表从哪儿来', () => {
     expect(values.readSlot('n1', 'temp')?.slot.unit).toBe('℃')
   })
 
-  // 样式悬空的节点渲染层整个不画，但状态那条数据线与它无关，照旧钉着这一行
+  /** 验证样式缺失节点不生成读数但保留状态和自有槽位口径。 */
   it('样式悬空的节点产不出读数行，状态行照旧', () => {
     const config = normalizeTwin2dConfig({
       nodes: [
@@ -347,7 +367,9 @@ describe('槽位表从哪儿来', () => {
   })
 })
 
+/** 验证连线三个子槽的部分绑定与全空处理。 */
 describe('连线的三个子槽', () => {
+  /** 验证仅绑定单个子槽时其余子槽补 null。 */
   it('只绑一个子槽也进表，另外两个给 null', () => {
     const flowOnly = twin2dValues(CONFIG, { edgeValues: [{ direction: -1 }] })
     const activeOnly = twin2dValues(CONFIG, { edgeValues: [{ active: true }] })
@@ -360,7 +382,7 @@ describe('连线的三个子槽', () => {
     })
   })
 
-  // 缺席的连线在渲染层走的正是「活跃、不反向、无标签」那一档缺省
+  /** 验证三个子槽均未绑定时不写入连线表。 */
   it('三个子槽一个都没绑的连线不进表', () => {
     const values = twin2dValues(CONFIG, { edgeValues: [{}] })
 
@@ -368,9 +390,7 @@ describe('连线的三个子槽', () => {
   })
 })
 
-// ⚠ 两件事，都零报错：往对象字面量上逐键赋 `__proto__` 会改到原型而不是加一个属性；
-//   而普通对象上 `constructor` / `toString` / `valueOf` 读到的是原型链上的**函数**，
-//   `?? null` 与渲染层的 `?? EMPTY_SLOTS` 都兜不住它，下游 `.get()` 当场 TypeError
+// 与 Object 原型属性同名的实体 id 列表
 const PROTO_NAMES: readonly string[] = [
   'constructor',
   'toString',
@@ -378,6 +398,7 @@ const PROTO_NAMES: readonly string[] = [
   '__proto__',
 ]
 
+/** 验证实体 id 与原型链属性同名时的安全读写。 */
 describe('实体 id 撞上原型链上的名字', () => {
   const config = normalizeTwin2dConfig({
     styles: [style('s1', [{ key: 'temp' }])],
@@ -401,12 +422,14 @@ describe('实体 id 撞上原型链上的名字', () => {
     edgeValues: [{ active: true }, { active: false }],
   })
 
+  /** 验证三张结果表均为无原型对象。 */
   it('三张表都是无原型的，`constructor` 这类键取不到原型链上的函数', () => {
     expect(Object.getPrototypeOf(values.slots)).toBeNull()
     expect(Object.getPrototypeOf(values.status)).toBeNull()
     expect(Object.getPrototypeOf(values.edges)).toBeNull()
   })
 
+  /** 验证原型同名节点可正确读写各自读数与状态。 */
   it.each(PROTO_NAMES)('叫 %s 的节点取到的是它自己那份读数与状态', (id) => {
     expect(values.slots[id]?.get('temp')).toBe(PROTO_NAMES.indexOf(id))
     expect(values.status[id]).toBe(PROTO_NAMES.indexOf(id))
@@ -414,11 +437,13 @@ describe('实体 id 撞上原型链上的名字', () => {
     expect(Object.hasOwn(values.status, id)).toBe(true)
   })
 
+  /** 验证原型同名连线可正确读取自身数据。 */
   it('连线表同样按 id 取到自己那条', () => {
     expect(values.edges['constructor']?.active).toBe(true)
     expect(values.edges['valueOf']?.active).toBe(false)
   })
 
+  /** 验证缺失的原型同名键返回 undefined。 */
   it('取一个不在表里的同名键给 undefined，而不是一个函数', () => {
     const empty = twin2dValues(config, {})
 
@@ -430,6 +455,7 @@ describe('实体 id 撞上原型链上的名字', () => {
     }
   })
 
+  /** 验证 readSlot 可读取原型同名节点的口径与读数。 */
   it('按 id 取口径与读数照旧取得到', () => {
     expect(values.readSlot('__proto__', 'temp')?.value).toBe(3)
   })

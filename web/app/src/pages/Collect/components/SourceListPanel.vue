@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏的数据源列表卡片：骨架 / 错误 / 空态 / 列表四态。
- * 选择与刷新都冒泡给主从页，本组件不发请求。
- */
+/** @fileoverview 数据源列表卡片，承载搜索、分页及加载/错误/空态/列表四态展示。 */
 import { computed } from 'vue'
 import type { CollectProtocol, CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -11,6 +8,7 @@ import {
   DtCard,
   DtEmpty,
   DtInput,
+  DtPagination,
   DtSkeleton,
   DtTag,
   DtIconButton,
@@ -48,12 +46,6 @@ defineEmits<{
 /** 头上的计数跟分页器一样给总数；没给总数时退回本页条数。 */
 const count = computed(() => props.total ?? props.sources.length)
 const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
-const previousDisabled = computed(() => props.loading || (props.page ?? 1) <= 1)
-const nextDisabled = computed(
-  () =>
-    props.loading ||
-    (props.page ?? 1) * (props.size ?? 100) >= (props.total ?? 0),
-)
 </script>
 
 <template>
@@ -66,13 +58,14 @@ const nextDisabled = computed(
         variant="ghost"
         size="sm"
         icon="refresh-cw"
+        intent="neutral"
         aria-label="刷新数据源列表"
         :loading="loading"
         @click="$emit('reload')"
       />
     </template>
 
-    <div class="mb-3 flex gap-2">
+    <div class="mb-3 flex flex-nowrap items-center gap-2">
       <DtInput
         :model-value="keyword ?? ''"
         class="min-w-0 flex-1"
@@ -82,6 +75,7 @@ const nextDisabled = computed(
         @enter="$emit('search')"
       />
       <DtIconButton
+        class="shrink-0"
         variant="outline"
         size="sm"
         intent="neutral"
@@ -92,11 +86,9 @@ const nextDisabled = computed(
     </div>
     <div class="relative min-h-0 flex-1">
       <div class="absolute inset-0 overflow-y-auto">
-        <!-- 骨架 -->
         <div v-if="loading && sources.length === 0" class="flex flex-col gap-2">
           <DtSkeleton v-for="row in 4" :key="row" class="h-14 w-full" />
         </div>
-        <!-- 错误 -->
         <DtEmpty
           v-else-if="error !== null"
           icon="alert-triangle"
@@ -107,25 +99,23 @@ const nextDisabled = computed(
             重试
           </DtButton>
         </DtEmpty>
-        <!-- 空 -->
         <DtEmpty
           v-else-if="sources.length === 0"
           icon="server"
-          :title="isFiltered ? '没有匹配的数据源' : '还没有数据源'"
+          :title="isFiltered ? '没有匹配的数据源' : '暂无数据源'"
           :hint="isFiltered ? '请调整搜索关键词。' : emptyHint"
         >
           <PermGuard :codes="[PERMISSION_CODES.collectManage]">
-            <DtIconButton
+            <DtButton
               size="sm"
               variant="solid"
               intent="primary"
               icon="plus"
-              label="新增数据源"
               @click="$emit('create')"
-            />
+              >新增数据源</DtButton
+            >
           </PermGuard>
         </DtEmpty>
-        <!-- 列表 -->
         <div v-else class="flex flex-col gap-2">
           <SourceListItem
             v-for="one in sources"
@@ -137,27 +127,16 @@ const nextDisabled = computed(
         </div>
       </div>
     </div>
-    <div
+    <DtPagination
       v-if="hasPages"
-      class="mt-3 flex items-center justify-between gap-2 text-xs"
-    >
-      <DtButton
-        variant="ghost"
-        size="sm"
-        :disabled="previousDisabled"
-        @click="$emit('page', (page ?? 1) - 1)"
-      >
-        上一页
-      </DtButton>
-      <span> 第 {{ page }} 页 · 共 {{ total }} 个 </span>
-      <DtButton
-        variant="ghost"
-        size="sm"
-        :disabled="nextDisabled"
-        @click="$emit('page', (page ?? 1) + 1)"
-      >
-        下一页
-      </DtButton>
-    </div>
+      class="mt-3 shrink-0"
+      aria-label="数据源分页"
+      :page="page ?? 1"
+      :size="size ?? 100"
+      :size-options="[size ?? 100]"
+      :total="count"
+      :disabled="loading"
+      @update:page="$emit('page', $event)"
+    />
   </DtCard>
 </template>

@@ -6,7 +6,10 @@ import type { ComputedRef } from 'vue'
 import { getAsset } from '@/api/assets'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 按当前引用查询名称，快速切换和卸载时作废旧请求。 */
+/**
+ * 按当前引用异步解析并返回用于展示的素材名称。
+ * @param current 返回当前素材引用的函数
+ */
 export function useAssetName(current: () => string): ComputedRef<string> {
   const label = ref('')
   const raced = useRacedFetch()

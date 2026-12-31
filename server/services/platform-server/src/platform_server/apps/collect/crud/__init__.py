@@ -1,4 +1,4 @@
-"""数据访问层。只做查询与挂载实体，**不提交**——事务边界归 service 层。"""
+"""采集配置与归档读侧的数据访问层导出。"""
 
 from platform_server.apps.collect.crud.history import (
     HistoryCursor,

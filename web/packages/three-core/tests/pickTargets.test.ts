@@ -1,7 +1,4 @@
-/**
- * @fileoverview 守拾取件的契约：落点按锚点优先解析、隐藏的实体不给标记、
- * 命中判定要上溯祖先链、坐标换算在退化输入下不出 NaN，以及标记重建时资源都释放到。
- */
+/** @fileoverview 拾取目标的落点解析、坐标换算、可见性命中判定与标记生命周期测试。 */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -17,10 +14,18 @@ import {
   worldUnitsPerPixel,
 } from '../src/pickTargets'
 
+/**
+ * 构造归一化后的测试孪生配置。
+ * @param overrides 需要覆盖的配置字段
+ */
 function config(overrides: Record<string, unknown> = {}): TwinConfig {
   return normalizeTwinConfig({ model: { asset: '' }, ...overrides })
 }
 
+/**
+ * 创建位于指定距离处且朝向原点的透视相机。
+ * @param distance 相机距原点的距离
+ */
 function camera(distance: number): THREE.PerspectiveCamera {
   const perspective = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
   perspective.position.set(0, 0, distance)
@@ -33,7 +38,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证各类型实体的拾取落点解析规则。 */
 describe('实体落点', () => {
+  /** 验证锚点与箭头直接使用各自配置的坐标。 */
   it('锚点与箭头用自己的坐标', () => {
     const points = entityPickPoints(
       config({
@@ -48,6 +55,7 @@ describe('实体落点', () => {
     ])
   })
 
+  /** 验证绑定锚点的信息牌按锚点坐标叠加偏移计算落点。 */
   it('信息牌锚在锚点上时用锚点坐标加偏移', () => {
     const points = entityPickPoints(
       config({
@@ -65,6 +73,7 @@ describe('实体落点', () => {
     })
   })
 
+  /** 验证信息牌引用的锚点缺失时回退到自带坐标叠加偏移。 */
   it('信息牌引用的锚点不存在时退回自带坐标', () => {
     const points = entityPickPoints(
       config({
@@ -82,6 +91,7 @@ describe('实体落点', () => {
     expect(points[0]?.position).toEqual([6, 0, 0])
   })
 
+  /** 验证直连能量流的拾取落点位于路径锚点中点。 */
   it('能量流落在路径锚点的中点上', () => {
     const points = entityPickPoints(
       config({
@@ -102,7 +112,7 @@ describe('实体落点', () => {
     expect(z).toBeCloseTo(1)
   })
 
-  // ⚠ 算术平均落在折线围出来的空地上：拐弯的流，标记会浮在管子外面
+  /** 验证转折能量流的拾取落点位于实际路径曲线的中点。 */
   it('拐弯的能量流落在画出来的那条曲线的中点上', () => {
     const anchors = [
       { id: 'a', position: [0, 0, 0] },
@@ -127,6 +137,7 @@ describe('实体落点', () => {
     ).toBeLessThan(1e-9)
   })
 
+  /** 验证无法解析出至少两个有效点的能量流不生成标记。 */
   it('能量流路径解析不出两个点时不给标记', () => {
     const points = entityPickPoints(
       config({
@@ -138,6 +149,7 @@ describe('实体落点', () => {
     expect(points.filter((point) => point.kind === 'flows')).toEqual([])
   })
 
+  /** 验证不可见实体不会生成拾取标记。 */
   it('置为不可见的实体一律不给标记', () => {
     const points = entityPickPoints(
       config({
@@ -151,7 +163,9 @@ describe('实体落点', () => {
   })
 })
 
+/** 验证屏幕坐标与世界尺度换算的边界行为。 */
 describe('坐标换算', () => {
+  /** 验证画布中心与右下角映射到标准设备坐标。 */
   it('画布中心是原点，右下角是 (1, -1)', () => {
     const rect = { left: 100, top: 50, width: 400, height: 200 }
 
@@ -159,12 +173,14 @@ describe('坐标换算', () => {
     expect(ndcFromClient(rect, 500, 250)).toEqual({ x: 1, y: -1 })
   })
 
+  /** 验证画布宽高为零时坐标换算返回空值。 */
   it('画布塌成零宽高时返回 null 而不是 NaN', () => {
     expect(
       ndcFromClient({ left: 0, top: 0, width: 0, height: 0 }, 5, 5),
     ).toBeNull()
   })
 
+  /** 验证单像素对应的世界单位长度随距离线性缩放。 */
   it('距离翻倍时一个像素折合的世界单位也翻倍', () => {
     const near = worldUnitsPerPixel(camera(5), new THREE.Vector3(), 800)
     const far = worldUnitsPerPixel(camera(10), new THREE.Vector3(), 800)
@@ -172,6 +188,7 @@ describe('坐标换算', () => {
     expect(far).toBeCloseTo(near * 2, 8)
   })
 
+  /** 验证视口高度为零时单像素世界单位仍为正有限值。 */
   it('视口高度为 0 时按 1 兜底，结果仍是有限值', () => {
     const unit = worldUnitsPerPixel(camera(5), new THREE.Vector3(), 0)
 
@@ -179,6 +196,7 @@ describe('坐标换算', () => {
     expect(unit).toBeGreaterThan(0)
   })
 
+  /** 验证相机与目标重合时单像素世界单位保持有限。 */
   it('相机与标记重合时不出 Infinity', () => {
     const unit = worldUnitsPerPixel(camera(0), new THREE.Vector3(), 800)
 
@@ -186,7 +204,9 @@ describe('坐标换算', () => {
   })
 })
 
+/** 验证节点可见性、命名回溯与部件归属判定。 */
 describe('命中判定', () => {
+  /** 验证祖先节点隐藏时子对象判定为不可见。 */
   it('父级被隐藏时子对象判为不可见', () => {
     const parent = new THREE.Group()
     const child = new THREE.Mesh()
@@ -197,6 +217,7 @@ describe('命中判定', () => {
     expect(isVisibleInTree(child)).toBe(false)
   })
 
+  /** 验证祖先链全部可见时子对象判定为可见。 */
   it('整条祖先链都可见才判为可见', () => {
     const parent = new THREE.Group()
     const child = new THREE.Mesh()
@@ -205,6 +226,7 @@ describe('命中判定', () => {
     expect(isVisibleInTree(child)).toBe(true)
   })
 
+  /** 验证匿名子网格向上返回最近具名祖先的名称。 */
   it('命中匿名网格时上溯到最近的有名字的祖先', () => {
     const named = new THREE.Group()
     named.name = 'pump'
@@ -214,11 +236,13 @@ describe('命中判定', () => {
     expect(nearestNamedName(anonymous)).toBe('pump')
   })
 
+  /** 验证无具名祖先或空对象时返回空字符串。 */
   it('整条祖先链都没有名字时给空串', () => {
     expect(nearestNamedName(new THREE.Mesh())).toBe('')
     expect(nearestNamedName(null)).toBe('')
   })
 
+  /** 验证祖先节点被部件引用时子网格归属该部件。 */
   it('部件引用的是祖先节点名时子网格也归到这个部件', () => {
     const named = new THREE.Group()
     named.name = 'pump'
@@ -231,6 +255,7 @@ describe('命中判定', () => {
     expect(partIdOfObject(mesh, parts)).toBe('part-pump')
   })
 
+  /** 验证链路未被任何部件引用时返回空字符串。 */
   it('没有任何部件引用这条链上的名字时给空串', () => {
     const named = new THREE.Group()
     named.name = 'valve'
@@ -239,7 +264,9 @@ describe('命中判定', () => {
   })
 })
 
+/** 验证拾取标记的射线命中、选中视觉反馈与资源释放。 */
 describe('拾取标记', () => {
+  /** 验证射线命中标记时返回对应的实体选中信息。 */
   it('射线命中标记时给出对应的实体选中', () => {
     const targets = new PickTargets(null)
     targets.build(config({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }))
@@ -252,6 +279,7 @@ describe('拾取标记', () => {
     targets.dispose()
   })
 
+  /** 验证射线未命中标记时返回空值。 */
   it('射线没命中任何标记时给 null', () => {
     const targets = new PickTargets(null)
     targets.build(config({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }))
@@ -264,6 +292,7 @@ describe('拾取标记', () => {
     targets.dispose()
   })
 
+  /** 验证选中标记在尺寸和渲染优先级上高于未选中标记。 */
   it('选中的那枚标记比其余的更大更亮', () => {
     const targets = new PickTargets(null)
     targets.build(
@@ -285,6 +314,7 @@ describe('拾取标记', () => {
     targets.dispose()
   })
 
+  /** 验证重建拾取标记时会释放旧几何与材质且不堆积节点。 */
   it('重建时旧的几何与材质都释放到，标记不越堆越多', () => {
     const targets = new PickTargets(null)
     targets.build(config({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }))
@@ -300,6 +330,7 @@ describe('拾取标记', () => {
     targets.dispose()
   })
 
+  /** 验证无可点选实体时不创建任何拾取标记。 */
   it('没有可点选实体时一个标记都不建', () => {
     const targets = new PickTargets(null)
 
@@ -309,6 +340,7 @@ describe('拾取标记', () => {
     targets.dispose()
   })
 
+  /** 验证释放拾取目标后组内不残留任何标记节点。 */
   it('释放后组里不再留着任何标记', () => {
     const targets = new PickTargets(null)
     targets.build(config({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }))

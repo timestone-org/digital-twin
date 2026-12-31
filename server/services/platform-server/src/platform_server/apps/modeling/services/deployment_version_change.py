@@ -48,31 +48,55 @@ def require_revision(
         raise DeploymentRevisionConflict("部署已修改，请重新读取")
 
 
+async def require_deployment_version(
+    session: AsyncSession, deployment: ModelingDeployment
+) -> ModelVersion:
+    """按部署指向的精确版本表加载关联模型版本，缺失时报错。
+
+    Args: session, deployment。
+    """
+    version = await model_version_crud.get_for_deployment(session, deployment)
+    if version is None:
+        raise ModelVersionNotFound("部署关联的模型版本不存在")
+    return version
+
+
 async def change_version(
     session: AsyncSession,
     deployment: ModelingDeployment,
     payload: DeploymentSwitchIn,
     actor: Actor,
     rollback_of: uuid.UUID | None = None,
-) -> None:
-    """在锁定的部署上校验目标并记录切换。
+    *,
+    source: ModelVersion | None = None,
+    target: ModelVersion | None = None,
+) -> ModelVersion:
+    """在锁定的部署上校验目标并记录切换，返回生效版本。
 
-    Args: session, deployment, payload, actor, rollback_of。
+    Args: session, deployment, payload, actor, rollback_of, source, target。
     """
     require_revision(deployment, payload.expected_revision)
-    source = await model_version_crud.get(
-        session, deployment.effective_version_id
+    resolved_source = (
+        source
+        if source is not None
+        else await require_deployment_version(session, deployment)
     )
-    if source is None:
-        raise ModelVersionNotFound("当前模型版本不存在")
-    target = await require_active_version(session, payload.model_version_id)
-    require_compatible_version(source, target, payload)
-    if source.id == target.id:
-        return
-    _apply_version(deployment, target)
+    resolved_target = await require_active_version(
+        session, payload.model_version_id, loaded=target
+    )
+    require_compatible_version(resolved_source, resolved_target, payload)
+    if resolved_source.id == resolved_target.id:
+        return resolved_target
+    _apply_version(deployment, resolved_target)
     switches.add_switch(
         session,
-        _switch_row(deployment, source, target, payload, (actor, rollback_of)),
+        _switch_row(
+            deployment,
+            resolved_source,
+            resolved_target,
+            payload,
+            (actor, rollback_of),
+        ),
     )
     record_audit(
         session,
@@ -84,18 +108,20 @@ async def change_version(
         ),
         deployment.id,
         (
-            {"model_version_id": str(source.id)},
+            {"model_version_id": str(resolved_source.id)},
             {
-                "model_version_id": str(target.id),
+                "model_version_id": str(resolved_target.id),
                 "revision": deployment.revision,
             },
         ),
     )
+    return resolved_target
 
 
 def _apply_version(
     deployment: ModelingDeployment, target: ModelVersion
 ) -> None:
+    """更新部署指向的目标版本并递增修订号。Args: deployment, target。"""
     deployment.model_version_id = (
         target.id if target.task != "rule_calculation" else None
     )
@@ -129,6 +155,10 @@ def _switch_row(
     payload: DeploymentSwitchIn,
     context: tuple[Actor, uuid.UUID | None],
 ) -> ModelingDeploymentSwitch:
+    """构造部署版本切换历史记录。
+
+    Args: deployment, source, target, payload, context。
+    """
     actor, rollback_of = context
     return ModelingDeploymentSwitch(
         deployment_id=deployment.id,
@@ -145,6 +175,7 @@ def _switch_row(
 
 
 def _signature_contract(version: ModelVersion) -> dict[str, JsonValue]:
+    """提取用于版本兼容性比对的签名契约。Args: version。"""
     signature = TypeAdapter(dict[str, JsonValue]).validate_python(
         version.signature_json
     )
@@ -213,12 +244,13 @@ def _input_contract(
     ):
         return result
     result["default_source"] = default.strategy
-    if default.strategy == "mean":
+    if default.strategy in {"mean", "median"}:
         result.pop("default_on_missing")
     return result
 
 
 def _rule_result_contract(version: ModelVersion) -> JsonValue:
+    """提取规则计算模型的规则配置契约。Args: version。"""
     if version.task != "rule_calculation":
         return None
     serving = TypeAdapter(dict[str, JsonValue]).validate_python(

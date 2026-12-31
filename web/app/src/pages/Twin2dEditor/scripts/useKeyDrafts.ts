@@ -1,12 +1,5 @@
 /**
- * @fileoverview 寻址键（端口 id、槽位 key）改名时的草稿：逐键只写草稿，失焦才落。
- *
- * ⚠ 这两处的键都是**寻址键**——连线按端口 id 挂、图元与算式按槽键取值，改名等于换一个
- * 东西。逐键写回除了让引用一路跟着抖，还有第二层坏处：键同时是 `v-for` 的 key，每敲一
- * 个字那一行就整行重建一次，焦点当场丢掉，键盘上根本改不完一个名字。
- * ⚠ 落不下去时草稿一并清掉，框自己拨回文档里的值——框里绝不留下一个文档里并不存在的键。
- * ⚠ 重名不写回而不是「后来者覆盖」：归一化按键去重且**留最先那一条**，覆盖的那一份
- * 会在存盘那一刻凭空消失。
+ * @fileoverview 寻址键改名草稿状态管理，编辑期间暂存输入并在提交时校验唯一性与非空性。
  */
 import { ref } from 'vue'
 
@@ -24,18 +17,18 @@ export interface Twin2dKeyDrafts {
   textOf: (key: string) => string
   /** 这一格现在为什么落不下去；落得下去时是空串。 */
   errorOf: (key: string) => string
-  /** 逐键写草稿，不碰文档。 */
+  /** 写入指定键的编辑草稿。 */
   edit: (key: string, raw: string) => void
-  /** 落定：草稿清掉，改得动就交出新键，改不动交出 null。 */
+  /** 提交并清理草稿，校验通过时返回新键名，否则返回 null。 */
   commit: (key: string) => string | null
-  /** 外面换了一份表时清掉全部草稿。 */
+  /** 清空全部键改名草稿。 */
   reset: () => void
 }
 
 /**
- * 一份寻址键改名草稿。
- * @param keys 取当前这份表里全部的键（含正在改的那一条）
- * @param messages 落不下去时的说明
+ * 创建寻址键改名草稿状态管理器。
+ * @param keys 获取当前全部有效键名的回调
+ * @param messages 校验失败时的提示文案集合
  */
 export function useKeyDrafts(
   keys: () => readonly string[],
@@ -43,14 +36,27 @@ export function useKeyDrafts(
 ): Twin2dKeyDrafts {
   const drafts = ref<Record<string, string>>({})
 
+  /**
+   * 判断新键名是否与已有其他键冲突。
+   * @param key 当前编辑的原始键名
+   * @param next 候选新键名
+   */
   function isTaken(key: string, next: string): boolean {
     return next !== key && keys().includes(next)
   }
 
+  /**
+   * 获取指定键当前应显示的文本。
+   * @param key 原始键名
+   */
   function textOf(key: string): string {
     return drafts.value[key] ?? key
   }
 
+  /**
+   * 获取指定键当前草稿的校验错误信息。
+   * @param key 原始键名
+   */
   function errorOf(key: string): string {
     const draft = drafts.value[key]
     if (draft === undefined) return ''
@@ -59,10 +65,19 @@ export function useKeyDrafts(
     return isTaken(key, next) ? messages.taken : ''
   }
 
+  /**
+   * 更新指定键的输入草稿。
+   * @param key 原始键名
+   * @param raw 最新输入值
+   */
   function edit(key: string, raw: string): void {
     drafts.value = { ...drafts.value, [key]: raw }
   }
 
+  /**
+   * 提交并清理指定键的草稿，合法时返回新键名。
+   * @param key 原始键名
+   */
   function commit(key: string): string | null {
     const draft = drafts.value[key]
     if (draft === undefined) return null
@@ -74,6 +89,7 @@ export function useKeyDrafts(
     return next
   }
 
+  /** 清空全部未提交草稿。 */
   function reset(): void {
     drafts.value = {}
   }

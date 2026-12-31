@@ -1,4 +1,4 @@
-"""六个 P0 算子的用例。零 DB、零 fixture——算子是纯函数，这是刻意的红利。"""
+"""六个核心建模算子的功能契约测试。"""
 
 import numpy as np
 import pytest
@@ -24,7 +24,7 @@ from unit.modeling_fakes import (
     with_hole,
 )
 
-# 三个下游算子共用的切分计划，与 `split_dataset` 的默认参数一致
+# 三个下游算子共用的默认切分计划
 PLAN = {
     "target_column": "能耗",
     "method": "time_order",
@@ -89,7 +89,6 @@ def test_fill_missing_fits_on_training_rows_only() -> None:
     train_indices, _ = split_row_indices(
         100, method="time_order", test_ratio=0.2, random_state=42
     )
-    # ⚠ 挖掉的那一行本身也在训练行里，均值当然要把它排除在外
     present = [index for index in train_indices if index != 0]
     expected = sum(
         float(frame.rows[index][0] or 0.0) for index in present

@@ -8,7 +8,7 @@ from platform_server.apps.modeling.operators import Frame, FrameColumn
 def samples(
     *, is_classification: bool, classes: int = 3
 ) -> tuple[Frame, Frame]:
-    """按固定种子生成独立的训练与测试样本。Args: is_classification, classes。"""
+    """生成监督模型训练与测试样本数据。Args: is_classification, classes。"""
     generator = np.random.default_rng(42)
     rows: list[tuple[float, float, float]] = []
     labels = (-2.5, 1.5, 4.5)

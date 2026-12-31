@@ -1,10 +1,5 @@
 /**
- * @fileoverview 进度条部件：把这一格的读数画成一条占比。画法整件复用
- * `shared/MeterBar.vue`——info-list 的行里用的是同一份，不留第二套 CSS。
- *
- * ⚠ 算不出占比时整件不画——**绝不拿 0% 冒充「算不出来」**，那会让一条满量程的
- * 管道看着像空的。
- * ⚠ 一格里摆两条（占比 + 液位）就是摆两个这件、各自选槽，不需要第二个部件档。
+ * @fileoverview 数据卡片进度条部件定义，配置占比来源、量程与轨道外观。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -12,16 +7,17 @@ export default defineCardPart({
   kind: 'meter',
   label: '进度条',
   icon: 'gauge',
-  hint: '把读数画成一条占比。三种口径：直读占比槽、按量程折算、或占全卡之和的比。一格里摆两条就是摆两个这件、各自选槽。',
+  hint: '进度条支持直接读取占比、按量程折算或计算当前读数占全卡合计值的比例。可添加多个进度条，分别指定读数来源。',
   slots: ['value', 'ratio', 'aux', 'aux2', 'extra1', 'extra2', 'extra3'],
   fields: [
     {
       key: 'source',
-      label: '占比怎么来',
+      group: '占比与量程',
+      label: '占比计算方式',
       type: 'enum',
       default: 'auto',
       span: 'half',
-      help: '自动：占比槽已绑定时直接使用，否则依据主读数与量程计算。其余选项用于显式指定数据来源。',
+      help: '自动模式优先使用已绑定的占比槽，未绑定时按主读数和量程计算。直接读取时，75 显示为 75%。按全卡合计计算时，以所有数据格中同一槽位的读数之和为分母。',
       options: [
         { value: 'auto', label: '自动' },
         { value: 'ratio', label: '直读占比' },
@@ -31,11 +27,13 @@ export default defineCardPart({
     },
     {
       key: 'slot',
-      label: '读哪个槽',
+      group: '占比与量程',
+      label: '读数来源',
       type: 'enum',
       default: 'value',
       span: 'half',
-      help: '「自动」档不看这一项。其余三档：直读档读它取占比，量程与占全卡之比档读它取原值。',
+      when: { key: 'source', in: ['ratio', 'range', 'share'] },
+      help: '选择已绑定的数值槽位。直接读取时按百分数显示，其他方式按所选读数计算占比。',
       options: [
         { value: 'ratio', label: '占比' },
         { value: 'value', label: '主读数' },
@@ -48,11 +46,12 @@ export default defineCardPart({
     },
     {
       key: 'look',
+      group: '轨道样式',
       label: '形态',
       type: 'enum',
       default: 'bar',
       span: 'half',
-      help: '细条 = 小字 + 占比读数 + 轨道；粗轨道另带四根刻度与目标标记；分段格子按占比点亮前 N 格。',
+      help: '细条显示文字、占比和轨道。粗轨道另显示四条刻度线和目标标记。分段模式按占比依次点亮各段。',
       options: [
         { value: 'bar', label: '细条' },
         { value: 'track', label: '粗轨道' },
@@ -61,6 +60,7 @@ export default defineCardPart({
     },
     {
       key: 'caption',
+      group: '文字与目标',
       label: '条前小字',
       type: 'string',
       default: '',
@@ -69,21 +69,25 @@ export default defineCardPart({
     },
     {
       key: 'min',
+      group: '占比与量程',
       label: '量程下限',
       type: 'number',
       default: 0,
       span: 'half',
-      help: '只有「按量程折算」档用这两项。',
+      help: '量程下限对应 0%，上限对应 100%。自动模式未绑定占比槽时也使用此范围。粗轨道用同一量程标注刻度。',
     },
     {
       key: 'max',
+      group: '占比与量程',
       label: '量程上限',
       type: 'number',
       default: 100,
       span: 'half',
+      help: '上限应大于下限。例如上下限为 20 和 80，读数 50 对应 50%。量程无效时无法按量程计算进度。',
     },
     {
       key: 'segments',
+      group: '轨道样式',
       label: '格数',
       type: 'range',
       default: 16,
@@ -92,10 +96,11 @@ export default defineCardPart({
       step: 1,
       span: 'half',
       when: { key: 'look', in: ['segments'] },
-      help: '⚠ 一格代表 1/N：读数落在格与格之间时看不出来，要精确读数就同时开占比读数。',
+      help: '每段代表总量的 1/N，段内变化无法单独显示。如需查看精确值，请同时启用占比读数。',
     },
     {
       key: 'gap',
+      group: '轨道样式',
       label: '格间隙 (px)',
       type: 'range',
       default: 3,
@@ -107,6 +112,7 @@ export default defineCardPart({
     },
     {
       key: 'height',
+      group: '轨道样式',
       label: '条高 (px)',
       type: 'range',
       default: 4,
@@ -117,6 +123,7 @@ export default defineCardPart({
     },
     {
       key: 'width',
+      group: '轨道样式',
       label: '条宽 (px)',
       type: 'range',
       default: 0,
@@ -124,19 +131,21 @@ export default defineCardPart({
       max: 400,
       step: 4,
       span: 'half',
-      help: '0 = 铺满整格。',
+      help: '设为 0 时占满数据格宽度。',
     },
     {
       key: 'color',
+      group: '轨道样式',
       label: '颜色',
       type: 'color',
       default: '',
       span: 'half',
       placeholder: '留空 = 跟随强调色',
-      help: '只填 var(--…) 引用，填死色值换肤时不跟着走。',
+      help: '请使用 var(--…) 引用主题变量，以便颜色随主题切换。',
     },
     {
       key: 'glow',
+      group: '轨道样式',
       label: '辉光 (px)',
       type: 'range',
       default: 6,
@@ -147,15 +156,16 @@ export default defineCardPart({
     },
     {
       key: 'showPercent',
+      group: '文字与目标',
       label: '显示占比',
       type: 'boolean',
       default: true,
       span: 'half',
-      // ⚠ 占比读数不夹到 100：120% 正是要让人看见的那个异常
-      help: '⚠ 条宽夹在 0–100% 之间，而这个读数不夹——120% 正是要让人看见的那个异常。',
+      help: '轨道最多填满，数字仍显示实际占比。例如超出目标时可显示 120%。',
     },
     {
       key: 'dot',
+      group: '轨道样式',
       label: '条前圆点',
       type: 'boolean',
       default: false,
@@ -163,15 +173,17 @@ export default defineCardPart({
     },
     {
       key: 'showTarget',
+      group: '文字与目标',
       label: '目标标记',
       type: 'boolean',
       default: false,
       span: 'half',
-      help: '接了「对比值」槽才画，画在量程上的那个位置。只有粗轨道有。',
+      help: '在粗轨道上标记副读数（aux）相对量程的位置。请先绑定当前数据格的副读数。',
       when: { key: 'look', in: ['track'] },
     },
     {
       key: 'targetLabel',
+      group: '文字与目标',
       label: '目标标注',
       type: 'string',
       default: '目标 ',

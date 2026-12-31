@@ -5,11 +5,17 @@ import type { FormField } from './schemaForm'
 import { isRelative } from './moment'
 import { missingHint } from './schemaForm'
 
+/** 表单项的校验与草稿状态。 */
 export interface ConfigStatus {
   message: string
   hasDraft: boolean
 }
 
+/**
+ * 读取字段的当前生效值，未配置时回退默认值。
+ * @param field 字段定义
+ * @param config 当前配置对象
+ */
 export function fieldValue(
   field: FormField,
   config: Record<string, unknown>,
@@ -17,12 +23,21 @@ export function fieldValue(
   return config[field.key] === undefined ? field.fallback : config[field.key]
 }
 
+/**
+ * 计算数值的小数位数。
+ * @param value 待检测值
+ */
 function decimalPlaces(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0
   const [whole = '', exponent = '0'] = String(value).toLowerCase().split('e')
   return Math.max(0, (whole.split('.')[1]?.length ?? 0) - Number(exponent))
 }
 
+/**
+ * 推导数值输入控件的上下界与步长。
+ * @param field 字段定义
+ * @param value 当前参考值
+ */
 export function numberRange(
   field: FormField,
   value: unknown = field.fallback,
@@ -43,6 +58,10 @@ export function numberRange(
   }
 }
 
+/**
+ * 读取字段显式配置的有效步长。
+ * @param field 字段定义
+ */
 function configuredStep(field: FormField): number | null {
   const step = field.step
   if (typeof step !== 'number' || !Number.isFinite(step) || step <= 0)
@@ -51,6 +70,11 @@ function configuredStep(field: FormField): number | null {
   return step
 }
 
+/**
+ * 校验数值的类型与边界约束。
+ * @param field 字段定义
+ * @param value 数值
+ */
 function numericError(field: FormField, value: number): string {
   if (!Number.isFinite(value)) return '必须填写有限数值'
   if (field.widget === 'integer' && !Number.isInteger(value))
@@ -58,6 +82,11 @@ function numericError(field: FormField, value: number): string {
   return numericLimitError(field, value)
 }
 
+/**
+ * 校验数值是否满足上下界限制。
+ * @param field 字段定义
+ * @param value 数值
+ */
 function numericLimitError(field: FormField, value: number): string {
   if (
     field.min !== null &&
@@ -72,6 +101,11 @@ function numericLimitError(field: FormField, value: number): string {
   return ''
 }
 
+/**
+ * 校验列表项数量是否满足上下限。
+ * @param field 字段定义
+ * @param value 列表值
+ */
 export function arrayError(
   field: FormField,
   value: readonly unknown[],
@@ -91,6 +125,11 @@ export function arrayError(
   return ''
 }
 
+/**
+ * 校验字段配置值并返回首个错误提示。
+ * @param field 字段定义
+ * @param value 配置值
+ */
 export function configError(field: FormField, value: unknown): string {
   if (Array.isArray(value)) return arrayError(field, value)
   const missing = missingHint(field, value)
@@ -102,7 +141,10 @@ export function configError(field: FormField, value: unknown): string {
   return stringError(field, value)
 }
 
-/** 时刻：留空、相对写法（`-90d`）或能解析的绝对时刻，别的挡住保存。 */
+/**
+ * 校验时刻文本是否为空、合法相对时间或可解析的绝对时间。
+ * @param value 时刻文本
+ */
 function momentError(value: string): string {
   const text = value.trim()
   if (text === '' || isRelative(text)) return ''
@@ -111,6 +153,11 @@ function momentError(value: string): string {
   return ''
 }
 
+/**
+ * 校验字符串长度与枚举有效性。
+ * @param field 字段定义
+ * @param value 文本值
+ */
 function stringError(field: FormField, value: string): string {
   if (
     field.minLength !== null &&

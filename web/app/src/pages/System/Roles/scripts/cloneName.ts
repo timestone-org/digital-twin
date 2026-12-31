@@ -1,11 +1,12 @@
 /**
- * @fileoverview 克隆角色时的名称建议。
- *
- * ⚠ 这只是便利，不是校验：`existing` 只有当前这一页已加载的角色名，列表是
- * 分页的，重名判不全。唯一性由后端 409「角色名已被占用」保证，前端原样显示。
+ * @fileoverview 克隆角色时的默认名称建议工具。
  */
 
-/** 在 `base` 后补 `_copy` / `_copy2`…，跳过 `existing` 里已被占用的。 */
+/**
+ * 基于源角色名称生成不与现有名称冲突的克隆名称建议。
+ * @param base 源角色名称
+ * @param existing 当前已存在的角色名称列表
+ */
 export function suggestCloneName(
   base: string,
   existing: readonly string[],

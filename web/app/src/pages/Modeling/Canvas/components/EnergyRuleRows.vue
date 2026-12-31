@@ -28,6 +28,10 @@ const rows = ref<EnergyRow[]>([])
 const isDefault = computed(
   () => !Array.isArray(props.modelValue) || props.modelValue.length === 0,
 )
+/**
+ * 将配置值同步为可编辑的行列表，为空时回落至默认项。
+ * @param value 待加载的配置值
+ */
 function load(value: unknown): void {
   const values: readonly unknown[] =
     Array.isArray(value) && value.length > 0
@@ -72,10 +76,17 @@ watch(
     ),
   { immediate: true },
 )
+/** 在可编辑且无校验错误时向外写回当前行配置。 */
 function publish(): void {
   if (!props.isReadonly && !error.value)
     emit('update:modelValue', energyPayload(rows.value, props.mode))
 }
+/**
+ * 更新指定行的单个字段并尝试同步配置。
+ * @param id 行标识
+ * @param key 待更新的字段名
+ * @param value 更新后的字段值
+ */
 function change(id: string, key: keyof EnergyRow, value: string): void {
   if (props.isReadonly) return
   rows.value = rows.value.map((row) =>
@@ -83,6 +94,7 @@ function change(id: string, key: keyof EnergyRow, value: string): void {
   )
   publish()
 }
+/** 在未达到数量上限时新增一条规则行。 */
 function add(): void {
   if (props.isReadonly || rows.value.length >= 32) return
   rows.value = [
@@ -90,12 +102,17 @@ function add(): void {
     energyRowOf({}, `energy-row-${++nextId}`, props.mode),
   ]
 }
+/**
+ * 删除指定规则行，删空时恢复默认配置。
+ * @param id 待删除的行标识
+ */
 function remove(id: string): void {
   if (props.isReadonly) return
   rows.value = rows.value.filter((row) => row.id !== id)
   if (rows.value.length === 0) reset()
   else publish()
 }
+/** 将行列表恢复为默认配置并清空自定义值。 */
 function reset(): void {
   if (props.isReadonly) return
   rows.value = defaultEnergyRows(props.mode).map((item) =>

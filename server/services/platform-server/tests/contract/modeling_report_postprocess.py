@@ -1,16 +1,51 @@
-"""预测后处理算子的全目录最坏负载。"""
+"""预测后处理算子的报告契约负载夹具。"""
 
 from typing import Any
 
-from platform_server.apps.modeling.operators import Frame, registry
+from platform_server.apps.modeling.operators import (
+    CellValue,
+    Frame,
+    FrameColumn,
+    registry,
+)
+
+
+def scored_row(
+    row: int, *, classes: int, has_proba: bool
+) -> tuple[CellValue, ...]:
+    """生成单行打分测试数据，按参数构造分类、概率或回归输出。
+
+    Args: row, classes, has_proba。
+    """
+    if classes:
+        return (float(row % classes), float(row * 7 // 3 % classes))
+    if has_proba:
+        chance = (row * 37 % 1000) / 1000.0
+        return (float(row % 2), 1.0 if chance >= 0.5 else 0.0, chance)
+    return (float(row) + 0.5, float(row) * 1.001 - 0.7)
+
+
+def compliance_inputs(scored: Frame) -> dict[str, Frame]:
+    """为打分帧构造配套的达标事实输入帧。Args: scored。"""
+    column = FrameColumn("instant_compliance", "开机前已达标", "number")
+    facts = Frame(
+        columns=(column,),
+        rows=tuple((float(i % 2),) for i in range(scored.row_count)),
+        index=scored.index,
+    )
+    return {"scored": scored, "facts": facts}
 
 
 def postprocess_loads(
-    scored: Frame,
+    pool: dict[str, Frame],
 ) -> dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]]:
-    """后处理算子吃同一份打分帧，最坏负载只差在行数。Args: scored。"""
-    return {
-        code: (({"scored": scored}, {}),)
-        for code in registry.codes()
-        if registry.get(code).CATEGORY == "postprocess"
-    }
+    """为各后处理算子组装所需的输入端口配置。Args: pool。"""
+    loads: dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]] = {}
+    for code in registry.codes():
+        if registry.get(code).CATEGORY != "postprocess":
+            continue
+        inputs = {"scored": pool["regression_scored"]}
+        if code == "hvac_compliance_zero":
+            inputs["facts"] = pool["compliance_facts"]
+        loads[code] = ((inputs, {}),)
+    return loads

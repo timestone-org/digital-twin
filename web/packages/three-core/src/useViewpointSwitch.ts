@@ -1,32 +1,30 @@
-/**
- * @fileoverview 运行态的视点切换：算出要显示哪几个视点、当前停在哪个，
- * 以及数字键与方括号键的快捷切换。不碰 three，切到哪个视点由宿主落到相机上。
- */
+/** @fileoverview 运行态视点切换状态与键盘快捷切换管理。 */
 import type { TwinCamera, TwinConfig } from '@dt/twin-config'
 import { computed, onBeforeUnmount, ref, type ComputedRef, type Ref } from 'vue'
 
+/** 视点切换控制器初始化选项。 */
 export interface ViewpointSwitchOptions {
-  /** 挂键盘监听的宿主元素。 */
+  /** 键盘监听挂载的宿主元素获取器。 */
   element: () => HTMLElement | null
   config: () => TwinConfig
-  /** 切到某个视点：宿主把它落到相机上。 */
+  /** 触发视点切换时的回调。 */
   onSwitch: (camera: TwinCamera) => void
 }
 
+/** 视点切换状态与操作接口。 */
 export interface ViewpointSwitch {
-  /** 要显示的视点，已按 `items` 排好序。空数组 = 不显示控件。 */
+  /** 按配置顺序排列的可见视点列表。 */
   items: ComputedRef<readonly TwinCamera[]>
-  /** 当前停在哪个视点的 id；一个都没有时空串。 */
+  /** 当前激活的视点 ID。 */
   activeId: Ref<string>
   switchTo: (id: string) => void
   attach: () => void
   detach: () => void
 }
 
-/** 数字键只到 9：再往上没有对应的键，第 10 个之后只能点或用方括号翻。 */
-const MAX_DIGIT_SHORTCUT = 9
+const MAX_DIGIT_SHORTCUT = 9 // 支持数字快捷键的最大视点序号
 
-/** 前后翻的按键；方括号与翻页键各给一档。 */
+// 视点前后翻页按键映射
 const STEP_KEYS: Readonly<Record<string, number>> = {
   ']': 1,
   PageDown: 1,
@@ -34,6 +32,10 @@ const STEP_KEYS: Readonly<Record<string, number>> = {
   PageUp: -1,
 }
 
+/**
+ * 判断事件目标是否为可输入文本控件。
+ * @param target 键盘事件目标节点
+ */
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
@@ -46,12 +48,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * 这一下按键要切到哪个视点；不是切换键给 null。
- * ⚠ 前后翻时没停在任何视点上就从第一个开始，而不是当成「找不到」放弃——
- * 用户刚打开大屏还没切过，按一下方括号该有反应。
- * @param key 按键
- * @param items 当前显示的视点
- * @param activeId 当前停在哪个视点上
+ * 根据按键解析目标视点 ID。
+ * @param key 按键名称
+ * @param items 当前可见视点列表
+ * @param activeId 当前激活视点 ID
  */
 function keyTarget(
   key: string,
@@ -69,8 +69,8 @@ function keyTarget(
 }
 
 /**
- * 装上视点切换。
- * @param options 宿主元素、配置与切换回调
+ * 创建运行态视点切换控制器并绑定键盘快捷键。
+ * @param options 宿主元素、配置与切换回调依赖
  */
 export function useViewpointSwitch(
   options: ViewpointSwitchOptions,
@@ -81,18 +81,19 @@ export function useViewpointSwitch(
     const config = options.config()
     if (!config.viewpoints.enabled) return []
     const byId = new Map(config.cameras.map((camera) => [camera.id, camera]))
-    // 没列 items 就按视点的文档序全显示
     const ids =
       config.viewpoints.items.length > 0
         ? config.viewpoints.items
         : config.cameras.map((camera) => camera.id)
-    // ⚠ 指向已删视点的 id 直接跳过：留着会画出一个点了没反应的按钮。
-    // 悬空 id 本身由 `collectTwinConfigIssues` 报，渲染层不猜
     return ids
       .map((id) => byId.get(id))
       .filter((camera): camera is TwinCamera => camera !== undefined)
   })
 
+  /**
+   * 切换到指定 ID 的视点。
+   * @param id 目标视点 ID
+   */
   function switchTo(id: string): void {
     const camera = items.value.find((item) => item.id === id)
     if (camera === undefined) return
@@ -100,7 +101,10 @@ export function useViewpointSwitch(
     options.onSwitch(camera)
   }
 
-  /** 这一下按的是什么；接住了给 true。 */
+  /**
+   * 处理单个快捷键并执行对应视点切换。
+   * @param key 按键名称
+   */
   function handleKey(key: string): boolean {
     const id = keyTarget(key, items.value, activeId.value)
     if (id === null) return false
@@ -108,27 +112,29 @@ export function useViewpointSwitch(
     return true
   }
 
+  /**
+   * 响应键盘按下事件并分发快捷切换。
+   * @param event 键盘事件对象
+   */
   function onKeydown(event: KeyboardEvent): void {
-    // ⚠ 在输入框里按数字不该把镜头甩走
     if (isTypingTarget(event.target)) return
     if (!options.config().viewpoints.keyboard) return
     if (items.value.length === 0) return
     if (handleKey(event.key)) event.preventDefault()
   }
 
+  /** 在宿主元素上挂载键盘事件监听。 */
   function attach(): void {
     const element = options.element()
     if (element === null) return
-    // 挂在宿主上而不是 window：同一页放两块大屏时，键盘只该管鼠标所在的那块。
-    // tabindex 由模板给，否则元素收不到 keydown
     element.addEventListener('keydown', onKeydown)
   }
 
+  /** 从宿主元素移除键盘事件监听。 */
   function detach(): void {
     options.element()?.removeEventListener('keydown', onKeydown)
   }
 
-  // ⚠ 自己兜住卸载，不指望宿主记得调 detach：漏一次就是一个吃着按键的死监听
   onBeforeUnmount(detach)
 
   return { items, activeId, switchTo, attach, detach }

@@ -1,20 +1,14 @@
-/**
- * @fileoverview 开箱模板必须**能跑**。
- *
- * ⚠ 摆一张缺环的图比不摆更糟：用户会以为是自己配错了，然后去逐个节点找一个
- * 根本不存在的问题（docs/MODELING_PLATFORM_DESIGN.md D21）。
- * ⚠ 算子 code 是**字面量**：写错一个字母，画布上那个节点会渲染成一个空壳，
- * 而 typecheck 与 lint 双双放行——只有这一组用例逮得到。
- */
+/** @fileoverview 新建流水线开箱模板的图连通性、算子契约、默认配置与隔离性校验。 */
 import { describe, expect, it } from 'vitest'
 
 import { PIPELINE_TEMPLATES } from '@/pages/Modeling/Pipelines/scripts/templates'
 
 import anomalyGraph from '../fixtures/deviceAnomalyGraph.json'
 import energyGraphs from '../fixtures/dailyEnergyGraphs.json'
+import hvacGraphs from '../fixtures/hvacDurationGraphs.json'
 import loadGraph from '../fixtures/shortTermLoadGraph.json'
 
-/** 后端算子花名册里确实有的那些。⚠ 与 `operators/__init__.py` 同源。 */
+// 后端已注册的合法算子编码集合
 const KNOWN_OPERATORS = new Set([
   'anomaly_distance',
   'regression_model',
@@ -23,6 +17,11 @@ const KNOWN_OPERATORS = new Set([
   'anomaly_model',
   'split_samples',
   'bdm_source',
+  'hvac_startup_source',
+  'hvac_compliance_zero',
+  'hvac_startup_events',
+  'hvac_startup_filter',
+  'hvac_shutdown_source',
   'fill_missing',
   'standardize',
   'split_dataset',
@@ -32,6 +31,7 @@ const KNOWN_OPERATORS = new Set([
   'regression_metrics',
   'classification_metrics',
   'select_columns',
+  'select_feature',
   'resample',
   'drop_missing',
   'ledger_join',
@@ -40,35 +40,79 @@ const KNOWN_OPERATORS = new Set([
   'energy_rules',
 ])
 
+/** 验证全部新建流水线模板的结构完整性与配置契约。 */
 describe('新建流水线的开箱模板', () => {
-  it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
-    '「$label」默认从能管取数，真实标识由用户选择',
-    (template) => {
-      const graph = template.build()
-      const sources = graph.nodes.filter(
-        (node) => !graph.edges.some((edge) => edge.to_node === node.id),
-      )
-      expect(sources.length).toBeGreaterThan(0)
-      for (const source of sources) {
-        expect(source.operator).toBe('bdm_source')
-        expect(source.config).toMatchObject({
-          kind: 'point',
-          identifiers: [],
-          since: expect.stringMatching(/^-\d+d$/),
-          value_type: 'number',
-        })
-        expect(source.config).not.toHaveProperty('table_code')
-        expect(source.config).not.toHaveProperty('row_source')
-        expect(source.config).not.toHaveProperty('columns')
-      }
-      expect(template.hint).toContain('能管')
-    },
-  )
+  /** 验证通用模板默认使用空能管数据源配置。 */
+  it.each(
+    PIPELINE_TEMPLATES.filter(
+      (item) => item.key !== 'blank' && !item.key.startsWith('hvac_'),
+    ),
+  )('「$label」默认从能管取数，真实标识由用户选择', (template) => {
+    const graph = template.build()
+    const sources = graph.nodes.filter(
+      (node) => !graph.edges.some((edge) => edge.to_node === node.id),
+    )
+    expect(sources.length).toBeGreaterThan(0)
+    for (const source of sources) {
+      expect(source.operator).toBe('bdm_source')
+      expect(source.config).toMatchObject({
+        kind: 'point',
+        identifiers: [],
+        since: expect.stringMatching(/^-\d+d$/),
+        value_type: 'number',
+      })
+      expect(source.config).not.toHaveProperty('table_code')
+      expect(source.config).not.toHaveProperty('row_source')
+      expect(source.config).not.toHaveProperty('columns')
+    }
+    expect(template.hint).toContain('能管')
+  })
+  /** 验证空调模板使用房间观测源并按时间顺序评估回归模型。 */
+  it.each([
+    ['hvac_startup', 'hvac_startup_events', 'duration_minutes', undefined],
+    ['hvac_shutdown_loss', 'hvac_shutdown_source', 'loss_minutes', 'room'],
+  ])('%s 从房间观测训练并按时序评估', (key, source, target, features) => {
+    const graph = PIPELINE_TEMPLATES.find((item) => item.key === key)?.build()
+    if (!graph) throw new Error(`缺少空调模板 ${key}`)
+    const input = graph.nodes.find((item) => item.operator === source)
+    expect(input?.config['feature_set']).toBe(features)
+    expect(input?.config).not.toHaveProperty('room_id')
+    if (target === 'loss_minutes') expect(input?.config['target']).toBe(target)
+    expect(
+      graph.nodes.find((item) => item.operator === 'split_dataset')?.config,
+    ).toMatchObject({ target_column: target, method: 'time_order' })
+    expect(
+      graph.nodes.find((item) => item.operator === 'regression_model')?.config,
+    ).toEqual({
+      algorithm: target === 'loss_minutes' ? 'ridge' : 'random_forest',
+    })
+    expect(
+      graph.nodes.some((item) => item.operator === 'regression_metrics'),
+    ).toBe(true)
+  })
+  /** 验证设备异常模板与验收图一致。 */
   it('设备异常模板与后端执行验收图一致', () => {
     expect(
       PIPELINE_TEMPLATES.find((item) => item.key === 'device_anomaly')?.build(),
     ).toEqual(anomalyGraph)
   })
+  /** 验证空调模板与后台训练图一致。 */
+  it.each(
+    Object.entries(hvacGraphs).filter(
+      ([key]) => key !== 'hvac_startup_default',
+    ),
+  )('%s 与后台实际训练的图一致', (key, graph) => {
+    expect(
+      PIPELINE_TEMPLATES.find((item) => item.key === key)?.build(),
+    ).toEqual(graph)
+  })
+  /** 验证已退役的内置模型不提供新建入口。 */
+  it('已退役内置模型没有新建入口', () => {
+    expect(
+      PIPELINE_TEMPLATES.some((item) => item.key === 'hvac_startup_default'),
+    ).toBe(false)
+  })
+  /** 验证短期负荷模板与验收图一致。 */
   it('半小时负荷模板与后端真实执行的图一致', () => {
     expect(
       PIPELINE_TEMPLATES.find(
@@ -76,6 +120,7 @@ describe('新建流水线的开箱模板', () => {
       )?.build(),
     ).toEqual(loadGraph)
   })
+  /** 验证能耗模板与后端验收图逐字段一致。 */
   it.each(Object.entries(energyGraphs))(
     '%s 与后端执行验收的图逐字段一致',
     (key, graph) => {
@@ -84,16 +129,19 @@ describe('新建流水线的开箱模板', () => {
       ).toEqual(graph)
     },
   )
+  /** 验证模板标识全局唯一。 */
   it('模板键不重样', () => {
     const keys = PIPELINE_TEMPLATES.map((item) => item.key)
     expect(new Set(keys).size).toBe(keys.length)
   })
 
+  /** 验证首个模板为空白画布入口。 */
   it('第一张是空白，让「我自己搭」这条路始终在', () => {
     expect(PIPELINE_TEMPLATES[0]?.key).toBe('blank')
     expect(PIPELINE_TEMPLATES[0]?.build().nodes).toEqual([])
   })
 
+  /** 验证非空模板使用的算子均属于已注册集合。 */
   it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
     '「$label」摆的算子都在花名册里',
     (template) => {
@@ -103,6 +151,7 @@ describe('新建流水线的开箱模板', () => {
     },
   )
 
+  /** 验证非空模板每条边的两端节点均存在。 */
   it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
     '「$label」每条边的两头都指向真实存在的节点',
     (template) => {
@@ -115,6 +164,7 @@ describe('新建流水线的开箱模板', () => {
     },
   )
 
+  /** 验证非空模板不存在孤立节点。 */
   it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
     '「$label」是一条连通的链，没有孤立节点',
     (template) => {
@@ -128,6 +178,7 @@ describe('新建流水线的开箱模板', () => {
     },
   )
 
+  /** 验证监督训练模板满足训练与评估端口连接契约。 */
   it.each(
     PIPELINE_TEMPLATES.filter(
       (item) =>
@@ -135,14 +186,13 @@ describe('新建流水线的开箱模板', () => {
         item.key !== 'clustering_analysis' &&
         !item.key.startsWith('rule_'),
     ),
-  )('「$label」的切分给建模那一步喂了 train 与 test 两路', (template) => {
-    const ports = template
-      .build()
-      .edges.filter((edge) => edge.to_node === 'm')
-      .map((edge) => edge.to_port)
-    expect(ports.sort()).toEqual(['test', 'train'])
+  )('「$label」按算子的训练与评估契约连接', (template) => {
+    const graph = template.build()
+    const inputs = graph.edges.filter((edge) => edge.to_node === 'm')
+    expect(inputs.map((edge) => edge.to_port).sort()).toEqual(['test', 'train'])
   })
 
+  /** 验证规则类模板直连能管取数与可配置规则算子。 */
   it.each([
     ['hvac_compliance', '空调机组达标检测模型'],
     ['efficiency_fluctuation', '能效波动分析模型'],
@@ -176,19 +226,20 @@ describe('新建流水线的开箱模板', () => {
     ])
   })
 
+  /** 验证每个模板均包含说明文案。 */
   it.each(PIPELINE_TEMPLATES)('「$label」写了一句说明', (template) => {
     expect(template.hint.length).toBeGreaterThan(2)
   })
 
+  /** 验证模板内节点位置互不重叠。 */
   it.each(PIPELINE_TEMPLATES)('「$label」的节点不重叠', (template) => {
-    // ⚠ 坐标字段是 `left`/`top` 不是 `x`/`y`：写成后者时那个对象字面量整个
-    // 变成错误类型，而 typecheck 与 lint 都只报在**用到它的地方**
     const positions = template
       .build()
       .nodes.map((node) => `${node.position.left}:${node.position.top}`)
     expect(new Set(positions).size).toBe(positions.length)
   })
 
+  /** 验证日能耗模板仅保留完整日并按时序评估。 */
   it.each(['daily_energy', 'daily_energy_joined'])(
     '%s 只用完整日并按时间评估，缺失目标先剔除',
     (key) => {
@@ -217,6 +268,7 @@ describe('新建流水线的开箱模板', () => {
     },
   )
 
+  /** 验证分源日能耗模板先汇总再执行精确关联。 */
   it('分源模板先汇总再按同一天精确关联', () => {
     const graph = PIPELINE_TEMPLATES.find(
       (item) => item.key === 'daily_energy_joined',
@@ -229,6 +281,7 @@ describe('新建流水线的开箱模板', () => {
     ).toEqual({ how: 'inner', tolerance_ms: 0, right_prefix: '能耗_' })
   })
 
+  /** 验证重复构建模板时能管标识列表互不共享引用。 */
   it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
     '「$label」多次创建不共享能管标识配置',
     (template) => {

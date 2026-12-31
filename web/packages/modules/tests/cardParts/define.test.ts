@@ -1,8 +1,5 @@
 /**
- * @fileoverview 守 `defineCardPart` 只做的那两件事：键前缀化、条件补 kind。
- *
- * ⚠ 这两件都是**作者漏了不会报错**的：漏前缀 → 两个部件的 `color` 共用一个取值，
- * 改这个另一个跟着变；漏 kind 条件 → 别档的字段串到这一档的表单里。
+ * @fileoverview 验证卡片部件定义的字段键前缀化、类型条件补全以及配置去前缀读取契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -13,8 +10,10 @@ import {
   partFieldKey,
 } from '../../src/cardParts/define'
 
+/** 空的异步占位部件加载器。 */
 const NOOP = () => Promise.resolve({ default: {} })
 
+/** 构造带嵌套条件字段的示例进度条部件定义。 */
 function meter() {
   return defineCardPart({
     kind: 'meter',
@@ -42,7 +41,9 @@ function meter() {
   })
 }
 
+/** 部件字段键前缀化规则。 */
 describe('键前缀化', () => {
+  /** 验证顶层配置字段键均添加部件类型前缀。 */
   it('顶层键都加上了档名前缀', () => {
     expect(meter().fields.map((one) => one.key)).toEqual([
       'meter-color',
@@ -51,11 +52,12 @@ describe('键前缀化', () => {
     ])
   })
 
+  /** 验证字段前缀使用连字符拼接。 */
   it('前缀用 `-` 不用 `.`——仓里有按点号切配置路径的地方', () => {
     expect(partFieldKey('meter', 'color')).toBe('meter-color')
   })
 
-  // ⚠ 子作用域跟着前缀化的话，子字段的条件会指空，那个子字段就永远不出现
+  /** 验证嵌套对象与数组子字段键及其内部条件保持原样。 */
   it('object 的子字段与 array 的行字段一律不动', () => {
     const part = defineCardPart({
       kind: 'demo',
@@ -90,25 +92,23 @@ describe('键前缀化', () => {
   })
 })
 
+/** 部件类型条件补全与链式引用规则。 */
 describe('kind 条件', () => {
+  /** 验证无显式条件的顶层字段自动补上类型匹配条件。 */
   it('没有自己 when 的字段补上 kind 条件', () => {
     const [color] = meter().fields
 
     expect(color?.when).toEqual({ key: CARD_PART_KIND_KEY, in: ['meter'] })
   })
 
-  /**
-   * ⚠ 有自己 `when` 的字段**不再补** kind 条件——`ConfigFieldCondition` 只判一个键。
-   * 它靠沿 `when` 链上溯拿到：`meter-target` → `meter-showTarget` → `kind`。
-   * 所以那个 `when.key` 必须一起前缀化，否则指向一个不存在的键、条件恒不满足，
-   * 那个字段**永远不出现**，而 typecheck 与 lint 双双放行。
-   */
+  /** 验证已有条件引用的目标键同步添加类型前缀。 */
   it('作者自己写的 when 里那个键也前缀化，链式上溯才接得上', () => {
     const target = meter().fields.find((one) => one.key === 'meter-target')
 
     expect(target?.when).toEqual({ key: 'meter-showTarget', in: [true] })
   })
 
+  /** 验证条件链上的父级字段已携带类型匹配条件。 */
   it('链条真的接得上：那一环自己带着 kind 条件', () => {
     const fields = meter().fields
     const target = fields.find((one) => one.key === 'meter-target')
@@ -118,7 +118,9 @@ describe('kind 条件', () => {
   })
 })
 
+/** 按部件类型提取并去除键前缀的配置读取规则。 */
 describe('去前缀', () => {
+  /** 验证仅提取当前类型字段并去除类型前缀。 */
   it('只留这一档自己的键，且键名去掉前缀', () => {
     const row = {
       kind: 'meter',
@@ -130,11 +132,12 @@ describe('去前缀', () => {
     expect(partConfigOf('meter', row)).toEqual({ color: '#f00' })
   })
 
+  /** 验证缺少该类型配置键时返回空对象。 */
   it('这一档一个键都没配时给空对象，不给 undefined', () => {
     expect(partConfigOf('meter', { kind: 'meter' })).toEqual({})
   })
 
-  // ⚠ 部件看得见别档的键，就会有人去读它，两档从此耦死
+  /** 验证提取结果不包含其他部件类型的字段键。 */
   it('别档的键一个都不漏进来', () => {
     const row = { 'badge-color': '#0f0', 'meter-color': '#f00' }
 

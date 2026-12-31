@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'range'` 的控件。滑杆是连续输入。
- */
+/** @fileoverview 范围数值配置项控件，通过滑杆进行连续数值调节。 */
 import { readNumber } from '@dt/modules'
 import { DtSlider } from '@dt/ui'
 import { computed } from 'vue'
@@ -18,6 +16,7 @@ const current = computed(() => readNumber(props.value, range.value.min ?? 0))
 
 <template>
   <DtSlider
+    :id="controlId"
     :model-value="current"
     :range="range"
     size="sm"

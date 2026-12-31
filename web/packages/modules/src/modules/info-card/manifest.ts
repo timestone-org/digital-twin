@@ -1,12 +1,4 @@
-/**
- * @fileoverview info-card —— 信息卡片：一块摆 1..N 个读数，一格纵向四段
- * 「徽章·标签 ｜ 读数 + 单位 ｜ 涨跌块 ｜ 脚注」，排布、格外壳、标签、数值、单位、图标
- * 六组档位正交可配。参考仓 kpi-card / kpi-group / icon-kpi-group 三个模块收敛成本模块
- * 的五套预设，见 docs/MODULE_INFO_CARD_DESIGN.md。
- *
- * ⚠ 类型 id 是 `info-card` 而不是 `card`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，`card` 这种常见词会红在一堆与模块毫不相干的属性上。
- */
+/** @fileoverview 信息卡片模块定义，声明指标格配置项、外观预设、数据绑定与交互能力。 */
 import type { BindingRowLabel } from '@dt/contracts'
 
 import { defineModule } from '../../registry'
@@ -35,15 +27,14 @@ import {
   CARD_VALUE_FILLS,
   CARD_VALUE_FONTS,
   CARD_VALUE_KINDS,
+  PERCENT_RAIL_MIN_MAX,
 } from './options'
 import { INFO_CARD_PRESETS } from './presets'
-import { valueRulesField } from './rules'
+import { valueRulesField } from '../../shared/valueRules'
 
 /**
- * 绑点面板上每一格叫什么：名字给人看，联动值给人核对。
- * ⚠ 没配名称的格在墙上不画标签行，但在绑点面板上仍得有个称呼——十几格全靠数行号
- * 认对象，是这套面板最容易接错的地方。
- * @param items 归一化后的格列表
+ * 生成绑点面板使用的各格行标签。
+ * @param items 归一化后的指标格列表
  */
 function rowLabels(
   items: readonly CardItem[],
@@ -97,33 +88,34 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 1 }],
       span: 'full',
       itemSchema: [
         {
           key: 'label',
+          group: '指标与格式',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏标签',
-          // ⚠ 留空不是「回落一个默认名」：整行不渲染，档位类名也跟着不挂，
-          //   挂了会多出一列空网格 + 一个列间距，读数偏移几像素
           help: '数据格名称；留空则隐藏标签，绑定面板仍按序号标识。',
         },
         {
           key: 'unit',
+          group: '指标与格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
           key: 'precision',
+          group: '指标与格式',
           label: '小数位',
+          help: '控制此格数值与对比差值的显示精度。规则仍比较取整前的原始数值。',
           type: 'range',
           default: 1,
           min: 0,
@@ -132,35 +124,65 @@ export default defineModule({
         },
         {
           key: 'valueKind',
+          group: '指标与格式',
           label: '值类型',
           type: 'enum',
           default: 'number',
-          help: '仅数值类型参与取值规则计算；布尔值与文本不匹配阈值，也不显示规则颜色。',
+          help: '数值按小数位显示并参与阈值判断。布尔值按真、假文案与颜色显示，其中数值 0 为假，非零为真；文本按原文显示。',
           options: [...CARD_VALUE_KINDS],
         },
         {
           key: 'trueText',
+          group: '指标与格式',
           label: '真值文案',
           type: 'string',
+          span: 'half',
           default: '运行',
           when: { key: 'valueKind', in: ['boolean'] },
         },
         {
           key: 'falseText',
+          group: '指标与格式',
           label: '假值文案',
           type: 'string',
+          span: 'half',
           default: '停止',
           when: { key: 'valueKind', in: ['boolean'] },
         },
         {
+          key: 'trueColor',
+          group: '指标与格式',
+          label: '真值颜色',
+          type: 'color',
+          span: 'half',
+          default: '',
+          placeholder: '留空沿用固定颜色',
+          help: '开关量为真时的字体颜色；留空沿用固定颜色或默认读数色。建议使用 var(--state-success) 等主题变量。',
+          when: { key: 'valueKind', in: ['boolean'] },
+        },
+        {
+          key: 'falseColor',
+          group: '指标与格式',
+          label: '假值颜色',
+          type: 'color',
+          span: 'half',
+          default: '',
+          placeholder: '留空沿用固定颜色',
+          help: '开关量为假时的字体颜色；留空沿用固定颜色或默认读数色。建议使用 var(--state-danger) 等主题变量。',
+          when: { key: 'valueKind', in: ['boolean'] },
+        },
+        {
           key: 'emoji',
+          group: '标记与联动',
           label: 'emoji 图标',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：🌡️ 💧 🌧️',
         },
         {
           key: 'icon',
+          group: '标记与联动',
           label: '素材图标',
           type: 'image',
           default: '',
@@ -168,13 +190,15 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '标记与联动',
           label: '固定颜色',
           type: 'color',
           default: '',
-          help: '设置数据格基础色并停用渐变；规则命中色优先。建议使用 var(--…) 主题变量。',
+          help: '设置数据格基础色并停用渐变；数值规则命中色和开关量真/假值颜色优先。建议使用 var(--…) 主题变量。',
         },
         {
           key: 'emitValue',
+          group: '标记与联动',
           label: '联动值',
           type: 'string',
           default: '',
@@ -363,7 +387,6 @@ export default defineModule({
       label: '读数颜色',
       type: 'color',
       group: '数值',
-      // 命中规则的那一格改用规则自己的颜色，这里是没命中时的颜色
       default: 'var(--accent-primary)',
       span: 'half',
       help: '设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。',
@@ -375,11 +398,33 @@ export default defineModule({
       group: '数值',
       span: 'full',
       default: { trueColor: '', falseColor: '' },
-      help: '为有效开关量分别指定颜色，留空时沿用原有读数颜色。',
+      help: '为未单独指定颜色的有效开关量设置卡片级默认真/假值颜色，留空时沿用原有读数颜色。',
       fields: [
         { key: 'trueColor', label: '为真', type: 'color', default: '' },
         { key: 'falseColor', label: '为假', type: 'color', default: '' },
       ],
+    },
+    {
+      key: 'showPercentRail',
+      label: '显示百分比细轨',
+      type: 'boolean',
+      group: '数值',
+      default: false,
+      span: 'half',
+      help: '数值型百分比读数下方显示细轨。超出量程时保留原读数，轨长限制在两端。',
+    },
+    {
+      key: 'percentRailMin',
+      label: '细轨下限 (%)',
+      type: 'range',
+      group: '数值',
+      default: 0,
+      min: 0,
+      max: PERCENT_RAIL_MIN_MAX,
+      step: 1,
+      span: 'half',
+      when: { key: 'showPercentRail', in: [true] },
+      help: '上限固定为 100%。下限大于 0 时，细轨标出下限、中点和上限。',
     },
     {
       key: 'valueFill',
@@ -459,6 +504,7 @@ export default defineModule({
       key: 'unit',
       label: '单位',
       type: 'object',
+      help: '统一设置各数据格读数旁的单位字号、位置和颜色。具体单位文字在每个数据格的「单位」中填写。',
       group: '单位',
       span: 'full',
       default: { place: 'baseline', size: 12, tone: 'secondary', opacity: 1 },
@@ -540,6 +586,7 @@ export default defineModule({
       fields: [
         {
           key: 'mode',
+          group: '图标排布',
           label: '样式',
           type: 'enum',
           default: 'none',
@@ -547,6 +594,7 @@ export default defineModule({
         },
         {
           key: 'position',
+          group: '图标排布',
           label: '方位',
           type: 'enum',
           default: 'left',
@@ -556,10 +604,9 @@ export default defineModule({
         },
         {
           key: 'size',
+          group: '图标排布',
           label: '直径 (px)',
           type: 'range',
-          // ⚠ 下限与参考仓 icon-kpi-group 的 `iconSize` 同为 16，也与取值层的夹取同值：
-          //   这里放宽到 12 的话，面板能拖到 12 而渲染仍按 16 画——「配了不生效」
           default: 20,
           min: 16,
           max: 96,
@@ -567,6 +614,7 @@ export default defineModule({
         },
         {
           key: 'shape',
+          group: '图标排布',
           label: '形状',
           type: 'enum',
           default: 'circle',
@@ -575,6 +623,7 @@ export default defineModule({
         },
         {
           key: 'bgFrom',
+          group: '图标配色',
           label: '底色起',
           type: 'color',
           default: '',
@@ -583,6 +632,7 @@ export default defineModule({
         },
         {
           key: 'bgTo',
+          group: '图标配色',
           label: '底色止',
           type: 'color',
           default: '',
@@ -591,6 +641,7 @@ export default defineModule({
         },
         {
           key: 'bgAngle',
+          group: '图标配色',
           label: '底渐变角',
           type: 'range',
           default: 135,
@@ -601,6 +652,7 @@ export default defineModule({
         },
         {
           key: 'borderColor',
+          group: '图标配色',
           label: '描边色',
           type: 'color',
           default: '',
@@ -609,6 +661,7 @@ export default defineModule({
         },
         {
           key: 'glow',
+          group: '图标配色',
           label: '外发光 (px)',
           type: 'range',
           default: 8,
@@ -619,6 +672,7 @@ export default defineModule({
         },
         {
           key: 'gap',
+          group: '图标排布',
           label: '与文字间距 (px)',
           type: 'range',
           default: 10,
@@ -629,6 +683,7 @@ export default defineModule({
         },
         {
           key: 'fontSize',
+          group: '图标排布',
           label: 'emoji 字号 (px)',
           type: 'range',
           default: 18,
@@ -639,6 +694,7 @@ export default defineModule({
         },
         {
           key: 'opacity',
+          group: '图标配色',
           label: '透明度',
           type: 'range',
           default: 1,
@@ -664,13 +720,14 @@ export default defineModule({
           type: 'enum',
           default: 'percent',
           when: { key: 'show', in: [true] },
-          help: '对比基数为 0 时，百分比模式改为显示绝对差值。',
+          help: '差值为主读数减对比值，百分比为差值除以对比值。箭头表达方向，数值显示幅度；对比值为 0 时只显示差值。',
           options: [...CARD_COMPARE_MODES],
         },
         {
           key: 'label',
           label: '标注',
           type: 'string',
+          span: 'half',
           default: '',
           when: { key: 'show', in: [true] },
           placeholder: '例如：较上期 / 目标',
@@ -681,7 +738,7 @@ export default defineModule({
           type: 'boolean',
           default: false,
           when: { key: 'show', in: [true] },
-          help: '启用后将数值下降标记为正向变化，适用于能耗或成本指标。',
+          help: '反转涨跌颜色，例如能耗下降时使用正向颜色。箭头仍表示数值实际升降。',
         },
       ],
     },
@@ -689,8 +746,8 @@ export default defineModule({
       ...valueRulesField(
         'rules',
         '取值规则',
-        undefined,
-        '留空跟随严重度语义色；水温梯度、能源类型这类非严重度的配色填这里。',
+        '仅对数值类型的主读数从上到下匹配。首条命中后使用规则颜色；填入的规则文案会替换数据格名称。',
+        '留空跟随严重度主题色，也可为不同温度区间单独选色。',
       ),
       group: '告警',
     },
@@ -709,31 +766,20 @@ export default defineModule({
     {
       key: CARD_SLOT_KEY,
       label: '卡片读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 格钉在配置里的项上：格数由配置决定，绑一部分格是常态，空出来的格
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 10 格先接 3 个是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐格四档白画
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '对比值（上期 / 目标）', dataType: 'number' },
       ],
     },
   ],
-  // 十格里坏掉一格不该让另外九格一起被浮层盖住，四档由模块自己逐格交代
   ownsStatusDisplay: true,
-  // 点某一格上抛这一格的联动值（配了联动值的格才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；格内点击在模板里 `.stop`，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     rowLabels(readCardItems(config[CARD_ITEMS_KEY])),
-  // ⚠ 格不是用户在绑点面板上随手加的：行号就是格的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
-  //   ⚠ 一格都没有时也要给 0，别把键漏掉
   bindingRowCounts: (config) => ({
     [CARD_SLOT_KEY]: readCardItems(config[CARD_ITEMS_KEY]).length,
   }),

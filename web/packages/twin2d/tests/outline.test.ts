@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：外接矩形上的一点投到样式声明的外缘上——四档各自的解，四条边的
- * 中点一律原地不动，投影只往里收不往外推，法线一个字都不动。
- *
- * ⚠ 这几条错了都不报错：符号画得对、线也画得对，只是线头停在一个符号上没有的地方，
- * 或者反过来扎进符号里。
- * ⚠ 法线跟着投成径向的话，贴着圆角出来的线会斜着扎出去——正交路由的前提是四正方向，
- * 而那一步在图上表现为「有几条线拐弯拐得很怪」。
+ * @fileoverview 节点外缘投影测试，验证四种外缘形状下的落点收敛、中点保真与法线不变性。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -14,27 +8,27 @@ import { twin2dOutlinePoint } from '../src/outline'
 import type { Box } from '../src/geometry'
 import type { Twin2dOutline } from '../src/types'
 
-/** 一只 200×100 的盒，中心在原点：半宽 100、半高 50，两轴不同才看得出写反。 */
-const BOX: Box = { x: 0, y: 0, w: 200, h: 100 }
+const BOX: Box = { x: 0, y: 0, w: 200, h: 100 } // 非正方形测试盒
 
-/** 四条边的中点对应的周长参数：上 .125 / 右 .375 / 下 .625 / 左 .875。 */
-const MID_T = [0.125, 0.375, 0.625, 0.875]
+const MID_T = [0.125, 0.375, 0.625, 0.875] // 四条边中点的周长参数
 
-const RECT: Twin2dOutline = { kind: 'rect', r: 0 }
-const ROUND: Twin2dOutline = { kind: 'round', r: 20 }
-const ELLIPSE: Twin2dOutline = { kind: 'ellipse', r: 0 }
-const CAPSULE: Twin2dOutline = { kind: 'capsule', r: 0 }
+const RECT: Twin2dOutline = { kind: 'rect', r: 0 } // 矩形外缘夹具
+const ROUND: Twin2dOutline = { kind: 'round', r: 20 } // 圆角矩形外缘夹具
+const ELLIPSE: Twin2dOutline = { kind: 'ellipse', r: 0 } // 椭圆外缘夹具
+const CAPSULE: Twin2dOutline = { kind: 'capsule', r: 0 } // 胶囊外缘夹具
 
 /**
- * 投一次，只取落点。
- * @param outline 外缘
+ * 计算周长参数对应点投影到指定外缘后的落点。
+ * @param outline 外缘定义
  * @param t 周长参数
  */
 function at(outline: Twin2dOutline, t: number): { x: number; y: number } {
   return twin2dOutlinePoint(BOX, outline, perimeterPoint(BOX, t)).point
 }
 
+/** 验证矩形外缘投影行为。 */
 describe('矩形那一档', () => {
+  /** 验证矩形外缘保留原始周长落点。 */
   it('原样返回，一个数都不动', () => {
     for (const t of [0, 0.1, 0.25, 0.4, 0.9]) {
       expect(at(RECT, t)).toEqual(perimeterPoint(BOX, t).point)
@@ -42,8 +36,9 @@ describe('矩形那一档', () => {
   })
 })
 
+/** 验证四条边中点在各外缘形状下保持不动。 */
 describe('四条边的中点', () => {
-  // ⚠ 四档外缘都与外接矩形在这四处相切：动了的话，预置库那四个中点端口会整体偏出去
+  /** 验证非矩形外缘在四条边中点位置与原落点一致。 */
   it.each([
     ['round', ROUND],
     ['ellipse', ELLIPSE],
@@ -57,10 +52,10 @@ describe('四条边的中点', () => {
   })
 })
 
+/** 验证各外缘形状仅向盒内收缩投影点。 */
 describe('往里收', () => {
+  /** 验证圆角矩形将角点投影到角圆边界。 */
   it('圆角档把四角上的点拉到那枚角圆上', () => {
-    // ⚠ 射线是「盒心 → 原落点」，200×100 的盒上它的斜率是 0.5 而**不是** 45°：
-    // 断言只能是「落在那枚角圆上」，写死一个手算的坐标就把一个错的方向锁死了
     const point = at(ROUND, 0)
 
     expect(Math.hypot(point.x + 80, point.y + 30)).toBeCloseTo(20, 9)
@@ -68,18 +63,20 @@ describe('往里收', () => {
     expect(point.y).toBeGreaterThan(-50)
   })
 
+  /** 验证椭圆外缘将角点投影到椭圆曲线上。 */
   it('椭圆档把角上的点拉到椭圆上', () => {
     const point = at(ELLIPSE, 0)
 
-    // 落在椭圆上：(x/100)² + (y/50)² = 1
     expect((point.x / 100) ** 2 + (point.y / 50) ** 2).toBeCloseTo(1, 9)
     expect(Math.abs(point.x)).toBeLessThan(100)
   })
 
+  /** 验证胶囊外缘较普通圆角向内收缩更明显。 */
   it('胶囊档的圆角半径就是短边之半，比圆角档收得更狠', () => {
     expect(Math.abs(at(CAPSULE, 0).x)).toBeLessThan(Math.abs(at(ROUND, 0).x))
   })
 
+  /** 验证所有外缘形状的投影点均不超出外接矩形。 */
   it('每一档都只往里收，一处都不许推到外接矩形之外', () => {
     for (const outline of [ROUND, ELLIPSE, CAPSULE]) {
       for (let t = 0; t < 1; t += 0.01) {
@@ -91,9 +88,9 @@ describe('往里收', () => {
   })
 })
 
+/** 验证盒内部点的投影保持不变。 */
 describe('盒内部的点', () => {
-  // ⚠ `xy` 端口可以被有意摆在符号内部；往外推会把它们一律弹到外缘上，而配置里那个
-  // 坐标看着还是对的
+  /** 验证内部点不会被外推至外缘。 */
   it('原地不动，不会被推到外缘上', () => {
     const inside = { point: { x: 10, y: 5 }, normal: { x: 0, y: -1 } }
 
@@ -103,6 +100,7 @@ describe('盒内部的点', () => {
     })
   })
 
+  /** 验证中心点原样返回且无无效数值。 */
   it('正中那一点原样返回，不产 NaN', () => {
     const center = { point: { x: 0, y: 0 }, normal: { x: 0, y: -1 } }
 
@@ -113,8 +111,9 @@ describe('盒内部的点', () => {
   })
 })
 
+/** 验证外缘投影保留输入法线方向。 */
 describe('法线', () => {
-  // ⚠ 投成径向的话，贴着圆角出来的线会斜着扎出去，而正交路由只吃四正方向
+  /** 验证法线向量在投影前后保持一致。 */
   it('一个字都不动，原样带出去', () => {
     const raw = perimeterPoint(BOX, 0.3)
 
@@ -122,7 +121,9 @@ describe('法线', () => {
   })
 })
 
+/** 验证退化尺寸盒子的边界处理。 */
 describe('退化的盒', () => {
+  /** 验证零宽高盒原样返回输入点。 */
   it('宽高非正时原样返回，不产 NaN', () => {
     const flat: Box = { x: 0, y: 0, w: 0, h: 0 }
     const raw = { point: { x: 3, y: 4 }, normal: { x: 1, y: 0 } }

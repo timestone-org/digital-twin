@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：三份 sprite 常量与 `src/render/icons.svg` 这份文件本身对齐。
- *
- * ⚠ 三条都是两头零报错的静默失效：id 名单多一个 → 那一档永远渲染空白，少一个 →
- * 用户永远选不到；固定色名单少一个 → 那枚多色图标的颜色控件可点、点了没反应，
- * 多一个 → 一枚本可染色的被白白禁掉；渐变前缀撞上文档级 id → 同页另一张图的
- * 填充被悄悄换掉（见 MODULE_TWIN_2D_DESIGN.md §5）。
- * ⚠ 期望值一律从 icons.svg 现场解析，不许手抄成清单——手抄的清单漂了，契约就是假的。
+ * @fileoverview 验证内置图标标识、固定色图标列表与局部渐变前缀命名空间同 icons.svg 文件内容的一致性契约。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,25 +12,17 @@ import {
 } from '../src/kinds'
 import { svgGradientDomId } from '../src/paintVec'
 
-/** ⚠ 从 `process.cwd()`（web workspace 根）拼路径：happy-dom 那一趟里
- *  `import.meta.url` 不是 `file:` 协议，`fileURLToPath` 会当场抛。 */
+// 内置图标雪碧图 SVG 文件内容
 const SPRITE_SVG = readFileSync(
   join(process.cwd(), 'packages', 'twin2d', 'src', 'render', 'icons.svg'),
   'utf8',
 )
 
-/** 逐个 `<symbol>` 连同它的内容。 */
-const SYMBOL_RE = /<symbol\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g
-/**
- * 硬编码色值。
- * ⚠ 后面那个否定环视是必需的：`url(#hxFill)` 与 `href="#ico-tap"` 也以 `#` 开头，
- * 少了它，纯 `currentColor` 的那 7 枚会被误判成多色。
- */
-const HEX_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})(?![0-9a-zA-Z_-])/g
-/** 文档级渐变定义。 */
-const GRADIENT_RE = /<(?:linear|radial)Gradient\b[^>]*\bid="([^"]+)"/g
+const SYMBOL_RE = /<symbol\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g // 匹配单个图标 symbol 元素的正则
+const HEX_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})(?![0-9a-zA-Z_-])/g // 匹配硬编码十六进制色值的正则
+const GRADIENT_RE = /<(?:linear|radial)Gradient\b[^>]*\bid="([^"]+)"/g // 匹配文档级渐变定义的正则
 
-/** 文件里每个 symbol 的 id 与它内部的硬编码色值个数。 */
+/** 提取雪碧图文件中全部 symbol 标识及其硬编码色值计数。 */
 function symbolsInFile(): { id: string; hexCount: number }[] {
   return [...SPRITE_SVG.matchAll(SYMBOL_RE)].map((match) => ({
     id: match[1] ?? '',
@@ -44,18 +30,21 @@ function symbolsInFile(): { id: string; hexCount: number }[] {
   }))
 }
 
-/** 文件里所有渐变定义的 id。 */
+/** 提取雪碧图文件中全部文档级渐变定义标识。 */
 function gradientIdsInFile(): string[] {
   return [...SPRITE_SVG.matchAll(GRADIENT_RE)].map((match) => match[1] ?? '')
 }
 
+/** 验证 TWIN_2D_SPRITE_IDS 常量与雪碧图 symbol 定义一致且无重复。 */
 describe('TWIN_2D_SPRITE_IDS ↔ icons.svg', () => {
+  /** 验证常量列表与文件中的 symbol 标识双向相等。 */
   it('常量与文件里的 symbol id 双向逐项相等', () => {
     const inFile = symbolsInFile().map((symbol) => symbol.id)
 
     expect([...TWIN_2D_SPRITE_IDS].sort()).toEqual([...inFile].sort())
   })
 
+  /** 验证雪碧图中的 symbol 标识不存在重复。 */
   it('文件里 symbol id 不重复——重了后一枚会悄悄盖掉前一枚', () => {
     const inFile = symbolsInFile().map((symbol) => symbol.id)
 
@@ -63,7 +52,9 @@ describe('TWIN_2D_SPRITE_IDS ↔ icons.svg', () => {
   })
 })
 
+/** 验证 TWIN_2D_FIXED_COLOR_SPRITES 常量与雪碧图硬编码色值图标一致。 */
 describe('TWIN_2D_FIXED_COLOR_SPRITES ↔ icons.svg', () => {
+  /** 验证固定色名单精确等于包含硬编码色值的图标集合。 */
   it('名单逐项等于文件里「硬编码色值 > 0」的那批 symbol', () => {
     const colored = symbolsInFile()
       .filter((symbol) => symbol.hexCount > 0)
@@ -72,6 +63,7 @@ describe('TWIN_2D_FIXED_COLOR_SPRITES ↔ icons.svg', () => {
     expect([...TWIN_2D_FIXED_COLOR_SPRITES].sort()).toEqual([...colored].sort())
   })
 
+  /** 验证固定色名单之外的图标均不包含硬编码色值。 */
   it('名单外的每一枚都一个硬编码色值都没有，才吃得住 ico.color', () => {
     const fixed = new Set<string>(TWIN_2D_FIXED_COLOR_SPRITES)
     const tintable = symbolsInFile().filter((symbol) => !fixed.has(symbol.id))
@@ -82,14 +74,16 @@ describe('TWIN_2D_FIXED_COLOR_SPRITES ↔ icons.svg', () => {
   })
 })
 
+/** 验证局部渐变实例前缀与雪碧图文档级渐变标识命名空间隔离。 */
 describe('局部渐变的实例前缀 ↔ icons.svg 的文档级渐变', () => {
+  /** 验证文档级渐变标识常量与雪碧图定义一致。 */
   it('TWIN_2D_SPRITE_GRADIENT_IDS 就是文件里那批渐变 id', () => {
     expect([...TWIN_2D_SPRITE_GRADIENT_IDS].sort()).toEqual(
       gradientIdsInFile().sort(),
     )
   })
 
-  // 挨个拿文件里的真名去撞：连「实例前缀为空 + 图元内 id 直接叫这个名字」都撞不上
+  /** 验证实例渐变标识生成方案不会与指定文档级渐变标识冲突。 */
   it.each(gradientIdsInFile())('前缀方案产不出 %s', (docId) => {
     const forged = ['', 'a', docId, `${docId}-`].flatMap((prefix) =>
       ['', docId, `${prefix}${docId}`].map((id) =>
@@ -100,6 +94,7 @@ describe('局部渐变的实例前缀 ↔ icons.svg 的文档级渐变', () => {
     expect(forged.some((id) => id === docId)).toBe(false)
   })
 
+  /** 验证文档级渐变标识均不以局部渐变前缀开头。 */
   it('文件里那批 id 一个都不以实例前缀的引子开头，所以两个命名空间不相交', () => {
     const lead = svgGradientDomId('', '').slice(0, 4)
 

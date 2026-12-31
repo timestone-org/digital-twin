@@ -1,6 +1,7 @@
-/** @fileoverview HTTP 请求配置与认证选项的表单边界校验。 */
+/** @fileoverview HTTP 数据源连接选项定义与表单参数校验。 */
 import type { DtSelectOption } from '@dt/contracts'
 
+// 支持的 HTTP 认证方式选项
 export const HTTP_AUTH_OPTIONS: readonly DtSelectOption[] = [
   { value: 'none', label: '无认证' },
   { value: 'basic', label: 'Basic 用户名 / 密码' },
@@ -9,11 +10,13 @@ export const HTTP_AUTH_OPTIONS: readonly DtSelectOption[] = [
   { value: 'api_key', label: 'API Key（请求头）' },
   { value: 'oauth2_client_credentials', label: 'OAuth 2.0 Client Credentials' },
 ]
+// 支持的 HTTP 请求方法选项
 export const HTTP_METHOD_OPTIONS: readonly DtSelectOption[] = [
   { value: 'GET', label: 'GET' },
   { value: 'POST', label: 'POST（查询接口）' },
 ]
-const HEADER_NAME = /^[!#$%&'*+.^_`|~A-Za-z0-9-]+$/
+const HEADER_NAME = /^[!#$%&'*+.^_`|~A-Za-z0-9-]+$/ // 合法 HTTP 请求头名称匹配规则
+// 禁止出现在普通参数或请求体中的敏感字段名集合
 const SENSITIVE_NAMES = new Set(
   [
     'authorization',
@@ -33,8 +36,12 @@ const SENSITIVE_NAMES = new Set(
     'key',
   ].map((name) => name.replace(/[^a-z0-9]/g, '')),
 )
-const MAX_CONFIG_BYTES = 65_536
+const MAX_CONFIG_BYTES = 65_536 // 单项 JSON 配置的最大字节数
 
+/**
+ * 判断字段名是否属于敏感凭据名称。
+ * @param name 待检查字段名
+ */
 function isSensitiveName(name: string): boolean {
   const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, '')
   return (
@@ -45,6 +52,12 @@ function isSensitiveName(name: string): boolean {
   )
 }
 
+/**
+ * 校验单条请求头或查询参数键值是否合规。
+ * @param key 参数名
+ * @param item 参数值
+ * @param isHeaders 是否按请求头规则校验
+ */
 function validateMapEntry(
   key: string,
   item: unknown,
@@ -63,6 +76,7 @@ function validateMapEntry(
   return null
 }
 
+/** 返回新建 HTTP 数据源的默认连接选项。 */
 export function defaultHttpOptions(): Record<string, string> {
   return {
     method: 'GET',
@@ -74,6 +88,12 @@ export function defaultHttpOptions(): Record<string, string> {
   }
 }
 
+/**
+ * 校验 JSON 字符串映射格式的请求头或查询参数。
+ * @param value 原始 JSON 字符串
+ * @param label 字段中文标签
+ * @param isHeaders 是否按请求头规则校验
+ */
 function validateStringMap(
   value: string,
   label: string,
@@ -100,6 +120,10 @@ function validateStringMap(
   return null
 }
 
+/**
+ * 校验超时时间与响应体字节数上限范围。
+ * @param options 连接选项对象
+ */
 function validateBounds(options: Record<string, string>): string | null {
   const timeout = Number(options['timeout_s'] ?? '5')
   if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 10)
@@ -110,6 +134,11 @@ function validateBounds(options: Record<string, string>): string | null {
   return null
 }
 
+/**
+ * 检查请求头列表中是否存在大小写不敏感的重复键名。
+ * @param entries 键值条目列表
+ * @param isHeaders 是否按请求头规则检查
+ */
 function hasDuplicatedHeaders(
   entries: readonly [string, unknown][],
   isHeaders: boolean,
@@ -120,6 +149,10 @@ function hasDuplicatedHeaders(
   )
 }
 
+/**
+ * 校验 POST 请求体 JSON 文本的大小、格式与字段安全性。
+ * @param options 连接选项对象
+ */
 function validateBody(options: Record<string, string>): string | null {
   const body = options['body_json'] ?? ''
   if (body.trim() === '') return null
@@ -135,10 +168,19 @@ function validateBody(options: Record<string, string>): string | null {
   }
 }
 
+/**
+ * 判断值是否为非有限数值。
+ * @param value 待检查值
+ */
 function isNonFiniteNumber(value: unknown): boolean {
   return typeof value === 'number' && !Number.isFinite(value)
 }
 
+/**
+ * 校验请求体 JSON 的嵌套深度、数值有效性与敏感字段。
+ * @param value 待校验 JSON 值
+ * @param depth 当前嵌套层级
+ */
 function validatePublicJson(value: unknown, depth = 0): string | null {
   if (depth > 64) return '请求体 JSON 不能超过 64 层'
   if (isNonFiniteNumber(value)) return '请求体 JSON 数值必须是有限数值'
@@ -158,6 +200,10 @@ function validatePublicJson(value: unknown, depth = 0): string | null {
   )
 }
 
+/**
+ * 校验普通请求头配置且防止与 API Key 认证头重复。
+ * @param options 连接选项对象
+ */
 function validateHeaders(options: Record<string, string>): string | null {
   const raw = options['headers_json'] ?? ''
   const error = validateStringMap(raw, '请求头', true)
@@ -171,6 +217,11 @@ function validateHeaders(options: Record<string, string>): string | null {
     : null
 }
 
+/**
+ * 校验需要账号标识的认证方式是否已填写用户名或 Client ID。
+ * @param auth 认证方式
+ * @param username 填写的账号或 Client ID
+ */
 function validateAuthAccount(auth: string, username: string): string | null {
   if (
     !['basic', 'digest', 'oauth2_client_credentials'].includes(auth) ||
@@ -182,6 +233,10 @@ function validateAuthAccount(auth: string, username: string): string | null {
     : '请填写认证用户名'
 }
 
+/**
+ * 校验 API Key 自定义请求头名称的合法性。
+ * @param options 连接选项对象
+ */
 function validateAuthHeader(options: Record<string, string>): string | null {
   const name = options['auth_header'] ?? 'X-API-Key'
   if (!HEADER_NAME.test(name) || name.length > 128)
@@ -200,6 +255,10 @@ function validateAuthHeader(options: Record<string, string>): string | null {
   return null
 }
 
+/**
+ * 校验 HTTP 或 HTTPS 接口地址是否安全且格式合规。
+ * @param endpoint 已解析的接口 URL
+ */
 export function validateHttpEndpoint(endpoint: URL): string | null {
   if ([...endpoint.searchParams.keys()].some(isSensitiveName))
     return 'HTTP 接口地址不可包含认证秘密，请使用认证配置'
@@ -215,6 +274,10 @@ export function validateHttpEndpoint(endpoint: URL): string | null {
   return null
 }
 
+/**
+ * 校验 OAuth 2.0 令牌接口地址是否有效。
+ * @param options 连接选项对象
+ */
 function validateOAuthEndpoint(options: Record<string, string>): string | null {
   try {
     return validateHttpEndpoint(new URL(options['token_endpoint'] ?? ''))
@@ -223,6 +286,10 @@ function validateOAuthEndpoint(options: Record<string, string>): string | null {
   }
 }
 
+/**
+ * 校验 HTTP 数据源全部非敏感连接选项。
+ * @param options 连接选项对象
+ */
 export function validateHttpOptions(
   options: Record<string, string>,
 ): string | null {
@@ -246,6 +313,12 @@ export function validateHttpOptions(
   )
 }
 
+/**
+ * 校验 HTTP 数据源的认证参数与凭据完整性。
+ * @param options 连接选项对象
+ * @param username 认证用户名或 Client ID
+ * @param hasCredential 是否已提供认证凭据
+ */
 export function validateHttpAuth(
   options: Record<string, string>,
   username: string,

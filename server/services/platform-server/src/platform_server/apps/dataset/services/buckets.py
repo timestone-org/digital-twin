@@ -1,7 +1,4 @@
-"""台账的墙钟桶起点、SQL 表达式与幂等行标识。
-
-桶身份与 DST 解析见 docs/DATASET_DESIGN.md §4.5。
-"""
+"""提供台账时间桶起点计算、分桶表达式与采集行标识生成能力。"""
 
 import uuid
 from datetime import datetime, timedelta
@@ -12,19 +9,17 @@ from platform_server.apps.dataset.services.bucket_grid import (
 )
 from platform_server.apps.dataset.services.bucket_grid import BucketGrid
 
-BUCKET_ORIGIN = WALL_ORIGIN
+BUCKET_ORIGIN = WALL_ORIGIN  # 墙钟桶网格原点
 
-# 桶身份派生行标识的命名空间（D2）。⚠ **写成字面量定死**：改命名空间或改下面的
-# 构造式 = 主键漂移，每个历史桶会再长出一行，全程不报错
+# 采集行标识派生命名空间
 ROW_NAMESPACE = uuid.uuid5(
     uuid.NAMESPACE_URL, "https://digitaltwin.local/dataset/collect"
 )
-# 采集写出的行的来源标记，同时进 `row_id` 的构造式
-COLLECT_SOURCE = "collect"
+COLLECT_SOURCE = "collect"  # 采集行来源标识
 
 
 def bucket_interval(interval_ms: int) -> timedelta:
-    """台账周期的时长形态。
+    """将台账周期毫秒数转换为时间间隔对象。
 
     Args: interval_ms。
     """
@@ -32,8 +27,7 @@ def bucket_interval(interval_ms: int) -> timedelta:
 
 
 def build_bucket_expression() -> str:
-    """台账 SQL 的墙钟取整与 PostgreSQL 时区解析表达式。"""
-    # ⚠ timestamp 重载保留墙钟桶身份，DST 解析显式交给 PostgreSQL。
+    """返回用于按业务时区分桶的 SQL 表达式。"""
     return (
         "time_bucket(CAST(:bucket_width AS interval),"
         " ts AT TIME ZONE :bucket_timezone) AT TIME ZONE :bucket_timezone"
@@ -43,7 +37,7 @@ def build_bucket_expression() -> str:
 def bucket_start(
     moment: datetime, *, interval: timedelta, timezone: str
 ) -> datetime:
-    """墙钟取整后按 PostgreSQL 解析，保留既定桶身份。
+    """计算指定时刻所属的时间桶身份。
 
     Args: moment, interval, timezone。
     """
@@ -53,7 +47,7 @@ def bucket_start(
 def shift_bucket(
     bucket: datetime, *, steps: int, interval: timedelta, timezone: str
 ) -> datetime:
-    """按可达身份严格前后移动，不重新取整身份。
+    """在可达桶序列中前后移动指定步数。
 
     Args: bucket, steps, interval, timezone。
     """
@@ -63,7 +57,7 @@ def shift_bucket(
 def resume_bucket(
     watermark: datetime, *, interval: timedelta, timezone: str
 ) -> datetime:
-    """持久化水位在当前网格上的身份，离网（改过周期）时向下取整。
+    """将持久化水位映射到当前网格上的有效桶身份。
 
     Args: watermark, interval, timezone。
     """
@@ -73,7 +67,7 @@ def resume_bucket(
 def bucket_sequence(
     first: datetime, last: datetime, *, interval: timedelta, timezone: str
 ) -> tuple[datetime, ...]:
-    """身份闭区间内的可达桶，严格升序且不重复。
+    """返回闭区间内的升序可达桶身份序列。
 
     Args: first, last, interval, timezone。
     """
@@ -83,7 +77,7 @@ def bucket_sequence(
 def last_closed_bucket(
     now: datetime, *, interval: timedelta, timezone: str
 ) -> datetime:
-    """最小尚未关闭身份之前的桶。
+    """获取指定时刻之前的最后一个已关闭桶身份。
 
     Args: now, interval, timezone。
     """
@@ -91,10 +85,8 @@ def last_closed_bucket(
 
 
 def collected_row_id(table_id: uuid.UUID, bucket: datetime) -> uuid.UUID:
-    """采集写出的那一行的标识，由桶身份派生（D2）。
+    """根据台账标识与桶身份生成稳定的采集行标识。
 
-    ⚠ ISO 串强制 UTC：`+08:00` 与 `Z` 两种写法会算出两个不同的 id，于是同一个
-    桶长出两行，而两行看起来都对。
     Args: table_id, bucket。
     """
     stamp = to_utc(bucket).isoformat()

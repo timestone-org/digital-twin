@@ -1,10 +1,4 @@
-"""保存点位时的寻址串校验 —— 走命令总线让 collector 用真驱动判。
-
-⚠ 平台侧没有驱动，`address` 对它是不透明字符串（ADR-0011）。不校验的话，写错
-的寻址串要到采集起来才失败，而那时页面上只是「这个点位没有数据」。
-⚠ 校验不成（超时 / 采集侧离线 / 该动作还不被支持）一律标 `unverified`，
-**绝不当作通过**——那正是这条口径要挡的静默降级。
-"""
+"""提供点位寻址串的现场校验与拒收错误汇总能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -28,8 +22,8 @@ from platform_server.apps.collect.services.command_bus import (
     CommandBus,
 )
 
-UNVERIFIED_DETAIL = "采集侧未返回有效的校验结论"
-_REASON_DETAILS = {
+UNVERIFIED_DETAIL = "采集侧未返回有效的校验结论"  # 默认未校验提示文案
+_REASON_DETAILS = {  # 校验失败原因到提示文案映射
     REASON_UNKNOWN_ACTION: "采集侧暂不支持寻址串校验",
     REASON_SOURCE_OFFLINE: "数据源当前没有活会话",
     REASON_COLLECTOR_UNREACHABLE: "采集侧暂时联系不上",
@@ -56,9 +50,9 @@ async def check_addresses(
 def raise_if_rejected(
     checks: Sequence[AddressCheckOut], *, field_of: dict[str, str]
 ) -> None:
-    """有被现场明确拒掉的寻址串就 400，并指到具体字段。
+    """有被现场明确拒掉的寻址串时抛出参数校验错误。
 
-    Args: checks, field_of（寻址串 → 请求体里的字段路径）。
+    Args: checks, field_of。
     """
     rejected = [item for item in checks if item.status == CHECK_REJECTED]
     if not rejected:
@@ -79,6 +73,7 @@ def raise_if_rejected(
 def _unverified(
     address: str, detail: str = UNVERIFIED_DETAIL
 ) -> AddressCheckOut:
+    """构造未校验状态的寻址串结果。Args: address, detail。"""
     return AddressCheckOut(
         address=address,
         status=CHECK_UNVERIFIED,

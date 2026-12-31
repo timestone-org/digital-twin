@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinPanelPreview from '../src/TwinPanelPreview.vue'
 
+/** 验证多字段预览完整保留读数并允许键盘进入滚动区。 */
 it('多字段预览完整保留读数并允许键盘进入滚动区', () => {
   const panel = normalizeTwinConfig({
     panels: [
@@ -26,6 +27,7 @@ it('多字段预览完整保留读数并允许键盘进入滚动区', () => {
   wrapper.unmount()
 })
 
+/** 验证实时值、零值与无数据的显示及样式和字段修改同步。 */
 it('显示实时值、零值与无数据，样式和字段修改同步', async () => {
   const panel = normalizeTwinConfig({
     panels: [
@@ -55,5 +57,37 @@ it('显示实时值、零值与无数据，样式和字段修改同步', async (
   })
   expect(wrapper.text()).toContain('新的标题')
   expect(wrapper.find('.twin-panel--tag').exists()).toBe(true)
+  wrapper.unmount()
+})
+
+/** 验证表格式详情保留字段绑定和单位并同步更新读数。 */
+it('表格式详情保留字段绑定和单位，并按相同的表头、行结构更新读数', async () => {
+  const panel = normalizeTwinConfig({
+    panels: [
+      {
+        id: 'p',
+        fields: [
+          { key: 'flow', label: '出口流量', unit: 'Nm³/h', decimals: 1 },
+        ],
+      },
+    ],
+  }).panels[0]
+  if (!panel) throw new Error('missing panel')
+  const wrapper = mount(TwinPanelPreview, {
+    props: {
+      panel,
+      detailLayout: true,
+      tableLayout: true,
+      values: { 'p::flow': { value: 2226.2 } },
+    },
+  })
+  expect(wrapper.findAll('thead th').map((e) => e.text())).toEqual([
+    '参数',
+    '实时值',
+  ])
+  expect(wrapper.get('tbody th').text()).toBe('出口流量')
+  expect(wrapper.get('tbody td').text()).toBe('2226.2 Nm³/h')
+  await wrapper.setProps({ values: { 'p::flow': { value: 0 } } })
+  expect(wrapper.get('tbody td').text()).toBe('0.0 Nm³/h')
   wrapper.unmount()
 })

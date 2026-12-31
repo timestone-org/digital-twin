@@ -1,21 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 槽位表的编辑面：键、显示名、两档来源（实时 / 派生）、数据类型、单位、
- * 精度、格式档、取值映射、占位符与主读数标记。
- *
- * ⚠ `key` 是**寻址键**：`txt{kind:'slot'}` 图元、变体条件与派生算式都按它取值，改名
- *   等于换一个槽——引用它的那几处会一起落空，而三处都零报错。所以键走草稿、失焦才落，
- *   并把「现在有几处引用着」摆在旁边（见 `useKeyDrafts`）。
- * ⚠ 换到派生那一档时**当场给一条算式**：`normalizeSlot` 见到 `derived` 而算式为 null
- *   会把它降级成 `live`，于是「我明明选了派生」在存一次之后自己变了回去。
- * ⚠ 算式存不存得下去只借 `normalizeExpr` 一把尺，不在这里另写一条判据：另写的一份
- *   一旦比它松，面板上不标红而落盘时整条降级，两边说的不是一回事。
- * ⚠ 取值映射的键是**字符串**：JSON 的键永远是字符串，标成数字时 `Object.entries` 出来
- *   的键与数值读数比较会静默不相等。映射命中时直接出文案，不再走单位与精度。
- * ⚠ 映射框逐键解析，但框里留用户敲的原文：不留的话正打到一半的 `1 =` 会被整行丢掉，
- *   等号后面永远打不出第一个字。失焦时把框拨回文档里的值。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
- */
+/** @fileoverview 槽位列表编辑表单，支持槽位增删、标识编辑、来源与格式设置、取值映射及主读数标记。 */
 import {
   TWIN_2D_SLOT_KINDS,
   TWIN_2D_VALUE_FORMATS,
@@ -40,11 +24,12 @@ import ExprEditor from './ExprEditor.vue'
 
 const props = defineProps<{
   modelValue: readonly Twin2dSlot[]
-  /**
-   * 每个槽键现在被多少处引用（图元、条件、算式）；不给就只给一句通用提示。
-   * ⚠ 0 与「不给」是两回事：前者说得出「这个槽还没人用，改名是安全的」。
-   */
+  /** 各槽位标识当前被引用的次数。 */
   usage?: Readonly<Record<string, number>>
+  /** 其它已占用的槽位标识，用于重名校验。 */
+  reservedKeys?: readonly string[]
+  /** 是否隐藏底部新增按钮。 */
+  hideAdd?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -52,32 +37,29 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 新槽键的前缀；末位跟着表里现有的条数走。 */
-const SLOT_PREFIX = 'slot'
+const SLOT_PREFIX = 'slot' // 新建槽位标识前缀
 
-/** 槽位占位符缺省，与 `TWIN_2D_DEFAULT_PLACEHOLDER` 逐字相同。 */
-const DEFAULT_PLACEHOLDER = '—'
+const DEFAULT_PLACEHOLDER = '—' // 槽位默认占位符
 
-/** 精度上限，与 `normalizeSlot` 的夹取逐字相同。 */
-const PRECISION_RANGE = { min: 0, max: 6, step: 1 }
+const PRECISION_RANGE = { min: 0, max: 6, step: 1 } // 小数位取值范围
 
-/** 派生槽的算式落不了盘时的说明。 */
-const EXPR_DROP_HINT = '这条算式存不下去，落盘时这个槽会降级成实时槽'
+const EXPR_DROP_HINT = '这条算式存不下去，落盘时这个槽会降级成实时槽' // 无效派生算式提示
 
-/** 改名落不下去时的两句说明。 */
+// 槽位标识校验失败提示
 const KEY_MESSAGES = {
   empty: '槽键不能为空：没有键的槽位会被整条丢掉',
-  taken: '这个键已经被另一个槽位占着，同键只会留下最先那一条',
+  taken: '槽位标识已被占用。若存在重复标识，仅保留首个槽位。',
 }
 
-/** 一行一条映射。 */
-const ENUM_LINE = /\r?\n/
+const ENUM_LINE = /\r?\n/ // 取值映射换行分隔符
 
+// 槽位来源显示文案
 const KIND_LABELS: Readonly<Record<Twin2dSlotKind, string>> = {
   live: '实时（成一行绑定）',
   derived: '派生（由算式得出）',
 }
 
+// 槽位数据类型显示文案
 const TYPE_LABELS: Readonly<Record<BindingDataType, string>> = {
   number: '数值',
   boolean: '布尔',
@@ -85,6 +67,7 @@ const TYPE_LABELS: Readonly<Record<BindingDataType, string>> = {
   enum: '枚举',
 }
 
+// 数值显示格式文案
 const FORMAT_LABELS: Readonly<Record<Twin2dValueFormat, string>> = {
   auto: '自动（按精度）',
   kwhShort: '压缩（12k）',
@@ -92,38 +75,40 @@ const FORMAT_LABELS: Readonly<Record<Twin2dValueFormat, string>> = {
   trim2: '去尾随零',
 }
 
+// 槽位来源下拉选项
 const KIND_OPTIONS = TWIN_2D_SLOT_KINDS.map((value) => ({
   value,
   label: KIND_LABELS[value],
 }))
 
+// 数据类型下拉选项
 const TYPE_OPTIONS = BINDING_DATA_TYPES.map((value) => ({
   value,
   label: TYPE_LABELS[value],
 }))
 
+// 显示格式下拉选项
 const FORMAT_OPTIONS = TWIN_2D_VALUE_FORMATS.map((value) => ({
   value,
   label: FORMAT_LABELS[value],
 }))
 
-/** 面板上的一行：一条槽位，加上派生那一档已经解出来的算式与它存不存得下去。 */
+/** 槽位列表项视图数据。 */
 interface Twin2dSlotRow {
   slot: Twin2dSlot
-  /** 派生那一档的算式；不是这一档时为 null。 */
   expr: Twin2dSlot['expr']
-  /** 这条算式落不了盘的说明；落得下去时是空串。 */
   exprError: string
 }
 
-/** 每一行取值映射框里的原文；只在用户正改这一格时存在。 */
 const enumDrafts = ref<Record<string, string>>({})
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
 const focused = ref(false)
 
 const drafts = useKeyDrafts(
-  () => props.modelValue.map((slot) => slot.key),
+  () => [
+    ...props.modelValue.map((slot) => slot.key),
+    ...(props.reservedKeys ?? []),
+  ],
   KEY_MESSAGES,
 )
 
@@ -151,24 +136,30 @@ watch(
   },
 )
 
+/** 标记控件进入聚焦编辑状态。 */
 function onFocusIn(): void {
   focused.value = true
 }
 
+/** 结束聚焦编辑状态并触发失焦事件。 */
 function onFocusOut(): void {
   focused.value = false
   enumDrafts.value = {}
   emit('blur')
 }
 
+/**
+ * 输出更新后的槽位列表。
+ * @param next 新槽位列表
+ */
 function write(next: readonly Twin2dSlot[]): void {
   emit('update:modelValue', next)
 }
 
 /**
- * 改一条槽位的若干字段。
- * @param key 这一条的键
- * @param patch 要覆盖的字段
+ * 更新指定槽位的字段。
+ * @param key 槽位标识
+ * @param patch 待更新的槽位字段
  */
 function patchSlot(key: string, patch: Partial<Omit<Twin2dSlot, 'key'>>): void {
   write(
@@ -179,8 +170,8 @@ function patchSlot(key: string, patch: Partial<Omit<Twin2dSlot, 'key'>>): void {
 }
 
 /**
- * 落定一次改名；改不动时草稿自己清掉、框拨回文档里的键。
- * @param key 这一条现在的键
+ * 提交指定槽位的标识重命名。
+ * @param key 原槽位标识
  */
 function commitKey(key: string): void {
   const next = drafts.commit(key)
@@ -193,20 +184,20 @@ function commitKey(key: string): void {
 }
 
 /**
- * 改键会影响什么。
- * @param key 这一条的键
+ * 获取修改槽位标识的影响提示文案。
+ * @param key 槽位标识
  */
 function keyHint(key: string): string {
   const count = props.usage?.[key]
   if (count === undefined) return '图元、条件与算式都按这个键取值'
-  if (count === 0) return '还没有地方引用这个槽，改键是安全的'
-  return `有 ${count} 处引用着这个槽，改键会让它们一起落空`
+  if (count === 0) return '当前槽位暂无引用。'
+  return `修改标识后，现有 ${count} 处引用将失效。`
 }
 
 /**
- * 换来源档；派生那一档当场给一条常量算式，落地就有值。
- * @param key 这一条的键
- * @param next 下拉给出的取值
+ * 切换指定槽位的数据来源。
+ * @param key 槽位标识
+ * @param next 目标来源类型
  */
 function writeKind(key: string, next: string): void {
   const kind = TWIN_2D_SLOT_KINDS.find((item) => item === next)
@@ -216,17 +207,30 @@ function writeKind(key: string, next: string): void {
   } else patchSlot(key, { kind, expr: null })
 }
 
+/**
+ * 更新指定槽位的数据类型。
+ * @param key 槽位标识
+ * @param next 目标数据类型
+ */
 function writeType(key: string, next: string): void {
   const dataType = BINDING_DATA_TYPES.find((item) => item === next)
   if (dataType !== undefined) patchSlot(key, { dataType })
 }
 
+/**
+ * 更新指定槽位的数值显示格式。
+ * @param key 槽位标识
+ * @param next 目标显示格式
+ */
 function writeFormat(key: string, next: string): void {
   const format = TWIN_2D_VALUE_FORMATS.find((item) => item === next)
   if (format !== undefined) patchSlot(key, { format })
 }
 
-/** 映射表 → 框里的文本，一行一条。 */
+/**
+ * 将取值映射表格式化为多行文本。
+ * @param map 取值映射表
+ */
 function enumLines(map: Readonly<Record<string, string>>): string {
   return Object.entries(map)
     .map(([key, text]) => `${key} = ${text}`)
@@ -234,9 +238,8 @@ function enumLines(map: Readonly<Record<string, string>>): string {
 }
 
 /**
- * 框里的文本 → 映射表；没有等号、空键与空文案的行逐行丢弃，同键留最先那一条。
- * ⚠ 用 Map 收：直接往对象字面量上赋 `__proto__` 这类键会改到原型而不是加一个属性。
- * @param raw 框里的原文
+ * 解析多行取值映射文本为映射表。
+ * @param raw 原始映射文本
  */
 function parseEnumLines(raw: string): Record<string, string> {
   const kept = new Map<string, string>()
@@ -251,16 +254,25 @@ function parseEnumLines(raw: string): Record<string, string> {
   return Object.fromEntries(kept)
 }
 
+/**
+ * 获取槽位当前显示的取值映射文本。
+ * @param slot 槽位配置
+ */
 function enumTextOf(slot: Twin2dSlot): string {
   return enumDrafts.value[slot.key] ?? enumLines(slot.enumMap)
 }
 
+/**
+ * 更新指定槽位的取值映射。
+ * @param key 槽位标识
+ * @param raw 原始映射文本
+ */
 function onEnumMap(key: string, raw: string): void {
   enumDrafts.value = { ...enumDrafts.value, [key]: raw }
   patchSlot(key, { enumMap: parseEnumLines(raw) })
 }
 
-/** 新槽键：末位跟着表里现有的条数走，撞上了往后顺延。 */
+/** 生成不与现有槽位冲突的新标识。 */
 function freshKey(): string {
   const taken = new Set(props.modelValue.map((slot) => slot.key))
   let order = taken.size + 1
@@ -268,6 +280,7 @@ function freshKey(): string {
   return `${SLOT_PREFIX}${order}`
 }
 
+/** 新增一个默认槽位。 */
 function addSlot(): void {
   write([
     ...props.modelValue,
@@ -287,6 +300,10 @@ function addSlot(): void {
   ])
 }
 
+/**
+ * 删除指定槽位。
+ * @param key 槽位标识
+ */
 function removeSlot(key: string): void {
   write(props.modelValue.filter((slot) => slot.key !== key))
 }
@@ -301,8 +318,8 @@ function removeSlot(key: string): void {
     <DtEmpty
       v-if="modelValue.length === 0"
       size="inline"
-      title="还没有槽位"
-      hint="一个槽位就是图上一处读数；实时槽会各成一行绑定。"
+      title="暂无槽位"
+      hint="槽位用于显示读数，每个实时槽位可单独绑定数据。"
       data-test="slot-empty"
     />
 
@@ -316,7 +333,8 @@ function removeSlot(key: string): void {
         <DtInput
           class="min-w-0 flex-1"
           :model-value="drafts.textOf(row.slot.key)"
-          label="槽键"
+          label="槽位标识"
+          help="图元通过此标识引用槽位。修改前请检查引用关系，并同步更新相关配置。"
           size="sm"
           :hint="keyHint(row.slot.key)"
           :error="drafts.errorOf(row.slot.key)"
@@ -329,8 +347,8 @@ function removeSlot(key: string): void {
               variant="ghost"
               intent="danger"
               icon="trash"
-              aria-label="删除这个槽位"
-              title="删除这个槽位"
+              aria-label="删除槽位"
+              title="删除槽位"
               :data-test="`slot-remove-${row.slot.key}`"
               @click="removeSlot(row.slot.key)"
           /></template>
@@ -368,7 +386,7 @@ function removeSlot(key: string): void {
         <DtSelect
           :model-value="row.slot.format"
           :options="FORMAT_OPTIONS"
-          label="格式档"
+          label="显示格式"
           size="sm"
           :data-test="`slot-format-${row.slot.key}`"
           @update:model-value="writeFormat(row.slot.key, $event)"
@@ -390,7 +408,7 @@ function removeSlot(key: string): void {
           label="小数位"
           size="sm"
           :steppers="false"
-          hint="留空 = 整数直出、小数一位"
+          hint="留空时整数保持原值，小数保留一位。"
           :data-test="`slot-precision-${row.slot.key}`"
           @update:model-value="
             patchSlot(row.slot.key, { precision: $event ?? null })
@@ -411,7 +429,7 @@ function removeSlot(key: string): void {
         :model-value="enumTextOf(row.slot)"
         label="取值映射"
         placeholder="1 = 运行"
-        hint="一行一条；命中时直接显示文案，不再走单位与精度"
+        hint="每行填写一条映射。匹配后显示对应文字，不附加单位或小数位。"
         size="sm"
         mono
         :rows="2"
@@ -444,6 +462,7 @@ function removeSlot(key: string): void {
     </div>
 
     <DtButton
+      v-if="hideAdd !== true"
       size="sm"
       variant="soft"
       intent="neutral"

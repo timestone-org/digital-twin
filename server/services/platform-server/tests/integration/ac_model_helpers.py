@@ -1,19 +1,21 @@
-"""模型面集成用例的公共件：造房间、建模、把模型置成「训过」。
+"""提供空调模型面集成用例共用的房间夹具、模型创建与训练准备辅助能力。"""
 
-⚠ 不从 tests.conftest 导入类型：`tests` 这个包名在 workspace 里被每个服务
-各占一份，跨服务解析到谁全看 sys.path 顺序。
-"""
-
+import asyncio
+import json
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from integration.ac_frozen_version_fixture import seed_workflow_version
+from integration.legacy_hvac.training import train
+from lib.db import dialect_name_of, json_text
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_READY,
 )
@@ -21,16 +23,25 @@ from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
 )
-from platform_server.apps.hvac.modeling.training import train
 from platform_server.apps.hvac.models import (
     AcDataBinding,
+    AcDispatch,
     AcMetricLimit,
     AcModel,
     AcModelArtifact,
     AcModelPrediction,
+    AcShutdownBatch,
+    AcShutdownExclusion,
+    AcShutdownPrediction,
+    AcShutdownPredictionBackfill,
     AcStartupBatch,
+    AcStartupExclusion,
+    AcStartupPrediction,
+    AcStartupPredictionBackfill,
     AcUnit,
     Room,
+    RoomShutdownModelHistory,
+    RoomStartupModelHistory,
     Workshop,
 )
 from platform_server.apps.hvac.rooms import (
@@ -45,33 +56,83 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
 )
 from platform_server.apps.hvac.startups import BATCH_STATUS_READY
+from platform_server.apps.modeling.models import ModelingPipeline
+from platform_server.apps.modeling.schemas.pipeline import PipelineCreateIn
+from platform_server.apps.modeling.services.pipeline_service import (
+    Actor,
+    create_pipeline,
+)
 
-PREFIX = "/api/v1/platform"
-BASE = datetime(2026, 1, 5, tzinfo=UTC)
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-TZ = "Asia/Shanghai"
+PREFIX = "/api/v1/platform"  # 平台接口前缀
+BASE = datetime(2026, 1, 5, tzinfo=UTC)  # 测试基准时刻
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的资源标识
+TZ = "Asia/Shanghai"  # 测试默认时区
+TRAIN_PERMISSIONS = (  # 模型训练相关权限集合
+    "ac:manage",
+    "ac:view",
+    "modeling:view",
+    "modeling:run",
+    "modeling:publish",
+)
 
-# conftest 的 `sign` fixture 形状
+# 认证请求头构造器类型
 SignHeaders = Callable[..., dict[str, str]]
 
 
 class Seeded:
-    """一个可建模的房间：两台绑了数据源的机组 + 当前批次。"""
+    """一个可建模的房间及其两台已绑定数据源的机组。"""
 
-    def __init__(self, room_id: uuid.UUID, serials: tuple[str, str]) -> None:
+    def __init__(
+        self,
+        room_id: uuid.UUID,
+        serials: tuple[str, str],
+        workflows: dict[str, uuid.UUID],
+    ) -> None:
+        """初始化已播种房间信息。Args: room_id, serials, workflows。"""
         self.room_id = room_id
         self.serials = serials
+        self.workflows = workflows
 
 
-async def seed_room(session: AsyncSession) -> Seeded:
-    """种房间、机组、绑定与当前批次。
+_GRAPH_FIXTURE = (  # 工作流模板测试数据路径
+    Path(__file__).resolve().parents[5]
+    / "web/app/tests/pages/Modeling/fixtures/hvacDurationGraphs.json"
+)
 
-    Args: session。
+
+async def _workflow_fixture(
+    session: AsyncSession, room_id: uuid.UUID, mode: str
+) -> uuid.UUID:
+    """基于模板创建房间验证工作流。Args: session, room_id, mode。"""
+    template = "hvac_startup" if mode == "startup" else "hvac_shutdown_loss"
+    graph = json.loads(await asyncio.to_thread(_GRAPH_FIXTURE.read_text))[
+        template
+    ]
+    graph["nodes"][0]["config"]["room_id"] = str(room_id)
+    return (
+        await create_pipeline(
+            session,
+            payload=PipelineCreateIn.model_validate(
+                {
+                    "code": f"room.{mode}.{room_id.hex}",
+                    "name": "验证用房间工作流",
+                    "graph": graph,
+                }
+            ),
+            actor=Actor(user_id="fixture", name="测试员"),
+        )
+    ).id
+
+
+async def seed_room(
+    session: AsyncSession, *, has_startup_batch: bool = True
+) -> Seeded:
+    """创建房间、机组及数据源绑定，按需附带开机批次。
+
+    Args: session, has_startup_batch。
     """
     suffix = uuid.uuid4().hex[:6]
     serials = (f"K11-{suffix}", f"K12-{suffix}")
-    # ⚠ 数据源对象名必须是合法的裸标识符（`quote_identifier` 会拒带横杠的），
-    # 而 serial 里有横杠——真去读一次外库的用例会在这里炸，而现象是 500
     workshop = Workshop(name=f"车间{suffix}")
     session.add(workshop)
     await session.flush()
@@ -81,6 +142,16 @@ async def seed_room(session: AsyncSession) -> Seeded:
     for serial in serials:
         await _seed_bound_unit(session, room.id, serial)
     await session.flush()
+    seeded = Seeded(
+        room.id,
+        serials,
+        {
+            mode: await _workflow_fixture(session, room.id, mode)
+            for mode in ("startup", "shutdown")
+        },
+    )
+    if not has_startup_batch:
+        return seeded
     configuration = await load_configuration(
         session, room.id, timezone=TZ, rules=ExtractionRules()
     )
@@ -99,16 +170,75 @@ async def seed_room(session: AsyncSession) -> Seeded:
         )
     )
     await session.flush()
-    return Seeded(room.id, serials)
+    return seeded
+
+
+_ROOM_DEPENDENTS = (
+    AcStartupPredictionBackfill,
+    AcShutdownPredictionBackfill,
+    RoomStartupModelHistory,
+    RoomShutdownModelHistory,
+    AcStartupPrediction,
+    AcShutdownPrediction,
+    AcStartupExclusion,
+    AcShutdownExclusion,
+    AcModel,
+    AcStartupBatch,
+    AcShutdownBatch,
+    AcUnit,
+)
+
+
+async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
+    """清理房间夹具已提交的关联数据。Args: session, room。"""
+    workshop_id = await session.scalar(
+        select(Room.workshop_id).where(Room.id == room.room_id)
+    )
+    models = await session.scalars(
+        select(AcModel.id).where(AcModel.room_id == room.room_id)
+    )
+    startup_batches = await session.scalars(
+        select(AcStartupBatch.id).where(AcStartupBatch.room_id == room.room_id)
+    )
+    shutdown_batches = await session.scalars(
+        select(AcShutdownBatch.id).where(
+            AcShutdownBatch.room_id == room.room_id
+        )
+    )
+    all_batches = [str(b) for b in (*startup_batches, *shutdown_batches)]
+    dialect_name = dialect_name_of(session)
+    await session.execute(
+        delete(AcDispatch).where(
+            json_text(
+                AcDispatch.fields, "model_id", dialect_name=dialect_name
+            ).in_([str(m) for m in models])
+            | json_text(
+                AcDispatch.fields, "batch_id", dialect_name=dialect_name
+            ).in_(all_batches)
+        )
+    )
+    units = select(AcUnit.id).where(AcUnit.room_id == room.room_id)
+    for dependent in (AcDataBinding, AcMetricLimit):
+        await session.execute(
+            delete(dependent).where(dependent.ac_unit_id.in_(units))
+        )
+    for model in _ROOM_DEPENDENTS:
+        await session.execute(
+            delete(model).where(model.room_id == room.room_id)
+        )
+    await session.execute(
+        delete(ModelingPipeline).where(
+            ModelingPipeline.id.in_(tuple(room.workflows.values()))
+        )
+    )
+    await session.execute(delete(Room).where(Room.id == room.room_id))
+    await session.execute(delete(Workshop).where(Workshop.id == workshop_id))
 
 
 async def add_unit(
     session: AsyncSession, room_id: uuid.UUID, serial: str
 ) -> str:
-    """训练之后再往房间里加一台机组（造「工件不认识它」的局面用）。
-
-    Args: session, room_id, serial。
-    """
+    """向指定房间新增未参与训练的机组。Args: session, room_id, serial。"""
     suffix = uuid.uuid4().hex[:6]
     named = f"{serial}-{suffix}"
     session.add(AcUnit(serial=named, name=named, room_id=room_id))
@@ -117,15 +247,25 @@ async def add_unit(
 
 
 def create_body(seeded: Seeded, **over: Any) -> dict[str, Any]:
-    """一份合法的建模入参。
-
-    Args: seeded, over。
-    """
+    """构造合法的模型创建请求体。Args: seeded, over。"""
     body: dict[str, Any] = {
         "room_id": str(seeded.room_id),
         "name": "早班模型",
         "serving_sets": [[seeded.serials[0]], list(seeded.serials)],
     }
+    if not any(
+        k in over
+        for k in ("startup_workflow_version_id", "shutdown_workflow_version_id")
+    ):
+        body["training_pipeline_id"] = str(
+            seeded.workflows[
+                (
+                    "shutdown"
+                    if over.get("prediction_mode") == "shutdown"
+                    else "startup"
+                )
+            ]
+        )
     body.update(over)
     return body
 
@@ -136,10 +276,7 @@ async def create_model(
     seeded: Seeded,
     **over: Any,
 ) -> dict[str, Any]:
-    """走接口建一个模型并返回 data。
-
-    Args: client, headers, seeded, over。
-    """
+    """通过接口创建模型并返回响应数据。Args: client, headers, seeded, over。"""
     response = await client.post(
         f"{PREFIX}/ac-models", json=create_body(seeded, **over), headers=headers
     )
@@ -155,7 +292,7 @@ async def _mark_trained(
     running_set: list[str],
     prediction_count: int = 2,
 ) -> None:
-    """把一个模型置成「训过」：真训一个小工件 + 折外行 + 评估落库。
+    """将指定模型置为已训练就绪状态并补齐评估记录。
 
     Args: session, model_id, running_set, prediction_count。
     """
@@ -181,6 +318,10 @@ async def _mark_trained(
     configuration = await load_configuration(
         session, model.room_id, timezone=TZ, rules=ExtractionRules()
     )
+    if model.training_pipeline_id:
+        await seed_workflow_version(
+            session, model, configuration.fingerprint(), running_set
+        )
     model.batch_fingerprint = configuration.fingerprint()
     model.configuration_snapshot = configuration.snapshot()
     for row in _seed_predictions(model_id, running_set, prediction_count):
@@ -191,10 +332,7 @@ async def _mark_trained(
 async def _trained_units(
     session: AsyncSession, model: AcModel
 ) -> list[RoomUnit]:
-    """训练用的机组清单 = 房间全部机组（与生产取数一致）。
-
-    Args: session, model。
-    """
+    """读取房间内全部机组及其指标限值。Args: session, model。"""
     rows = await session.execute(
         select(AcUnit.serial).where(AcUnit.room_id == model.room_id)
     )
@@ -208,7 +346,7 @@ async def _trained_units(
 def _seed_outcome(
     model: AcModel, running_set: list[str], prediction_count: int
 ) -> None:
-    """把训练产出的状态与评估写到模型行上。
+    """写入模型就绪状态与评估指标。
 
     Args: model, running_set, prediction_count。
     """
@@ -233,10 +371,7 @@ def _seed_outcome(
 def _seed_predictions(
     model_id: uuid.UUID, running_set: list[str], count: int
 ) -> list[AcModelPrediction]:
-    """几条折外预测行。
-
-    Args: model_id, running_set, count。
-    """
+    """生成指定数量的折外预测记录。Args: model_id, running_set, count。"""
     return [
         AcModelPrediction(
             model_id=model_id,
@@ -253,10 +388,7 @@ def _seed_predictions(
 
 
 def _sample(index: int, running_set: list[str]) -> EpisodeSample:
-    """一条合成训练样本。
-
-    Args: index, running_set。
-    """
+    """生成单条合成训练样本。Args: index, running_set。"""
     over = 1.0 + (index % 5)
     return EpisodeSample(
         conditions=StartConditions(
@@ -272,6 +404,7 @@ def _sample(index: int, running_set: list[str]) -> EpisodeSample:
 async def _seed_bound_unit(
     session: AsyncSession, room_id: uuid.UUID, serial: str
 ) -> None:
+    """创建机组及其数据源绑定与指标限值。Args: session, room_id, serial。"""
     unit = AcUnit(serial=serial, name=serial, room_id=room_id)
     session.add(unit)
     await session.flush()

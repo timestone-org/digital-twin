@@ -55,6 +55,7 @@ const kinds = [
   { value: 'arrows', label: '箭头' },
   { value: 'flows', label: '能量流' },
   { value: 'animations', label: '动画' },
+  { value: 'modelEffects', label: '模型特效' },
 ] as const
 const sources = computed(() =>
   props.config.parts.map((part) => ({
@@ -137,7 +138,11 @@ watch(
         ? selection.id
         : (props.config.parts[0]?.id ?? '')
     kind.value =
-      kinds.find((item) => item.value === selection.kind)?.value ?? 'parts'
+      selection.kind === 'model' &&
+      props.config.model.effect.variables.length > 0
+        ? 'modelEffects'
+        : (kinds.find((item) => item.value === selection.kind)?.value ??
+          'parts')
     if (props.animation !== null) {
       mode.value = 'replace'
       kind.value = 'animations'
@@ -154,26 +159,42 @@ watch([mode, kind], () => {
   selected.value = []
   keyword.value = ''
 })
+/**
+ * 切换批量替换点位的对象类别。
+ * @param value 目标对象类别标识
+ */
 function chooseKind(value: string): void {
   const item = kinds.find((item) => item.value === value)
   if (item) kind.value = item.value
 }
+/**
+ * 切换指定目标对象的选中状态。
+ * @param id 目标对象标识
+ * @param checked 是否选中
+ */
 function toggle(id: string, checked: boolean): void {
   selected.value = checked
     ? [...new Set([...selected.value, id])]
     : selected.value.filter((item) => item !== id)
 }
+/** 全选或取消全选当前筛选结果中的目标对象。 */
 function toggleAll(): void {
   const shown = new Set(visible.value.map((item) => item.id))
   selected.value = allChecked.value
     ? selected.value.filter((id) => !shown.has(id))
     : [...new Set([...selected.value, ...shown])]
 }
+/**
+ * 切换需要批量复制的配置项开关。
+ * @param value 配置项标识
+ * @param checked 是否启用
+ */
 function toggleSetting(value: CopySetting, checked: boolean): void {
   settings.value = checked
     ? [...settings.value, value]
     : settings.value.filter((item) => item !== value)
 }
+/** 将批量复制或点位替换结果应用到草稿并关闭弹窗。 */
 function apply(): void {
   if (!canApply.value) return
   if (mode.value === 'copy') emit('copy', nextConfig.value)
@@ -196,7 +217,9 @@ function apply(): void {
         block
         aria-label="批量操作类型"
       />
-      <div class="grid min-w-0 gap-3 md:grid-cols-2">
+      <div
+        class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]"
+      >
         <section class="flex min-w-0 flex-col gap-2">
           <DtSelect
             v-if="mode === 'copy'"

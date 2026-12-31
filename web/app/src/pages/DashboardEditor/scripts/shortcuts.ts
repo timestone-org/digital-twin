@@ -1,25 +1,32 @@
 /**
- * @fileoverview 编辑器快捷键清单，帮助面板的单一真源。集中在此而不写死在
- * 弹窗模板里，是为了让「修饰键随平台变形」可被单测钉住。
+ * @fileoverview 编辑器快捷键帮助清单定义，提供按平台区分修饰键展示名的完整快捷键分组数据。
  */
 
-/** 修饰键显示名：Mac 系用 ⌘，其余平台用 Ctrl。按 platform 串判定，不碰 DOM。 */
+/**
+ * 根据平台标识返回主修饰键展示名。
+ * @param platform 运行平台标识字符串
+ */
 export function modLabel(platform: string): string {
   return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘' : 'Ctrl'
 }
 
+/** 单条快捷键帮助项。 */
 export interface ShortcutItem {
-  /** 按平台替换过修饰键的组合展示串。 */
+  /** 按平台替换过修饰键的组合展示文本。 */
   keys: string
   desc: string
 }
 
+/** 快捷键帮助分组。 */
 export interface ShortcutGroup {
   title: string
   items: ShortcutItem[]
 }
 
-/** 文件、编辑与层序三组。 */
+/**
+ * 生成文件、编辑与层序三组快捷键说明。
+ * @param mod 平台修饰键展示名
+ */
 function editingGroups(mod: string): ShortcutGroup[] {
   return [
     {
@@ -34,7 +41,7 @@ function editingGroups(mod: string): ShortcutGroup[] {
       items: [
         { keys: `${mod} Z`, desc: '撤销' },
         { keys: `${mod} ⇧ Z  /  ${mod} Y`, desc: '重做' },
-        { keys: `${mod} C`, desc: '复制选中节点（可切到别的大屏粘贴）' },
+        { keys: `${mod} C`, desc: '复制所选节点，支持跨大屏粘贴。' },
         { keys: `${mod} V`, desc: '粘贴（选中容器时粘入其中）' },
         { keys: `${mod} D`, desc: '再制选中节点' },
         { keys: 'Delete  /  ⌫', desc: '删除选中节点' },
@@ -51,18 +58,24 @@ function editingGroups(mod: string): ShortcutGroup[] {
   ]
 }
 
-/** 选择、画布与缩放三组。 */
+/**
+ * 生成选择、画布与缩放三组快捷键说明。
+ * @param mod 平台修饰键展示名
+ */
 function viewGroups(mod: string): ShortcutGroup[] {
   return [
     {
       title: '选择',
       items: [
-        { keys: `${mod} A`, desc: '全选顶层节点' },
+        { keys: `${mod} A`, desc: '全选顶层未锁定节点' },
+        { keys: '原地再单击', desc: '重叠处逐层穿透选中下层模块' },
+        { keys: 'Alt 悬停 / 点击', desc: '透视下层轮廓并立即穿透选层' },
+        { keys: '右键重叠处', desc: '从菜单精准切换或解锁重叠图层' },
         { keys: 'Shift 点击', desc: '累积多选（图层树同样适用）' },
-        { keys: '空白处拖拽', desc: '框选' },
+        { keys: '空白处拖拽', desc: '框选（锁定底图上也可直接框选）' },
         {
           keys: 'Esc',
-          desc: '取消选中 / 关闭菜单与预览（输入框内 = 先退出输入）',
+          desc: '选中画布（取消节点选中）/ 关闭菜单与预览（输入框内 = 先退出输入）',
         },
       ],
     },
@@ -72,7 +85,7 @@ function viewGroups(mod: string): ShortcutGroup[] {
         { keys: '方向键', desc: '按吸附步进微调位置' },
         { keys: 'Alt 方向键', desc: '1px 精调（临时忽略吸附）' },
         { keys: 'Shift 方向键', desc: '10 倍步进粗调' },
-        { keys: 'Alt 拖拽', desc: '临时自由放置（不吸附、不认参考线）' },
+        { keys: 'Alt 拖拽', desc: '临时关闭吸附和参考线，自由移动节点。' },
         { keys: 'Shift 拖拽', desc: '移动锁定主轴 / 缩放锁定宽高比' },
         { keys: '双击图层名', desc: '重命名节点' },
       ],
@@ -90,7 +103,10 @@ function viewGroups(mod: string): ShortcutGroup[] {
   ]
 }
 
-/** 全量手势清单；`mod` 由 `modLabel` 决定。 */
+/**
+ * 返回全部快捷键帮助分组清单。
+ * @param mod 平台修饰键展示名
+ */
 export function shortcutGroups(mod: string): ShortcutGroup[] {
   return [...editingGroups(mod), ...viewGroups(mod)]
 }

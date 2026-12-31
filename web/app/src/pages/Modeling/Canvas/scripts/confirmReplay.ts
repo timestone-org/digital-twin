@@ -1,7 +1,11 @@
 /** @fileoverview 回看历史前确认是否放弃未保存的画布。 */
 import { useConfirm } from '@dt/ui'
 
-/** 已保存或正在回看时直接放行，否则由用户确认放弃草稿。 */
+/**
+ * 判断是否允许回看历史，未保存且非回看态时请求用户确认。
+ * @param isDirty 当前画布是否有未保存修改
+ * @param isReplaying 是否已处于历史回看模式
+ */
 export async function confirmReplay(
   isDirty: boolean,
   isReplaying: boolean,
@@ -9,8 +13,9 @@ export async function confirmReplay(
   if (!isDirty || isReplaying) return true
   return useConfirm().ask({
     title: '放弃未保存的画布？',
-    message: '回看历史运行会替换当前画布，未保存的修改将丢失。可取消并先保存。',
-    confirmText: '放弃修改并回看',
+    message:
+      '查看历史运行将替换当前画布，未保存的修改将丢失。如需保留，请先保存再查看。',
+    confirmText: '放弃修改并查看',
     cancelText: '保留修改',
     danger: true,
   })

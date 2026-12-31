@@ -1,23 +1,21 @@
-/**
- * @fileoverview 浮层的焦点圈养：挂载时聚焦面板、Tab 在面板内折返、
- * 卸载时把焦点归还触发元素。只管焦点；Esc 之类的关闭语义留给宿主。
- */
+/** @fileoverview 浮层焦点约束，负责挂载聚焦、Tab 键焦点循环与卸载焦点归还。 */
 import { nextTick, onBeforeUnmount, onMounted, type Ref } from 'vue'
 
-/** 可聚焦元素选择器；disabled 与 tabindex=-1 不算。 */
+// 可聚焦元素选择器
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * 把 Tab 焦点圈在 `panel` 里；须在组件 setup 期调用（内部挂生命周期钩子）。
- * @param panel 圈养边界元素，须自带 `tabindex="-1"` 以便承接初始焦点
+ * 将 Tab 焦点限制在指定面板元素内，并在卸载时恢复原焦点。
+ * @param panel 焦点限制容器元素引用
  */
 export function useFocusTrap(panel: Ref<HTMLElement | null>): {
-  /** 交给宿主在 keydown 里对 Tab 调用。 */
+  /** 供宿主在 Tab 按键时调用的焦点循环处理器。 */
   trapTab: (event: KeyboardEvent) => void
 } {
   let previouslyFocused: HTMLElement | null = null
 
+  /** 获取容器内当前可见且可聚焦的元素列表。 */
   function focusables(): HTMLElement[] {
     const host = panel.value
     if (host === null) return []
@@ -26,7 +24,10 @@ export function useFocusTrap(panel: Ref<HTMLElement | null>): {
     )
   }
 
-  /** Tab 把焦点圈在面板内：走到头就折返，面板本身也算头。 */
+  /**
+   * 处理 Tab 按键，使焦点在面板内循环切换。
+   * @param event 键盘事件
+   */
   function trapTab(event: KeyboardEvent): void {
     const list = focusables()
     if (list.length === 0) {
@@ -56,7 +57,6 @@ export function useFocusTrap(panel: Ref<HTMLElement | null>): {
   })
 
   onBeforeUnmount(() => {
-    // 焦点归还触发元素，键盘用户不被甩回文档开头
     previouslyFocused?.focus()
   })
 

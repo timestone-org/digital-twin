@@ -1,4 +1,4 @@
-"""台账面用例共用的 URL、请求体与建资源的捷径。"""
+"""提供台账集成测试共用的接口地址、请求构造与归档写入辅助工具。"""
 
 import uuid
 from collections.abc import Sequence
@@ -13,60 +13,59 @@ from sqlalchemy import text
 from lib.db import Database
 from timeseries import HISTORY_SCHEMA, HISTORY_TABLE
 
-TABLES = "/api/v1/platform/dataset-tables"
-# 台账报脏的跨进程契约键，见 docs/DATASET_DESIGN.md §16
-DIRTY_KEY = "platform:dataset:dirty"
+TABLES = "/api/v1/platform/dataset-tables"  # 台账接口根路径
+DIRTY_KEY = "platform:dataset:dirty"  # 台账报脏通知键
 
-HTTP_OK = 200
-HTTP_CREATED = 201
-HTTP_ACCEPTED = 202
-HTTP_NO_CONTENT = 204
-HTTP_BAD_REQUEST = 400
-HTTP_NOT_FOUND = 404
-HTTP_CONFLICT = 409
+HTTP_OK = 200  # 成功状态码
+HTTP_CREATED = 201  # 创建成功状态码
+HTTP_ACCEPTED = 202  # 已受理状态码
+HTTP_NO_CONTENT = 204  # 无内容状态码
+HTTP_BAD_REQUEST = 400  # 请求错误状态码
+HTTP_NOT_FOUND = 404  # 未找到状态码
+HTTP_CONFLICT = 409  # 资源冲突状态码
 
 
 def data_of(response: httpx.Response) -> Any:
-    """取信封里的 data。"""
+    """提取响应体中的业务数据。Args: response。"""
     return response.json()["data"]
 
 
 def code_of(response: httpx.Response) -> int:
-    """取信封里的错误码。"""
+    """提取响应体中的业务错误码。Args: response。"""
     return int(response.json()["code"])
 
 
 def columns_url(table_id: str) -> str:
-    """一张台账的列集合地址。"""
+    """生成指定台账的列集合接口地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/columns"
 
 
 def records_url(table_id: str) -> str:
-    """一张台账的数据行集合地址。"""
+    """生成指定台账的数据行集合接口地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/records"
 
 
 def record_url(table_id: str, row_id: str, ts: str | None = None) -> str:
-    """一行的地址。带上 `ts` 直接命中分区。"""
+    """生成指定台账数据行的接口地址。Args: table_id, row_id, ts。"""
     tail = "" if ts is None else f"?ts={ts}"
     return f"{records_url(table_id)}/{row_id}{tail}"
 
 
 def overrides_url(table_id: str, row_id: str, ts: str | None = None) -> str:
-    """一行的人工修正地址。"""
+    """生成指定数据行人工修正的接口地址。Args: table_id, row_id, ts。"""
     tail = "" if ts is None else f"?ts={ts}"
     return f"{records_url(table_id)}/{row_id}/overrides{tail}"
 
 
 def table_body(**overrides: Any) -> dict[str, Any]:
-    """一张最小可用的台账。"""
+    """构造最小可用的台账创建请求体。Args: overrides。"""
     body: dict[str, Any] = {"code": "shift_output", "name": "班次产量"}
     body.update(overrides)
     return body
 
 
 def column_body(**overrides: Any) -> dict[str, Any]:
-    """一列最小可用的人工录入列。"""
+    """构造最小可用的人工录入列请求体。Args: overrides。"""
     body: dict[str, Any] = {"key": "产量", "name": "产量"}
     body.update(overrides)
     return body
@@ -75,7 +74,7 @@ def column_body(**overrides: Any) -> dict[str, Any]:
 async def create_table(
     client: httpx.AsyncClient, **overrides: Any
 ) -> dict[str, Any]:
-    """建一张台账并回它的出参。"""
+    """创建台账并返回响应数据。Args: client, overrides。"""
     response = await client.post(TABLES, json=table_body(**overrides))
     assert response.status_code == HTTP_CREATED, response.text
     return data_of(response)
@@ -84,7 +83,7 @@ async def create_table(
 async def create_column(
     client: httpx.AsyncClient, table_id: str, **overrides: Any
 ) -> dict[str, Any]:
-    """给一张台账加一列并回它的出参。"""
+    """为台账新增列并返回响应数据。Args: client, table_id, overrides。"""
     response = await client.post(
         columns_url(table_id), json=column_body(**overrides)
     )
@@ -95,7 +94,7 @@ async def create_column(
 async def create_record(
     client: httpx.AsyncClient, table_id: str, **body: Any
 ) -> dict[str, Any]:
-    """录入一行并回它的出参（含 `has_stale_downstream`）。"""
+    """录入台账数据行并返回响应数据。Args: client, table_id, body。"""
     response = await client.post(records_url(table_id), json=body)
     assert response.status_code == HTTP_CREATED, response.text
     return data_of(response)
@@ -103,7 +102,7 @@ async def create_record(
 
 @dataclass(frozen=True)
 class Sample:
-    """一条待种进归档宽表的读数。"""
+    """表示待写入历史归档的单条测试读数。"""
 
     ts: datetime
     value_num: float | None = None
@@ -112,31 +111,25 @@ class Sample:
 
 @dataclass(frozen=True)
 class ArchiveWriter:
-    """往 `collect.point_history` 里种几条读数，用完按 `source_id` 清干净。
-
-    ⚠ **只有用例这么写**：生产侧对 `collect` schema 只读（ADR-0003），台账那一
-    条链路一行都不许往这里写。
-    ⚠ 走的是一条独立连接，不在用例那条回滚事务里，故必须自己清——不清就会留在
-    库里毒下一次运行，而现象是「上一轮的样本又出现在这一轮的桶里」。
-    """
+    """管理测试历史归档读数的写入与清理。"""
 
     database: Database
     source_id: uuid.UUID
 
     def node_key(self, point_code: str) -> str:
-        """这个点位在台账列上写作什么。
+        """生成点位对应的标准键名。
 
         Args: point_code。
         """
         return f"{self.source_id}:{point_code}"
 
     async def write(self, point_code: str, samples: Sequence[Sample]) -> None:
-        """种一批读数。
+        """写入指定点位的测试历史读数。
 
         Args: point_code, samples。
         """
         statement = text(
-            f"INSERT INTO {HISTORY_SCHEMA}.{HISTORY_TABLE}"  # noqa: S608
+            f"INSERT INTO {HISTORY_SCHEMA}.{HISTORY_TABLE}"  # noqa: S608  # 表名来自常量
             " (source_id, point_code, ts, value_num, value_text, quality)"
             " VALUES (:source_id, :point_code, :ts, :value_num,"
             " :value_text, 'good')"
@@ -155,11 +148,11 @@ class ArchiveWriter:
                 )
 
     async def clear(self) -> None:
-        """把这一轮种下的读数全删掉。"""
+        """清理当前数据源写入的测试历史读数。"""
         async with self.database.session() as session:
             await session.execute(
                 text(
-                    f"DELETE FROM {HISTORY_SCHEMA}.{HISTORY_TABLE}"  # noqa: S608
+                    f"DELETE FROM {HISTORY_SCHEMA}.{HISTORY_TABLE}"  # noqa: S608  # 表名来自常量
                     " WHERE source_id = :source_id"
                 ),
                 {"source_id": self.source_id},
@@ -169,11 +162,9 @@ class ArchiveWriter:
 async def run_recompute(
     context: AppContext, table_id: str, **body: object
 ) -> tuple[httpx.Response, dict[str, Any]]:
-    """起一次重算并真跑完，回（受理回执, 终态）。
+    """触发台账重算并等待获取终态结果。
 
-    ⚠ 容器上的起跑口只记不跑，必须在响应返回之后再执行：后台任务与请求在
-    同一条回滚连接上交错就是 `PendingRollbackError`。
-    Args: context, table_id, body（`since` / `until`）。
+    Args: context, table_id, body。
     """
     started = await context.client.post(
         f"{TABLES}/{table_id}:recompute", json=body

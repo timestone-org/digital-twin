@@ -2,7 +2,7 @@
 
 本文供第三方系统接入已部署模型，覆盖查询全部部署、读取模型输入 schema，以及执行预测、异常检测和规则计算。接入顺序为：查询部署列表，选择可调用部署，读取输入说明，再向该模型的 `invoke_url` 提交数据。
 
-核对日期：2026 年 11 月 4 日。本文依据仓库当前接口实现与 OpenAPI 编写，实际服务地址、部署模型和输入字段以目标环境返回为准。文中模型编码、字段和计算结果均为示例。
+核对日期为 2026 年 12 月 12 日。实际服务地址、部署模型和输入字段以目标环境返回为准。文中模型编码、字段和计算结果均为示例。
 
 ## 1 接入约定
 
@@ -153,6 +153,7 @@ GET /api/v1/platform/open-models/{code}
     "format_version": "1.0",
     "requires_timestamp": false,
     "timestamp_key": null,
+    "data_period": {"kind":"fixed","interval_ms":1800000,"calendar_unit":null,"timezone":null},
     "inputs": [
       {
         "key": "temperature",
@@ -202,6 +203,7 @@ GET /api/v1/platform/open-models/{code}
 | `inputs[].default_on_missing` | 模型已冻结的拟合默认值；可能为 null 或省略，不表示默认填零 |
 | `inputs[].missing_policy` | 缺字段和显式 null 的处理策略，历史签名可能省略 |
 | `requires_timestamp` / `timestamp_key` | 为 true 时每行必须提供 `__ts__`；不需要时 `timestamp_key` 为 null |
+| `data_period` | 冻结的输入数据粒度。固定周期以 `interval_ms` 表示，日历周期以 `calendar_unit` 和 IANA `timezone` 表示，未知时为 null |
 | `derived` | 模型内部派生字段，调用方无需提交 |
 | `output` | 输出任务、名称、单位等说明 |
 | `format_version` | 公开输入输出签名的格式版本，当前为 `1.0`，历史签名可能省略；与内部推理格式版本不同 |
@@ -215,6 +217,11 @@ GET /api/v1/platform/open-models/{code}
 ```json
 {"temperature": 25.0, "load": 430.0, "__ts__": "2026-11-04T01:00:00Z"}
 ```
+
+按 `data_period` 准备每行数据。示例中的 `1800000` 毫秒表示每行覆盖 30 分钟，调用方可以一次提交多行。日历日或月按返回的业务时区切分。请求频率受部署配额和网关限流约束。
+含命名时区的推理格式 2.2 按输入时刻在模型冻结时区中的历史偏移派生时间特征，并沿用 2.1 的缺值策略。
+回归接口返回已应用发布版本中冻结后处理的预测值。
+[时间特征的时区契约](../server/services/platform-server/docs/adr/0013-训练和推理按历史时刻使用业务时区.md) · [预测后处理契约](../server/services/platform-server/docs/adr/0011-预测后处理作为推理链上模型之后的步骤.md)
 
 签名读取同样校验部署状态并计入调用配额，停用或不可服务的部署不能通过此接口读取签名。
 
@@ -247,7 +254,7 @@ POST /api/v1/platform/open-models/{code}:predict
 }
 ```
 
-输入特征接受 JSON 数值或 null，不接受布尔值、数值字符串、嵌套对象或数组。缺少必填字段会被拒绝；空值结果取决于固定模型版本的缺值策略。
+数值字段接受有限 JSON 数值或 null，不能用字符串表示数值。签名中 `dtype="string"` 的字段也可直接提交文本。预测输入拒绝布尔值、嵌套对象和数组。缺少必填字段会被拒绝，显式 null 的处理取决于固定模型版本的缺值策略。
 
 成功响应示例：
 
@@ -411,7 +418,7 @@ curl --silent --show-error \
 
 # 第三步 按签名准备输入并调用 此例为回归预测
 curl --silent --show-error --request POST \
-  "$BASE_URL/api/v1/platform/open-models/$MODEL_CODE:predict" \
+  "$BASE_URL/api/v1/platform/open-models/${MODEL_CODE}:predict" \
   -H "Authorization: Bearer $DT_API_KEY" \
   -H 'Content-Type: application/json' \
   --data '{"rows":[{"temperature":25.0,"load":430.0}]}'

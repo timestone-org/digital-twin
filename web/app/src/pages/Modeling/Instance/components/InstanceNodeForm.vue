@@ -25,6 +25,10 @@ const hasLegacyBusinessForm = computed(() =>
 const legacyFields = computed(() =>
   parameterFields(props.node.operator.config_schema),
 )
+/**
+ * 上报节点表单当前的校验或草稿状态消息。
+ * @param status 节点配置表单状态
+ */
 function setStatus(status: ConfigStatus): void {
   emit(
     'error',

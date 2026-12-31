@@ -1,4 +1,4 @@
-"""EMS 历史、面板读数与数据源绑定在等待外部读取时不占业务事务。"""
+"""验证外部数据读取期间不占用业务事务的边界契约。"""
 
 from uuid import uuid4
 
@@ -15,7 +15,7 @@ from integration.test_ac_live_readings_api import (
 from integration.test_ac_reading_api import WINDOW, bound_unit
 
 pytestmark = pytest.mark.requires_postgres
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀
 
 
 async def test_live_panel_reads_ems_after_releasing_its_transaction(
@@ -23,6 +23,10 @@ async def test_live_panel_reads_ems_after_releasing_its_transaction(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证实时读数查询在发起外部读取前已释放事务。
+
+    Args: app_context, ac_source, monkeypatch。
+    """
     room = await seed_room(app_context.client, "实时读事务")
     await add_unit(app_context.client, room, serial="QA-" + uuid4().hex[:8])
     with observe_read(monkeypatch, ac_source, "fetch_all") as counts:
@@ -38,6 +42,10 @@ async def test_history_releases_the_binding_before_reading_ems(
     monkeypatch: pytest.MonkeyPatch,
     resource: str,
 ) -> None:
+    """验证历史数据查询在发起外部读取前已释放事务。
+
+    Args: app_context, ac_source, monkeypatch, resource。
+    """
     unit = await bound_unit(app_context.client, "历史读事务")
     path = f"{PREFIX}/ac-units/{unit}/{resource}?{WINDOW}"
     if resource == "raw-series":
@@ -53,6 +61,10 @@ async def test_binding_checks_ems_before_opening_the_write_transaction(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证数据源绑定在执行外部校验期间不占用写事务。
+
+    Args: app_context, ac_source, monkeypatch。
+    """
     room = await seed_room(app_context.client, "绑定读事务")
     unit = await add_unit(
         app_context.client,
@@ -74,6 +86,10 @@ async def test_binding_rechecks_a_removed_unit_after_the_external_read(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证外部校验期间机组被删除后绑定写入返回 404。
+
+    Args: app_context, ac_source, monkeypatch。
+    """
     room = await seed_room(app_context.client, "绑定删除")
     unit = await add_unit(
         app_context.client,
@@ -83,6 +99,7 @@ async def test_binding_rechecks_a_removed_unit_after_the_external_read(
     )
 
     async def remove_unit() -> None:
+        """在外部读取期间删除目标测试机组。"""
         result = await app_context.client.delete(f"{PREFIX}/ac-units/{unit}")
         assert result.status_code == 204, result.text
 

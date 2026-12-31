@@ -13,8 +13,9 @@ import * as api from '@/api/modeling'
 import { BizError } from '@/api/client'
 import { useRunResults } from '@/pages/Modeling/Runs/scripts/useRunResults'
 
-const STAMP = '2026-11-03T00:00:00Z'
+const STAMP = '2026-11-03T00:00:00Z' // 默认时间戳夹具
 const wrappers: VueWrapper[] = []
+// 回归评估算子测试夹具
 const OPERATOR: ModelingOperator = {
   code: 'regression_metrics',
   name: '回归评估',
@@ -30,6 +31,11 @@ const OPERATOR: ModelingOperator = {
   serving_window_required: false,
   serving_channel: 'json',
 }
+/**
+ * 构造节点运行摘要测试数据。
+ * @param nodeId 节点标识
+ * @param ordinal 执行顺序编号
+ */
 function summary(nodeId: string, ordinal: number): ModelingNodeRunSummary {
   return {
     node_id: nodeId,
@@ -42,6 +48,10 @@ function summary(nodeId: string, ordinal: number): ModelingNodeRunSummary {
     error_text: null,
   }
 }
+/**
+ * 构造历史训练运行详情测试数据。
+ * @param runId 训练运行标识
+ */
 function run(runId: string): ModelingRun {
   const ratio = runId === 'run1' ? 0.2 : 0.8
   return {
@@ -77,6 +87,11 @@ function run(runId: string): ModelingRun {
     },
   }
 }
+/**
+ * 构造节点运行详情测试数据。
+ * @param runId 训练运行标识
+ * @param nodeId 节点标识
+ */
 function detail(runId: string, nodeId = 'evaluate'): ModelingNodeRun {
   const metric = runId === 'run1' ? 100 : 200
   return {
@@ -94,6 +109,7 @@ function detail(runId: string, nodeId = 'evaluate'): ModelingNodeRun {
     fitted: null,
   }
 }
+/** 创建可手动控制的延迟 Promise 对象。 */
 function deferred<TResult>() {
   let resolve: ((value: TResult) => void) | undefined
   const promise = new Promise<TResult>((finish) => {
@@ -101,16 +117,25 @@ function deferred<TResult>() {
   })
   return {
     promise,
+    /**
+     * 以指定结果兑现当前延迟 Promise。
+     * @param value 要返回的异步结果
+     */
     resolve(value: TResult): void {
       if (!resolve) throw new Error('未创建异步结果')
       resolve(value)
     },
   }
 }
+/**
+ * 挂载托管历史训练结果组合式逻辑的宿主组件。
+ * @param initialId 初始选中的训练运行标识
+ */
 function open(initialId: string | null = 'run1') {
   const runId = ref(initialId)
   const wrapper = mount(
     defineComponent({
+      /** 初始化历史训练结果组合式实例。 */
       setup() {
         return { results: useRunResults(() => runId.value) }
       },
@@ -121,6 +146,7 @@ function open(initialId: string | null = 'run1') {
   return {
     runId,
     results: wrapper.vm.results,
+    /** 卸载宿主组件并从追踪列表中移除。 */
     unmount() {
       wrapper.unmount()
       wrappers.splice(wrappers.indexOf(wrapper), 1)
@@ -145,6 +171,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证默认选中最后有摘要步骤且步骤与配置均来自冻结图。 */
 it('按本次运行读取最后有摘要步骤，步骤排序和配置只来自冻结图', async () => {
   const host = open()
   await flushPromises()
@@ -170,6 +197,7 @@ it('按本次运行读取最后有摘要步骤，步骤排序和配置只来自�
   expect(host.results.operator.value?.name).toBe('回归评估')
   expect(api.getModelingPipeline).not.toHaveBeenCalled()
 })
+/** 验证切换运行时丢弃迟到的旧运行响应并避免启动其节点请求。 */
 it('快速切换运行时迟到的旧RunOut不能恢复旧记录或启动其节点读取', async () => {
   const older = deferred<ModelingRun>()
   let oldSignal: AbortSignal | undefined
@@ -194,6 +222,7 @@ it('快速切换运行时迟到的旧RunOut不能恢复旧记录或启动其节�
     expect.any(AbortSignal),
   )
 })
+/** 验证旧运行节点详情迟到时不会覆盖新运行结果与配置。 */
 it('旧运行节点100迟到时不能覆盖新运行200或其配置', async () => {
   const older = deferred<ModelingNodeRun>()
   let oldSignal: AbortSignal | undefined
@@ -217,6 +246,7 @@ it('旧运行节点100迟到时不能覆盖新运行200或其配置', async () =
     test_ratio: 0.8,
   })
 })
+/** 验证快速切换步骤时取消并忽略旧步骤详情。 */
 it('快速切换步骤时丢弃旧详情，当前步骤与冻结参数保持一致', async () => {
   const older = deferred<ModelingNodeRun>()
   let oldSignal: AbortSignal | undefined
@@ -239,6 +269,7 @@ it('快速切换步骤时丢弃旧详情，当前步骤与冻结参数保持一�
     test_ratio: 0.2,
   })
 })
+/** 验证清空运行标识时取消在途请求并清理状态。 */
 it('关闭为空运行时取消节点与目录在途请求，并清除所有迟到结果', async () => {
   const node = deferred<ModelingNodeRun>()
   const catalog = deferred<ModelingOperator[]>()
@@ -268,6 +299,7 @@ it('关闭为空运行时取消节点与目录在途请求，并清除所有迟�
   expect(host.results.operators.value).toEqual([])
   expect(host.results.config.value).toEqual({})
 })
+/** 验证组件卸载后取消请求且迟到运行不继续拉取节点详情。 */
 it('卸载会取消运行和目录读取，迟到运行不得继续读取节点', async () => {
   const older = deferred<ModelingRun>()
   const catalog = deferred<ModelingOperator[]>()
@@ -292,6 +324,7 @@ it('卸载会取消运行和目录读取，迟到运行不得继续读取节点'
   expect(host.results.operators.value).toEqual([])
   expect(api.getModelingNodeRun).not.toHaveBeenCalled()
 })
+/** 验证无摘要的失败步骤仍可请求详情、反馈错误并支持重试。 */
 it('失败且无摘要步骤仍读取详情，404明确报错且重试不受has_preview阻断', async () => {
   const failed: ModelingNodeRunSummary = {
     ...summary('evaluate', 0),
@@ -325,6 +358,7 @@ it('失败且无摘要步骤仍读取详情，404明确报错且重试不受has_
   expect(host.results.node.value).toEqual(failedDetail)
   expect(host.results.nodeError.value).toBe('')
 })
+/** 验证算子目录请求失败不影响运行详情、节点预览与冻结配置。 */
 it('算子目录独立失败不阻断运行、节点与冻结配置', async () => {
   vi.mocked(api.listModelingOperators).mockRejectedValueOnce(
     new Error('catalog offline'),

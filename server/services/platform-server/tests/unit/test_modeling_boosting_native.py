@@ -1,4 +1,4 @@
-"""三品牌六种原生 CPU 模型的安装、封存、还原与无文件输出契约。"""
+"""验证三品牌六种原生 CPU 模型的构建、封存、还原与无文件输出契约。"""
 
 from pathlib import Path
 
@@ -35,6 +35,10 @@ def test_native_boosting_is_cpu_single_threaded_and_roundtrips(
     monkeypatch: pytest.MonkeyPatch,
     should_wrap: bool,
 ) -> None:
+    """验证原生梯度提升模型单线程 CPU 执行且封存还原结果一致。
+
+    Args: algorithm, is_classification, tmp_path, monkeypatch, should_wrap。
+    """
     monkeypatch.chdir(tmp_path)
     model, bare, rows = _fit_native(algorithm, is_classification, should_wrap)
     predicted = model.predict(rows)
@@ -65,6 +69,10 @@ def test_native_boosting_is_cpu_single_threaded_and_roundtrips(
 def _fit_native(
     algorithm: str, is_classification: bool, should_wrap: bool
 ) -> tuple[FittedEstimator, object, list[list[float]]]:
+    """拟合指定原生提升模型并返回测试集特征矩阵。
+
+    Args: algorithm, is_classification, should_wrap。
+    """
     train, test = samples(is_classification=is_classification)
     model_type = (
         ClassificationModelConfig
@@ -101,6 +109,7 @@ def _fit_native(
 
 
 def _assert_cpu_parameters(bare: object, algorithm: str) -> None:
+    """断言原生模型参数限定为单线程 CPU 模式。Args: bare, algorithm。"""
     params = bare.get_params()
     if algorithm == "catboost":
         assert params["task_type"] == "CPU"
@@ -118,6 +127,7 @@ def _assert_cpu_parameters(bare: object, algorithm: str) -> None:
 def test_brand_visible_parameters_reach_supported_native_options(
     algorithm: str,
 ) -> None:
+    """验证通用超参数正确映射至各品牌原生选项。Args: algorithm。"""
     config = ClassificationModelConfig.model_validate(
         {
             "algorithm": algorithm,

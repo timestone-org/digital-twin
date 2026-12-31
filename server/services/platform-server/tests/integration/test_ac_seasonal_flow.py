@@ -1,9 +1,8 @@
-"""季节配置经真实抽取、训练、预测到自动下发的整链契约。"""
+"""验证季节性达标策略在抽取、训练、预测与自动下发全链路的契约。"""
 
 import asyncio
 import threading
 import uuid
-from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import cast
@@ -16,6 +15,7 @@ from unit.database_fakes import MakerSessions
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
+from integration import legacy_ac_trainer as ac_model_trainer
 from integration.ac_seasonal_helpers import (
     SeasonalModel,
     historical_rows,
@@ -26,14 +26,10 @@ from integration.test_ac_model_training_flow import OneSessionDatabase
 from integration.test_ac_startup_batches_api import PREFIX, bound_room
 from integration.test_ac_startup_daily import StubReader
 from lib.db import Database
-from platform_server.apps.hvac.modeling.features import EpisodeSample
-from platform_server.apps.hvac.modeling.training import TrainedModel
 from platform_server.apps.hvac.models import AcModelArtifact, AcUnit
-from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services import (
     ac_live_readings,
-    ac_model_trainer,
 )
 from platform_server.apps.hvac.services.ac_startup_extract import (
     ExtractionContext,
@@ -52,6 +48,10 @@ async def seasonal_model(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> SeasonalModel:
+    """构建完成多季节抽取与训练的测试模型。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     return await train_seasons(app_client, db_session, worker_sessions)
 
 
@@ -59,6 +59,10 @@ async def test_historical_labels_and_predictions_use_the_event_season(
     app_client: httpx.AsyncClient,
     seasonal_model: SeasonalModel,
 ) -> None:
+    """验证历史开机标签与预测结果按事件所属季节区分。
+
+    Args: app_client, seasonal_model。
+    """
     model = seasonal_model
     events = (
         await app_client.get(
@@ -101,6 +105,10 @@ async def test_historical_labels_and_predictions_use_the_event_season(
 async def _bind(
     client: httpx.AsyncClient, model: SeasonalModel, nodes: FakeNodeWriter
 ) -> None:
+    """为模型绑定并启用测试下发节点。
+
+    Args: client, model, nodes。
+    """
     instance, region, duration = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     nodes.add(instance, region, data_type="string")
     nodes.add(instance, duration, data_type="double")
@@ -125,6 +133,10 @@ async def test_publish_uses_season_and_rejects_changed_configuration(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证下发按季节计算并在策略变更后将模型标为过期且降级输出。
+
+    Args: app_client, seasonal_model, node_writer, ac_source, monkeypatch。
+    """
     model = seasonal_model
     await _bind(app_client, model, node_writer)
     await _assert_seasonal_publishing(app_client, model, ac_source, monkeypatch)
@@ -162,6 +174,10 @@ async def _assert_seasonal_publishing(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """断言冬季与非冬季下发结果符合季节预期差异。
+
+    Args: app_client, model, ac_source, monkeypatch。
+    """
     values = []
     for month in (1, 7):
         at = datetime(2026, month, 5, 1, 5, tzinfo=UTC)
@@ -197,6 +213,10 @@ async def test_changed_policy_blocks_batch_promotion(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证抽取期间策略变更会阻止批次晋升为当前批次。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     from_context = await bound_room(db_session, "季节重算期间")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == from_context)
@@ -227,48 +247,39 @@ async def test_changed_policy_blocks_batch_promotion(
     assert finished.is_current is False
 
 
-def _pause_training(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[asyncio.Event, threading.Event]:
-    ready, release = asyncio.Event(), threading.Event()
-    loop = asyncio.get_running_loop()
-    original = ac_model_trainer.train
+def _wait_for_policy_update(
+    loop: asyncio.AbstractEventLoop,
+    ready: asyncio.Event,
+    release: threading.Event,
+) -> None:
+    """在训练就绪后通知并阻塞等待策略修改完成。
 
-    def fit(
-        samples: Sequence[EpisodeSample],
-        *,
-        units: Sequence[RoomUnit],
-        timezone: str,
-        half_life_days: float,
-        serving_sets: Sequence[Sequence[str]] = (),
-    ) -> TrainedModel:
-        loop.call_soon_threadsafe(ready.set)
-        if not release.wait(timeout=30):
-            raise RuntimeError("测试未释放训练")
-        return original(
-            samples,
-            units=units,
-            timezone=timezone,
-            half_life_days=half_life_days,
-            serving_sets=serving_sets,
-        )
-
-    monkeypatch.setattr(ac_model_trainer, "train", fit)
-    return ready, release
+    Args: loop, ready, release。
+    """
+    loop.call_soon_threadsafe(ready.set)
+    if not release.wait(timeout=30):
+        raise RuntimeError("测试未释放训练")
 
 
 async def test_training_preserves_previous_artifact_when_policy_changes(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
     seasonal_model: SeasonalModel,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证训练期间策略变更会判失败并保留原有效模型产物。
+
+    Args: app_client, db_session, seasonal_model。
+    """
     model = seasonal_model
     artifact = await db_session.get(AcModelArtifact, model.model_id)
     assert artifact is not None
     digest = artifact.digest
-    ready, release = _pause_training(monkeypatch)
-    with ThreadPoolExecutor(max_workers=1) as executor:
+    ready, release = asyncio.Event(), threading.Event()
+    with ThreadPoolExecutor(
+        max_workers=1,
+        initializer=_wait_for_policy_update,
+        initargs=(asyncio.get_running_loop(), ready, release),
+    ) as executor:
         task = asyncio.create_task(
             ac_model_trainer.run_training(
                 cast(Database, OneSessionDatabase(db_session)),

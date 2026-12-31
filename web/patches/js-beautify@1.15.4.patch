@@ -1,0 +1,10 @@
+diff --git a/js/lib/cli.js b/js/lib/cli.js
+index d6ec9e93e2f7e75df6460698ad91fff606b7a63c..6bf998e29afd9c429bc2e236be8e9845376292cf 100755
+--- a/js/lib/cli.js
++++ b/js/lib/cli.js
+@@ -37 +37 @@
+-const { globSync } = require('glob');
++const { globSync } = require('glob/raw');
+@@ -47 +47 @@ var fs = require('fs'),
+-    glob = require("glob");
++    glob = require("glob/raw");

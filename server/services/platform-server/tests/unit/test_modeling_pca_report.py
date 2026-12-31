@@ -1,9 +1,4 @@
-"""主成分的结果面：碎石图与载荷、逐条轴的线性组合、以及两侧标签的对齐。
-
-⚠ 这一份反复验的是**标签与矩阵切在同一处**：矩阵按上限截了而标签没截的话，
-热力图上每一行都对着错的那条轴，而图看着完全正常
-（docs/MODELING_RESULT_VIEW_DESIGN.md §5-12）。
-"""
+"""主成分分析结果报告的碎石图、载荷、公式与标签对齐测试。"""
 
 from typing import Any
 
@@ -31,9 +26,8 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import hints_of
 
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
+WIDE_COLUMNS = 60  # 压测用宽帧列数
+YEAR_ROWS = 366 * 24  # 一年逐时样本行数
 
 
 def frame_of(columns: dict[str, list[float]]) -> Frame:
@@ -108,11 +102,7 @@ def test_a_pca_that_never_ran_says_nothing() -> None:
 
 
 def test_the_scree_numbers_come_from_the_fit_not_from_a_guess() -> None:
-    """方差全在一条方向上：pc1 解释掉 100%，pc2 解释掉 0。
-
-    ⚠ 这两个数只有拟合那一刻拿得到：不把它们交出来的话，前端只能拿载荷去凑一个
-    近似值，而近似值与「解释掉多少方差」不是同一个量。
-    """
+    """验证解释方差与累计方差直接反映拟合结果。"""
     blocks = blocks_of(one_direction(), n_components=2)
     explained = blocks["structure"].payload["explained"]
     assert explained == pytest.approx([1.0, 0.0], abs=1e-9)
@@ -135,11 +125,7 @@ def test_the_loadings_say_which_columns_carry_the_axis() -> None:
 
 
 def test_the_formula_carries_the_centre_of_every_term() -> None:
-    """代入式里减掉的那个数是这一列的中心点：甲 是 2.5、乙 是 5。
-
-    ⚠ 少了中心点的公式是 `0.45×甲`，而真正算的是 `0.45×(甲−2.5)`，两者差着
-    一个常数，用户照它算一遍对不上。
-    """
+    """验证主成分公式项携带各列中心点与方差占比。"""
     blocks = blocks_of(one_direction(), n_components=2)
     terms: list[dict[str, Any]] = axis_row(blocks, "pc1")["params"]["terms"]
     centres = {str(term["key"]): term["center"] for term in terms}
@@ -162,10 +148,7 @@ def test_a_wide_axis_only_lists_its_biggest_terms() -> None:
 
 
 def test_the_labels_are_cut_exactly_where_the_matrix_is() -> None:
-    """25 列 × 25 条轴：矩阵截到 20×20，两侧标签必须跟着截到同一处。
-
-    ⚠ 标签不截的话，热力图第 21 行起对着的是错的那条轴，而图上一点看不出来。
-    """
+    """验证载荷矩阵超限时行列标签与矩阵同步截断并提示。"""
     blocks = blocks_of(wide_numbers(25, 30), n_components=25)
     payload = blocks["structure"].payload
     assert len(payload["loadings"]) == MAX_LOADINGS
@@ -195,10 +178,7 @@ def test_the_step_block_counts_the_compression() -> None:
 
 
 def test_a_missing_scree_reads_as_missing_not_as_zero() -> None:
-    """拿不到解释方差时给 `None` 不给 0：0 会被读成「这条轴什么都没解释掉」。
-
-    ⚠ 中心点同理：少一个中心点的那一项不许印成 `−0`。
-    """
+    """验证缺失解释方差或中心点时输出空值而非零。"""
     blocks = {
         block.kind: block
         for block in pca_blocks(

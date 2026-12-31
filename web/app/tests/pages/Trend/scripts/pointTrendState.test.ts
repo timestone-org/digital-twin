@@ -1,7 +1,4 @@
-/**
- * @fileoverview 点位那一面的「图已过期」判定：勾选变了要提示，查询条件变了也要提示。
- * ⚠ 只看勾选的话，把平均值换成最大值之后图上还是平均值那几条，且一句提示都没有。
- */
+/** @fileoverview 点位趋势查询条件变更后的过期状态判定测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -18,6 +15,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 构造测试用点位查询条件。
+ * @param over 需要覆盖的查询条件字段
+ */
 function choice(over: Partial<PointQueryChoice> = {}): PointQueryChoice {
   return {
     range: defaultTrendRange(),
@@ -27,6 +28,10 @@ function choice(over: Partial<PointQueryChoice> = {}): PointQueryChoice {
   }
 }
 
+/**
+ * 执行一次模拟查询并返回更新后的点位趋势状态。
+ * @param first 初始查询条件
+ */
 async function queried(first: PointQueryChoice) {
   vi.spyOn(data, 'readPointReadings').mockResolvedValue({
     readings: [{ key: 'k1', points: [] }],
@@ -41,12 +46,15 @@ async function queried(first: PointQueryChoice) {
   return state
 }
 
+/** 验证查询条件变化后趋势图的过期提示判定。 */
 describe('查询条件变了也算过期', () => {
+  /** 验证刚完成查询且条件未变化时不提示过期。 */
   it('刚查完不提示', async () => {
     const state = await queried(choice())
     expect(pointDirty(state, ['k1'], choice())).toBe(false)
   })
 
+  /** 验证切换聚合方式后提示过期且重查后恢复。 */
   it('⚠ 换了折算档位就提示，再查一次就消掉', async () => {
     const state = await queried(choice())
     const next = choice({ aggregate: 'max' })
@@ -55,6 +63,7 @@ describe('查询条件变了也算过期', () => {
     expect(pointDirty(state, ['k1'], next)).toBe(false)
   })
 
+  /** 验证修改时间范围或聚合间隔时提示过期。 */
   it('换了时间范围或取点间隔也提示', async () => {
     const state = await queried(choice())
     const range = { ...defaultTrendRange(), preset: 'custom' }
@@ -62,6 +71,7 @@ describe('查询条件变了也算过期', () => {
     expect(pointDirty(state, ['k1'], choice({ interval: '1h' }))).toBe(true)
   })
 
+  /** 验证尚未执行查询时不提示过期。 */
   it('没查过时不提示', () => {
     expect(pointDirty(createPointState(), ['k1'], choice())).toBe(false)
   })

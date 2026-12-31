@@ -1,9 +1,4 @@
-/**
- * @fileoverview 契约：标注的增删改、复制、层序与对齐分布全是纯函数，改完再归一化不变形。
- *
- * ⚠ 挪一条标注要连 `x2/y2` 一起挪：辅助线的第二个端点是绝对坐标而不是相对起点的偏移，
- * 只挪 `x/y` 的表现是一拖起点线就越拉越长，而每一处取值都是「对」的。
- */
+/** @fileoverview 2D 标注增删改、复制、层序与对齐分布纯函数契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig } from '@dt/twin2d'
 import { describe, expect, it } from 'vitest'
@@ -18,7 +13,10 @@ import {
   updateMark,
 } from '@/pages/Twin2dEditor/scripts/markOps'
 
-/** 造 id 的桩：按调用次序发号。 */
+/**
+ * 创建按调用次序递增发号的 ID 生成器。
+ * @param prefix ID 前缀
+ */
 function idSeries(prefix: string): () => string {
   let seq = 0
   return () => {
@@ -27,6 +25,7 @@ function idSeries(prefix: string): () => string {
   }
 }
 
+/** 构造包含两条矩形标注与一条辅助线标注的基准配置。 */
 function configOf(): Twin2dConfig {
   return normalizeTwin2dConfig({
     marks: [
@@ -37,11 +36,17 @@ function configOf(): Twin2dConfig {
   })
 }
 
+/**
+ * 提取配置中全部标注的 ID 列表。
+ * @param config 画布配置
+ */
 function idsOf(config: Twin2dConfig): string[] {
   return config.marks.map((mark) => mark.id)
 }
 
+/** 验证标注新增行为。 */
 describe('新增', () => {
+  /** 验证三类标注均默认生成在画布中心并追加至末尾。 */
   it('三档各落一条，摆在画布正中，追加在末尾', () => {
     const base = normalizeTwin2dConfig({
       canvas: { width: 800, height: 600 },
@@ -59,11 +64,11 @@ describe('新增', () => {
     expect(rule).toMatchObject({ kind: 'line', x: 340, y: 300, x2: 460 })
     expect(rule?.y2).toBe(300)
     expect(word?.kind).toBe('text')
-    // ⚠ 空文字的文字标注画出来什么都没有，加完找不到它在哪
     expect(word?.text).not.toBe('')
     expect(text.id).toBe('mark-3')
   })
 
+  /** 验证奇数尺寸画布上新增标注坐标取整。 */
   it('画布边长是奇数时落点取整，不落在半像素上', () => {
     const base = normalizeTwin2dConfig({ canvas: { width: 1229, height: 691 } })
 
@@ -74,6 +79,7 @@ describe('新增', () => {
     expect(Number.isInteger(mark?.y)).toBe(true)
   })
 
+  /** 验证生成 ID 与既有标注冲突时自动重新发号。 */
   it('id 撞了就再发一个', () => {
     const base = normalizeTwin2dConfig({
       marks: [{ id: 'mark-1', kind: 'rect' }],
@@ -85,7 +91,9 @@ describe('新增', () => {
   })
 })
 
+/** 验证标注属性更新行为。 */
 describe('改值', () => {
+  /** 验证更新仅作用于目标标注。 */
   it('只换被点名的那一条', () => {
     const next = updateMark(configOf(), 'm2', { text: '机房', opacity: 0.5 })
 
@@ -94,13 +102,14 @@ describe('改值', () => {
     expect(next.marks[0]?.text).toBe('')
   })
 
+  /** 验证目标标注不存在时原样返回配置引用。 */
   it('标注不在就原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(updateMark(config, 'nope', { text: 'x' })).toBe(config)
   })
 
-  // ⚠ 逐键写回时归一化会把刚敲下的空格 trim 掉
+  /** 验证更新文本时保留尾随空格。 */
   it('改值不过归一化，用户敲的空格留得住', () => {
     expect(updateMark(configOf(), 'm1', { text: '一区 ' }).marks[0]?.text).toBe(
       '一区 ',
@@ -108,7 +117,9 @@ describe('改值', () => {
   })
 })
 
+/** 验证标注复制与位移行为。 */
 describe('复制', () => {
+  /** 验证复制标注插入原件后方并应用位移。 */
   it('副本插在原件后面并带上位移', () => {
     const next = duplicateMarks(
       configOf(),
@@ -123,7 +134,7 @@ describe('复制', () => {
     expect(next.config.marks[1]?.y).toBe(7)
   })
 
-  // ⚠ 只挪起点的话，辅助线会越拖越长
+  /** 验证复制辅助线标注时两端坐标同步位移。 */
   it('辅助线的两端一起挪', () => {
     const next = duplicateMarks(configOf(), ['m3'], { x: 5, y: 5 }).config
     const copy = next.marks[3]
@@ -134,12 +145,14 @@ describe('复制', () => {
     expect(copy?.y2).toBe(35)
   })
 
+  /** 验证未命中任何标注时原样返回配置引用。 */
   it('一条都没点中时原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(duplicateMarks(config, ['nope'], { x: 1, y: 1 }).config).toBe(config)
   })
 
+  /** 验证复制结果再次归一化保持一致。 */
   it('改完再归一化不变形', () => {
     const next = duplicateMarks(configOf(), ['m2'], { x: 4, y: 4 }).config
 
@@ -147,7 +160,9 @@ describe('复制', () => {
   })
 })
 
+/** 验证标注删除行为。 */
 describe('删除', () => {
+  /** 验证删除标注不影响节点与连线。 */
   it('删标注不级联到别处', () => {
     const next = removeMarks(configOf(), ['m1', 'm3'])
 
@@ -157,6 +172,7 @@ describe('删除', () => {
     expect(next.removed.edges).toEqual([])
   })
 
+  /** 验证删除不存在的标注时原样返回配置引用。 */
   it('一条都没点中时原样返回入参那个引用', () => {
     const config = configOf()
     const next = removeMarks(config, ['nope'])
@@ -165,6 +181,7 @@ describe('删除', () => {
     expect(next.removed.marks).toEqual([])
   })
 
+  /** 验证删除结果再次归一化保持一致。 */
   it('改完再归一化不变形', () => {
     const next = removeMarks(configOf(), ['m2']).config
 
@@ -172,7 +189,9 @@ describe('删除', () => {
   })
 })
 
+/** 验证标注层序调整行为。 */
 describe('层序', () => {
+  /** 验证置顶移至末尾且置底移至表头。 */
   it('置顶挪到末尾、置底挪到表头', () => {
     expect(idsOf(orderMarks(configOf(), ['m1'], 'front'))).toEqual([
       'm2',
@@ -186,6 +205,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证上移与下移每次移动一层。 */
   it('上下各挪一层', () => {
     expect(idsOf(orderMarks(configOf(), ['m1'], 'forward'))).toEqual([
       'm2',
@@ -199,6 +219,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证无法继续移动时原样返回配置引用。 */
   it('挪不动时原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -206,14 +227,16 @@ describe('层序', () => {
   })
 })
 
+/** 验证标注对齐与等距分布行为。 */
 describe('对齐与分布', () => {
+  /** 验证左对齐仅移动被选中的标注。 */
   it('按左边对齐，没点中的不动', () => {
     const next = alignMarks(configOf(), ['m1', 'm2'], 'left')
 
     expect(next.marks.map((mark) => mark.x)).toEqual([0, 0, 10])
   })
 
-  // ⚠ 辅助线的盒是两端的外接盒，对齐要把两端一起挪
+  /** 验证辅助线标注右对齐时两端坐标同步平移。 */
   it('辅助线按右边对齐时两端一起挪', () => {
     const next = alignMarks(configOf(), ['m2', 'm3'], 'right')
     const line = next.marks[2]
@@ -222,6 +245,7 @@ describe('对齐与分布', () => {
     expect(line?.x2).toBe(120)
   })
 
+  /** 验证三条标注沿横轴等距分布。 */
   it('三条沿横轴摆成等距', () => {
     const config = normalizeTwin2dConfig({
       marks: [
@@ -236,6 +260,7 @@ describe('对齐与分布', () => {
     expect(next.marks.map((mark) => mark.x)).toEqual([0, 50, 100])
   })
 
+  /** 验证无需移动时原样返回配置引用。 */
   it('一步都不用挪时原样返回入参那个引用', () => {
     const config = configOf()
 

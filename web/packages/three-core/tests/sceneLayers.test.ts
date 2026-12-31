@@ -1,11 +1,4 @@
-/**
- * @fileoverview 五个覆盖层收在一处的意义：建、喂值、换体量、算距离、释放
- * 各只有一处写法。
- *
- * ⚠ 本文件真正要守的是 `applyDistanceRules` **五处一个都不许漏**。漏掉哪一类，
- * 那一类元素上配的距离规则就完全不生效——不报错、不告警，配置里还好好写着，
- * 只是永远不起作用。加第六层时这条会红。
- */
+/** @fileoverview 场景各覆盖层的统一挂载、距离规则、坐标基准、数据更新与资源释放测试。 */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import * as THREE from 'three'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -14,6 +7,7 @@ import type { DistanceContext } from '../src/distanceContext'
 import { buildNodeIndex } from '../src/nodeIndex'
 import { SceneLayers, type SceneLayerValues } from '../src/sceneLayers'
 
+// 空实时值集合常量
 const EMPTY_VALUES: SceneLayerValues = {
   parts: {},
   anchors: {},
@@ -32,6 +26,7 @@ afterEach(() => {
   hosts = []
 })
 
+/** 创建带默认主题色的测试宿主容器。 */
 function host(): HTMLElement {
   const element = document.createElement('div')
   element.style.setProperty('--accent-primary', '#00cefc')
@@ -40,7 +35,7 @@ function host(): HTMLElement {
   return element
 }
 
-/** 相机远在 x 轴上；下面每一类都配了「远于 5 就隐藏」。 */
+/** 构造远高于隐藏阈值的测试取景上下文。 */
 function farAway(): DistanceContext {
   return {
     cameraPosition: new THREE.Vector3(500, 0, 0),
@@ -48,6 +43,7 @@ function farAway(): DistanceContext {
   }
 }
 
+/** 构造位于显示阈值内的测试取景上下文。 */
 function nearby(): DistanceContext {
   return {
     cameraPosition: new THREE.Vector3(1, 0, 0),
@@ -55,7 +51,7 @@ function nearby(): DistanceContext {
   }
 }
 
-/** 五类元素各一个，且都配了同一条远距隐藏。 */
+/** 构造包含全部五类元素且均配置远距隐藏规则的测试配置。 */
 function everything(): TwinConfig {
   const hideAbove = { visibility: { hideAbove: { ref: 'orbit', value: 5 } } }
   return normalizeTwinConfig({
@@ -70,6 +66,7 @@ function everything(): TwinConfig {
   })
 }
 
+/** 创建含单个命名泵节点的测试模型根。 */
 function model(): THREE.Object3D {
   const root = new THREE.Group()
   const mesh = new THREE.Mesh(
@@ -82,6 +79,10 @@ function model(): THREE.Object3D {
   return root
 }
 
+/**
+ * 根据配置装配并构建场景覆盖层集合。
+ * @param config 孪生场景配置
+ */
 function layersOf(config: TwinConfig): {
   layers: SceneLayers
   root: THREE.Object3D
@@ -95,14 +96,17 @@ function layersOf(config: TwinConfig): {
   return { layers, root }
 }
 
-/** 一层里所有对象都藏起来了吗。 */
+/**
+ * 判断覆盖层组内是否包含子对象且全部处于隐藏状态。
+ * @param group 待检查的覆盖层对象组
+ */
 function allHidden(group: THREE.Object3D): boolean {
   return group.children.length > 0 && group.children.every((c) => !c.visible)
 }
 
+/** 验证各覆盖层组统一挂载到覆盖层根节点。 */
 describe('覆盖层根', () => {
-  // ⚠ 五个组必须挂在同一个根上：两个 CSS 渲染器每帧只遍历它，漏挂的那一层的
-  //   DOM 会整片不再更新——牌还在原地画着，只是不跟着镜头动了
+  /** 验证全部覆盖层组均挂载于已加入场景的覆盖层根下。 */
   it('五个组都挂在覆盖层根上，根挂进场景', () => {
     const scene = new THREE.Scene()
     const layers = new SceneLayers(host())
@@ -123,16 +127,20 @@ describe('覆盖层根', () => {
   })
 })
 
+/** 验证取景状态未变化时的距离规则跳过与失效重算机制。 */
 describe('镜头没动就整帧跳过', () => {
-  /** 部件这一刻可见吗；距离规则的结果落在模型节点上。 */
+  /**
+   * 判断模型中的测试泵节点当前是否可见。
+   * @param root 测试模型根节点
+   */
   function visible(root: THREE.Object3D): boolean {
     return root.getObjectByName('pump')?.visible === true
   }
 
+  /** 验证相同取景上下文连续调用时不会重复改写显隐。 */
   it('同一个取景状态连着来两次，第二次不再动显隐', () => {
     const { layers, root } = layersOf(everything())
     layers.applyDistanceRules(farAway())
-    // 手工掰回来：跳过了就没人再把它改回去，掰的这一下会留在原处
     const pump = root.getObjectByName('pump')
     if (pump !== undefined) pump.visible = true
 
@@ -141,6 +149,7 @@ describe('镜头没动就整帧跳过', () => {
     expect(visible(root)).toBe(true)
   })
 
+  /** 验证相机位置变化后重新应用距离规则。 */
   it('镜头动了就重新算', () => {
     const { layers, root } = layersOf(everything())
     layers.applyDistanceRules(nearby())
@@ -150,6 +159,7 @@ describe('镜头没动就整帧跳过', () => {
     expect(visible(root)).toBe(false)
   })
 
+  /** 验证轨道目标点变化后重新应用距离规则。 */
   it('轨道中心动了也重新算', () => {
     const { layers, root } = layersOf(everything())
     layers.applyDistanceRules(nearby())
@@ -162,7 +172,7 @@ describe('镜头没动就整帧跳过', () => {
     expect(visible(root)).toBe(false)
   })
 
-  // ⚠ 少了这一条，镜头停着不动时点位再怎么变，部件的颜色都不会跟着走
+  /** 验证更新实时值后即使相机静止也会重新评估距离规则。 */
   it('喂了新值之后，镜头没动也要重新算', () => {
     const { layers, root } = layersOf(everything())
     layers.applyDistanceRules(farAway())
@@ -175,6 +185,7 @@ describe('镜头没动就整帧跳过', () => {
     expect(visible(root)).toBe(false)
   })
 
+  /** 验证重建覆盖层后即使相机静止也会重新评估距离规则。 */
   it('重建之后，镜头没动也要重新算', () => {
     const { layers, root } = layersOf(everything())
     layers.applyDistanceRules(farAway())
@@ -188,7 +199,9 @@ describe('镜头没动就整帧跳过', () => {
   })
 })
 
+/** 验证距离显隐规则对全部五类覆盖层元素均生效。 */
 describe('距离规则一处都不许漏', () => {
+  /** 验证超出隐藏阈值时五类元素均被隐藏。 */
   it('远到阈值之外时，五类元素全部隐藏', () => {
     const { layers, root } = layersOf(everything())
 
@@ -201,6 +214,7 @@ describe('距离规则一处都不许漏', () => {
     expect(root.getObjectByName('pump')?.visible).toBe(false)
   })
 
+  /** 验证回到阈值范围内时五类元素恢复显示。 */
   it('回到阈值内时五类又都显示出来', () => {
     const { layers, root } = layersOf(everything())
 
@@ -214,7 +228,7 @@ describe('距离规则一处都不许漏', () => {
     expect(root.getObjectByName('pump')?.visible).toBe(true)
   })
 
-  // 一条距离规则都没配时，镜头飞到天边也不该让东西消失
+  /** 验证未配置距离规则时远距视角仍保持元素可见。 */
   it('没配规则时距离再远也不隐藏', () => {
     const { layers, root } = layersOf(
       normalizeTwinConfig({
@@ -231,6 +245,7 @@ describe('距离规则一处都不许漏', () => {
     expect(root.getObjectByName('pump')?.visible).toBe(true)
   })
 
+  /** 验证空配置下应用距离规则不抛出异常。 */
   it('一个元素都没有时不出错', () => {
     const { layers } = layersOf(normalizeTwinConfig({}))
 
@@ -238,8 +253,9 @@ describe('距离规则一处都不许漏', () => {
   })
 })
 
+/** 验证坐标基准原点仅作用于场景特效层。 */
 describe('坐标基准的原点', () => {
-  // ⚠ 只有特效吃它：另外四层存的都是世界坐标，再减一次原点等于把它们整片挪走
+  /** 验证设置基准原点仅平移场景特效层而保持其余覆盖层在原点。 */
   it('只挪场景特效，另外四层原地不动', () => {
     const { layers } = layersOf(everything())
 
@@ -257,7 +273,9 @@ describe('坐标基准的原点', () => {
   })
 })
 
+/** 验证覆盖层实时值更新、动画推进与资源释放。 */
 describe('喂值与释放仍各只有一处', () => {
+  /** 验证静止状态下部件闪烁动画仍按帧推进且首帧即生效。 */
   it('镜头与读数静止时仍推进部件闪烁，首帧时长为零也套效果', () => {
     const { layers, root } = layersOf(
       normalizeTwinConfig({
@@ -294,6 +312,7 @@ describe('喂值与释放仍各只有一处', () => {
     expect(material.color.getHexString()).toBe('00ff00')
   })
 
+  /** 验证更新实时值不会覆盖距离规则计算得到的显隐状态。 */
   it('setValues 不会把距离规则算出来的显隐冲掉', () => {
     const { layers } = layersOf(everything())
     layers.applyDistanceRules(farAway())
@@ -303,6 +322,7 @@ describe('喂值与释放仍各只有一处', () => {
     expect(allHidden(layers.flows.group)).toBe(true)
   })
 
+  /** 验证释放覆盖层集合后各子层不再保留节点。 */
   it('dispose 之后各层都空了', () => {
     const { layers } = layersOf(everything())
 

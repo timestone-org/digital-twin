@@ -1,16 +1,8 @@
-/**
- * @fileoverview 节点讲解 `report` 的类型与读取器：读不出来的照实退化，不猜。
- *
- * ⚠ 块的内部形状没有 openapi 保护，键名写错时 typecheck 与 lint 双双放行，
- * 两侧花名册由 `tests/contract/modeling-blocks.contract.spec.ts` 双向钉住。
- * ⚠ 四个通用扩展键（规格 §4.3）各有归属：`is_primary` 在这里读成块上的一个
- * 字段（它决定图摆主体位还是辅图格，是版式的事）；`notes` 归 `blockNotes.ts`；
- * `degraded` 与 `degraded_reason` 归 `ledgerBlocks.ts`。
- */
+/** @fileoverview 节点运行报告解析模块，定义各类报告块数据结构并提供容错读取函数。 */
 import type { ReportZone } from './zones'
 import { isReportZone } from './zones'
 
-/** 八种块，一种回答一个问题。⚠ 与后端 `reporting.py::BLOCK_KINDS` 逐字对齐。 */
+// 支持的报告块类型列表。
 export const BLOCK_KINDS = [
   'rows',
   'columns',
@@ -22,18 +14,18 @@ export const BLOCK_KINDS = [
   'structure',
 ] as const
 
+/** 报告块类型联合。 */
 export type BlockKind = (typeof BLOCK_KINDS)[number]
 
+/**
+ * 判断字符串是否为已知报告块类型。
+ * @param value 待检查的类型字符串
+ */
 export function isBlockKind(value: string): value is BlockKind {
   return BLOCK_KINDS.some((kind) => kind === value)
 }
 
-/**
- * 四种「没有」，一档都不许合并（规格 §2-P5）。
- *
- * ⚠ 措辞、位置与语气各不相同：合成一句「数据不全」之后，用户分不出该去调
- * 取数范围、还是这一屏本来就少画了一块。
- */
+// 数据截断或缺失原因类别列表。
 export const TRUNCATION_KINDS = [
   'source',
   'budget',
@@ -41,80 +33,112 @@ export const TRUNCATION_KINDS = [
   'missing',
 ] as const
 
+/** 数据截断或缺失原因类别联合类型。 */
 export type TruncationKind = (typeof TRUNCATION_KINDS)[number]
 
-// 分区认不出来的块摆进第一区：至少它会被看见，而两侧漂了有契约用例逮
-const FALLBACK_ZONE: ReportZone = 'step'
+const FALLBACK_ZONE: ReportZone = 'step' // 未知分区时的默认归属分区
 
+/** 通用键值记录类型。 */
 type Item = Record<string, unknown>
 
-/** 结果面上的一块。六个字段与后端 `ReportBlock` 一一对应。 */
+/** 节点报告中的单个展示块。 */
 export interface ReportBlock {
-  /** ⚠ 留成字符串：认不出的那种要原样交给兜底画法，不是丢掉。 */
+  /** 报告块类型名称。 */
   kind: string
   zone: ReportZone
-  /** 空串 = 节点级，不属于任何一路输出。 */
+  /** 关联输出端口名；节点级块为空串。 */
   port: string
   title: string
   tier: number
-  /**
-   * 这张图是不是这一步的主体图。
-   *
-   * ⚠ 缺省是 null 不是 true：`zone === 'charts'` 的块必带这个键，漏标由后端
-   * 契约逐个算子拦下。前端把「没标」与「标了 false」画成同一档，才不会让
-   * 同一条降档梯子在不同算子上摆出不同的版面（规格 §4.3）。
-   */
+  /** 是否为当前步骤主体图；未标记时为 null。 */
   isPrimary: boolean | null
   payload: Item
 }
 
-/** 一个节点这一步讲的话。 */
+/** 解析后的节点报告内容。 */
 export interface NodeReport {
   blocks: ReportBlock[]
-  /** 超预算时被降档丢掉的那些块的标题。 */
+  /** 因预算受限而省略的报告块标题列表。 */
   dropped: string[]
   note: string
 }
 
+/**
+ * 判断未知值是否为普通键值对象。
+ * @param value 待检查的值
+ */
 function isRecord(value: unknown): value is Item {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 把一份来路不明的值读成对象。读不出来就是空对象，不是抛错。 */
+/**
+ * 将未知值规范化为键值对象，无效时返回空对象。
+ * @param value 待转换的原始值
+ */
 export function recordOf(value: unknown): Item {
   return isRecord(value) ? value : {}
 }
 
+/**
+ * 将未知值规范化为数组。
+ * @param value 待转换的原始值
+ */
 function asList(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 将未知值规范化为字符串。
+ * @param value 待转换的原始值
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值规范化为有限数值，无效时返回 null。
+ * @param value 待转换的原始值
+ */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 将未知值规范化为计数值，无效时返回 0。
+ * @param value 待转换的原始值
+ */
 function asCount(value: unknown): number {
   return asNumber(value) ?? 0
 }
 
-/** 布尔键：没写就是 null，不折成 false——「没标」与「标了不是」要分得开。 */
+/**
+ * 将未知值规范化为可空布尔值。
+ * @param value 待转换的原始值
+ */
 function asFlag(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null
 }
 
+/**
+ * 将未知数组规范化为字符串数组。
+ * @param value 待转换的原始值
+ */
 function asTexts(value: unknown): string[] {
   return asList(value).map((item) => asText(item))
 }
 
+/**
+ * 将未知数组规范化为记录对象数组。
+ * @param value 待转换的原始值
+ */
 function asItems(value: unknown): Item[] {
   return asList(value).map((item) => recordOf(item))
 }
 
-/** 一串数里读不出来的那几个丢掉——桶高混进 NaN 会让整张图算不出跨度。 */
+/**
+ * 从未知数组中提取全部有效有限数值。
+ * @param value 待转换的原始值
+ */
 function asNumbers(value: unknown): number[] {
   const kept: number[] = []
   for (const item of asList(value)) {
@@ -124,7 +148,10 @@ function asNumbers(value: unknown): number[] {
   return kept
 }
 
-/** 读一个节点的讲解。整包读不出来就是零个块，界面退化成没有讲解的样子。 */
+/**
+ * 解析节点完整报告对象。
+ * @param raw 原始报告对象
+ */
 export function reportOf(raw: Item | null | undefined): NodeReport {
   const source = recordOf(raw)
   return {
@@ -134,6 +161,10 @@ export function reportOf(raw: Item | null | undefined): NodeReport {
   }
 }
 
+/**
+ * 解析单个报告块对象。
+ * @param raw 原始报告块数据
+ */
 function blockOf(raw: unknown): ReportBlock {
   const item = recordOf(raw)
   const zone = asText(item['zone'])
@@ -149,27 +180,26 @@ function blockOf(raw: unknown): ReportBlock {
   }
 }
 
-/** 行数账：进来多少、出去多少、丢的那些是谁的锅。 */
+/** 行数变化统计模型。 */
 export interface RowCounts {
   before: number
   after: number
   dropped: number
   droppedBlank: number
-  /** 用户配的那个比例；null = 这个算子没有比例参数。 */
+  /** 配置的目标比例；无比例参数时为 null。 */
   ratioConfigured: number | null
-  /** ⚠ 与配的那个分开：两者差得远时用户才有得追。 */
+  /** 实际生效比例；无记录时为 null。 */
   ratioActual: number | null
   funnel: Item[]
-  /**
-   * 截断前的漏斗级数。
-   *
-   * ⚠ 与 `funnel.length` 分开读：两者相等 = 一级都没少，`funnelTotal` 更大才是
-   * 真的截了。老运行的 payload 里没有这个数，读成 0，那时一句都不说。
-   */
+  /** 截断前的漏斗阶段总数。 */
   funnelTotal: number
   byColumn: Item[]
 }
 
+/**
+ * 解析行数变化报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function rowsOf(payload: Item): RowCounts {
   return {
     before: asCount(payload['before']),
@@ -184,7 +214,7 @@ export function rowsOf(payload: Item): RowCounts {
   }
 }
 
-/** 列的去向：多出来的是谁造的、少掉的是谁删的。 */
+/** 列变化统计模型。 */
 export interface ColumnChange {
   added: string[]
   addedTotal: number | null
@@ -196,11 +226,19 @@ export interface ColumnChange {
   reason: string
 }
 
+/**
+ * 解析非负整数列计数。
+ * @param value 原始计数值
+ */
 function columnTotal(value: unknown): number | null {
   const count = asNumber(value)
   return count !== null && Number.isInteger(count) && count >= 0 ? count : null
 }
 
+/**
+ * 解析列变化报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function columnsOf(payload: Item): ColumnChange {
   return {
     added: asTexts(payload['added']),
@@ -214,16 +252,20 @@ export function columnsOf(payload: Item): ColumnChange {
   }
 }
 
-/** 一列上默默改过的那些格。 */
+/** 单列单元格修改统计模型。 */
 export interface CellChange {
   key: string
   changed: number
   low: number | null
   high: number | null
-  /** 改之前的原值样例，给用户核对用。读不出的那一个留成 null。 */
+  /** 修改前的原值样例列表。 */
   samples: (string | number | null)[]
 }
 
+/**
+ * 解析单元格改动报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function cellsOf(payload: Item): CellChange[] {
   return asItems(payload['by_column']).map((item) => ({
     key: asText(item['key']),
@@ -236,15 +278,19 @@ export function cellsOf(payload: Item): CellChange[] {
   }))
 }
 
-/** 学到了什么、能不能核对。 */
+/** 拟合摘要统计模型。 */
 export interface FitSummary {
   method: string
-  /** ⚠ 与总行数分开：统计量只在将来会进训练集的行上学，两个数不一样才是对的。 */
+  /** 参与拟合的训练行数。 */
   trainRows: number
   totalRows: number
   byColumn: Item[]
 }
 
+/**
+ * 解析拟合摘要报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function fitsOf(payload: Item): FitSummary {
   return {
     method: asText(payload['method']),
@@ -254,31 +300,32 @@ export function fitsOf(payload: Item): FitSummary {
   }
 }
 
-/** 图上的一条参考线。 */
+/** 分布图参考线描述。 */
 export interface BinMark {
   at: number
   label: string
   intent: string
 }
 
-/** 一列的分布：桶高、几条参考线、以及落在轴外的那一撮。 */
+/** 单列分布分桶与参考线描述。 */
 export interface ColumnBins {
   key: string
   bins: number[]
-  /**
-   * 每根柱各自叫什么，与 `bins` 同序等长；空数组 = 它们是一条分布上的桶。
-   * ⚠ 带了名字的那几根不是相邻两桶，是互不相交的几段。
-   */
+  /** 柱标签列表；为空时表示连续区间分桶。 */
   labels: string[]
-  /** 逐桶里被这一步丢掉的行数，与 `bins` 同序；空数组 = 这一步不丢行。 */
+  /** 各桶被丢弃的行数列表。 */
   dropped: number[]
   marks: BinMark[]
-  /** 落不到这条数轴上的那些行（空值等）；null = 没有。 */
+  /** 轴外样本统计；不存在时为 null。 */
   offAxis: { label: string; count: number } | null
-  /** 同均值同方差的正态参考曲线；null = 这张图不比对正态。 */
+  /** 正态参考曲线参数；不存在时为 null。 */
   curve: { mean: number; sd: number } | null
 }
 
+/**
+ * 解析分布分桶报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function binsOf(payload: Item): ColumnBins[] {
   return asItems(payload['by_column']).map((item) => ({
     key: asText(item['key']),
@@ -291,7 +338,10 @@ export function binsOf(payload: Item): ColumnBins[] {
   }))
 }
 
-/** 正态参考曲线的两个参数；缺一个就整条不画——半条曲线画不出来。 */
+/**
+ * 解析正态参考曲线的均值与标准差参数。
+ * @param raw 原始曲线参数对象
+ */
 function curveOf(raw: unknown): { mean: number; sd: number } | null {
   if (!isRecord(raw)) return null
   const mean = asNumber(raw['mean'])
@@ -299,7 +349,10 @@ function curveOf(raw: unknown): { mean: number; sd: number } | null {
   return mean === null || sd === null ? null : { mean, sd }
 }
 
-/** 位置读不出来的参考线丢掉：画在 0 处的一条线会被读成「阈值是 0」。 */
+/**
+ * 解析分布图参考线列表。
+ * @param raw 原始参考线数组
+ */
 function markOf(raw: unknown): BinMark[] {
   const kept: BinMark[] = []
   for (const item of asItems(raw)) {
@@ -314,17 +367,21 @@ function markOf(raw: unknown): BinMark[] {
   return kept
 }
 
+/**
+ * 解析轴外样本统计信息。
+ * @param raw 原始轴外统计对象
+ */
 function offAxisOf(raw: unknown): { label: string; count: number } | null {
   if (!isRecord(raw)) return null
   return { label: asText(raw['label']), count: asCount(raw['count']) }
 }
 
-/** 时间轴被怎么动了。 */
+/** 时间轴报告块模型。 */
 export interface TimeAxis {
   bucketMs: number | null
-  /** ⚠ 按 UTC 切一天在东八区会整体偏 8 小时，而每个数看着都完全正常。 */
+  /** 时区偏移分钟数。 */
   tzOffsetMinutes: number
-  /** 实际取到的起止，RFC3339 UTC。⚠ 不是请求的起止：触顶时两者差得很远。 */
+  /** 实际取数起始时间（RFC3339 UTC）。 */
   actualSince: string | null
   actualUntil: string | null
   occupancy: number[]
@@ -332,6 +389,10 @@ export interface TimeAxis {
   segments: Item[]
 }
 
+/**
+ * 解析时间轴报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function axisOf(payload: Item): TimeAxis {
   const since = asText(payload['actual_since'])
   const until = asText(payload['actual_until'])
@@ -346,24 +407,28 @@ export function axisOf(payload: Item): TimeAxis {
   }
 }
 
-/** 按项的一组数里的一项。 */
+/** 分解报告块中的单项数据。 */
 export interface BreakdownItem {
   name: string
-  /** ⚠ 留 null：算不出来的那一项显示成 0 是假数。 */
+  /** 指标数值；无定义时为 null。 */
   value: number | null
   spread: number | null
 }
 
-/** 按项的一组数是什么口径。界面据它决定要不要按阈值染色。 */
+/** 分解报告块统计模型。 */
 export interface Breakdown {
   label: string
   unit: string
-  /** 空串 = 没有公认的好坏线，一律灰。 */
+  /** 评分类别标识；为空时按中性显示。 */
   scoreKind: string
   baseline: number | null
   items: BreakdownItem[]
 }
 
+/**
+ * 解析分解报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function breakdownOf(payload: Item): Breakdown {
   return {
     label: asText(payload['label']),
@@ -371,7 +436,6 @@ export function breakdownOf(payload: Item): Breakdown {
     scoreKind: asText(payload['score_kind']),
     baseline: asNumber(payload['baseline']),
     items: asItems(payload['items']).map((item) => ({
-      // ⚠ 监督模型概况与时间平移那几块把项名写在 label 上，别的都写 name
       name: asText(item['name']) || asText(item['label']),
       value: asNumber(item['value']),
       spread: asNumber(item['spread']),
@@ -379,13 +443,13 @@ export function breakdownOf(payload: Item): Breakdown {
   }
 }
 
-/** 一个特征的部分依赖曲线。 */
+/** 单个特征的部分依赖曲线数据。 */
 export interface PdpCurve {
   key: string
   points: [number, number][]
 }
 
-/** 模型内部长什么样。六样各自可缺。 */
+/** 模型结构报告块模型。 */
 export interface ModelStructure {
   importances: Item[]
   ranges: Item[]
@@ -395,6 +459,10 @@ export interface ModelStructure {
   explained: number[]
 }
 
+/**
+ * 解析模型结构报告块载荷。
+ * @param payload 报告块载荷
+ */
 export function structureOf(payload: Item): ModelStructure {
   return {
     importances: asItems(payload['importances']),
@@ -409,7 +477,10 @@ export function structureOf(payload: Item): ModelStructure {
   }
 }
 
-/** 缺一个坐标的点丢掉：补 0 会在曲线上多出一个不存在的拐点。 */
+/**
+ * 从坐标对数组中提取有效的二维数值点。
+ * @param raw 原始坐标点数组
+ */
 function pointsOf(raw: unknown): [number, number][] {
   const kept: [number, number][] = []
   for (const item of asList(raw)) {
@@ -421,17 +492,13 @@ function pointsOf(raw: unknown): [number, number][] {
   return kept
 }
 
-/**
- * 概率侧那四块，按逐项带的键认出来。
- *
- * ⚠ 认键不认标题：标题是给人读的一句话，改一个字就换一张画法的话，这条接线
- * 早晚会哑掉，而哑掉的样子是曲线退回成一排横条——不报错也不白屏。
- */
+// 概率评估曲线类型列表。
 export const CURVE_KINDS = ['roc', 'pr', 'calibration', 'grid'] as const
 
+/** 概率评估曲线类型联合。 */
 export type CurveKind = (typeof CURVE_KINDS)[number]
 
-/** 四块各认哪两个键。⚠ 与后端 `evalcurves.py` 的四个 `*_items` 逐字对齐。 */
+// 各概率评估曲线的识别字段组合。
 const CURVE_KEYS: readonly (readonly [CurveKind, readonly string[]])[] = [
   ['roc', ['fpr', 'tpr']],
   ['pr', ['recall', 'precision']],
@@ -439,10 +506,10 @@ const CURVE_KEYS: readonly (readonly [CurveKind, readonly string[]])[] = [
   ['grid', ['tp', 'fn']],
 ]
 
-/** 概率侧一项上那些键，四块共用一副读取器。缺的一律 null，不折成 0。 */
+/** 概率评估曲线单项数据模型。 */
 export interface ProbabilityItem {
   name: string
-  /** ROC 的第一个点是「全判负类」那个锚点，它没有阈值。 */
+  /** 判定阈值；无阈值锚点为 null。 */
   threshold: number | null
   fpr: number | null
   tpr: number | null
@@ -451,7 +518,7 @@ export interface ProbabilityItem {
   predicted: number | null
   actual: number | null
   count: number | null
-  /** 这一箱里不足十行：点画空心，别照它下结论。 */
+  /** 样本量是否稀疏。 */
   isSparse: boolean
   truePositive: number | null
   falsePositive: number | null
@@ -459,7 +526,10 @@ export interface ProbabilityItem {
   falseNegative: number | null
 }
 
-/** 这一块是不是概率侧那四块之一；不是就给 null，交回原来的横条画法。 */
+/**
+ * 识别报告块载荷对应的概率评估曲线类型。
+ * @param payload 报告块载荷
+ */
 export function curveKindOf(payload: Item): CurveKind | null {
   const [first] = asItems(payload['items'])
   if (first === undefined) return null
@@ -469,7 +539,10 @@ export function curveKindOf(payload: Item): CurveKind | null {
   return null
 }
 
-/** 概率侧一块的逐项。Args: payload。 */
+/**
+ * 解析概率评估曲线报告块中的条目列表。
+ * @param payload 报告块载荷
+ */
 export function probabilityItemsOf(payload: Item): ProbabilityItem[] {
   return asItems(payload['items']).map((item) => ({
     name: asText(item['name']),

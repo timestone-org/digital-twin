@@ -1,4 +1,4 @@
-"""空调数据访问。"""
+"""提供空调机组记录的数据访问能力。"""
 
 import uuid
 
@@ -9,24 +9,25 @@ from lib.db import CrudBase
 from platform_server.apps.hvac.models import AcUnit, Room
 from platform_server.apps.hvac.schemas import AcUnitFilters
 
-SORTABLE = {
+SORTABLE = {  # 允许排序的空调字段映射
     "serial": AcUnit.serial,
     "name": AcUnit.name,
     "created_at": AcUnit.created_at,
 }
-DEFAULT_ORDER = (AcUnit.serial.asc(),)
+DEFAULT_ORDER = (AcUnit.serial.asc(),)  # 默认按序列号升序
 
 
 class AcUnitCrud(CrudBase[AcUnit]):
-    """`hvac_ac_units` 的数据访问。"""
+    """提供空调机组记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化空调机组数据访问对象。"""
         super().__init__(AcUnit)
 
     async def list_by_ids(
         self, session: AsyncSession, ac_unit_ids: frozenset[uuid.UUID]
     ) -> list[AcUnit]:
-        """一次取回一批空调。批量改派用它，不逐个 get。
+        """按标识集合批量查询空调机组。
 
         Args: session, ac_unit_ids。
         """
@@ -42,7 +43,7 @@ class AcUnitCrud(CrudBase[AcUnit]):
     async def count_by_room(
         self, session: AsyncSession, room_id: uuid.UUID
     ) -> int:
-        """某个房间里的空调台数。删房间前的守卫用它。
+        """统计指定房间内的空调机组数量。
 
         Args: session, room_id。
         """
@@ -55,7 +56,7 @@ class AcUnitCrud(CrudBase[AcUnit]):
 
     @staticmethod
     def build_query(filters: AcUnitFilters) -> Select[tuple[AcUnit]]:
-        """按关键字与所属位置构造列表查询。
+        """按关键字与所属位置构造空调列表查询条件。
 
         Args: filters。
         """

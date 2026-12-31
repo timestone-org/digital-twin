@@ -1,7 +1,4 @@
-"""实例面。
-
-读用 `opcua:view`，起停用 `opcua:operate`，增删改用 `opcua:manage`。
-"""
+"""提供 OPC UA 实例生命周期与端口池 HTTP 路由。"""
 
 import uuid
 from typing import Annotated
@@ -47,7 +44,7 @@ async def list_instances(
     _viewer: ViewDep,
     q: str | None = None,
 ) -> ApiResponse[Page[InstanceOut]]:
-    """分页列出实例。
+    """分页查询实例列表。
 
     Args: container, page, _viewer, q。
     """
@@ -60,7 +57,7 @@ async def list_instances(
 async def get_port_pool(
     container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[PortPoolOut]:
-    """端口池的容量与占用。池满时创建实例会被拒绝。
+    """查询端口池容量与占用情况。
 
     Args: container, _viewer。
     """
@@ -79,7 +76,7 @@ async def create_instance(
     key: KeyDep,
     manager: ManageDep,
 ) -> ApiResponse[InstanceOut]:
-    """建实例并从池里分配端口。支持 `Idempotency-Key`。
+    """创建实例并分配端口。
 
     Args: payload, container, key, manager。
     """
@@ -101,7 +98,7 @@ async def create_instance(
 async def get_instance(
     instance_id: uuid.UUID, container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[InstanceOut]:
-    """取实例详情。`is_running` 来自本地端口实况，不是期望状态。
+    """查询单个实例详情。
 
     Args: instance_id, container, _viewer。
     """
@@ -119,7 +116,7 @@ async def update_instance(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> ApiResponse[InstanceOut]:
-    """改实例配置。出参的 `pending_fields` 列出尚未生效的项。
+    """更新实例配置。
 
     Args: instance_id, payload, container, _manager。
     """
@@ -135,7 +132,7 @@ async def update_instance(
 async def delete_instance(
     instance_id: uuid.UUID, container: ContainerDep, _manager: ManageDep
 ) -> Response:
-    """删实例。在跑就先停。实例不存在返回 404。
+    """删除指定实例。
 
     Args: instance_id, container, _manager。
     """
@@ -151,7 +148,7 @@ async def delete_instance(
 async def start_instance(
     instance_id: uuid.UUID, container: ContainerDep, _operator: OperateDep
 ) -> ApiResponse[InstanceActionOut]:
-    """起实例。返回的 `is_running` 是真的连过一次端口的结果。
+    """启动指定实例。
 
     Args: instance_id, container, _operator。
     """
@@ -166,7 +163,7 @@ async def start_instance(
 async def stop_instance(
     instance_id: uuid.UUID, container: ContainerDep, _operator: OperateDep
 ) -> ApiResponse[InstanceActionOut]:
-    """停实例。
+    """停止指定实例。
 
     Args: instance_id, container, _operator。
     """
@@ -181,7 +178,7 @@ async def stop_instance(
 async def restart_instance(
     instance_id: uuid.UUID, container: ContainerDep, _operator: OperateDep
 ) -> ApiResponse[InstanceActionOut]:
-    """重启实例，让待重启的配置生效。
+    """重启指定实例。
 
     Args: instance_id, container, _operator。
     """

@@ -1,17 +1,6 @@
-/**
- * @fileoverview 连线运行态的取值归一：把「有流 / 通电」与「流向」两个子槽的原始点位值
- * 收敛成两个布尔。两张词表逐字取自参考项目（docs/MODULE_TWIN_2D_DESIGN.md §7.12 #97）。
- *
- * ⚠ 放在模块目录而不是 `@dt/twin2d`：包里只收**已经归一**的 `Twin2dEdgeState`，
- * 它的类型面上根本没有「原始点位值」这个概念；而本仓「共享包的入场券是已有 ≥2 个
- * 真实消费方」，眼下只有 2D 孪生有连线。
- */
+/** @fileoverview 将 2D 孪生连线的活跃状态与流向原始值归一化为布尔运行态。 */
 
-/**
- * 判成「有流 / 通电」的词。
- * ⚠ 词表只对**字符串**生效，且查表前一律 `trim().toLowerCase()`：现场点位吐回来的
- * 是 `"ON"` / `" running "` 这类没规矩的串，不归一就整批落进「认不出」那一档。
- */
+// 判定为活跃或通电状态的字符串词表
 const TRUTHY = new Set([
   '1',
   'true',
@@ -26,7 +15,7 @@ const TRUTHY = new Set([
   'y',
 ])
 
-/** 判成「无流 / 断电」的词。 */
+// 判定为非活跃或断电状态的字符串词表
 const FALSY = new Set([
   '0',
   'false',
@@ -42,7 +31,7 @@ const FALSY = new Set([
   'n',
 ])
 
-/** 明确表达「倒着流」的词。 */
+// 判定为反向流动的字符串词表
 const REVERSE_WORDS = new Set([
   'reverse',
   'reversed',
@@ -55,7 +44,7 @@ const REVERSE_WORDS = new Set([
   '逆向',
 ])
 
-/** 明确表达「照常流」的词。 */
+// 判定为正向流动的字符串词表
 const FORWARD_WORDS = new Set([
   'forward',
   'forwards',
@@ -69,11 +58,9 @@ const FORWARD_WORDS = new Set([
 ])
 
 /**
- * 任意原值归一成布尔：真假词表 + 数字 0/非 0 + 原生 boolean。
- * ⚠ 认不出的**非空**值回落 `fallback` 而不是 false：读不懂的一个值不该把一条本来
- * 活跃的连线画成灰的——「看不懂」与「确实没流」是两件事。
- * @param raw 子槽读回来的原值
- * @param fallback 空值或认不出时的回退
+ * 将原始读数归一化为布尔值，无法识别时返回回退值。
+ * @param raw 原始点位值
+ * @param fallback 空值或无法识别时的回退值
  */
 export function boolFromValue(raw: unknown, fallback: boolean): boolean {
   if (typeof raw === 'boolean') return raw
@@ -87,11 +74,8 @@ export function boolFromValue(raw: unknown, fallback: boolean): boolean {
 }
 
 /**
- * 任意原值判成「反向」：只有负数与明确的反向词才算。
- * ⚠ **原生 boolean 一律 false**，这条反直觉：设备的 on/off 表达的是「这条管路通不通」
- * 而不是「往哪边流」，把 `false` 读成反向会让每一条停掉的连线上箭头集体掉头。
- * ⚠ 字符串先过 `Number()` 再查词表：现场把 `-1` 当字符串发回来是常态。
- * @param raw 流向子槽读回来的原值
+ * 判断原始流向读数是否表示反向流动。
+ * @param raw 流向子槽原始值
  */
 export function reverseFromValue(raw: unknown): boolean {
   if (typeof raw === 'boolean') return false

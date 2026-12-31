@@ -1,11 +1,4 @@
-/**
- * @fileoverview 连线实例的纯变更：增删改、复制、层序，以及一批标签沿线错开。
- * id 工厂、删除口径与层序重排都借 `nodeOps` 那一份，三支 ops 只有一套口径。
- *
- * ⚠ 一律纯函数：收一份 `Twin2dConfig` 出一份新的，不碰文档态、不碰选中态。
- * ⚠ 连线没有「位置」可对齐——它占多大取决于两端解析到哪，所以这里没有对齐分布，
- *   与之对应的一档是把一批标签沿各自的线错开（`spreadEdgeLabels`）。
- */
+/** @fileoverview 连线实例的纯函数变更工具，提供增删改、复制、层序调整及标签分布。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dEdge } from '@dt/twin2d'
 
@@ -24,22 +17,21 @@ import type {
   Twin2dRemoval,
 } from './nodeOps'
 
-/** 连线 id 的前缀。 */
-export const TWIN_2D_EDGE_ID_PREFIX = 'edge'
+export const TWIN_2D_EDGE_ID_PREFIX = 'edge' // 连线标识前缀
 
-/** 一张表里现有的全部 id。 */
+/**
+ * 提取列表项的标识集合。
+ * @param list 包含 id 的条目列表
+ */
 function idsOf(list: readonly { id: string }[]): Set<string> {
   return new Set(list.map((item) => item.id))
 }
 
 /**
- * 新增一条连线，追加在末尾。
- * ⚠ 两端必须指向**已有**的节点：归一化把悬空端点的整条线丢掉，所以种子给不出合法
- * 两端时这里交出的是原样的配置与 `id: null`——交一个落不到实处的 id 出去，调用方
- * 会拿它去选中一条根本不存在的线。
+ * 新增一条连线并返回新配置及标识，两端无效时返回原配置与 null。
  * @param config 当前配置
- * @param seed 新连线的种子（至少给 `from` / `to` / `styleId`）
- * @param makeId id 工厂，缺省随机
+ * @param seed 新连线初始字段
+ * @param makeId 标识生成函数
  */
 export function addEdge(
   config: Twin2dConfig,
@@ -56,11 +48,10 @@ export function addEdge(
 }
 
 /**
- * 改一条连线的若干字段；连线不在就原样返回入参那份配置。
- * ⚠ `id` 不在可改之列：绑定行按文档序钉、诊断按 id 点名，改 id 两处一起失联。
+ * 更新指定连线的部分字段，不存在时返回原配置。
  * @param config 当前配置
- * @param id 要改的连线
- * @param patch 要覆盖的字段
+ * @param id 目标连线标识
+ * @param patch 待更新字段
  */
 export function updateEdge(
   config: Twin2dConfig,
@@ -77,13 +68,10 @@ export function updateEdge(
 }
 
 /**
- * 复制一批连线，每份副本插在它自己后面。
- * ⚠ 副本与原件两端**完全重合**（连线的位置由两端决定，没有可加的位移）：画面上
- * 看着只有一条，得靠拖拐点分开。这是连线这一类固有的，不在这里偷偷给个偏移——
- * 偏移会写进 `waypoints`，而那等于替用户决定了这条线要走折线。
+ * 复制指定连线并在各自后方插入副本。
  * @param config 当前配置
- * @param ids 要复制的那一批
- * @param makeId id 工厂，缺省随机
+ * @param ids 待复制的连线标识列表
+ * @param makeId 标识生成函数
  */
 export function duplicateEdges(
   config: Twin2dConfig,
@@ -107,9 +95,9 @@ export function duplicateEdges(
 }
 
 /**
- * 删掉一批连线。删线不级联到别处——节点不会因为没线了就消失。
+ * 删除指定连线列表。
  * @param config 当前配置
- * @param ids 要删的那一批
+ * @param ids 待删除的连线标识列表
  */
 export function removeEdges(
   config: Twin2dConfig,
@@ -127,10 +115,10 @@ export function removeEdges(
 }
 
 /**
- * 调一批连线的层序。
+ * 调整指定连线的绘制层序。
  * @param config 当前配置
- * @param ids 要动的那一批
- * @param move 四档层序
+ * @param ids 待调整的连线标识列表
+ * @param move 层序移动方向
  */
 export function orderEdges(
   config: Twin2dConfig,
@@ -142,12 +130,9 @@ export function orderEdges(
 }
 
 /**
- * 把一批连线的标签沿各自的线错开：第 i 条落在 `i / (n + 1)` 处。
- * ⚠ 这是连线这一类的「分布」：几条平行的线各自的标签默认都在中点，叠成一坨谁都
- * 读不出来，而它看着像「标签没渲染出来」。
- * ⚠ 只有一条时落回 0.5（中点），与归一化的缺省同一档。
+ * 将指定连线的标签位置沿路径均匀错开。
  * @param config 当前配置
- * @param ids 要错开的那一批
+ * @param ids 待分布标签的连线标识列表
  */
 export function spreadEdgeLabels(
   config: Twin2dConfig,

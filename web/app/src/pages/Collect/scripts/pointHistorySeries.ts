@@ -1,7 +1,12 @@
-/** @fileoverview 历史桶转曲线；缺失桶显式留空，避免跨断档连线。 */
+/** @fileoverview 将点位历史聚合数据转换为带断档留空的图表序列。 */
 import type { CollectPoint, CollectHistoryAggregate } from '@dt/contracts'
 import type { DtChartSeries, DtChartPoint } from '@dt/ui'
 
+/**
+ * 构建指定点位的历史趋势图表序列，缺失桶位置插入空值以断开连线。
+ * @param point 目标点位
+ * @param result 历史聚合查询结果
+ */
 export function pointHistorySeries(
   point: CollectPoint | null,
   result: CollectHistoryAggregate | null,

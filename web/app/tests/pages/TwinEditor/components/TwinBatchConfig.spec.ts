@@ -1,4 +1,4 @@
-/** @fileoverview 批量操作必须先选范围、核对变化，点位校验失效后不可应用。 */
+/** @fileoverview 验证批量配置操作遵循范围选择、影响预览与点位校验失效拦截契约。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { DtCheckbox, DtInput } from '@dt/ui'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -9,6 +9,11 @@ import { validateReplacementPoints } from '@/pages/TwinEditor/scripts/pointBatch
 vi.mock('@/pages/TwinEditor/scripts/pointBatchValidation', () => ({
   validateReplacementPoints: vi.fn(),
 }))
+/**
+ * 按标签查找输入控件。
+ * @param wrapper 组件挂载包装器
+ * @param label 目标输入控件标签
+ */
 function field(wrapper: VueWrapper, label: string) {
   const input = wrapper
     .findAllComponents(DtInput)
@@ -16,12 +21,18 @@ function field(wrapper: VueWrapper, label: string) {
   if (input === undefined) throw new Error(`找不到字段 ${label}`)
   return input
 }
+/**
+ * 按按钮文本查找按钮元素。
+ * @param wrapper 组件挂载包装器
+ * @param label 目标按钮文本
+ */
 function button(wrapper: VueWrapper, label: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === label)
   if (target === undefined) throw new Error(`找不到按钮 ${label}`)
   return target
 }
-const SOURCE = '0192f0aa-0000-7000-8000-000000000001'
+const SOURCE = '0192f0aa-0000-7000-8000-000000000001' // 测试源标识
+/** 验证仅复制选中部件、展示影响数量并单次发出草稿更新。 */
 it('只复制选中的部件，显示影响数并一次发出草稿', async () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -57,6 +68,7 @@ it('只复制选中的部件，显示影响数并一次发出草稿', async () =
   expect(config.parts[1]?.look.color).toBe('')
   wrapper.unmount()
 })
+/** 验证点位批量替换前必须完成校验，且修改替换文本会使校验结果失效。 */
 it('替换前必须校验，修改替换文本会作废校验', async () => {
   const config = normalizeTwinConfig({
     panels: [{ id: 'p', name: '温度牌', fields: [{ key: 't' }] }],
@@ -86,6 +98,7 @@ it('替换前必须校验，修改替换文本会作废校验', async () => {
   field(wrapper, '替换为').vm.$emit('update:modelValue', 'pump2')
   await flushPromises()
   expect(wrapper.text()).toContain('将替换 1 条绑定')
+  /** 获取应用到草稿按钮。 */
   const apply = () => button(wrapper, '应用到草稿')
   expect(apply().attributes('disabled')).toBeDefined()
   vi.mocked(validateReplacementPoints).mockResolvedValue([
@@ -111,6 +124,7 @@ it('替换前必须校验，修改替换文本会作废校验', async () => {
   wrapper.unmount()
   vi.restoreAllMocks()
 })
+/** 验证全选仅作用于当前筛选结果，且筛选取消不影响已隐藏选中项。 */
 it('全选只作用于当前结果，筛选后取消不丢失隐藏的已选目标', async () => {
   const config = normalizeTwinConfig({
     parts: [

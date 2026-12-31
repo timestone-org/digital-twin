@@ -1,4 +1,4 @@
-"""HTTP 点位的配置、真归档与下游消费测试夹具。"""
+"""提供 HTTP 点位配置、归档写入与下游消费测试夹具。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -13,6 +13,8 @@ from integration.dataset_helpers import ArchiveWriter
 
 @dataclass(frozen=True)
 class HttpPoints:
+    """封装 HTTP 测试点位标识及归档写入工具。"""
+
     source_id: uuid.UUID
     temperature_key: str
     running_key: str
@@ -23,6 +25,10 @@ class HttpPoints:
 async def build_http_points(
     app_context: AppContext, archive: ArchiveWriter
 ) -> AsyncIterator[HttpPoints]:
+    """创建测试用 HTTP 数据源与点位并在结束后清理归档。
+
+    Args: app_context, archive。
+    """
     source = await create_source(
         app_context.client,
         protocol="http",

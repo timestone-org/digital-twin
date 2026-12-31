@@ -56,3 +56,12 @@ condition = "AND"
 regexTarget = "line"
 paths = ['^docs/MODELING_MANAGEMENT_API\.md$']
 regexes = ['^\n?[ \t]*Idempotency-Key:[ \t]*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}[ \t]*\r?$']
+
+# 五、CI 后端分片耗时缓存前缀仅用于 actions/cache/restore 检索历史耗时。
+# 精确限定主流水线文件、固定键名与分片前缀格式；允许扫描器附带的换行边界。
+[[rules.allowlists]]
+description = "CI 主流水线中的分片耗时缓存前缀不是凭据"
+condition = "AND"
+regexTarget = "line"
+paths = ['^\.github/workflows/ci\.yml$']
+regexes = ['^\n?[ \t]*restore-keys:[ \t]*ci-test-timings-(?:platform|opcua)-v[0-9]+-[ \t]*\r?$']

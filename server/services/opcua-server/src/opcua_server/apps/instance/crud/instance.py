@@ -1,27 +1,37 @@
-"""实例数据访问。"""
+"""提供 OPC UA 实例的数据访问能力。"""
 
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    LIKE_ESCAPE,
+    CrudBase,
+    acquire_tx_lock,
+    clock_now_expr,
+    dialect_name_of,
+    escape_like,
+)
 from opcua_server.apps.instance.models import Instance
+from opcua_server.settings import DB_SCHEMA
 
-SORTABLE = {
-    "name": Instance.name,
-    "port": Instance.port,
-    "created_at": Instance.created_at,
-}
-DEFAULT_ORDER = (Instance.name.asc(),)
+_CREATE_INSTANCE_LOCK_KEY = "opcua:instance-creation"  # 创建互斥锁键
 
 
 class InstanceCrud(CrudBase[Instance]):
-    """`opcua_instances` 的数据访问。"""
+    """提供实例记录的读写与查询接口。"""
 
     def __init__(self) -> None:
+        """初始化实例数据访问对象。"""
         super().__init__(Instance)
+
+    async def lock_creation(self, session: AsyncSession) -> None:
+        """串行化当前事务内的实例创建操作。Args: session。"""
+        await acquire_tx_lock(
+            session, _CREATE_INSTANCE_LOCK_KEY, schema=DB_SCHEMA
+        )
 
     async def get(
         self,
@@ -30,7 +40,7 @@ class InstanceCrud(CrudBase[Instance]):
         *,
         should_lock: bool = False,
     ) -> Instance | None:
-        """读取实例，可在配置事务内锁定父行。
+        """按标识读取实例，支持按需互斥锁定。
 
         Args: session, entity_id, should_lock。
         """
@@ -41,24 +51,26 @@ class InstanceCrud(CrudBase[Instance]):
     async def touch_address_space(
         self, session: AsyncSession, instance_id: UUID
     ) -> None:
-        """在节点配置事务内推进分页版本。Args: session, instance_id。"""
+        """更新实例地址空间的变更时间戳。Args: session, instance_id。"""
         await session.flush()
+        next_at = (
+            Instance.updated_at + timedelta(microseconds=1)
+            if dialect_name_of(session) == "postgresql"
+            else func.date_add(
+                Instance.updated_at, text("INTERVAL 1 MICROSECOND")
+            )
+        )
         await session.execute(
             update(Instance)
             .where(Instance.id == instance_id)
-            .values(
-                updated_at=func.greatest(
-                    func.clock_timestamp(),
-                    Instance.updated_at + timedelta(microseconds=1),
-                )
-            )
+            .values(updated_at=func.greatest(clock_now_expr(session), next_at))
             .execution_options(synchronize_session=False)
         )
 
     async def get_by_name(
         self, session: AsyncSession, name: str
     ) -> Instance | None:
-        """按实例名取实例。名称唯一，是人在页面上指认它的方式。
+        """按名称查询实例记录。
 
         Args: session, name。
         """
@@ -67,23 +79,8 @@ class InstanceCrud(CrudBase[Instance]):
         )
         return result.scalars().one_or_none()
 
-    async def get_by_port(
-        self, session: AsyncSession, port: int
-    ) -> Instance | None:
-        """按端口取实例。端口唯一——它是实例之间唯一的硬隔离。
-
-        Args: session, port。
-        """
-        result = await session.execute(
-            select(Instance).where(Instance.port == port)
-        )
-        return result.scalars().one_or_none()
-
     async def taken_ports(self, session: AsyncSession) -> frozenset[int]:
-        """已被占用的端口集合，供 service 层从池里挑一个空的。
-
-        ⚠ 这只是「挑」的依据，不是并发下的保证：真正防重复的是
-        `uq_opcua_instances_port`。先查再插在并发下必然重复。
+        """返回当前已被占用的端口集合。
 
         Args: session。
         """
@@ -91,10 +88,7 @@ class InstanceCrud(CrudBase[Instance]):
         return frozenset(result.scalars().all())
 
     async def all_ids(self, session: AsyncSession) -> list[UUID]:
-        """全部实例的 id。主题对账要拿它比对 hub 那边的清单。
-
-        ⚠ 不分页：实例数由 max_instances 顶着（默认 16），而对账要的是全集——
-        分页会让调用方写一段翻页循环，翻到一半实例又变了。
+        """返回全部实例的标识列表。
 
         Args: session。
         """
@@ -102,7 +96,7 @@ class InstanceCrud(CrudBase[Instance]):
         return list(result.scalars().all())
 
     async def count_all(self, session: AsyncSession) -> int:
-        """实例总数，用于判定是否已达单进程上限。
+        """统计当前实例总数。
 
         Args: session。
         """
@@ -112,7 +106,7 @@ class InstanceCrud(CrudBase[Instance]):
         return int(result.scalar_one())
 
     async def autostart_set(self, session: AsyncSession) -> list[Instance]:
-        """开机自启的实例，进程启动时按它拉起。
+        """列出配置为自动启动的全部实例。
 
         Args: session。
         """
@@ -125,14 +119,16 @@ class InstanceCrud(CrudBase[Instance]):
 
     @staticmethod
     def build_query(*, keyword: str | None) -> Select[tuple[Instance]]:
-        """按关键字构造列表查询。
+        """按关键字构造实例列表查询条件。
 
         Args: keyword。
         """
         statement = select(Instance)
         if keyword:
-            pattern = f"%{keyword.lower()}%"
-            statement = statement.where(func.lower(Instance.name).like(pattern))
+            pattern = f"%{escape_like(keyword.lower())}%"
+            statement = statement.where(
+                func.lower(Instance.name).like(pattern, escape=LIKE_ESCAPE)
+            )
         return statement
 
 

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表工具栏：搜索 + 全选本页 + 新建 / CSV 导入导出入口。
- * 全部动作冒泡给点位表，本组件不发请求。
- */
+/** @fileoverview 点位表工具栏，提供搜索、全选、新建及导入导出操作入口。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput, DtIconButton } from '@dt/ui'
 
@@ -25,24 +22,29 @@ defineEmits<{
 </script>
 
 <template>
-  <DtInput
-    :model-value="keyword"
-    class="w-56"
-    size="sm"
-    placeholder="搜索名称或编码"
-    @update:model-value="$emit('update:keyword', $event)"
-    @enter="$emit('search')"
-  >
-    <template #leading><DtIcon name="search" :size="14" /></template>
-  </DtInput>
-  <DtIconButton
-    variant="outline"
-    size="sm"
-    intent="neutral"
-    icon="search"
-    label="查询"
-    @click="$emit('search')"
-  />
+  <div class="flex shrink-0 flex-nowrap items-center gap-2">
+    <DtInput
+      :model-value="keyword"
+      class="w-56"
+      size="sm"
+      aria-label="搜索点位名称或编码"
+      placeholder="搜索名称或编码"
+      @update:model-value="$emit('update:keyword', $event)"
+      @enter="$emit('search')"
+    >
+      <template #leading><DtIcon name="search" :size="14" /></template>
+    </DtInput>
+    <DtButton
+      class="shrink-0"
+      variant="outline"
+      size="sm"
+      intent="neutral"
+      icon="search"
+      @click="$emit('search')"
+    >
+      查询
+    </DtButton>
+  </div>
   <PermGuard :codes="[PERMISSION_CODES.collectManage]">
     <DtButton
       v-if="hasRows"

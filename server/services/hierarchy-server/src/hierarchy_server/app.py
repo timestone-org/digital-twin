@@ -1,4 +1,4 @@
-"""层级图应用与连接生命周期。"""
+"""提供层级图服务应用的装配与生命周期管理。"""
 
 from fastapi import FastAPI
 
@@ -11,13 +11,19 @@ from lib.web import ReadinessProbe, Runtime, create_app
 
 
 async def check_dependencies(container: Container) -> None:
-    """启动时校验存储连通性。Args: container。"""
+    """启动时校验存储依赖连通性。
+
+    Args: container。
+    """
     if not await container.database.ping() or not await container.cache.ping():
         raise RuntimeError("层级图存储未就绪")
 
 
 def build_app(settings: Settings) -> FastAPI:
-    """以共享工厂装配服务。Args: settings。"""
+    """根据运行配置构建并装配层级图应用。
+
+    Args: settings。
+    """
     configure_logging(
         service=settings.app_name,
         role=settings.app_role,

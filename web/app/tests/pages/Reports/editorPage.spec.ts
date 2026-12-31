@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import { DtButton, DtSelect, DtCheckbox } from '@dt/ui'
+import { DtButton } from '@dt/ui'
 import { useRoute } from 'vue-router'
 import type { ReportTemplate } from '@dt/contracts'
 import * as api from '@/api/reports'
@@ -23,6 +23,11 @@ vi.mock('@/pages/Reports/Editor/components/ReportEditor.vue', async () => {
     default: defineComponent({
       name: 'ReportEditorStub',
       props: { documentPreview: { type: Object, default: null } },
+      /**
+       * 初始化编辑器占位替身并暴露插槽方法。
+       * @param _ 未使用的组件属性。
+       * @param context 组件暴露上下文。
+       */
       setup(_, { expose }) {
         expose({
           insert: vi.fn(),
@@ -34,6 +39,7 @@ vi.mock('@/pages/Reports/Editor/components/ReportEditor.vue', async () => {
   }
 })
 
+const routing = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 vi.mock('vue-router', () => {
   const route = reactive({
     path: '/reports/templates/r1',
@@ -42,13 +48,17 @@ vi.mock('vue-router', () => {
   })
   return {
     useRoute: () => route,
-    useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => routing,
     onBeforeRouteLeave: vi.fn(),
     onBeforeRouteUpdate: vi.fn(),
     RouterLink: { template: '<a><slot /></a>' },
   }
 })
 const stamp = '2026-08-01T00:00:00.000Z'
+/**
+ * 构造测试用报告模板详情。
+ * @param id 模板标识。
+ */
 function template(id: string): ReportTemplate {
   return {
     id,
@@ -65,12 +75,15 @@ function template(id: string): ReportTemplate {
     page_json: {},
   }
 }
+/** 创建可手动控制的延时 Promise 对象。 */
 function deferred<T>(): {
   promise: Promise<T>
   resolve: (value: T) => void
   reject: (reason: unknown) => void
 } {
+  /** 延迟 Promise 的成功回调。 */
   let resolve: (value: T) => void = () => undefined
+  /** 延迟 Promise 的失败回调。 */
   let reject: (reason: unknown) => void = () => undefined
   const promise = new Promise<T>((done, fail) => {
     resolve = done
@@ -82,6 +95,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
+/** 验证新模板尚未加载完成时不会保存旧模板内容。 */
 it('新模板尚未加载时不能保存旧模板内容', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockImplementation((id) =>
@@ -103,7 +117,13 @@ it('新模板尚未加载时不能保存旧模板内容', async () => {
   wrapper.unmount()
 })
 
-function setupEditor(): void {
+/**
+ * 初始化编辑页测试环境、鉴权状态与默认接口桩。
+ * @param permissions 当前登录用户的权限列表。
+ */
+function setupEditor(
+  permissions = ['report:view', 'report:manage', 'report:render'],
+): void {
   setActivePinia(createPinia())
   const auth = useAuthStore()
   auth.accessToken = 'token'
@@ -119,9 +139,9 @@ function setupEditor(): void {
     created_at: stamp,
     updated_at: stamp,
     role: { id: 'r', name: 'admin', description: null, is_builtin: true },
-    permissions: ['report:view', 'report:manage', 'report:render'],
+    permissions,
     direct_permissions: [],
-    role_permissions: ['report:view', 'report:manage', 'report:render'],
+    role_permissions: permissions,
   }
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -136,6 +156,41 @@ function setupEditor(): void {
   useRoute().params['templateId'] = 'r1'
 }
 
+/** 验证可见权限决定保存与生成按钮的主操作样式层级。 */
+it.each([
+  {
+    permissions: ['report:view', 'report:manage', 'report:render'],
+    save: 'outline',
+    generate: 'solid',
+  },
+  { permissions: ['report:view', 'report:manage'], save: 'solid' },
+  { permissions: ['report:view', 'report:render'], generate: 'solid' },
+])(
+  '可见权限决定保存与生成的主操作层级（$permissions）',
+  async ({ permissions, save, generate }) => {
+    setupEditor(permissions)
+    vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
+    const wrapper = mount(EditorPage, { global: { stubs: { teleport: true } } })
+    try {
+      await flushPromises()
+      const buttons = wrapper.findAllComponents(DtButton)
+      expect(
+        buttons
+          .find((button) => button.text() === '保存模板')
+          ?.props('variant'),
+      ).toBe(save)
+      expect(
+        buttons
+          .find((button) => button.text() === '生成 Word')
+          ?.props('variant'),
+      ).toBe(generate)
+    } finally {
+      wrapper.unmount()
+    }
+  },
+)
+
+/** 验证加载模板时按业务时区初始化当前报告期并随周期更新。 */
 it('加载模板时按业务时区初始化当前报告期', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-01-01T00:30:00Z'))
@@ -165,6 +220,7 @@ it('加载模板时按业务时区初始化当前报告期', async () => {
   wrapper.unmount()
 })
 
+/** 验证通过助手修改周期后报告期按新周期重新计算。 */
 it('⚠ 助手改周期时报告期跟着按新周期重算，与界面上改一致', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-01-01T00:30:00Z'))
@@ -188,6 +244,7 @@ it('⚠ 助手改周期时报告期跟着按新周期重算，与界面上改一
   wrapper.unmount()
 })
 
+/** 验证业务时区读取失败时仍挂载模板并提示手动填写报告期。 */
 it('业务时区读取失败时仍挂载模板并提示手动填写', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
@@ -210,6 +267,7 @@ it('业务时区读取失败时仍挂载模板并提示手动填写', async () =
   wrapper.unmount()
 })
 
+/** 验证业务时区晚到响应不会覆盖用户已手填的历史报告期。 */
 it('业务时区晚到时不覆盖用户手填的历史报告期', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
@@ -230,6 +288,7 @@ it('业务时区晚到时不覆盖用户手填的历史报告期', async () => {
   wrapper.unmount()
 })
 
+/** 验证切换模板后丢弃旧模板晚到的业务时区响应。 */
 it('切换模板后丢弃旧模板晚到的业务时区', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-01-01T00:30:00Z'))
@@ -264,6 +323,7 @@ it('切换模板后丢弃旧模板晚到的业务时区', async () => {
   wrapper.unmount()
 })
 
+/** 验证编辑页保存、试算、生成及配置变更的完整交互接线。 */
 it('保存、试算、生成及配置修改走完整页面接线', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
@@ -296,6 +356,10 @@ it('保存、试算、生成及配置修改走完整页面接线', async () => {
   })
   const wrapper = mount(EditorPage, { global: { stubs: { teleport: true } } })
   await flushPromises()
+  /**
+   * 点击页面上指定文案的按钮并等待异步更新。
+   * @param label 按钮显示文案。
+   */
   async function click(label: string): Promise<void> {
     await wrapper
       .findAllComponents(DtButton)
@@ -319,18 +383,24 @@ it('保存、试算、生成及配置修改走完整页面接线', async () => {
     period: '2026-08',
     signatures: { 'content.0': 'signed' },
   })
-  expect(wrapper.text()).toContain('正文显示 2026-08 的试算数据')
-  await click('生成已保存模板')
+  expect(wrapper.text()).toContain('纸面已载入 2026-08 试算数据')
+  await click('生成 Word')
   expect(api.generateReport).toHaveBeenCalledWith('r1', '2026-08')
-  wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'year')
-  wrapper.findComponent(DtCheckbox).vm.$emit('update:modelValue', false)
+  expect(routing.push).toHaveBeenCalledWith({
+    path: '/reports/renders',
+    query: { render: 'j1' },
+  })
+  wrapper
+    .findComponent(TemplateSettingsCard)
+    .vm.$emit('update:granularity', 'year')
+  wrapper.findComponent(TemplateSettingsCard).vm.$emit('update:enabled', false)
   wrapper
     .findComponent(MetricPanel)
     .vm.$emit('update:modelValue', [{ name: '能耗', mode: 'expr', expr: '20' }])
-  await click('页面设置')
+  await click('配置纸张、页眉页脚与水印')
   wrapper.findComponent(PageDialog).vm.$emit('save', { header: '新页眉' })
   wrapper.findComponent(PageDialog).vm.$emit('update:modelValue', false)
-  await click('插入图表、表格或条件文本')
+  await click('从以上来源插入图表或表格')
   wrapper
     .findComponent(NodeDialog)
     .vm.$emit('insert', { type: 'metricRef', attrs: { expr: '{能耗}' } })
@@ -365,6 +435,7 @@ it('保存、试算、生成及配置修改走完整页面接线', async () => {
   wrapper.unmount()
 })
 
+/** 验证修改报告期后保留试算明细并标记为待更新。 */
 it('修改报告期后将旧试算标记为失效', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
@@ -385,11 +456,12 @@ it('修改报告期后将旧试算标记为失效', async () => {
   await flushPromises()
   expect(wrapper.text()).toContain('旧指标')
   await wrapper.get('input[aria-label="报告期"]').setValue('2026-09')
-  expect(wrapper.text()).not.toContain('旧指标')
-  expect(wrapper.text()).toContain('配置或报告期已变更，请重新试算')
+  expect(wrapper.text()).toContain('旧指标')
+  expect(wrapper.get('header').text()).toContain('草稿已变更，试算数据待更新')
   wrapper.unmount()
 })
 
+/** 验证存在未保存修改时必须先保存成功才发起生成。 */
 it('未保存的修改必须保存成功后才能生成', async () => {
   setupEditor()
   vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))

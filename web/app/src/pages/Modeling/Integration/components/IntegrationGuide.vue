@@ -193,7 +193,7 @@ const example = JSON.stringify(
 code {
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
   overflow-wrap: anywhere;
 }
 .integration-steps code {
@@ -208,7 +208,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
 }
 pre {
   margin: 1rem 0;

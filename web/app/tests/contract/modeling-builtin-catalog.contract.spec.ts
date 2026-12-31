@@ -13,6 +13,7 @@ const generated = join(
   'server/services/platform-server/src/platform_server/apps/modeling/builtin_template_catalog.py',
 )
 
+/** 验证生成的内置模板目录保持原有顺序、说明和分类。 */
 it('生成目录完整保持原模板顺序、说明和用途分类', () => {
   const families = new Set(MODEL_FAMILY_TEMPLATES.map((row) => row.key))
   const rules = new Set(ENERGY_RULE_TEMPLATES.map((row) => row.key))
@@ -57,6 +58,7 @@ print(json.dumps(ast.literal_eval(assignment.value), ensure_ascii=False))
   expect(expected).toHaveLength(PIPELINE_TEMPLATES.length)
 })
 
+/** 验证导出检查具备确定性且不修改既有文件。 */
 it('导出检查确定性且不会改写现有文件', () => {
   expect(() =>
     execFileSync(process.execPath, [script, '--check'], { cwd: root }),

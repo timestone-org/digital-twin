@@ -10,10 +10,15 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.hvac.models.base import Base
 
 if TYPE_CHECKING:
@@ -21,23 +26,21 @@ if TYPE_CHECKING:
 
 
 class AcUnit(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一台空调。
-
-    `serial` 是全场唯一的设备编号（铭牌号 / 资产号），后续接采集点位与预测
-    结果都以它对齐，故唯一性由数据库约束保证而不是先查再插。
-    """
+    """描述归属于房间的空调设备及其全场唯一编号。"""
 
     __tablename__ = "hvac_ac_units"
 
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
-    serial: Mapped[str] = mapped_column(Text, nullable=False)
+    serial: Mapped[str] = mapped_column(
+        portable_key_string(128), nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     winter_policy: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
 
     room: Mapped["Room"] = relationship(back_populates="units", lazy="noload")

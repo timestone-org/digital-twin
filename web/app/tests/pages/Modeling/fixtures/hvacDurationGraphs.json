@@ -1,0 +1,362 @@
+{
+  "hvac_startup": {
+    "format_version": "1.0",
+    "nodes": [
+      {
+        "id": "s",
+        "operator": "hvac_startup_events",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 80,
+          "top": 200
+        }
+      },
+      {
+        "id": "events",
+        "operator": "hvac_startup_filter",
+        "alias": "开机训练样本筛选",
+        "config": {},
+        "position": {
+          "left": 400,
+          "top": 200
+        }
+      },
+      {
+        "id": "f",
+        "operator": "fill_missing",
+        "alias": "按训练段中位数填缺失",
+        "config": {
+          "strategy": "median",
+          "on_all_null": "skip"
+        },
+        "position": {
+          "left": 720,
+          "top": 200
+        }
+      },
+      {
+        "id": "n",
+        "operator": "fill_missing",
+        "alias": "训练段整列缺失时固定为零",
+        "config": {
+          "strategy": "constant",
+          "value": 0
+        },
+        "position": {
+          "left": 1040,
+          "top": 200
+        }
+      },
+      {
+        "id": "k",
+        "operator": "select_feature",
+        "alias": "按训练段相关性保留最多 256 个特征",
+        "config": {
+          "method": "correlation",
+          "top_k": 256
+        },
+        "position": {
+          "left": 1360,
+          "top": 200
+        }
+      },
+      {
+        "id": "p",
+        "operator": "split_dataset",
+        "alias": "",
+        "config": {
+          "target_column": "duration_minutes",
+          "method": "time_order",
+          "min_test_rows": 3
+        },
+        "position": {
+          "left": 1680,
+          "top": 200
+        }
+      },
+      {
+        "id": "m",
+        "operator": "regression_model",
+        "alias": "",
+        "config": {
+          "algorithm": "random_forest"
+        },
+        "position": {
+          "left": 2000,
+          "top": 200
+        }
+      },
+      {
+        "id": "z",
+        "operator": "hvac_compliance_zero",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 2320,
+          "top": 200
+        }
+      },
+      {
+        "id": "v",
+        "operator": "regression_metrics",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 2640,
+          "top": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "events",
+        "to_port": "frame"
+      },
+      {
+        "id": "e2",
+        "from_node": "events",
+        "from_port": "frame",
+        "to_node": "f",
+        "to_port": "frame"
+      },
+      {
+        "id": "e3",
+        "from_node": "f",
+        "from_port": "frame",
+        "to_node": "n",
+        "to_port": "frame"
+      },
+      {
+        "id": "e4",
+        "from_node": "n",
+        "from_port": "frame",
+        "to_node": "k",
+        "to_port": "frame"
+      },
+      {
+        "id": "e5",
+        "from_node": "k",
+        "from_port": "frame",
+        "to_node": "p",
+        "to_port": "frame"
+      },
+      {
+        "id": "et",
+        "from_node": "p",
+        "from_port": "train",
+        "to_node": "m",
+        "to_port": "train"
+      },
+      {
+        "id": "ee",
+        "from_node": "p",
+        "from_port": "test",
+        "to_node": "m",
+        "to_port": "test"
+      },
+      {
+        "id": "ez",
+        "from_node": "m",
+        "from_port": "scored",
+        "to_node": "z",
+        "to_port": "scored"
+      },
+      {
+        "id": "facts",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "z",
+        "to_port": "facts"
+      },
+      {
+        "id": "ev",
+        "from_node": "z",
+        "from_port": "scored",
+        "to_node": "v",
+        "to_port": "scored"
+      }
+    ]
+  },
+  "hvac_shutdown_loss": {
+    "format_version": "1.0",
+    "nodes": [
+      {
+        "id": "s",
+        "operator": "hvac_shutdown_source",
+        "alias": "",
+        "config": {
+          "feature_set": "room",
+          "target": "loss_minutes"
+        },
+        "position": {
+          "left": 80,
+          "top": 200
+        }
+      },
+      {
+        "id": "f",
+        "operator": "fill_missing",
+        "alias": "按训练段中位数填缺失",
+        "config": {
+          "strategy": "median",
+          "on_all_null": "skip"
+        },
+        "position": {
+          "left": 400,
+          "top": 200
+        }
+      },
+      {
+        "id": "n",
+        "operator": "fill_missing",
+        "alias": "训练段整列缺失时固定为零",
+        "config": {
+          "strategy": "constant",
+          "value": 0
+        },
+        "position": {
+          "left": 720,
+          "top": 200
+        }
+      },
+      {
+        "id": "p",
+        "operator": "split_dataset",
+        "alias": "",
+        "config": {
+          "target_column": "loss_minutes",
+          "method": "time_order",
+          "min_test_rows": 3
+        },
+        "position": {
+          "left": 1040,
+          "top": 200
+        }
+      },
+      {
+        "id": "m",
+        "operator": "regression_model",
+        "alias": "",
+        "config": {
+          "algorithm": "ridge"
+        },
+        "position": {
+          "left": 1360,
+          "top": 200
+        }
+      },
+      {
+        "id": "v",
+        "operator": "regression_metrics",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 1680,
+          "top": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "f",
+        "to_port": "frame"
+      },
+      {
+        "id": "e2",
+        "from_node": "f",
+        "from_port": "frame",
+        "to_node": "n",
+        "to_port": "frame"
+      },
+      {
+        "id": "e3",
+        "from_node": "n",
+        "from_port": "frame",
+        "to_node": "p",
+        "to_port": "frame"
+      },
+      {
+        "id": "et",
+        "from_node": "p",
+        "from_port": "train",
+        "to_node": "m",
+        "to_port": "train"
+      },
+      {
+        "id": "ee",
+        "from_node": "p",
+        "from_port": "test",
+        "to_node": "m",
+        "to_port": "test"
+      },
+      {
+        "id": "ev",
+        "from_node": "m",
+        "from_port": "scored",
+        "to_node": "v",
+        "to_port": "scored"
+      }
+    ]
+  },
+  "hvac_startup_default": {
+    "format_version": "1.0",
+    "nodes": [
+      {
+        "id": "s",
+        "operator": "hvac_startup_source",
+        "alias": "",
+        "config": {
+          "is_native_training": true,
+          "row_limit": 20000
+        },
+        "position": {
+          "left": 80,
+          "top": 200
+        }
+      },
+      {
+        "id": "m",
+        "operator": "hvac_startup_model",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 400,
+          "top": 200
+        }
+      },
+      {
+        "id": "v",
+        "operator": "regression_metrics",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 720,
+          "top": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "et",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "m",
+        "to_port": "train"
+      },
+      {
+        "id": "ev",
+        "from_node": "m",
+        "from_port": "scored",
+        "to_node": "v",
+        "to_port": "scored"
+      }
+    ]
+  }
+}

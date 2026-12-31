@@ -1,15 +1,9 @@
-/**
- * @fileoverview 三个 SVG 图元件的宽度归摆放它的那一区管，组件自己不焊上限。
- *
- * ⚠ 这是「配了不生效」的系统性根因：上限焊在组件的 style 块里时，区把某张图
- * 指定成规格 §3.2 的 44rem 主体图**推不动它**，会被静默截回组件写死的那个数，
- * 而挂载测试量不出宽度（happy-dom 不排版），只有读源码钉得住。
- */
+/** @fileoverview 三个图元件的宽度上限约束与容器适配测试。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
+// 图元件源码目录
 const DIR = join(
   process.cwd(),
   'app',
@@ -20,14 +14,19 @@ const DIR = join(
   'components',
 )
 
+// 待校验的图元件名称列表
 const CHARTS = ['HistogramChart', 'ScatterPlot', 'TimelineBand']
 
-/** 可被区覆盖的那个上限；三个元件共用一个名字，区设一次就管住整片。 */
+// 区域覆盖图元件最大宽度的样式变量名
 const KNOB = '--dt-ml-chart-max'
 
+// 剥离样式注释的匹配规则
 const COMMENTS = [/\/\*[\s\S]*?\*\//g, /(^|[^:])\/\/[^\n]*/g]
 
-/** 剥掉注释再扫：注释里写着上限的来历，那是在讲它不是在设它。 */
+/**
+ * 读取并剥离指定图元件的 scoped 样式文本。
+ * @param name 图元件名称
+ */
 function styleOf(name: string): string {
   const source = readFileSync(join(DIR, `${name}.vue`), 'utf8')
   const block = /<style scoped lang="scss">([\s\S]*?)<\/style>/.exec(source)
@@ -41,7 +40,9 @@ function styleOf(name: string): string {
   )
 }
 
+/** 验证图元件宽度上限由外部样式变量控制。 */
 describe('图元件的宽度不焊死', () => {
+  /** 验证各图元件的最大宽度均使用可覆盖变量。 */
   it.each(CHARTS)('%s 的每条 max-width 都走可覆盖的那个变量', (name) => {
     const declarations = [...styleOf(name).matchAll(/max-width\s*:\s*([^;]+)/g)]
 
@@ -51,6 +52,7 @@ describe('图元件的宽度不焊死', () => {
     }
   })
 
+  /** 验证各图元件的画布宽度随容器自适应且无固定上限。 */
   it.each(CHARTS)('%s 的 svg 只写 width，宽度跟着容器走', (name) => {
     const svg = /\bsvg\s*\{([^}]*)\}/.exec(styleOf(name))
 

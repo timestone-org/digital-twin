@@ -10,6 +10,7 @@ from realtime_hub import __main__ as entry
 def test_http_entrypoint_passes_its_application_and_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证入口将应用与配置交给启动器。Args: monkeypatch。"""
     settings = Mock(app_role="api", is_worker=False)
     application = FastAPI()
     build = Mock(return_value=application)

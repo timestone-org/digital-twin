@@ -1,9 +1,4 @@
-"""公式列的求值：编计划、算一行、按区间重算。
-
-⚠ 长循环必须主动让出事件循环：几万行连算会把同进程的 `/health`、其余 API 与
-WS 心跳一起阻塞几十秒。⚠ 不用 `asyncio.to_thread`——线程里改 ORM 实例会碰
-SQLAlchemy 的线程安全边界。
-"""
+"""提供台账公式列的求值计划编译、单行计算与区间重算能力。"""
 
 import asyncio
 import uuid
@@ -25,6 +20,7 @@ from platform_server.apps.dataset.crud import (
 from platform_server.apps.dataset.formula import (
     AnalysisModel,
     AnalysisUnavailable,
+    AsyncBatchAnalysisModel,
     BatchAnalysisModel,
     ColumnFormula,
     EvalContext,
@@ -38,7 +34,6 @@ from platform_server.apps.dataset.formula import (
     build_externals,
     build_plan,
     evaluate,
-    window_lower_bound,
 )
 from platform_server.apps.dataset.models import DatasetColumn, DatasetRecord
 from platform_server.apps.dataset.services.effective import (
@@ -50,6 +45,7 @@ from platform_server.apps.dataset.services.record_history import (
     ComputeScope,
     RowSpan,
     RowTarget,
+    earliest_window_lower_bound,
     fold_current,
     load_external_rows,
     load_formula_rows,
@@ -59,23 +55,31 @@ from platform_server.apps.dataset.services.record_history import (
 
 _logger = get_logger("platform.dataset.compute")
 
-# 一次重算最多改写多少行。触顶时如实上报，不静默截断
-MAX_RECOMPUTE_ROWS = 200_000
-# 便宜行的数量上限与宽窗口的连续求值时间预算
-YIELD_EVERY = 50
-YIELD_BUDGET_S = 0.02
-# `*_ALL` 指向公式列时要多跑几趟才收敛，上限就这么多
-_MAX_PASSES = 3
+FORMULA_SOURCE = "formula"  # 公式计算列来源标识
+MAX_RECOMPUTE_ROWS = 200_000  # 单次重算最大行数上限
+YIELD_EVERY = 50  # 批量求值协作让出步长
+YIELD_BUDGET_S = 0.02  # 连续求值时间片预算（秒）
 
 
 @dataclass(frozen=True)
 class RecomputeOutcome:
-    """一次区间重算的结果。"""
+    """区间重算的执行统计结果。"""
 
     recomputed: int
     failed: int
     is_truncated: bool
     limit: int
+
+
+def has_formula_columns(columns: Sequence[DatasetColumn]) -> bool:
+    """判断列定义中是否包含配置了公式的计算列。
+
+    Args: columns。
+    """
+    return any(
+        column.source == FORMULA_SOURCE and bool(column.formula)
+        for column in columns
+    )
 
 
 async def build_scope(
@@ -84,27 +88,32 @@ async def build_scope(
     columns: Sequence[DatasetColumn],
     timezone: tzinfo,
 ) -> ComputeScope:
-    """编一份求值计划。
+    """为指定列定义编译公式求值作用域。
 
-    ⚠ 编不过的**单列**不让整表编译失败：它们各记一条原因落到那一格的
-    `compute_error` 上（`ComputePlan.failures`）。真正会抛的只有环。
     Args: session, columns, timezone。
     """
     known_keys = {column.key for column in columns}
     entries = [
         ColumnFormula(key=column.key, name=column.name, formula=column.formula)
         for column in columns
-        if column.source == "formula" and column.formula
+        if column.source == FORMULA_SOURCE and column.formula
     ]
+    if not entries:
+        return ComputeScope(
+            plan=build_plan((), known_keys),
+            table_ids={},
+            timezone=timezone,
+        )
+    table_ids = await table_crud.code_to_id(session)
     plan = build_plan(
         sorted(entries, key=lambda item: item.key),
         known_keys,
-        known_tables=await table_crud.all_codes(session),
+        known_tables=frozenset(table_ids),
         library=await library_for(session, columns),
     )
     return ComputeScope(
         plan=plan,
-        table_ids=await table_crud.code_to_id(session),
+        table_ids=table_ids,
         timezone=timezone,
     )
 
@@ -115,11 +124,9 @@ def evaluate_row(
     values: dict[str, Any],
     cache: HistoryCache,
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    """按拓扑序算完一行的全部公式列（纯同步）。
+    """计算单行的全部公式列值及单列求值错误。
 
-    ⚠ 某一列求值抛错只记进 `errors` 并把那一格置空，别的列照常出数：一条写坏
-    的公式不该让整行——乃至整批重算——失败。
-    Args: scope, ts, values（须是 effective 值）, cache。
+    Args: scope, ts, values（生效值）, cache。
     """
     computed: dict[str, Any] = {}
     errors: dict[str, str] = dict(scope.plan.failures)
@@ -147,34 +154,34 @@ def evaluate_row(
 async def compute_row(
     session: AsyncSession, scope: ComputeScope, target: RowTarget
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    """算一行：取历史 → 求值。
+    """读取上下文并计算指定数据行的公式列结果。
 
-    Args: session, scope, target（`current_values` 须是 effective 值——与历史
-        邻居走同一套取值口径，否则同一列会在「本行」与「PREV 里的本行」取到
-        两个不同的数）。
+    Args: session, scope, target。
     """
     if scope.plan.is_empty:
         return {}, {}
     values = target.current_values or {}
-    if not _needs_extra_passes(scope):
+    passes = _pass_limit(scope)
+    if passes <= 1:
         cache = await load_history(session, scope, target)
+        await _collect_row_predictions(scope, target.ts, values, cache)
         return evaluate_row(scope, target.ts, values, cache)
-    # 要迭代时先拿**未折算**的库内底数，折算改由下面每趟自己做，否则本行的值
-    # 会被折进去两次
     cache = await load_history(
         session, scope, replace(target, current_values=None)
     )
     base = dict(cache.whole_stats)
     computed: dict[str, Any] = {}
     errors: dict[str, str] = {}
-    for _ in range(_MAX_PASSES):
+    for _ in range(passes):
         cache.whole_stats = fold_current(base, {**values, **computed})
+        await _collect_row_predictions(scope, target.ts, values, cache)
         following, following_errors = evaluate_row(
             scope, target.ts, values, cache
         )
-        if following == computed:
-            break
+        is_converged = following == computed and following_errors == errors
         computed, errors = following, following_errors
+        if is_converged:
+            break
     return computed, errors
 
 
@@ -185,10 +192,8 @@ async def recompute_range(
     table_id: uuid.UUID,
     window: RecordWindow,
 ) -> RecomputeOutcome:
-    """重算区间内每一行的公式列，只写 `computed_json` 与 `compute_error`。
+    """重算指定时间窗口内数据行的公式列并统计结果。
 
-    ⚠ 触顶判定多查一行，不拿 `len(rows) == limit` 猜：恰好只有上限那么多行时
-    数据其实是完整的，猜法会把它误报成截断（§6.2）。
     Args: session, scope, table_id, window。
     """
     if scope.plan.is_empty:
@@ -219,7 +224,10 @@ async def recompute_range(
 async def _peers_after_cap(
     session: AsyncSession, table_id: uuid.UUID, targets: list[DatasetRecord]
 ) -> list[DatasetRecord]:
-    """补齐边界同刻组中本次不重写的行。Args: session, table_id, targets。"""
+    """查询截断边界同刻未包含在目标批次中的其余行。
+
+    Args: session, table_id, targets。
+    """
     moment = targets[-1].ts
     included = {record.row_id for record in targets if record.ts == moment}
     rows = await load_formula_rows(
@@ -231,7 +239,10 @@ async def _peers_after_cap(
 def _same_time_snapshots(
     targets: list[DatasetRecord], trailing: list[DatasetRecord]
 ) -> dict[datetime, list[RowSnapshot]]:
-    """冻结批次起点的同刻行与公式缓存。Args: targets, trailing。"""
+    """构建同刻分组的行快照映射。
+
+    Args: targets, trailing。
+    """
     peers: dict[datetime, list[RowSnapshot]] = {}
     for moment, records in groupby(
         chain(targets, trailing), key=lambda record: record.ts
@@ -249,31 +260,99 @@ async def _run_passes(
     targets: list[DatasetRecord],
     trailing: list[DatasetRecord],
 ) -> int:
-    """跑到收敛为止，返回出现求值错误的行数。
+    """迭代执行公式重算直至收敛，返回存在求值错误的行数。
 
-    Args: session, scope, table_id, targets（按 ts 升序）, trailing。
+    Args: session, scope, table_id, targets, trailing。
     """
-    span = RowSpan(table_id=table_id, start=targets[0].ts, end=targets[-1].ts)
+    span = RowSpan(
+        table_id=table_id,
+        start=targets[0].ts,
+        end=targets[-1].ts,
+        timestamps=tuple(record.ts for record in targets),
+    )
     batch = _Batch(
-        # 重算只写计算值，故 effective 值在整趟里不变，整批取一次
         values=[effective_values(record) for record in targets],
-        seeds=await _seed_rows(session, scope, table_id, span.start),
+        seeds=await _seed_rows(session, scope, table_id, span),
         peers=(
             _same_time_snapshots(targets, trailing)
             if scope.local_windows
             else {}
         ),
         externals=await load_external_rows(session, scope, span),
-        # ⚠ 模型定义整批装一次：漏了这一处的症状是「单行试算对、全表重算全空」
         models=scope.models,
     )
+    persisted = [
+        (record.computed_json, record.compute_error) for record in targets
+    ]
+    has_async = _has_async_models(batch.models)
     await _collect_predictions(session, scope, targets, batch)
     failed = 0
-    for _ in range(_MAX_PASSES if _needs_extra_passes(scope) else 1):
+    pass_limit = _pass_limit(scope)
+    for step in range(pass_limit):
+        if step > 0 and has_async:
+            await _collect_predictions(session, scope, targets, batch)
         failed, has_changed = await _one_pass(session, scope, targets, batch)
         if not has_changed:
             break
+        if step + 1 < pass_limit:
+            await _save_dirty(session, targets, persisted)
+    await _save_dirty(session, targets, persisted)
     return failed
+
+
+async def _save_dirty(
+    session: AsyncSession,
+    targets: list[DatasetRecord],
+    persisted: list[tuple[dict[str, Any] | None, dict[str, str] | None]],
+) -> None:
+    """持久化自上次刷写以来计算结果或错误状态发生变化的记录。
+
+    Args: session, targets, persisted。
+    """
+    dirty_targets: list[DatasetRecord] = []
+    for index, record in enumerate(targets):
+        current = (record.computed_json, record.compute_error)
+        if current != persisted[index]:
+            dirty_targets.append(record)
+            persisted[index] = current
+    if dirty_targets:
+        await record_crud.save_many(session, dirty_targets)
+
+
+def _has_async_models(
+    models: dict[str, AnalysisModel | AnalysisUnavailable],
+) -> bool:
+    """判断模型集合中是否包含异步批处理模型。
+
+    Args: models。
+    """
+    return any(
+        isinstance(model, AsyncBatchAnalysisModel) for model in models.values()
+    )
+
+
+async def _collect_row_predictions(
+    scope: ComputeScope,
+    ts: datetime,
+    values: dict[str, Any],
+    cache: HistoryCache,
+) -> None:
+    """为单行求值预收集并执行异步模型预测。
+
+    Args: scope, ts, values, cache。
+    """
+    if not _has_async_models(scope.models):
+        return
+    memo = cache.model_memo or ModelMemo()
+    cache.model_memo = memo
+    for _ in range(max(1, len(scope.plan.order))):
+        memo.is_collecting = True
+        memo.requests = []
+        evaluate_row(scope, ts, values, cache)
+        if not memo.requests:
+            break
+        await _answer_async(memo, scope.models)
+    memo.is_collecting = False
 
 
 async def _collect_predictions(
@@ -282,36 +361,38 @@ async def _collect_predictions(
     targets: list[DatasetRecord],
     batch: "_Batch",
 ) -> None:
-    """批量相位：先空跑一遍收齐全部 `PREDICT` 调用，一次算完存进备忘。
+    """预收集批次内的模型预测请求并统一求值。
 
-    ⚠ 只在**真划算**时跑：树模型那一类逐行调等于逐行付一次到 C 的往返，几万行
-    要几十秒；纯 JSON 那些一行就是几个乘加，为它多走一趟收集反而是净亏。
-    ⚠ 收集这一趟**不写记录**：它算出来的那些 None 是占位，落库就成了「重算一次
-    先把整列清空」。
-    ⚠ 收不齐不影响正确性：真实相位里命不中备忘的照样逐行现算（D11b）。
     Args: session, scope, targets, batch。
     """
     batched = [
         model
         for model in batch.models.values()
-        if isinstance(model, BatchAnalysisModel) and model.should_batch
+        if isinstance(model, (BatchAnalysisModel, AsyncBatchAnalysisModel))
+        and model.should_batch
     ]
     if not batched:
         return
-    memo = ModelMemo()
+    memo = batch.memo or ModelMemo()
     batch.memo = memo
-    await _one_pass(session, scope, targets, batch)
-    _answer(memo, batch.models)
+    rounds = (
+        max(1, len(scope.plan.order)) if _has_async_models(batch.models) else 1
+    )
+    for _ in range(rounds):
+        memo.is_collecting = True
+        memo.requests = []
+        await _one_pass(session, scope, targets, batch)
+        if not memo.requests:
+            break
+        await _answer_async(memo, batch.models)
     memo.is_collecting = False
 
 
-def _answer(
+async def _answer_async(
     memo: ModelMemo, models: dict[str, AnalysisModel | AnalysisUnavailable]
 ) -> None:
-    """把收集到的调用按模型分组，一个模型一次算完。
+    """按模型分组完成预收集预测请求的求值。
 
-    ⚠ 分组的键是**公式标识**：两条绑定可以指着同一个模型版本，但它们的实参
-    映射未必一样，混在一起算就是把甲的实参喂给乙。
     Args: memo, models。
     """
     by_code: dict[str, list[PredictKey]] = {}
@@ -320,25 +401,90 @@ def _answer(
     memo.requests = []
     for code, keys in by_code.items():
         model = models.get(code)
-        if not isinstance(model, BatchAnalysisModel):
-            continue
+        if isinstance(model, AsyncBatchAnalysisModel):
+            await _answer_async_group(memo, model, keys)
+        elif isinstance(model, BatchAnalysisModel):
+            _answer_sync_group(memo, model, keys)
+
+
+async def _answer_async_group(
+    memo: ModelMemo,
+    model: AsyncBatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    """执行单个异步模型的批量预测并记录结果或错误。
+
+    Args: memo, model, keys。
+    """
+    try:
+        answers = await model.predict_many_async(
+            [(list(key[1]), key[2]) for key in keys]
+        )
+    except FormulaError:
+        await _answer_individually_async(memo, model, keys)
+        return
+    for key, answer in zip(keys, answers, strict=True):
+        memo.values[key] = answer
+
+
+async def _answer_individually_async(
+    memo: ModelMemo,
+    model: AsyncBatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    """逐条执行异步模型预测并分别记录结果或错误。
+
+    Args: memo, model, keys。
+    """
+    for key in keys:
+        try:
+            memo.values[key] = await model.predict_async(list(key[1]), key[2])
+        except FormulaError as error:
+            memo.errors[key] = str(error)
+
+
+def _answer_sync_group(
+    memo: ModelMemo,
+    model: BatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    """执行单个同步模型的批量预测并写入结果缓存。
+
+    Args: memo, model, keys。
+    """
+    try:
         answers = model.predict_many([(list(key[1]), key[2]) for key in keys])
-        for key, answer in zip(keys, answers, strict=True):
-            memo.values[key] = answer
+    except FormulaError:
+        if isinstance(model, AnalysisModel):
+            _answer_individually(memo, model, keys)
+        return
+    for key, answer in zip(keys, answers, strict=True):
+        memo.values[key] = answer
+
+
+def _answer_individually(
+    memo: ModelMemo, model: AnalysisModel, keys: list[PredictKey]
+) -> None:
+    """逐条执行同步模型预测以隔离出错请求。
+
+    Args: memo, model, keys。
+    """
+    for key in keys:
+        try:
+            memo.values[key] = model.predict(list(key[1]), key[2])
+        except FormulaError:
+            continue
 
 
 @dataclass
 class _Batch:
-    """一趟重算里对每一行都相同的那几份输入。"""
+    """单趟批次重算共享的输入数据集合。"""
 
     values: list[dict[str, Any]]
     seeds: list[RowSnapshot]
     peers: dict[datetime, list[RowSnapshot]]
     externals: dict[str, list[RowSnapshot]]
-    #: 这一批共用的模型定义。⚠ 整批装一次：漏了这一处的症状是「单行试算对、
-    #: 全表重算全空」（docs/MODELING_DESIGN.md §7.2）
     models: dict[str, AnalysisModel | AnalysisUnavailable]
-    #: 这一批共用的 `PREDICT` 备忘；没开批量相位时是 `None`
     memo: ModelMemo | None = None
     yield_deadline_s: float = 0.0
 
@@ -349,7 +495,7 @@ async def _one_pass(
     targets: list[DatasetRecord],
     batch: _Batch,
 ) -> tuple[int, bool]:
-    """跑一遍全部目标行，返回 (出错行数, 有没有值变过)。
+    """对全部目标行执行一趟求值，返回错误行数及是否存在结果变化。
 
     Args: session, scope, targets, batch。
     """
@@ -358,14 +504,14 @@ async def _one_pass(
         scope,
         RowTarget(table_id=targets[0].table_id, ts=targets[0].ts),
     )
+    whole_values: dict[tuple[str, str], tuple[WholeStats | None, object]] = {}
     series = list(batch.seeds)
-    # 一趟一份：这一趟的历史串只追加，窗口索引因此能逐行追平而不必重建
     index = WindowIndex()
     failed = 0
     has_changed = False
     batch.yield_deadline_s = monotonic() + YIELD_BUDGET_S
     for moment, records in groupby(enumerate(targets), key=_record_time):
-        cache = _cache_of(scope, series, whole, batch, index)
+        cache = _cache_of(scope, series, whole, whole_values, batch, index)
         peers = batch.peers.get(moment)
         before = len(series)
         if peers is not None:
@@ -387,6 +533,10 @@ async def _one_pass(
 
 
 def _record_time(positioned: tuple[int, DatasetRecord]) -> datetime:
+    """提取带索引记录项的时间戳。
+
+    Args: positioned。
+    """
     return positioned[1].ts
 
 
@@ -397,7 +547,7 @@ async def _evaluate_group(
     cache: HistoryCache,
     first_peer: int | None,
 ) -> tuple[list[RowSnapshot], int, bool]:
-    """同刻共用前值和同伴快照。
+    """求值同一时间戳的一组记录并汇总快照与状态变化。
 
     Args: scope, batch, records, cache, first_peer。
     """
@@ -431,14 +581,13 @@ def _cache_of(
     scope: ComputeScope,
     series: list[RowSnapshot],
     whole: dict[str, WholeStats],
+    whole_values: dict[tuple[str, str], tuple[WholeStats | None, object]],
     batch: "_Batch",
     index: WindowIndex,
 ) -> HistoryCache:
-    """从内存里那串已算过的行切出下一行要用的历史。
+    """为下一行求值组装历史上下文缓存。
 
-    ⚠ 窗口不在这里精确切：求值层会按各自的下界再切一次，多给几行不会算错，
-    而少给一行会静默少算（`formula.context._window_value`）。
-    Args: scope, series, whole, batch, index（整趟共用的窗口索引）。
+    Args: scope, series, whole, whole_values, batch, index。
     """
     externals = batch.externals
     models = batch.models
@@ -447,6 +596,7 @@ def _cache_of(
         cache.prev_rows = list(reversed(series[-scope.max_prev :]))
     cache.window_rows = {spec.literal: series for spec in scope.local_windows}
     cache.whole_stats = whole
+    cache.whole_values = whole_values
     cache.external_rows = externals
     cache.models = models
     cache.model_memo = batch.memo
@@ -458,24 +608,29 @@ async def _seed_rows(
     session: AsyncSession,
     scope: ComputeScope,
     table_id: uuid.UUID,
-    start: datetime,
+    span: RowSpan,
 ) -> list[RowSnapshot]:
-    """区间之前的种子行：够 `PREV` 回溯、也够最宽的窗口覆盖。
+    """加载目标区间之前所需的历史前置快照。
 
-    ⚠ 少了它，区间里最早那几行的 `PREV` 与时间窗会算成空——而它们在库里明明
-    有上文，只是这一趟没取进来。
-    Args: session, scope, table_id, start。
+    Args: session, scope, table_id, span。
     """
-    lowers = [
-        window_lower_bound(start, spec, scope.timezone)
-        for spec in scope.local_windows
-    ]
     rows: list[DatasetRecord] = []
-    before = min(lowers) if lowers else start
-    if lowers:
+    before = (
+        earliest_window_lower_bound(
+            span.timestamps,
+            scope.local_windows,
+            scope.timezone,
+            fallback=span.start,
+        )
+        if scope.local_windows
+        else span.start
+    )
+    if scope.local_windows:
         rows = await load_formula_rows(
             session,
-            window=RecordWindow(table_id=table_id, since=before, before=start),
+            window=RecordWindow(
+                table_id=table_id, since=before, before=span.start
+            ),
         )
     missing = scope.max_prev - len(rows)
     rows.reverse()
@@ -493,7 +648,10 @@ async def _seed_rows(
 async def _seed_snapshots(
     newest_first: list[DatasetRecord],
 ) -> list[RowSnapshot]:
-    """按升序转换并逐行释放历史 ORM 对象。Args: newest_first。"""
+    """将历史记录转换为时间升序的快照列表。
+
+    Args: newest_first。
+    """
     snapshots: list[RowSnapshot] = []
     deadline_s = monotonic() + YIELD_BUDGET_S
     while newest_first:
@@ -504,16 +662,21 @@ async def _seed_snapshots(
     return snapshots
 
 
-def _needs_extra_passes(scope: ComputeScope) -> bool:
-    """存不存在「`*_ALL` 指向另一个公式列」这种要多趟才收敛的引用。
+def _pass_limit(scope: ComputeScope) -> int:
+    """计算公式列整列聚合依赖收敛所需的最大迭代趟数。
 
     Args: scope。
     """
-    return any(ref.key in scope.plan.parsed for ref in scope.plan.whole_refs)
+    whole_targets = {
+        ref.key
+        for ref in scope.plan.whole_refs
+        if ref.table_code is None and ref.key in scope.plan.parsed
+    }
+    return 1 + len(whole_targets)
 
 
 def log_recompute(table_id: uuid.UUID, outcome: RecomputeOutcome) -> None:
-    """把一次重算的规模记下来。
+    """记录一次台账重算的统计日志。
 
     Args: table_id, outcome。
     """

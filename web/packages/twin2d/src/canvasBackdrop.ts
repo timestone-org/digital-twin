@@ -1,39 +1,27 @@
 /**
- * @fileoverview 画布底两层（底图与图案）的求值：吃一份画布配置与素材解析槽，出两份
- * 内联样式对象。运行态舞台与编辑画布都调它。口径见 docs/MODULE_TWIN_2D_DESIGN.md §7 #76。
- *
- * ⚠ 出的是自定义属性而不是 `background` 本身，接过去的规则在 `twin2d.scss` 的
- * `.t2-backdrop` 两条上：值里带 `var()` 的标准属性会被 happy-dom 的 CSSOM 整条丢掉，
- * 浏览器上没事、用例里却断言不到（连线层的边色同一个原因）。
- * ⚠ 两个宿主共用这一份求值：谁再算一份的表现是底图偏一点、图案疏一格，而两边单看都对。
+ * @fileoverview 计算 2D 孪生画布底图与背景图案层的内联样式对象。
  */
 import { sanitizeCssValue } from './cssValue'
 import { isTwin2dImageRef, twin2dImageLayer } from './imageLayer'
 import type { Twin2dIconResolver } from './paintText'
 import type { Twin2dCanvas } from './types'
 
-/** 图案色缺省：参考项目那三个变量全仓无定义、只活在 `var()` 的兜底位上（§7 #76） */
+// 图案色默认回退表达式
 const PATTERN_FALLBACK =
   'color-mix(in srgb, var(--accent-primary) 5%, transparent)'
-/** 斜织两层的角度 */
-const WEAVE_ANGLES = [45, -45] as const
-/** 平行线那一档的角度 */
-const LINES_ANGLE = 0
+const WEAVE_ANGLES = [45, -45] as const // 斜织底纹两组角度
+const LINES_ANGLE = 0 // 平行线底纹角度
 
-/** 底两层各自的内联样式；空对象 = 这一层一条声明都不产。 */
+/** 画布底图与图案层的内联样式集合。 */
 export interface Twin2dBackdropStyles {
   background: Record<string, string>
   pattern: Record<string, string>
 }
 
 /**
- * 底图那一层的取值：未解析的素材引用 → 不画；图片地址 → `url()` 加铺法；其余 → 当
- * CSS `background` 简写用。
- * ⚠ 素材引用解析不出来（或没注入解析槽）时整层不画，**不能**顺着落到简写那一档：
- * `asset:7f3a` 本身是一个「安全」的 CSS 值，注进去只会得到一条谁也解释不了的声明。
- * ⚠ 引号、括号与空白一律拒，它们能把 `url()` 提前闭合。
- * @param canvas 画布的底图两项
- * @param resolveImage 素材解析槽
+ * 计算底图层样式值，素材引用无法解析时返回 null。
+ * @param canvas 画布背景配置
+ * @param resolveImage 素材地址解析函数
  */
 function backgroundValue(
   canvas: Twin2dCanvas,
@@ -49,11 +37,11 @@ function backgroundValue(
 }
 
 /**
- * 一层等距斜线。
- * @param angle 线的法向角度
- * @param color 线色
- * @param gap 线间距
- * @param width 线宽
+ * 生成等距斜线图案的 CSS 渐变表达式。
+ * @param angle 线条法向角度
+ * @param color 线条颜色
+ * @param gap 线条间距
+ * @param width 线条宽度
  */
 function stripes(
   angle: number,
@@ -65,7 +53,10 @@ function stripes(
   return `repeating-linear-gradient(${angle}deg, transparent 0 ${gap}px, ${line})`
 }
 
-/** 图案层：斜织是两层角度对称的等距斜线，点阵靠一层径向渐变按格铺（§7 #76）。 */
+/**
+ * 计算画布图案层的内联样式对象。
+ * @param canvas 画布背景配置
+ */
 function patternValue(canvas: Twin2dCanvas): Record<string, string> {
   if (canvas.pattern === 'none') return {}
   const color = sanitizeCssValue(canvas.patternColor, PATTERN_FALLBACK)
@@ -84,9 +75,9 @@ function patternValue(canvas: Twin2dCanvas): Record<string, string> {
 }
 
 /**
- * 画布底两层的内联样式。
+ * 计算画布底图与背景图案层的内联样式。
  * @param canvas 画布配置
- * @param resolveImage 素材引用 → 可直接用的地址；未注入时给回空串的那一份
+ * @param resolveImage 素材地址解析函数
  */
 export function canvasBackdropStyles(
   canvas: Twin2dCanvas,

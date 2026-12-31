@@ -1,11 +1,5 @@
-"""数据台账的服务面。跨功能模块只走这里，不许深链到内部文件。
+"""暴露数据台账服务层的对外接口与共享类型定义。"""
 
-事务边界在这一层：crud 不提交，api 不写业务。
-"""
-
-# 跨功能模块要用的三个形状与那份键的字符集。⚠ 让出来是刻意的：建模那一侧
-# 要建库公式条目，而「只走 services 公开面」这条规矩不许它深链进
-# `dataset/schemas` 与 `dataset/models`
 from platform_server.apps.dataset.models import KEY_PATTERN
 from platform_server.apps.dataset.schemas import (
     FormulaCreateIn,
@@ -29,9 +23,10 @@ from platform_server.apps.dataset.services.analysis_provider import (
     AnalysisModel,
     AnalysisProvider,
     AnalysisUnavailable,
+    FormulaError,
     LoadedModels,
+    PredictArg,
     register_provider,
-    registered_providers,
 )
 from platform_server.apps.dataset.services.backfill_jobs import (
     BackfillJobs,
@@ -47,6 +42,11 @@ from platform_server.apps.dataset.services.column_service import ColumnSpec
 from platform_server.apps.dataset.services.dirty import (
     DIRTY_TABLES_KEY,
     DatasetDirtyLog,
+)
+from platform_server.apps.dataset.services.latest_cache import (
+    CachedLatest,
+    DatasetLatestCache,
+    latest_cache_key,
 )
 from platform_server.apps.dataset.services.recompute_run import (
     RECOMPUTE_STATE_PREFIX,
@@ -79,15 +79,19 @@ __all__ = [
     "BackfillJobState",
     "BackfillJobs",
     "BackfillRunner",
+    "CachedLatest",
     "ColumnSpec",
     "DatasetDirtyLog",
+    "DatasetLatestCache",
     "EffectiveRow",
     "EffectiveScan",
     "EffectiveWindow",
     "FormulaCreateIn",
     "FormulaDefOut",
+    "FormulaError",
     "FormulaParamSpec",
     "LoadedModels",
+    "PredictArg",
     "RecomputeRunner",
     "RecordFilters",
     "RecordLocator",
@@ -98,6 +102,7 @@ __all__ = [
     "formula_library",
     "formula_service",
     "formula_usage",
+    "latest_cache_key",
     "library_service",
     "offset_segments",
     "parse_boolean",
@@ -106,7 +111,6 @@ __all__ = [
     "record_read",
     "record_write",
     "register_provider",
-    "registered_providers",
     "table_service",
 ]
 

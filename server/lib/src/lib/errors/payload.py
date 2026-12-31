@@ -1,4 +1,4 @@
-"""共享错误信封的数据形状。"""
+"""提供统一错误响应信封的数据构造能力。"""
 
 from typing import Any
 
@@ -12,7 +12,7 @@ def error_payload(
     message: str,
     details: tuple[FieldError, ...] = (),
 ) -> dict[str, Any]:
-    """失败响应体（供异常处理器构造 JSONResponse）。
+    """构造供异常处理器返回的失败响应体。
 
     Args: code, message, details。
     """

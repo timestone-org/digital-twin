@@ -1,10 +1,4 @@
-"""改 access_level 是热生效：实例在跑就当场改运行中地址空间的可写位。
-
-⚠ 收口必须用真实 `asyncua.Client`：管理面自己读写证明不了热生效——只有
-另一头的上位机的写当场被放行/拒绝，才算「不重启也生效」。
-⚠ 另一半是降级方向显式：热改失败时保存不回滚、实例转待重启，且
-`pending_fields` 里必须出现 access_level——静默失效比报错难查一个量级。
-"""
+"""验证节点访问级别热更新及其失败降级为待重启的契约。"""
 
 import logging
 import uuid
@@ -22,14 +16,13 @@ from opcua_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-LOOPBACK = "127.0.0.1"
-OK = 200
-CREATED = 201
-CONFLICT = 409
-# OPC UA AccessLevel 位掩码：仅 CurrentRead / CurrentRead|CurrentWrite
-READ_ONLY = 1
-READ_WRITE = 3
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
+LOOPBACK = "127.0.0.1"  # 本机回环测试地址
+OK = 200  # 成功状态码
+CREATED = 201  # 创建成功状态码
+CONFLICT = 409  # 状态冲突状态码
+READ_ONLY = 1  # 只读访问级别掩码
+READ_WRITE = 3  # 读写访问级别掩码
 
 Headers = Callable[..., dict[str, str]]
 
@@ -37,10 +30,7 @@ Headers = Callable[..., dict[str, str]]
 async def _instance(
     client: httpx.AsyncClient, headers: Headers, *, should_start: bool
 ) -> tuple[str, str]:
-    """建一台实例（可选起动），返回实例 id 与回环上的 endpoint。
-
-    Args: client, headers, should_start。
-    """
+    """创建测试实例并按需启动。Args: client, headers, should_start。"""
     created = await client.post(
         INSTANCES,
         json={
@@ -68,6 +58,10 @@ async def _node(
     instance_id: str,
     **overrides: Any,
 ) -> dict[str, Any]:
+    """在指定实例下创建测试节点。
+
+    Args: client, headers, instance_id, overrides。
+    """
     body: dict[str, Any] = {
         "identifier": "Valve01",
         "browse_name": "Valve",
@@ -91,10 +85,7 @@ async def _set_access(
     target: tuple[str, str],
     level: int,
 ) -> httpx.Response:
-    """改一个节点的 access_level。
-
-    Args: client, headers, target（实例与节点 id）, level。
-    """
+    """更新指定节点的访问级别。Args: client, headers, target, level。"""
     instance_id, node_id = target
     return await client.put(
         f"{INSTANCES}/{instance_id}/nodes/{node_id}",
@@ -107,7 +98,7 @@ async def _set_access(
 async def test_lowering_access_level_blocks_a_live_client_write_at_once(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """⚠ 收掉可写位后，同一条上位机会话的写必须当场被拒——不等重启。"""
+    """验证收回可写位后即时拒绝在线客户端写入。Args: client, sign_headers。"""
     instance_id, endpoint = await _instance(
         client, sign_headers, should_start=True
     )
@@ -131,11 +122,15 @@ async def test_a_failed_hot_apply_degrades_to_pending_restart(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """⚠ 降级方向显式：实例转待重启、pending_fields 如实上报、留一条告警。"""
+    """验证热更新失败时降级为待重启并记录告警。
+
+    Args: client, sign_headers, monkeypatch, caplog。
+    """
     instance_id, _ = await _instance(client, sign_headers, should_start=True)
     node = await _node(client, sign_headers, instance_id)
 
     async def _refuse(*_args: object, **_kwargs: object) -> None:
+        """模拟运行时拒绝改写节点可写属性。Args: _args, _kwargs。"""
         raise RuntimeError("模拟地址空间拒绝改写")
 
     monkeypatch.setattr(
@@ -160,7 +155,10 @@ async def test_a_failed_hot_apply_degrades_to_pending_restart(
 async def test_access_level_saved_while_stopped_reports_nothing_pending(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """没在跑就无所谓热改：下次起来读的就是新配置，pending 必须是空表。"""
+    """验证停机实例保存访问级别时不标记待重启字段。
+
+    Args: client, sign_headers。
+    """
     instance_id, _ = await _instance(client, sign_headers, should_start=False)
     node = await _node(
         client, sign_headers, instance_id, access_level=READ_ONLY
@@ -176,7 +174,7 @@ async def test_access_level_saved_while_stopped_reports_nothing_pending(
 async def test_raising_access_level_frees_a_live_client_write_at_once(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """放开可写位后，同一条上位机会话当场写得进去。"""
+    """验证开放可写位后允许在线客户端立即写入。Args: client, sign_headers。"""
     instance_id, endpoint = await _instance(
         client, sign_headers, should_start=True
     )
@@ -199,7 +197,10 @@ async def test_raising_access_level_frees_a_live_client_write_at_once(
 async def test_hot_applied_access_level_governs_the_management_write_too(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """⚠ 运行表里的定义必须跟着换：留着旧的 is_writable，管理面还照旧放行。"""
+    """验证热更新后的访问级别同步约束管理面写操作。
+
+    Args: client, sign_headers。
+    """
     instance_id, _ = await _instance(client, sign_headers, should_start=True)
     node = await _node(client, sign_headers, instance_id)
     await _set_access(
@@ -211,7 +212,6 @@ async def test_hot_applied_access_level_governs_the_management_write_too(
         headers=sign_headers(PERM_OPERATE),
     )
     assert refused.status_code == CONFLICT
-    # 42109 = NodeNotWritable：可写位由热改后的定义说了算
     assert refused.json()["code"] == 42109
 
 
@@ -221,11 +221,15 @@ async def test_a_failed_hot_apply_keeps_the_saved_access_level(
     sign_headers: Headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """热改失败不回滚保存：值是合法的，错的只是「还没生效」。"""
+    """验证热更新失败时保留已保存的访问级别配置。
+
+    Args: client, sign_headers, monkeypatch。
+    """
     instance_id, _ = await _instance(client, sign_headers, should_start=True)
     node = await _node(client, sign_headers, instance_id)
 
     async def _refuse(*_args: object, **_kwargs: object) -> None:
+        """模拟运行时拒绝改写节点可写属性。Args: _args, _kwargs。"""
         raise RuntimeError("模拟地址空间拒绝改写")
 
     monkeypatch.setattr(
@@ -247,7 +251,10 @@ async def test_a_failed_hot_apply_keeps_the_saved_access_level(
 async def test_access_level_saved_while_stopped_applies_on_next_start(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """停机时保存的可写位，下次起来对上位机就是生效的。"""
+    """验证停机期间保存的访问级别在下次启动时生效。
+
+    Args: client, sign_headers。
+    """
     instance_id, endpoint = await _instance(
         client, sign_headers, should_start=False
     )
@@ -271,7 +278,10 @@ async def test_access_level_saved_while_stopped_applies_on_next_start(
 async def test_object_node_access_level_change_is_a_quiet_no_op(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """object 节点没有值属性，热改对它是 no-op——不炸、也不假装待重启。"""
+    """验证对象节点修改访问级别时不报错且不标记待重启。
+
+    Args: client, sign_headers。
+    """
     instance_id, _ = await _instance(client, sign_headers, should_start=True)
     node = await _node(
         client,
@@ -296,25 +306,27 @@ async def test_object_node_access_level_change_is_a_quiet_no_op(
 
 
 class _RefusingRunning:
-    """set_node_writable 一调就炸的运行实例替身。"""
+    """拒绝可写属性热更新的运行实例替身。"""
 
     async def set_node_writable(
         self, _identifier: str, *, is_writable: bool
     ) -> None:
+        """抛出异常以模拟热更新失败。Args: _identifier, is_writable。"""
         raise RuntimeError(f"模拟热改失败 is_writable={is_writable}")
 
 
 class _RefusingSupervisor:
-    """永远给出会拒绝热改的实例。"""
+    """返回拒绝热更新实例替身的管理器替身。"""
 
     def find(self, _instance_id: object) -> _RefusingRunning:
+        """返回拒绝热更新的运行实例替身。Args: _instance_id。"""
         return _RefusingRunning()
 
 
 async def test_a_degraded_rewrite_tolerates_a_vanished_instance_row(
     database: Database,
 ) -> None:
-    """降级要写的实例行已不在时不炸——行没了说明整台实例已删。"""
+    """验证热更新降级时允许目标实例记录已不存在。Args: database。"""
     sync = NodeRuntimeSync(
         database=database, supervisor=cast(Any, _RefusingSupervisor())
     )

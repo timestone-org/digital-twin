@@ -1,4 +1,4 @@
-"""品牌提升模型的 CPU 构造边界，禁用文件输出与额外计算线程。"""
+"""外部梯度提升模型构造入口，限制资源占用并禁用文件落盘。"""
 
 from collections.abc import Mapping
 from types import ModuleType
@@ -15,7 +15,11 @@ from platform_server.apps.modeling.operators.supervised_config import (
 
 
 class _Constructor(Protocol):
-    def __call__(self, **kwargs: object) -> object: ...
+    """模型构造函数协议。"""
+
+    def __call__(self, **kwargs: object) -> object:
+        """按关键字参数构造模型实例。Args: kwargs。"""
+        ...
 
 
 def create_boosting(
@@ -24,7 +28,10 @@ def create_boosting(
     *,
     is_classification: bool,
 ) -> object:
-    """构造有界 CPU 模型；Args: algorithm, config, is_classification。"""
+    """按算法与配置构造外部梯度提升模型。
+
+    Args: algorithm, config, is_classification。
+    """
     suffix = "Classifier" if is_classification else "Regressor"
     if algorithm == "xgboost":
         return _construct(
@@ -48,6 +55,7 @@ def create_boosting(
 def _construct(
     module: ModuleType, name: str, params: Mapping[str, object]
 ) -> object:
+    """按名称实例化指定模块中的模型类。Args: module, name, params。"""
     constructor = cast(_Constructor, getattr(module, name))
     return constructor(**params)
 
@@ -57,6 +65,7 @@ def _xgboost_parameters(
     *,
     is_classification: bool,
 ) -> dict[str, object]:
+    """构建 XGBoost 模型参数。Args: config, is_classification。"""
     params: dict[str, object] = {
         "n_estimators": config.n_estimators,
         "learning_rate": config.learning_rate,
@@ -86,6 +95,7 @@ def _lightgbm_parameters(
     *,
     is_classification: bool,
 ) -> dict[str, object]:
+    """构建 LightGBM 模型参数。Args: config, is_classification。"""
     params: dict[str, object] = {
         "n_estimators": config.n_estimators,
         "learning_rate": config.learning_rate,
@@ -119,6 +129,7 @@ def _catboost_parameters(
     *,
     is_classification: bool,
 ) -> dict[str, object]:
+    """构建 CatBoost 模型参数。Args: config, is_classification。"""
     params: dict[str, object] = {
         "iterations": config.n_estimators,
         "learning_rate": config.learning_rate,

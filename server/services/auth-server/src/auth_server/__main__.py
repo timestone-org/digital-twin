@@ -1,4 +1,4 @@
-"""auth-server 进程入口。容器 `CMD` 直接用 `auth-server` 这个可执行名。"""
+"""auth-server 进程启动入口。"""
 
 from auth_server.app import build_app
 from auth_server.settings import Settings
@@ -7,7 +7,7 @@ from lib.web import serve_http
 
 
 def main() -> None:
-    """构造配置与应用并起 HTTP 服务。"""
+    """加载配置、构建应用并启动 HTTP 服务。"""
     settings = load_settings_or_exit(Settings)
     serve_http(build_app(settings), settings)
 

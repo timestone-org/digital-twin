@@ -1,9 +1,9 @@
 /**
- * @fileoverview 7 套内置主题的取值。`dark-tech` 逐项等于 tokens.scss 的 :root
- * （注入时只做 removeProperty），其余各套按色相整盘换色。
+ * @fileoverview 定义全部内置主题预设及其默认主题注册顺序。
  */
 import type { ThemeDefinition } from './themeTokens'
 
+// 深色科技默认主题定义。
 const DARK_TECH: ThemeDefinition = {
   id: 'dark-tech',
   name: '深色科技',
@@ -38,10 +38,13 @@ const DARK_TECH: ThemeDefinition = {
     },
     state: {
       success: '#14e144',
+      successOnSurface: '#14e144',
       warning: '#ffe400',
+      warningOnSurface: '#ffe400',
       danger: '#ff4d4f',
-      // :root 把它写作 var(--accent-primary)，这里取解析后的同一个值
+      dangerOnSurface: '#ff686a',
       info: '#00cefc',
+      infoOnSurface: '#00cefc',
       idle: '#7aa7be',
       offline: '#8a9aa6',
     },
@@ -60,6 +63,7 @@ const DARK_TECH: ThemeDefinition = {
   },
 }
 
+// 浅色主题定义。
 const LIGHT: ThemeDefinition = {
   id: 'light',
   name: '浅色',
@@ -83,23 +87,23 @@ const LIGHT: ThemeDefinition = {
       secondary: 'rgba(10, 26, 43, 0.78)',
       disabled: 'rgba(10, 26, 43, 0.64)',
       title: '#075b73',
-      // ⚠ 不是白：它是 warning 实心底上的前景色，而 warning 恒为高亮暖黄
       inverse: '#0a1a2b',
       onEmphasis: '#011018',
     },
     accent: {
       primary: '#0098c8',
       secondary: '#0077a8',
-      // ⚠ 比 primary 深：同一个取值压在浅底上当文字只有 3.09:1
-      onSurface: '#0077a8',
+      onSurface: '#005d85',
     },
-    // ⚠ 实心底恒配深墨前景（--text-on-emphasis），故状态色即便在浅色里也保持
-    // 高亮度；调暗会让按钮/标签上的前景色掉到 4.5:1 以下
     state: {
       success: '#17a44f',
+      successOnSurface: '#126737',
       warning: '#d99400',
+      warningOnSurface: '#765100',
       danger: '#ef4444',
+      dangerOnSurface: '#a62626',
       info: '#0098c8',
+      infoOnSurface: '#005d85',
       idle: '#56707f',
       offline: '#4f6472',
     },
@@ -118,11 +122,11 @@ const LIGHT: ThemeDefinition = {
   },
   extraVars: {
     '--neutral-fg-rgb': '10, 26, 43',
-    // 四角辉光是深色科技风的装饰，浅底上只剩四个色块
     '--card-corner-display': 'none',
   },
 }
 
+// 清新绿浅色主题定义。
 const NAIVE_GREEN: ThemeDefinition = {
   id: 'naive-green',
   name: '清新绿',
@@ -152,13 +156,17 @@ const NAIVE_GREEN: ThemeDefinition = {
     accent: {
       primary: '#00b9ab',
       secondary: '#0bac5e',
-      onSurface: '#00796f',
+      onSurface: '#00655d',
     },
     state: {
       success: '#0bac5e',
+      successOnSurface: '#096239',
       warning: '#e6a23c',
+      warningOnSurface: '#795000',
       danger: '#f56c6c',
+      dangerOnSurface: '#9e2828',
       info: '#409eff',
+      infoOnSurface: '#155c9f',
       idle: '#667176',
       offline: '#747c80',
     },
@@ -181,6 +189,7 @@ const NAIVE_GREEN: ThemeDefinition = {
   },
 }
 
+// 暗夜紫深色主题定义。
 const NEBULA_VIOLET: ThemeDefinition = {
   id: 'nebula-violet',
   name: '暗夜紫',
@@ -210,13 +219,17 @@ const NEBULA_VIOLET: ThemeDefinition = {
     accent: {
       primary: '#9d6bff',
       secondary: '#6f7bff',
-      onSurface: '#9d6bff',
+      onSurface: '#b18cff',
     },
     state: {
       success: '#3ddc84',
+      successOnSurface: '#3ddc84',
       warning: '#ffc14d',
+      warningOnSurface: '#ffc14d',
       danger: '#ff5d6c',
+      dangerOnSurface: '#ff7481',
       info: '#9d6bff',
+      infoOnSurface: '#b18cff',
       idle: '#8a86b8',
       offline: '#8f8aa8',
     },
@@ -236,6 +249,7 @@ const NEBULA_VIOLET: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '244, 241, 255' },
 }
 
+// 翡翠绿深色主题定义。
 const EMERALD: ThemeDefinition = {
   id: 'emerald',
   name: '翡翠绿',
@@ -269,9 +283,13 @@ const EMERALD: ThemeDefinition = {
     },
     state: {
       success: '#36e07f',
+      successOnSurface: '#36e07f',
       warning: '#ffcb45',
+      warningOnSurface: '#ffcb45',
       danger: '#ff5f6b',
+      dangerOnSurface: '#ff7480',
       info: '#2ee6a6',
+      infoOnSurface: '#2ee6a6',
       idle: '#6f9a8a',
       offline: '#7f9a92',
     },
@@ -291,6 +309,7 @@ const EMERALD: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '234, 255, 247' },
 }
 
+// 熔岩橙深色主题定义。
 const LAVA_AMBER: ThemeDefinition = {
   id: 'lava-amber',
   name: '熔岩橙',
@@ -324,9 +343,13 @@ const LAVA_AMBER: ThemeDefinition = {
     },
     state: {
       success: '#5fd98a',
+      successOnSurface: '#5fd98a',
       warning: '#ffe14d',
+      warningOnSurface: '#ffe14d',
       danger: '#ff5246',
+      dangerOnSurface: '#ff7b78',
       info: '#ff8a3d',
+      infoOnSurface: '#ff8a3d',
       idle: '#b39a86',
       offline: '#a89484',
     },
@@ -346,6 +369,7 @@ const LAVA_AMBER: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '255, 244, 234' },
 }
 
+// 钴蓝深海深色主题定义。
 const COBALT_DEEP: ThemeDefinition = {
   id: 'cobalt-deep',
   name: '钴蓝深海',
@@ -375,13 +399,17 @@ const COBALT_DEEP: ThemeDefinition = {
     accent: {
       primary: '#3a7bff',
       secondary: '#4f9bff',
-      onSurface: '#3a7bff',
+      onSurface: '#75a1ff',
     },
     state: {
       success: '#2fe08a',
+      successOnSurface: '#2fe08a',
       warning: '#ffce47',
+      warningOnSurface: '#ffce47',
       danger: '#ff5a6a',
+      dangerOnSurface: '#ff7381',
       info: '#3a7bff',
+      infoOnSurface: '#75a1ff',
       idle: '#6f86b0',
       offline: '#8090a8',
     },
@@ -401,9 +429,65 @@ const COBALT_DEEP: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '238, 244, 255' },
 }
 
-/** 默认主题，注册顺序即换肤器的展示顺序。 */
-export const DEFAULT_PRESET = DARK_TECH
+// 青紫驾驶舱深色主题定义。
+const COCKPIT_GLASS: ThemeDefinition = {
+  id: 'cockpit-glass',
+  name: '青紫驾驶舱',
+  mode: 'dark',
+  tokens: {
+    surface: {
+      base: '#070b16',
+      sunken: 'rgba(0, 0, 0, 0.24)',
+      panel: 'rgba(255, 255, 255, 0.035)',
+      raised: 'rgba(255, 255, 255, 0.06)',
+      overlay: 'rgba(15, 22, 39, 0.93)',
+    },
+    border: {
+      subtle: 'rgba(255, 255, 255, 0.06)',
+      default: 'rgba(255, 255, 255, 0.10)',
+      strong: 'rgba(255, 255, 255, 0.24)',
+      hover: 'rgba(255, 255, 255, 0.18)',
+    },
+    text: {
+      primary: '#f1f5f9',
+      secondary: '#aab4c5',
+      disabled: '#8895a9',
+      title: '#f1f5f9',
+      inverse: '#070b16',
+      onEmphasis: '#070b16',
+    },
+    accent: { primary: '#22d3ee', secondary: '#a78bfa', onSurface: '#22d3ee' },
+    state: {
+      success: '#34d399',
+      successOnSurface: '#34d399',
+      warning: '#fbbf24',
+      warningOnSurface: '#fbbf24',
+      danger: '#fb7185',
+      dangerOnSurface: '#ff8191',
+      info: '#60a5fa',
+      infoOnSurface: '#78b3ff',
+      idle: '#98a4b8',
+      offline: '#8895a9',
+    },
+    fx: {
+      ...DARK_TECH.tokens.fx,
+      glowTitle: 'transparent',
+      cornerColor: '#22d3ee',
+      scanline: 'transparent',
+      gridLine: 'rgba(255, 255, 255, 0.06)',
+      sheen: 'rgba(255, 255, 255, 0.085)',
+    },
+  },
+  extraVars: {
+    '--neutral-fg-rgb': '241, 245, 249',
+    '--dashboard-chart-style': 'cockpit',
+    '--dashboard-stage-image': 'var(--dashboard-mesh-image)',
+  },
+}
 
+export const DEFAULT_PRESET = DARK_TECH // 系统默认内置主题。
+
+// 按展示顺序排列的全部内置主题预设。
 export const THEME_PRESETS: readonly ThemeDefinition[] = [
   DARK_TECH,
   LIGHT,
@@ -412,4 +496,5 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   EMERALD,
   LAVA_AMBER,
   COBALT_DEEP,
+  COCKPIT_GLASS,
 ]

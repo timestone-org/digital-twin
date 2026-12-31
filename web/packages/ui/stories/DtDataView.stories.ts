@@ -1,12 +1,12 @@
 /**
- * @fileoverview DtDataView 的展示：同一份数据的表格 / 卡片两种呈现、取数三态、
- * 工具条与分页，以及 `card` 角色如何决定卡片视图的排布。
+ * @fileoverview 数据视图组件（DtDataView）的展示场景，涵盖表格与卡片双视图、受控多选、工具条汇总、取数三态、分页及布局选项。
  */
 import { computed, ref } from 'vue'
 import type { DtDataColumn, DtTableSort } from '@dt/contracts'
 import type { StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtDataView, DtInput, DtSelect, DtTag } from '../src'
 
+/** 设备数据行结构。 */
 interface DeviceRow {
   id: string
   name: string
@@ -17,7 +17,7 @@ interface DeviceRow {
   updatedAt: string
 }
 
-/** `card` 决定这一列在卡片视图里的角色；不标就是正文里的一行字段。 */
+// 表格与卡片视图共用的列定义
 const COLUMNS: DtDataColumn[] = [
   {
     key: 'name',
@@ -52,6 +52,7 @@ const COLUMNS: DtDataColumn[] = [
   },
 ]
 
+// 示例设备列表数据
 const ROWS: DeviceRow[] = [
   {
     id: 'd-01',
@@ -109,14 +110,16 @@ const ROWS: DeviceRow[] = [
   },
 ]
 
+// 设备状态中文文案映射
 const STATUS_TEXT = { online: '在线', degraded: '延迟', offline: '离线' }
+// 设备状态语义色映射
 const STATUS_INTENT = {
   online: 'success',
   degraded: 'warning',
   offline: 'danger',
 }
 
-/** 六条 `cell-*` 插槽在多个 story 里一模一样，抽出来免得改一处漏五处。 */
+// 表格与卡片视图共用的单元格插槽模板
 const CELLS = `
   <template #cell-name="{ row }">{{ row.name }}</template>
   <template #cell-status="{ row }">
@@ -132,10 +135,6 @@ const CELLS = `
   </template>
 `
 
-/**
- * ⚠ 与 DtTable 同因：`generic="TRow"` 的 SFC 在类型上是泛型函数，
- * 接不进 `components` 映射，也放不进 `satisfies Meta<…>` 的 `component` 字段。
- */
 const meta = {
   title: '数据展示/DtDataView 数据视图',
   component: DtDataView,
@@ -165,12 +164,14 @@ const meta = {
 }
 
 export default meta
+/** 数据视图组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 /** 完整用法：右上角切换表格 / 卡片，表头可排序。 */
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtButton, DtTag },
+    /** 初始化演练场视图模式与排序状态。 */
     setup() {
       const view = ref('table')
       const sort = ref<DtTableSort | null>(null)
@@ -209,9 +210,14 @@ export const 卡片视图: Story = {
 export const 受控多选: Story = {
   render: (args) => ({
     components: { DtButton, DtTag },
+    /** 初始化受控多选视图、选中项与行标签函数。 */
     setup() {
       const view = ref('table')
       const selectedIds = ref<string[]>(['d-01'])
+      /**
+       * 获取设备行的无障碍标签文本。
+       * @param row 设备数据行
+       */
       const rowLabel = (row: DeviceRow) => row.name
       return {
         args,
@@ -245,6 +251,7 @@ export const 受控多选: Story = {
 export const 工具条与汇总: Story = {
   render: (args) => ({
     components: { DtButton, DtInput, DtSelect, DtTag },
+    /** 初始化工具条筛选条件与过滤后的设备列表。 */
     setup() {
       const view = ref('table')
       const keyword = ref('')
@@ -307,6 +314,7 @@ export const 工具条与汇总: Story = {
 export const 取数三态: Story = {
   render: (args) => ({
     components: { DtButton, DtTag },
+    /** 初始化取数状态切换与重试计数。 */
     setup() {
       const state = ref('loading')
       const retried = ref(0)
@@ -348,6 +356,7 @@ export const 取数三态: Story = {
 export const 分页: Story = {
   render: (args) => ({
     components: { DtButton, DtTag },
+    /** 初始化分页示例的模拟数据集与分页状态。 */
     setup() {
       const page = ref(1)
       const size = ref(10)

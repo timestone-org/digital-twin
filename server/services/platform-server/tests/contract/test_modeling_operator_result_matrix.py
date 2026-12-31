@@ -11,6 +11,7 @@ from platform_server.apps.modeling.services import preview, report_budget
 
 @pytest.mark.parametrize("code", registry.codes())
 def test_column_reports_count_the_full_result_frame(code: str) -> None:
+    """验证列变化报告统计基于完整结果帧。Args: code。"""
     inputs, config = cases()[code]
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
@@ -41,6 +42,7 @@ def test_column_reports_count_the_full_result_frame(code: str) -> None:
 
 
 def test_wide_join_column_totals_survive_report_and_preview_budgets() -> None:
+    """验证宽表连接列数统计在摘要与报告预算内保持完整。"""
     source = Frame(
         columns=tuple(
             FrameColumn(key=f"c{seat}", name=f"c{seat}", dtype="number")
@@ -71,6 +73,7 @@ def test_wide_join_column_totals_survive_report_and_preview_budgets() -> None:
 
 
 def test_cast_report_counts_type_changes_beyond_the_display_limit() -> None:
+    """验证类型转换报告准确统计超出展示上限的列数。"""
     source = Frame(
         columns=tuple(
             FrameColumn(key=f"c{seat}", name=f"c{seat}", dtype="string")
@@ -95,6 +98,7 @@ def test_cast_report_counts_type_changes_beyond_the_display_limit() -> None:
 def test_operator_results_match_declared_ports_and_json_contract(
     code: str,
 ) -> None:
+    """验证算子输出符合声明端口、列契约与 JSON 序列化约束。Args: code。"""
     inputs, config = cases()[code]
     operator, parsed = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)

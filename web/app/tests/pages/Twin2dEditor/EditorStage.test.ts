@@ -1,12 +1,4 @@
-/**
- * @fileoverview 契约：画布装配。层序与运行态 `Twin2dStage` 逐层对齐、sprite 宿主只挂
- * 一次、一次手势只落一步撤销（拖到一半卸载也补上那一次），命中与框选都落到同一条选中轴，
- * 从调色板拖下来的那一手落成一个吸在网格上、接着被选中的新节点。
- *
- * ⚠ 层序错了不会报错：配了 `below` 的标注在编辑器里看着在上面、上了大屏跑到下面。
- * ⚠ 逐帧落库同样不报错，只是撤销键从此按不回上一步——拖一个节点就塞进几百帧。
- * ⚠ 漏挂 sprite 时图标**静默消失**：`<use>` 元素照样在，只是解析不到任何目标。
- */
+/** @fileoverview EditorStage 组件的画布层序装配、手势撤销与拖放落点契约测试。 */
 import {
   Twin2dIconSprite,
   Twin2dStage,
@@ -26,7 +18,7 @@ import { TWIN_2D_STYLE_DRAG_MIME } from '@/pages/Twin2dEditor/scripts/paletteDra
 import { createTwin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 import type { Twin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 
-/** 两个端口的方块：左右各一枚，拉线要从看得见的端口点起手。 */
+// 含左右双端口的测试节点样式
 const STYLE = {
   id: 's1',
   name: '方块',
@@ -37,12 +29,7 @@ const STYLE = {
   ],
 }
 
-/**
- * 两个节点、两条连线、上下各一条标注。
- * ⚠ 两个节点摆得远远的：挨着的话吸附会把拖动的落点牵到隔壁那条边线上。
- * ⚠ 连线故意给两条：只有一条时「换掉这一条、其余原样」的另一支永远走不到，
- * 而那一支正是「改一条把别的也改了」会现形的地方。
- */
+// 含节点、双连线与上下层标注的基础测试文档
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 600, grid: 20, showGrid: true },
   styles: [STYLE],
@@ -70,26 +57,26 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   ],
 })
 
-/** 事件自带的时间戳往前挪这么多，稳稳晚于任何一个处理器挂上的那一刻。 */
-const STAMP_AHEAD_MS = 1000
+const STAMP_AHEAD_MS = 1000 // 事件时间戳前移毫秒数
 
+/** 舞台测试挂载句柄接口。 */
 interface Harness {
   wrapper: VueWrapper
   doc: Twin2dDoc
   selection: Twin2dEditorSelection
-  /** 上抛了几次整份新配置；一次手势该只有一次。 */
   changes: () => number
 }
 
 /**
- * 把装配层挂进一份真的文档态：撤销栈是不是只加一格，这里才看得出来。
- * @param config 这一份图；不给就用上面那份
+ * 挂载画布装配层并绑定真实文档与选中态。
+ * @param config 初始文档配置
  */
 function mountStage(config: Twin2dConfig = CONFIG): Harness {
   const doc = createTwin2dDoc({ config, bindings: [] })
   const selection = createTwin2dSelection()
   let seen = 0
   const host = defineComponent({
+    /** 初始化舞台宿主组件并处理文档变更。 */
     setup() {
       return () =>
         h(EditorStage, {
@@ -106,11 +93,7 @@ function mountStage(config: Twin2dConfig = CONFIG): Harness {
   return { wrapper, doc, selection, changes: () => seen }
 }
 
-/**
- * 两边的层名折成同一套词，好逐项比对。
- * ⚠ 比的是「编辑器这一串」与「运行态那一串」，不是各自与一份手抄的字面量：手抄的话
- * 两边一起改也照样绿，而那正是所见即所得漂掉的样子。
- */
+// 编辑态与运行态图层标识映射表
 const LAYER_ROLES: Readonly<Record<string, string>> = {
   'mark-layer:below': '下层标注',
   'edge-layer': '连线',
@@ -122,7 +105,10 @@ const LAYER_ROLES: Readonly<Record<string, string>> = {
   'marks-above': '上层标注',
 }
 
-/** 编辑画布这一串。 */
+/**
+ * 提取编辑画布中参与比对的图层语义序列。
+ * @param wrapper 组件挂载包装器
+ */
 function editorRoles(wrapper: VueWrapper): string[] {
   return wrapper
     .findAll('[data-test="canvas-stage"] > *')
@@ -156,17 +142,31 @@ function runtimeRoles(): string[] {
   return roles
 }
 
-/** 舞台里各层的绘制序：DOM 序即层序。 */
+/**
+ * 获取画布舞台子元素的测试标识顺序。
+ * @param wrapper 组件挂载包装器
+ */
 function layerOrder(wrapper: VueWrapper): (string | undefined)[] {
   return wrapper
     .findAll('[data-test="canvas-stage"] > *')
     .map((item) => item.attributes('data-test'))
 }
 
+/**
+ * 获取指定节点的 DOM 元素。
+ * @param wrapper 组件挂载包装器
+ * @param id 节点标识
+ */
 function nodeAt(wrapper: VueWrapper, id: string): Element {
   return wrapper.get(`[data-test="node"][data-id="${id}"]`).element
 }
 
+/**
+ * 获取指定节点端口的 DOM 元素。
+ * @param wrapper 组件挂载包装器
+ * @param nodeId 节点标识
+ * @param portId 端口标识
+ */
 function portAt(wrapper: VueWrapper, nodeId: string, portId: string): Element {
   return wrapper.get(
     `[data-test="node-port"][data-node="${nodeId}"][data-id="${portId}"]`,
@@ -174,14 +174,10 @@ function portAt(wrapper: VueWrapper, nodeId: string, portId: string): Element {
 }
 
 /**
- * 一次按下。
- * ⚠ 事件必须自带一个够新的 `_vts`：画布壳在**捕获相**接了同一次按下，而 Vue 的处理器
- * 按 `_vts` 丢掉「不晚于自己挂上那一毫秒」的事件——捕获相那一下先给事件盖了戳，于是
- * 同一毫秒里刚渲染出来的节点与端口点会**静默**收不到这一按。表现是用例随机红、换个
- * 用例顺序又绿，而被测代码一个字都没错。
+ * 构造带有前置时间戳的 pointerdown 事件。
  * @param x 屏幕横坐标
  * @param y 屏幕纵坐标
- * @param init 修饰键一类
+ * @param init 附加事件选项
  */
 function pointerDown(
   x: number,
@@ -199,11 +195,11 @@ function pointerDown(
 }
 
 /**
- * 按在一个元素上。
- * @param el 按在哪个元素上
+ * 在目标元素上派发 pointerdown 事件并等待更新。
+ * @param el 目标 DOM 元素
  * @param x 屏幕横坐标
  * @param y 屏幕纵坐标
- * @param init 修饰键一类
+ * @param init 附加事件选项
  */
 async function press(
   el: Element,
@@ -215,6 +211,13 @@ async function press(
   await nextTick()
 }
 
+/**
+ * 在 window 上派发指针事件。
+ * @param type 事件类型名称
+ * @param x 横坐标
+ * @param y 纵坐标
+ * @param init 附加事件选项
+ */
 function fire(
   type: 'pointermove' | 'pointerup',
   x: number,
@@ -226,17 +229,31 @@ function fire(
   )
 }
 
-/** 命中面上的一块：标注与连线都靠它接指针。 */
+/**
+ * 获取指定测试标识与实体 ID 对应的命中面元素。
+ * @param wrapper 组件挂载包装器
+ * @param test 命中面的 data-test 标识
+ * @param id 实体标识
+ */
 function hitAt(wrapper: VueWrapper, test: string, id: string): Element {
   return wrapper.get(`[data-test="${test}"][data-id="${id}"]`).element
 }
 
-/** 选中那条连线「终点」那一端的把手。 */
+/**
+ * 获取当前选中连线的末端把手元素。
+ * @param wrapper 组件挂载包装器
+ */
 function endHandle(wrapper: VueWrapper): Element {
   return wrapper.get('[data-test="edge-end-handle"][data-id="to"]').element
 }
 
-/** 起手 → 走 `steps` 帧 → 松手。 */
+/**
+ * 分步执行拖动并松手等待渲染更新。
+ * @param el 目标 DOM 元素
+ * @param from 起点坐标
+ * @param to 终点坐标
+ * @param steps 移动帧数
+ */
 async function dragBy(
   el: Element,
   from: { x: number; y: number },
@@ -257,14 +274,10 @@ async function dragBy(
 }
 
 /**
- * 从调色板拖一份样式到画布上松手。
- * ⚠ 不走 `trigger`：VTU 造的是真的 `DragEvent`，而 `dataTransfer` 是它原型上的只读
- * 取值器，赋值在严格模式下直接抛。
- * ⚠ 视口是单位视口（装配层不给容器尺寸，happy-dom 量出来是 0×0），所以窗口坐标
- * 就是设计坐标。
- * @param wrapper 挂好的装配层
- * @param styleId 拖的是哪份样式
- * @param at 松手那一点
+ * 模拟从调色板拖放样式到画布指定坐标。
+ * @param wrapper 组件挂载包装器
+ * @param styleId 拖放的样式标识
+ * @param at 放下坐标
  */
 function drop(
   wrapper: VueWrapper,
@@ -286,24 +299,38 @@ function drop(
   host.dispatchEvent(event)
 }
 
-/** 这条连线这一刻画成什么样；命中带与可见线同一份几何，取其一即可。 */
+/**
+ * 读取指定连线的路径数据。
+ * @param wrapper 组件挂载包装器
+ * @param id 连线标识
+ */
 function edgePath(wrapper: VueWrapper, id: string): string {
   return (
     wrapper.get(`[data-test="edge-hit"][data-id="${id}"]`).attributes('d') ?? ''
   )
 }
 
-/** 这条标注现在在哪。 */
+/**
+ * 读取文档中指定标注的横坐标。
+ * @param doc 文档状态对象
+ * @param id 标注标识
+ */
 function markX(doc: Twin2dDoc, id: string): number {
   return doc.config.value.marks.find((mark) => mark.id === id)?.x ?? Number.NaN
 }
 
-/** 这个节点现在在哪。 */
+/**
+ * 读取文档中指定节点的横坐标。
+ * @param doc 文档状态对象
+ * @param id 节点标识
+ */
 function xOf(doc: Twin2dDoc, id: string): number {
   return doc.config.value.nodes.find((node) => node.id === id)?.x ?? Number.NaN
 }
 
+/** 验证画布装配层的图层渲染顺序契约。 */
 describe('层序', () => {
+  /** 验证各业务图层与框选层按预期顺序渲染。 */
   it('底下的标注、连线、节点、上面的标注按这个次序排', () => {
     const { wrapper } = mountStage()
 
@@ -316,6 +343,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证上下两层标注分别对应 below 与 above 档位。 */
   it('两层标注各画各那一档', () => {
     const { wrapper } = mountStage()
 
@@ -326,14 +354,14 @@ describe('层序', () => {
     expect(layers).toEqual(['below', 'above'])
   })
 
-  // ⚠ 编辑器另排一套的话，配 below 的标注在这里看着在上面、上了大屏跑到下面，
-  // 而两边单看都对
+  /** 验证编辑画布图层顺序与运行态舞台一致。 */
   it('四层的先后与运行态舞台逐项相同', () => {
     const { wrapper } = mountStage()
 
     expect(editorRoles(wrapper)).toEqual(runtimeRoles())
   })
 
+  /** 验证选中连线时把手层位于标注层之上。 */
   it('选中一条连线时把手压在两层标注之上', async () => {
     const { wrapper, selection } = mountStage()
 
@@ -351,7 +379,9 @@ describe('层序', () => {
   })
 })
 
+/** 验证舞台装配层仅挂载一次图标精灵宿主。 */
 describe('sprite 宿主', () => {
+  /** 验证画布内图标精灵宿主实例唯一。 */
   it('画布里挂了一次，且只挂一次', () => {
     const { wrapper } = mountStage()
 
@@ -359,7 +389,9 @@ describe('sprite 宿主', () => {
   })
 })
 
+/** 验证一次完整手势仅产生一步撤销记录。 */
 describe('一手势一步撤销', () => {
+  /** 验证多帧拖动节点仅上抛一次配置变更。 */
   it('拖一个节点走了很多帧，也只上抛一次整份配置', async () => {
     const { wrapper, doc, changes } = mountStage()
 
@@ -374,6 +406,7 @@ describe('一手势一步撤销', () => {
     expect(xOf(doc, 'n1')).toBe(160)
   })
 
+  /** 验证单次撤销可恢复拖动前的节点位置。 */
   it('撤销一次就回到起手之前，撤销栈上不留第二格', async () => {
     const { wrapper, doc } = mountStage()
     await dragBy(
@@ -389,6 +422,7 @@ describe('一手势一步撤销', () => {
     expect(doc.canUndo.value).toBe(false)
   })
 
+  /** 验证拖动中途卸载时补交一次配置变更。 */
   it('拖到一半被卸载，这一手照样落一次', async () => {
     const { wrapper, doc, changes } = mountStage()
     await press(nodeAt(wrapper, 'n1'), 110, 110)
@@ -400,6 +434,7 @@ describe('一手势一步撤销', () => {
     expect(xOf(doc, 'n1')).toBe(160)
   })
 
+  /** 验证点击未拖动不新增撤销记录。 */
   it('点一下没挪动，撤销栈上一格都不留', async () => {
     const { wrapper, doc, changes } = mountStage()
 
@@ -412,7 +447,9 @@ describe('一手势一步撤销', () => {
   })
 })
 
+/** 验证节点点选、加选、框选与清选行为。 */
 describe('选中', () => {
+  /** 验证按下节点时选中该节点。 */
   it('按在一个节点上就选中它', async () => {
     const { wrapper, selection } = mountStage()
 
@@ -422,6 +459,7 @@ describe('选中', () => {
     expect(selection.idsOf('nodes')).toEqual(['n1'])
   })
 
+  /** 验证按住 Meta 键点击节点执行加选。 */
   it('按住 ⌘ 再点一个是加选', async () => {
     const { wrapper, selection } = mountStage()
     await press(nodeAt(wrapper, 'n1'), 110, 110)
@@ -433,6 +471,7 @@ describe('选中', () => {
     expect(selection.idsOf('nodes')).toEqual(['n1', 'n2'])
   })
 
+  /** 验证空白处框选同时选中多个节点。 */
   it('在空白处拖一个框，框住的那批一起选中', async () => {
     const { wrapper, selection } = mountStage()
 
@@ -444,8 +483,7 @@ describe('选中', () => {
     expect(selection.idsOf('nodes')).toEqual(['n1', 'n2'])
   })
 
-  // ⚠ 样式悬空的节点在图上根本没有盒（与节点层「整个不画」同口径），框中了就等于
-  // 选中了一个看不见的东西，右栏改哪一项都写不回去
+  /** 验证缺少样式定义的节点不被框选命中。 */
   it('样式悬空的节点框不中', async () => {
     const { wrapper, selection } = mountStage(
       normalizeTwin2dConfig({
@@ -466,6 +504,7 @@ describe('选中', () => {
     expect(selection.idsOf('nodes')).toEqual(['n1'])
   })
 
+  /** 验证单击画布空白处清空当前选中。 */
   it('点一下空白就清掉选中', async () => {
     const { wrapper, selection } = mountStage()
     selection.select('nodes', 'n1')
@@ -478,7 +517,9 @@ describe('选中', () => {
   })
 })
 
+/** 验证拉出新连线的创建、命名与取消规则。 */
 describe('拉一条新连线', () => {
+  /** 验证无端口设备可从任意轮廓位置起线并保存周长参数。 */
   it('从无端口设备的任意轮廓位置起线并保存两端的周长参数', async () => {
     const config = normalizeTwin2dConfig({
       styles: [{ id: 'plain', name: '设备', size: { w: 80, h: 40 } }],
@@ -504,6 +545,7 @@ describe('拉一条新连线', () => {
     })
     expect(reopened.nodes.at(0)).toMatchObject({ x: 100, y: 100 })
   })
+  /** 验证从节点端口拖至另一节点可新增连线。 */
   it('从端口拉到另一个节点上就多出一条', async () => {
     const { wrapper, doc, selection } = mountStage()
     selection.select('nodes', 'n1')
@@ -519,7 +561,7 @@ describe('拉一条新连线', () => {
     expect(doc.config.value.edges).toHaveLength(3)
   })
 
-  // ⚠ 新连线与新节点走同一套 id 口径（带类别前缀），拉完就选中它，好接着改
+  /** 验证新连线使用统一前缀并在创建后自动选中。 */
   it('新连线的 id 带连线前缀，拉完选中它', async () => {
     const { wrapper, doc, selection } = mountStage()
     selection.select('nodes', 'n1')
@@ -537,6 +579,7 @@ describe('拉一条新连线', () => {
     expect(selection.idsOf('edges')).toEqual([added?.id])
   })
 
+  /** 验证拉线松手在空白处不新增连线或撤销步。 */
   it('拉到空白处什么都不落', async () => {
     const { wrapper, doc, selection } = mountStage()
     selection.select('nodes', 'n1')
@@ -554,7 +597,9 @@ describe('拉一条新连线', () => {
   })
 })
 
+/** 验证标注元素的选中与单次手势提交契约。 */
 describe('标注', () => {
+  /** 验证按下标注命中面时选中对应标注。 */
   it('按在一条标注上就选中它', async () => {
     const { wrapper, selection } = mountStage()
 
@@ -565,6 +610,7 @@ describe('标注', () => {
     expect(selection.idsOf('marks')).toEqual(['m1'])
   })
 
+  /** 验证多帧拖动标注仅上抛一次配置变更。 */
   it('拖一条标注走了很多帧，也只上抛一次整份配置', async () => {
     const { wrapper, doc, changes } = mountStage()
 
@@ -580,7 +626,9 @@ describe('标注', () => {
   })
 })
 
+/** 验证连线选中、双击插点与端点把手拖动契约。 */
 describe('连线', () => {
+  /** 验证按下连线命中带时选中对应连线。 */
   it('按在一条连线上就选中它', async () => {
     const { wrapper, selection } = mountStage()
 
@@ -591,6 +639,7 @@ describe('连线', () => {
     expect(selection.idsOf('edges')).toEqual(['e1'])
   })
 
+  /** 验证双击连线命中带时仅向目标连线插入拐点。 */
   it('双击线上一点就插一个拐点', async () => {
     const { wrapper, doc } = mountStage()
 
@@ -610,6 +659,7 @@ describe('连线', () => {
     expect(doc.config.value.edges[1]?.waypoints).toHaveLength(0)
   })
 
+  /** 验证拖动端点把手期间连线路径实时跟随草稿。 */
   it('拖一端的把手时连线跟着草稿走，不是只有把手在动', async () => {
     const { wrapper, selection } = mountStage()
     selection.select('edges', 'e1')
@@ -627,6 +677,7 @@ describe('连线', () => {
     ).not.toBe(before)
   })
 
+  /** 验证拖动连线端点把手仅产生一步撤销记录。 */
   it('拖一端的把手，一手势也只落一步撤销', async () => {
     const { wrapper, doc, selection, changes } = mountStage()
     selection.select('edges', 'e1')
@@ -639,7 +690,9 @@ describe('连线', () => {
   })
 })
 
+/** 验证调色板样式拖放到画布上的节点创建与边界夹紧。 */
 describe('调色板拖放', () => {
+  /** 验证放下样式时在网格吸附位置新增节点。 */
   it('松手就在落点上加一个节点，落点吸到网格上', async () => {
     const { wrapper, doc, changes } = mountStage()
 
@@ -649,11 +702,11 @@ describe('调色板拖放', () => {
     const added = doc.config.value.nodes.at(-1)
     expect(doc.config.value.nodes).toHaveLength(3)
     expect(added?.styleId).toBe('s1')
-    // 40×20 的盒摆到指针正中是 (227, 123)，吸到 (220, 120)
     expect({ x: added?.x, y: added?.y }).toEqual({ x: 220, y: 120 })
     expect(changes()).toBe(1)
   })
 
+  /** 验证拖放新增节点后自动切换为选中该节点。 */
   it('新加的那一个接着被选中，右栏不会还停在上一个上', async () => {
     const { wrapper, doc, selection } = mountStage()
     selection.select('nodes', 'n1')
@@ -666,6 +719,7 @@ describe('调色板拖放', () => {
     ])
   })
 
+  /** 验证落点超出画布范围时将新节点夹紧至画布内。 */
   it('落在画布外的那一手夹到整只盒都在画布里', async () => {
     const { wrapper, doc } = mountStage()
 
@@ -679,6 +733,7 @@ describe('调色板拖放', () => {
     })
   })
 
+  /** 验证拖放不存在的样式标识时不修改文档。 */
   it('样式落不到就整手作废，撤销栈上也不多一格', async () => {
     const { wrapper, doc, changes } = mountStage()
 
@@ -690,11 +745,7 @@ describe('调色板拖放', () => {
   })
 })
 
-/**
- * 转过 90° 的一份：连线端点要跟着节点的位姿走，跟手时也一样。
- * ⚠ 转过的节点最容易在「跟手」这件事上出错：端口世界坐标要过一遍位姿变换，
- * 而把草稿只喂给节点层的话，转过的那个节点连手都跟不上。
- */
+// 含旋转节点的基础测试文档
 const TURNED: Twin2dConfig = normalizeTwin2dConfig({
   ...CONFIG,
   nodes: [
@@ -703,8 +754,9 @@ const TURNED: Twin2dConfig = normalizeTwin2dConfig({
   ],
 })
 
+/** 验证拖动节点期间关联连线的实时跟随与提交一致性。 */
 describe('拖节点时连线跟手', () => {
-  // ⚠ 只把草稿留在节点层里的话，整个拖动过程中连线还按旧位置画，松手才跳一次
+  /** 验证拖动途中连线路径实时变化且暂未提交变更。 */
   it('拖动途中连线就跟着走，这时还一次都没落库', async () => {
     const { wrapper, changes } = mountStage()
     const before = edgePath(wrapper, 'e1')
@@ -717,7 +769,7 @@ describe('拖节点时连线跟手', () => {
     expect(changes()).toBe(0)
   })
 
-  // 跟手画的与落库画的是同一份几何：差一点点的话没人看得出来，但松手会「跳一下」
+  /** 验证拖动预览路径与松手提交后的路径完全一致。 */
   it('跟手画出来的与松手落库之后画出来的一模一样', async () => {
     const { wrapper } = mountStage()
 
@@ -731,6 +783,7 @@ describe('拖节点时连线跟手', () => {
     expect(edgePath(wrapper, 'e1')).toBe(during)
   })
 
+  /** 验证双端节点同时拖动时关联连线同步跟随。 */
   it('两头都在拖的那条线也跟手，两端一起挪', async () => {
     const { wrapper, selection, changes } = mountStage()
     selection.selectMany('nodes', ['n1', 'n2'], false)
@@ -746,6 +799,7 @@ describe('拖节点时连线跟手', () => {
     expect(changes()).toBe(0)
   })
 
+  /** 验证旋转节点的拖动预览与提交连线路径一致。 */
   it('转过 90° 的节点跟手画出来的也与落库之后一致', async () => {
     const { wrapper } = mountStage(TURNED)
 
@@ -759,6 +813,7 @@ describe('拖节点时连线跟手', () => {
     expect(edgePath(wrapper, 'e1')).toBe(during)
   })
 
+  /** 验证松手后清空草稿并正确响应后续撤销操作。 */
   it('松手之后回到文档态，草稿不会赖着不走', async () => {
     const { wrapper, doc } = mountStage()
     await dragBy(

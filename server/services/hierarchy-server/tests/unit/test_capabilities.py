@@ -1,4 +1,4 @@
-"""能力端点报出的上限必须就是校验与裁剪真正用的那几个常量。"""
+"""验证能力端点返回的上限与服务校验常量保持一致。"""
 
 from uuid import uuid4
 
@@ -11,6 +11,7 @@ from lib.auth.context import CallerContext
 
 
 def _caller() -> CallerContext:
+    """构造具备查看权限的测试调用方身份。"""
     return CallerContext(
         user_id=uuid4(),
         username="viewer",
@@ -20,6 +21,7 @@ def _caller() -> CallerContext:
 
 
 async def test_capabilities_report_the_enforced_limits() -> None:
+    """验证能力端点返回当前生效的节点、边与历史上限。"""
     reported = (await api.capabilities(_caller())).data
 
     assert reported is not None
@@ -33,7 +35,10 @@ async def test_capabilities_report_the_enforced_limits() -> None:
 async def test_capabilities_follow_the_constants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 前端按这里画编辑器上限：抄成字面量，改了常量这里不跟，画得出却存不下
+    """验证能力端点随上限常量动态更新返回值。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(api, "MAX_NODES", 7)
     monkeypatch.setattr(api, "MAX_EDGES", 8)
     monkeypatch.setattr(api, "HISTORY_LIMIT", 9)

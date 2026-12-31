@@ -1,4 +1,4 @@
-"""用独立事务验证修改库公式与保存引用列的顺序。"""
+"""验证修改库公式与保存引用列的并发顺序契约。"""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -34,6 +34,8 @@ pytestmark = pytest.mark.requires_postgres
 
 @dataclass(frozen=True)
 class FormulaCase:
+    """封装单条公式并发验证用例所需的资源标识。"""
+
     database: Database
     formula_id: UUID
     table_id: UUID
@@ -44,6 +46,10 @@ class FormulaCase:
 async def formula_case(
     settings: Settings, db_session: AsyncSession
 ) -> AsyncIterator[FormulaCase]:
+    """创建并清理用于验证公式与引用列并发的测试夹具。
+
+    Args: settings, db_session。
+    """
     del db_session
     db = Database(dsn=settings.dsn(), search_path="platform")
     code = "qa_fx_" + uuid4().hex
@@ -72,6 +78,10 @@ async def formula_case(
 async def perform(
     session: AsyncSession, case: FormulaCase, *, is_editor: bool
 ) -> None:
+    """执行修改库公式或新增引用列操作。
+
+    Args: session, case, is_editor。
+    """
     if is_editor:
         await library_service.update_formula(
             session,
@@ -96,6 +106,10 @@ async def perform(
 async def follow(
     case: FormulaCase, pid: asyncio.Future[int], *, is_editor: bool
 ) -> str:
+    """作为后发操作执行并返回最终冲突或保存结果。
+
+    Args: case, pid, is_editor。
+    """
     try:
         async with case.database.session() as session:
             backend = await session.execute(text("SELECT pg_backend_pid()"))
@@ -114,6 +128,10 @@ async def follow(
 async def test_definition_change_and_new_column_verify_the_committed_winner(
     formula_case: FormulaCase, is_editing_first: bool, expected: str
 ) -> None:
+    """验证并发修改公式与新增引用列时以先提交方结果为准。
+
+    Args: formula_case, is_editing_first, expected。
+    """
     pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
     async with (
         asyncio.TaskGroup() as group,

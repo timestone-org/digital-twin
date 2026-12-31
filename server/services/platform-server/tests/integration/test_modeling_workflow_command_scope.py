@@ -33,15 +33,15 @@ from platform_server.apps.modeling.services.command_policy import (
 __all__ = ["committed_commands"]
 
 pytestmark = pytest.mark.requires_postgres
-BASE = "/api/v1/platform"
-COMMANDS = BASE + "/modeling-commands"
+BASE = "/api/v1/platform"  # 平台服务接口前缀
+COMMANDS = BASE + "/modeling-commands"  # 建模命令接口路径
 
 
 @pytest.fixture(autouse=True)
 def record_training_stream(
     app_context: AppContext, stream: InMemoryStream
 ) -> None:
-    """用当前用例的流替身记录真实提交后的训练消息。"""
+    """替换应用消息流以便记录提交后的训练消息。Args: app_context, stream。"""
     transport = app_context.client._transport
     assert isinstance(transport, httpx.ASGITransport)
     assert isinstance(transport.app, FastAPI)
@@ -54,6 +54,7 @@ def record_training_stream(
 async def training_entry(
     client: httpx.AsyncClient, is_instance: bool
 ) -> tuple[str, str, str]:
+    """创建工作流或实例并返回其训练入口信息。Args: client, is_instance。"""
     resource = (
         await make_instance(client)
         if is_instance
@@ -98,6 +99,10 @@ async def verify_persistence(
 async def test_new_command_records_the_entry_and_keeps_one_physical_key(
     app_context: AppContext, stream: InMemoryStream, is_instance: bool
 ) -> None:
+    """验证新命令记录入口身份且工作流与实例共享预约槽。
+
+    Args: app_context, stream, is_instance。
+    """
     client = app_context.client
     identifier, route, name = await training_entry(client, is_instance)
     headers = {"Idempotency-Key": "same-local-key"}
@@ -144,6 +149,10 @@ async def test_new_command_records_the_entry_and_keeps_one_physical_key(
 async def test_unknown_legacy_command_remains_visible_without_starting_a_run(
     app_context: AppContext, stream: InMemoryStream
 ) -> None:
+    """验证超时的历史命令保持可见且不重复发起运行。
+
+    Args: app_context, stream。
+    """
     client = app_context.client
     pipeline = await create_pipeline(
         client, "old-command", linear_graph("qa_source")
@@ -192,6 +201,7 @@ async def test_unknown_legacy_command_remains_visible_without_starting_a_run(
 async def test_original_success_and_original_lookup_keep_their_identity(
     app_context: AppContext, stream: InMemoryStream
 ) -> None:
+    """验证历史成功命令及查询保留原有操作身份。Args: app_context, stream。"""
     client = app_context.client
     identifier, route, _ = await training_entry(client, False)
     headers = {"Idempotency-Key": "old-writer"}
@@ -227,10 +237,12 @@ async def test_original_success_and_original_lookup_keep_their_identity(
 async def test_rejected_workflow_training_keeps_its_operation_in_the_audit(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证被拒绝的工作流训练在审计中保留操作名。Args: committed_commands。"""
     fixture = committed_commands
     resource = uuid.uuid4()
 
     async def busy() -> Receipt:
+        """模拟工作流已有运行任务而抛出的冲突错误。"""
         raise RunAlreadyActive("合成工作流已有运行")
 
     with pytest.raises(RunAlreadyActive):

@@ -1,6 +1,5 @@
 /**
  * @fileoverview DtModal 的展示：基本开合、宽度、遮罩关闭开关、页脚与表单弹窗。
- * 焦点三条硬要求（进得去、跑不出、关了还回来）在组件里，story 里可以直接按 Tab 验。
  */
 import { ref } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -38,11 +37,13 @@ const meta = {
 } satisfies Meta<typeof DtModal>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtButton, DtModal },
+    /** 初始化弹窗开关状态。 */
     setup() {
       const open = ref(false)
       return { args, open }
@@ -65,6 +66,7 @@ export const 演练场: Story = {
 export const 页脚操作: Story = {
   render: (args) => ({
     components: { DtButton, DtModal },
+    /** 初始化弹窗开关与操作结果状态。 */
     setup() {
       const open = ref(false)
       const result = ref('')
@@ -92,6 +94,7 @@ export const 页脚操作: Story = {
 export const 宽度: Story = {
   render: (args) => ({
     components: { DtButton, DtModal },
+    /** 初始化弹窗宽度选项与当前宽度状态。 */
     setup() {
       const width = ref('')
       const widths = ['22rem', '30rem', '48rem', '80vw']
@@ -116,10 +119,11 @@ export const 宽度: Story = {
   }),
 }
 
-/** 点遮罩关不关：填了半天表单的弹窗建议关掉，免得手滑一点全没了。 */
+/** 对比允许与禁止点击遮罩关闭弹窗。 */
 export const 遮罩关闭: Story = {
   render: (args) => ({
     components: { DtButton, DtModal },
+    /** 初始化两种遮罩关闭行为的弹窗状态。 */
     setup() {
       const a = ref(false)
       const b = ref(false)
@@ -140,10 +144,11 @@ export const 遮罩关闭: Story = {
   }),
 }
 
-/** 表单弹窗：里面的下拉浮层会挂进弹窗面板，不会跑到焦点陷阱外面。 */
+/** 表单弹窗示例。 */
 export const 表单弹窗: Story = {
   render: (args) => ({
     components: { DtButton, DtInput, DtModal, DtNotice, DtSelect },
+    /** 初始化表单弹窗开关与字段状态。 */
     setup() {
       const open = ref(false)
       const name = ref('1 号进料泵')
@@ -179,10 +184,11 @@ export const 表单弹窗: Story = {
   }),
 }
 
-/** 长内容：正文自己滚，头部与页脚钉住。 */
+/** 长内容弹窗，正文区域滚动而头部与页脚固定。 */
 export const 长内容: Story = {
   render: (args) => ({
     components: { DtButton, DtModal },
+    /** 初始化长内容弹窗开关与示例日志行。 */
     setup() {
       const open = ref(false)
       const lines = Array.from(

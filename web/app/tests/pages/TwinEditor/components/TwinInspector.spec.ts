@@ -1,14 +1,4 @@
-/**
- * @fileoverview 契约：右栏检查器的分派——选中什么就画什么，改完整份写回。
- *
- * ⚠ 这一层是纯分派，坏了的样子特别安静：选中箭头却画出锚点检查器，两边字段名
- * 相近，改半天改的是另一个实体。分派靠的是模板里的 `v-else-if` 链与十来处
- * prop 名，而**模板里的 prop 名写错 typecheck 与 lint 双双放行**，只能靠这里兜。
- *
- * ⚠ 另一条：每个 `write*` 都要把整份数组重建、只换掉那一项。写成「只发改动的
- * 那一个」会让 patch 合并时把同数组的其余实体整片抹掉，而界面要等下一次重载
- * 才看得出来。
- */
+/** @fileoverview 验证右栏检查器的类型分派、整份写回、事件转发以及染色与效果绑定检测。 */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
 import type { Component } from 'vue'
@@ -27,10 +17,9 @@ import TwinInspector from '@/pages/TwinEditor/components/TwinInspector.vue'
 import type { TwinSelection } from '@/pages/TwinEditor/scripts/types'
 import type { Vec3 } from '@dt/twin-config'
 
-/** 基准原点落在世界原点上：这一份用例守的是分派，不是坐标基准。 */
-const ORIGIN: Vec3 = [0, 0, 0]
+const ORIGIN: Vec3 = [0, 0, 0] // 测试参考原点
 
-// 七类实体各两个：只有两个才验得出「换掉一项」有没有把另一项一起带走
+// 各类测试实体配置集合
 const CONFIG: TwinConfig = normalizeTwinConfig({
   parts: [
     { id: 'pt1', name: '泵体' },
@@ -58,6 +47,10 @@ const CONFIG: TwinConfig = normalizeTwinConfig({
   ],
 })
 
+/**
+ * 按选中对象挂载检查器组件。
+ * @param selection 当前选中对象
+ */
 function mountInspector(selection: TwinSelection) {
   return mount(TwinInspector, {
     props: {
@@ -73,17 +66,23 @@ function mountInspector(selection: TwinSelection) {
   })
 }
 
+/** 检查器挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountInspector>
 
+/**
+ * 读取最近一次向上发出的配置补丁。
+ * @param wrapper 检查器挂载包装器
+ */
 function lastPatch(wrapper: Wrapper): Partial<TwinConfig> {
   const events = wrapper.emitted('patch')
   if (!events?.length) throw new Error('没有向上发 patch')
   return events[events.length - 1]?.[0] as Partial<TwinConfig>
 }
 
-/** 表格显式定型，省掉逐行的类型断言。 */
+/** 选中项到目标检查器组件的测试用例条目。 */
 type DispatchCase = readonly [string, TwinSelection, Component]
 
+// 检查器分派测试用例列表
 const DISPATCH: readonly DispatchCase[] = [
   ['model', { kind: 'model' }, ModelInspector],
   ['viewpoints', { kind: 'viewpoints' }, ViewpointsInspector],
@@ -96,7 +95,9 @@ const DISPATCH: readonly DispatchCase[] = [
   ['flows', { kind: 'flows', id: 'f1' }, FlowInspector],
 ]
 
+/** 验证不同选中类型准确渲染对应检查器。 */
 describe('选中什么就画什么', () => {
+  /** 验证各选中类型映射到指定检查器。 */
   it.each(DISPATCH)(
     '选中 %s 画出对应的检查器',
     (_name, selection, expected) => {
@@ -106,6 +107,7 @@ describe('选中什么就画什么', () => {
     },
   )
 
+  /** 验证任意时刻仅渲染单个检查器组件。 */
   it('⚠ 一次只画一种：分派链漏写 v-else 会同时画出两个检查器', () => {
     const wrapper = mountInspector({ kind: 'anchors', id: 'a1' })
 
@@ -114,7 +116,7 @@ describe('选中什么就画什么', () => {
     expect(wrapper.findComponent(ArrowInspector).exists()).toBe(false)
   })
 
-  // ⚠ 删掉一个实体而选中还指着它，是删除后必然经过的一拍
+  /** 验证选中不存在实体时显示空状态提示。 */
   it('选中的实体已经不在了就说出来，不画任何检查器', () => {
     const wrapper = mountInspector({ kind: 'anchors', id: 'gone' })
 
@@ -123,9 +125,10 @@ describe('选中什么就画什么', () => {
   })
 })
 
-/** 一项实体槽的用例：槽名、选中、子件、同槽里另一项的 id。 */
+/** 列表型实体写回测试用例条目。 */
 type ListCase = readonly [string, TwinSelection, Component, string]
 
+// 列表型实体写回测试用例列表
 const LISTS: readonly ListCase[] = [
   ['anchors', { kind: 'anchors', id: 'a1' }, AnchorInspector, 'a2'],
   ['cameras', { kind: 'cameras', id: 'c1' }, CameraInspector, 'c2'],
@@ -135,19 +138,19 @@ const LISTS: readonly ListCase[] = [
   ['parts', { kind: 'parts', id: 'pt1' }, PartInspector, 'pt2'],
 ]
 
+/** 单例配置写回测试用例条目。 */
 type SingletonCase = readonly [string, TwinSelection, Component]
 
+// 单例配置写回测试用例列表
 const SINGLETONS: readonly SingletonCase[] = [
   ['model', { kind: 'model' }, ModelInspector],
   ['viewpoints', { kind: 'viewpoints' }, ViewpointsInspector],
   ['roamTour', { kind: 'roam' }, RoamTourInspector],
 ]
 
-/**
- * ⚠ 每个 write 都要整份数组重建、只换那一项。发「只有改动的那一个」的数组，
- * patch 合并时会把同数组的其余实体整片抹掉。
- */
+/** 验证修改配置时按完整列表或整段单例向上写回。 */
 describe('改完整份写回', () => {
+  /** 验证更新列表项时保留同组其余实体。 */
   it.each(LISTS)(
     '改 %s 里的一项，另一项还在原地',
     (key, selection, child, siblingId) => {
@@ -168,6 +171,7 @@ describe('改完整份写回', () => {
     },
   )
 
+  /** 验证单例配置变更时直接整段写回。 */
   it.each(SINGLETONS)('单例段 %s 直接整段写回', (key, selection, child) => {
     const wrapper = mountInspector(selection)
     const next = CONFIG[key as 'model']
@@ -178,7 +182,9 @@ describe('改完整份写回', () => {
   })
 })
 
+/** 验证检查器内各类交互动作按契约向上转发。 */
 describe('往上转发的动作', () => {
+  /** 验证部件发起节点拾取请求。 */
   it('部件要拾取模型节点', () => {
     const wrapper = mountInspector({ kind: 'parts', id: 'pt1' })
 
@@ -187,6 +193,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('requestPick')?.[0]).toEqual(['node'])
   })
 
+  /** 验证锚点发起位置拾取请求。 */
   it('锚点要拾取的是位置，不是节点', () => {
     const wrapper = mountInspector({ kind: 'anchors', id: 'a1' })
 
@@ -195,6 +202,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('requestPick')?.[0]).toEqual(['position'])
   })
 
+  /** 验证取消拾取事件原样上抛。 */
   it('取消拾取原样上抛', () => {
     const wrapper = mountInspector({ kind: 'anchors', id: 'a1' })
 
@@ -203,7 +211,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('cancelPick')).toHaveLength(1)
   })
 
-  // ⚠ 带上是哪个视点：不带的话「存当前视角」会存到列表里的第一个上
+  /** 验证视点保存当前视角时携带目标视点标识。 */
   it('视点存当前视角带上它自己的 id', () => {
     const wrapper = mountInspector({ kind: 'cameras', id: 'c2' })
 
@@ -212,7 +220,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('captureCamera')?.[0]).toEqual(['c2'])
   })
 
-  // ⚠ 带上是哪个部件：不带的话「取当前机位」会存到列表里的第一个部件上
+  /** 验证部件获取当前机位时携带目标部件标识。 */
   it('部件取当前机位带上它自己的 id', () => {
     const wrapper = mountInspector({ kind: 'parts', id: 'pt2' })
 
@@ -221,6 +229,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('capturePartView')?.[0]).toEqual(['pt2'])
   })
 
+  /** 验证独立视角编辑事件携带当前部件标识并独立转发。 */
   it('独立视角编辑事件携带当前部件 id，和远距取景分别转发', async () => {
     const wrapper = mountInspector({ kind: 'parts', id: 'pt2' })
 
@@ -230,6 +239,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('capturePartView')).toBeUndefined()
   })
 
+  /** 验证部件检查器接收完整部件列表。 */
   it('部件检查器拿得到全部部件，从属一节才列得出候选', () => {
     const wrapper = mountInspector({ kind: 'parts', id: 'pt1' })
 
@@ -238,6 +248,7 @@ describe('往上转发的动作', () => {
     )
   })
 
+  /** 验证跳转选中其他部件事件原样上抛。 */
   it('从检查器里跳到另一个部件原样上抛', () => {
     const wrapper = mountInspector({ kind: 'parts', id: 'pt1' })
 
@@ -246,6 +257,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('selectPart')).toEqual([['pt2']])
   })
 
+  /** 验证漫游预览与停止事件分别上抛。 */
   it('漫游的预览与停止各自上抛', () => {
     const wrapper = mountInspector({ kind: 'roam' })
     const roam = wrapper.findComponent(RoamTourInspector)
@@ -257,6 +269,7 @@ describe('往上转发的动作', () => {
     expect(wrapper.emitted('stopRoamPreview')).toHaveLength(1)
   })
 
+  /** 验证箭头检查器可转发手柄模式切换事件。 */
   it('箭头能改视口手柄的模式', () => {
     const wrapper = mountInspector({ kind: 'arrows', id: 'ar1' })
 
@@ -266,6 +279,7 @@ describe('往上转发的动作', () => {
   })
 })
 
+/** 验证部件染色绑定状态的槽位匹配逻辑。 */
 describe('部件染色的「有没有挑点位」', () => {
   const TINTED = normalizeTwinConfig({
     parts: [
@@ -275,6 +289,11 @@ describe('部件染色的「有没有挑点位」', () => {
     ],
   })
 
+  /**
+   * 挂载带指定绑定槽键的染色测试检查器。
+   * @param id 目标部件标识
+   * @param fieldKeys 模拟绑定的槽键列表
+   */
   function mountWith(id: string, fieldKeys: readonly string[]) {
     return mount(TwinInspector, {
       props: {
@@ -302,26 +321,28 @@ describe('部件染色的「有没有挑点位」', () => {
     })
   }
 
+  /** 验证命中当前部件染色槽位时标记为已绑定。 */
   it('绑了它那一行就算挑过了', () => {
     const wrapper = mountWith('first', ['partValues[0].value'])
 
     expect(wrapper.findComponent(PartInspector).props('tintBound')).toBe(true)
   })
 
-  // ⚠ 行号跳过没配染色的部件：按 config.parts 的下标数的话，
-  //   这里会把「外壳」那一格当成「泵体」的行
+  /** 验证染色槽位序号按已配置染色部件顺序计算。 */
   it('行号按配了染色的部件数，不按它在 parts 里的下标', () => {
     const wrapper = mountWith('second', ['partValues[1].value'])
 
     expect(wrapper.findComponent(PartInspector).props('tintBound')).toBe(true)
   })
 
+  /** 验证绑定其他部件槽位时当前部件不标记为已绑定。 */
   it('绑的是别的部件那一行时不算', () => {
     const wrapper = mountWith('second', ['partValues[0].value'])
 
     expect(wrapper.findComponent(PartInspector).props('tintBound')).toBe(false)
   })
 
+  /** 验证未配置染色的部件始终视为未绑定状态。 */
   it('没配染色的部件恒不算，免得摆一条永远消不掉的提醒', () => {
     const wrapper = mountWith('plain', ['partValues[0].value'])
 
@@ -329,6 +350,7 @@ describe('部件染色的「有没有挑点位」', () => {
   })
 })
 
+/** 验证部件状态效果绑定检测与预设写回契约。 */
 describe('状态效果独立绑定与写回', () => {
   const EFFECTS = normalizeTwinConfig({
     parts: [
@@ -345,6 +367,11 @@ describe('状态效果独立绑定与写回', () => {
     ],
   })
 
+  /**
+   * 挂载带指定绑定槽键的效果测试检查器。
+   * @param id 目标部件标识
+   * @param fieldKeys 模拟绑定的槽键列表
+   */
   function mountWith(id: string, fieldKeys: readonly string[]) {
     return mount(TwinInspector, {
       props: {
@@ -372,6 +399,7 @@ describe('状态效果独立绑定与写回', () => {
     })
   }
 
+  /** 验证效果槽位跳过未配置部件并保留暂停与始终触发占位。 */
   it('效果行跳过未配置部件，暂停和始终触发仍占原行', () => {
     const paused = mountWith('paused', ['partEffectValues[0].value'])
     const always = mountWith('always', ['partEffectValues[1].value'])
@@ -383,6 +411,7 @@ describe('状态效果独立绑定与写回', () => {
     expect(point.text()).not.toContain('尚未绑定状态点位')
   })
 
+  /** 验证染色槽位或其他部件效果槽位不视为当前部件效果绑定。 */
   it('染色槽和其他部件的效果槽不能当作当前部件的绑定', () => {
     const wrapper = mountWith('point', [
       'partValues[2].value',
@@ -395,6 +424,7 @@ describe('状态效果独立绑定与写回', () => {
     expect(wrapper.text()).toContain('尚未绑定状态点位')
   })
 
+  /** 验证未配置效果规则的部件不视为已绑定。 */
   it('没有效果规则时不认为已绑定', () => {
     const wrapper = mountWith('plain', ['partEffectValues[0].value'])
 
@@ -403,6 +433,7 @@ describe('状态效果独立绑定与写回', () => {
     )
   })
 
+  /** 验证同一部件可独立识别染色与效果绑定状态。 */
   it('状态染色和状态效果可分别检测同一部件的绑定', () => {
     const wrapper = mountWith('always', [
       'partValues[1].value',
@@ -415,6 +446,7 @@ describe('状态效果独立绑定与写回', () => {
     })
   })
 
+  /** 验证选择预设按钮仅更新当前部件效果并保留染色与其他部件。 */
   it('从真实预设按钮写回当前部件效果，其余部件和染色原样保留', async () => {
     const wrapper = mountWith('always', ['partEffectValues[1].value'])
     const preset = wrapper

@@ -1,12 +1,10 @@
-/**
- * @fileoverview DtTable 的展示：列定义、单元格插槽、排序、定高滚动与空数据。
- * ⚠ 插槽名 `cell-<key>` 拼错不会报错，只会静静渲染成 `—`，这条单独摆一个 story。
- */
+/** @fileoverview 表格组件的展示：列定义、单元格插槽、排序、定高滚动、空数据与说明文案。 */
 import { ref } from 'vue'
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import type { StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtTable, DtTag } from '../src'
 
+/** 演示用采集通道行数据。 */
 interface ChannelRow {
   id: string
   name: string
@@ -16,6 +14,7 @@ interface ChannelRow {
   latency: number
 }
 
+// 演示表格列定义
 const COLUMNS: DtTableColumn[] = [
   { key: 'name', label: '通道名称', width: '16rem', sortable: true },
   { key: 'protocol', label: '协议', width: '9rem' },
@@ -37,6 +36,7 @@ const COLUMNS: DtTableColumn[] = [
   { key: 'actions', label: '操作', width: '10rem', align: 'right' },
 ]
 
+// 演示表格行数据
 const ROWS: ChannelRow[] = [
   {
     id: 'ch-01',
@@ -80,19 +80,14 @@ const ROWS: ChannelRow[] = [
   },
 ]
 
-const STATUS_TEXT = { online: '在线', degraded: '延迟', offline: '离线' }
+const STATUS_TEXT = { online: '在线', degraded: '延迟', offline: '离线' } // 状态文案
+// 状态语义色映射
 const STATUS_INTENT = {
   online: 'success',
   degraded: 'warning',
   offline: 'danger',
 }
 
-/**
- * ⚠ 这份 meta 不写 `satisfies Meta<typeof DtTable>`，模板里也用 `<component :is>`
- * 而不是把它登记进 `components`：带 `generic="TRow"` 的 SFC 在类型上是一个**泛型
- * 函数**，而 Vue 的 `Component` 与 Storybook 的 `component` 字段都只收具体化的
- * 组件对象，接不住它。运行期是同一个组件，只是 args 的类型收窄弱一档。
- */
 const meta = {
   title: '数据展示/DtTable 表格',
   component: DtTable,
@@ -123,9 +118,10 @@ const meta = {
 }
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
-/** 完整一张表：状态列走标签，操作列走按钮，都由 `cell-*` 插槽渲染。 */
+/** 完整表格展示，包含状态标签与操作按钮列。 */
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtButton, DtTag },
@@ -150,13 +146,18 @@ export const 演练场: Story = {
   }),
 }
 
-/** 排序：点表头抛 `update:sort`，排序由调用方去做（这里演示本地排）。 */
+/** 排序交互展示。 */
 export const 排序: Story = {
   render: (args) => ({
     components: { DtTag },
+    /** 初始化排序状态与演示行数据。 */
     setup() {
       const sort = ref<DtTableSort | null>({ key: 'latency', desc: true })
       const rows = ref([...ROWS])
+      /**
+       * 更新排序状态并重新排列行数据。
+       * @param next 新的排序条件
+       */
       function onSort(next: DtTableSort): void {
         sort.value = next
         const factor = next.desc ? -1 : 1
@@ -186,7 +187,7 @@ export const 排序: Story = {
   }),
 }
 
-/** 对齐：列定义里的 `align` 决定表头与单元格的对齐，数值列一律右对齐。 */
+/** 不同列对齐方式与列宽配置。 */
 export const 列对齐与列宽: Story = {
   render: (args) => ({
     setup: () => ({
@@ -217,7 +218,7 @@ export const 列对齐与列宽: Story = {
   }),
 }
 
-/** 定高滚动：`fill` 开着时表体在自己的容器里滚，表头保持钉住。 */
+/** 固定高度下的表体滚动展示。 */
 export const 定高滚动: Story = {
   render: (args) => ({
     components: { DtTag },
@@ -247,7 +248,7 @@ export const 定高滚动: Story = {
   }),
 }
 
-/** 没有数据：表格只剩表头。三态提示要由外面的 DtPageState / DtDataView 给。 */
+/** 无数据时的表格展示。 */
 export const 空数据: Story = {
   args: { rows: [] },
   render: (args) => ({
@@ -256,7 +257,7 @@ export const 空数据: Story = {
   }),
 }
 
-/** ⚠ 插槽名拼错：`cell-latency` 写成了 `cell-latancy`，那一列静静变成 `—`。 */
+/** 插槽名不匹配时的回退展示。 */
 export const 插槽名拼错: Story = {
   render: (args) => ({
     setup: () => ({ args, DtTable }),
@@ -278,7 +279,7 @@ export const 插槽名拼错: Story = {
   }),
 }
 
-/** caption：读屏在进入表格时会先读它，视觉上不占位。 */
+/** 带表格说明文案的可访问性展示。 */
 export const 表格说明: Story = {
   args: { caption: '边缘网关 EG-02 上的全部采集通道，共 5 条' },
   render: (args) => ({

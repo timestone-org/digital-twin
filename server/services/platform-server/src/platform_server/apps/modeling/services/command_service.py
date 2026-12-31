@@ -2,8 +2,8 @@
 
 import uuid
 from datetime import datetime, timedelta
+from typing import cast
 
-from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -23,11 +23,11 @@ from platform_server.apps.modeling.services.command_policy import (
     parse_scope,
 )
 
-UNKNOWN_AFTER = timedelta(minutes=5)
-_STATES: TypeAdapter[CommandState] = TypeAdapter(CommandState)
+UNKNOWN_AFTER = timedelta(minutes=5)  # 命令判定未知状态阈值
 
 
 def authorize(caller: CallerContext, operation: Operation) -> None:
+    """校验调用方是否具备查询目标操作的权限。Args: caller, operation。"""
     if operation.permission not in caller.permissions:
         raise PermissionDenied("没有查询此类建模命令的权限")
 
@@ -43,7 +43,9 @@ async def find_command(
     authorize(caller, operation)
     row = await command.find(
         session,
-        command.CommandIdentity(caller.user_id, operation.scope, hash_key(key)),
+        command.CommandIdentity(
+            caller.user_id, operation.scope, hash_key(key.strip())
+        ),
     )
     if row is None:
         raise CommandNotFound("没有这条建模命令的记录")
@@ -60,8 +62,9 @@ async def get_command(
     row = await command.get(session, caller.user_id, command_id)
     if row is None:
         raise CommandNotFound("没有这条建模命令的记录")
-    authorize(caller, parse_scope(row.scope))
-    return present(row, now)
+    operation = parse_scope(row.scope)
+    authorize(caller, operation)
+    return present(row, now, operation=operation)
 
 
 def present(
@@ -69,8 +72,10 @@ def present(
     now: datetime,
     *,
     selector: CommandOperation | None = None,
+    operation: Operation | None = None,
 ) -> ModelingCommandOut:
-    operation = parse_scope(row.scope)
+    """将命令记录转换为对外展示结构。Args: row, now, selector, operation。"""
+    resolved = parse_scope(row.scope) if operation is None else operation
     is_pending = row.state == "pending"
     state = row.state
     if is_pending and now - row.created_at >= UNKNOWN_AFTER:
@@ -81,10 +86,10 @@ def present(
             "run_pipeline"
             if row.requested_operation == "run_pipeline"
             and selector != "train_instance"
-            else operation.name
+            else resolved.name
         ),
-        resource_id=operation.resource_id,
-        state=_STATES.validate_python(state),
+        resource_id=resolved.resource_id,
+        state=cast("CommandState", state),
         http_status=row.http_status,
         result=row.result_json,
         error=(

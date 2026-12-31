@@ -43,6 +43,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+/** 挂载指标管理面板并等待初始目录加载完成。 */
 async function mountPanel(): Promise<VueWrapper> {
   const wrapper = mount(MetricPanel, {
     attachTo: document.body,
@@ -51,15 +52,21 @@ async function mountPanel(): Promise<VueWrapper> {
   await flushPromises()
   return wrapper
 }
+/** 查询当前渲染的所有指标编辑按钮。 */
 const editButtons = (): NodeListOf<Element> =>
   document.querySelectorAll('[aria-label^="编辑指标 "]')
 
+/** 验证大量指标下点击编辑以弹窗打开并回显原配置。 */
 it('⚠ 指标很多时点编辑，表单以弹窗打开且带出原来源与字段', async () => {
   const wrapper = await mountPanel()
   await wrapper.get('[aria-label="编辑指标 能管_第1项"]').trigger('click')
   await flushPromises()
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog?.getAttribute('aria-label')).toBe('编辑指标 · 能管_第1项')
+  /**
+   * 按标签查找下拉选择组件。
+   * @param label 下拉框标签。
+   */
   const select = (label: string) =>
     wrapper
       .findAllComponents(DtSelect)
@@ -70,6 +77,7 @@ it('⚠ 指标很多时点编辑，表单以弹窗打开且带出原来源与字
   wrapper.unmount()
 })
 
+/** 验证保存修改仅更新目标指标并关闭弹窗。 */
 it('保存修改只替换被编辑那一条并关闭弹窗', async () => {
   const wrapper = await mountPanel()
   await wrapper.get('[aria-label="编辑指标 能管_第2项"]').trigger('click')
@@ -94,6 +102,7 @@ it('保存修改只替换被编辑那一条并关闭弹窗', async () => {
   wrapper.unmount()
 })
 
+/** 验证指标列表按每批 50 条分批渲染并支持展开。 */
 it('列表每批只渲染 50 条，可继续展开', async () => {
   const wrapper = await mountPanel()
   expect(editButtons()).toHaveLength(50)
@@ -111,6 +120,7 @@ it('列表每批只渲染 50 条，可继续展开', async () => {
   wrapper.unmount()
 })
 
+/** 验证检索支持按名称或字段过滤。 */
 it('检索按名称或字段过滤，命中排在后面的也能直接编辑', async () => {
   const wrapper = await mountPanel()
   const search = wrapper.get('input[aria-label="检索指标"]')

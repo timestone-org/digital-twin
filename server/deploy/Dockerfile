@@ -14,14 +14,13 @@ COPY services/platform-server/pyproject.toml services/platform-server/
 COPY services/collector-server/pyproject.toml services/collector-server/
 COPY services/opcua-server/pyproject.toml services/opcua-server/
 COPY services/realtime-hub/pyproject.toml services/realtime-hub/
-COPY services/ai-assistant/pyproject.toml services/ai-assistant/
-COPY services/knowledge-server/pyproject.toml services/knowledge-server/
+COPY services/ai-server/pyproject.toml services/ai-server/
 COPY services/hierarchy-server/pyproject.toml services/hierarchy-server/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --frozen --no-dev --no-emit-workspace \
       --package lib --package llmcore --package auth-server \
-      --extra db --extra auth --extra crypto --extra s3 --extra web \
+      --extra db --extra auth --extra crypto --extra s3 --extra tdengine --extra web \
       --output-file /tmp/migration-requirements.txt >/dev/null \
  && uv venv /src/.venv \
  && uv pip install --python /src/.venv/bin/python --require-hashes \
@@ -34,7 +33,7 @@ RUN groupadd --gid 10001 app \
 ENV PATH="/src/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH="/src/lib/src:/src/domain/collectwire/src:/src/domain/llmcore/src:/src/domain/timeseries/src:/src/services/auth-server/src:/src/services/platform-server/src:/src/services/collector-server/src:/src/services/opcua-server/src:/src/services/realtime-hub/src:/src/services/ai-assistant/src:/src/services/knowledge-server/src:/src/services/hierarchy-server/src"
+    PYTHONPATH="/src:/src/lib/src:/src/domain/collectwire/src:/src/domain/llmcore/src:/src/domain/timeseries/src:/src/services/auth-server/src:/src/services/platform-server/src:/src/services/collector-server/src:/src/services/opcua-server/src:/src/services/realtime-hub/src:/src/services/ai-server/src:/src/services/hierarchy-server/src"
 
 WORKDIR /src
 COPY --from=builder --chown=app:app /src/.venv /src/.venv
@@ -50,6 +49,7 @@ COPY --chown=app:app services/platform-server/src/ services/platform-server/src/
 COPY --chown=app:app services/platform-server/migrations/ services/platform-server/migrations/
 COPY --chown=app:app services/platform-server/alembic.ini services/platform-server/alembic.ini
 COPY --chown=app:app services/platform-server/scripts/seed.py services/platform-server/scripts/seed.py
+COPY --chown=app:app services/platform-server/seed-assets/ services/platform-server/seed-assets/
 COPY --chown=app:app services/collector-server/src/ services/collector-server/src/
 COPY --chown=app:app services/collector-server/migrations/ services/collector-server/migrations/
 COPY --chown=app:app services/collector-server/alembic.ini services/collector-server/alembic.ini
@@ -59,16 +59,17 @@ COPY --chown=app:app services/opcua-server/alembic.ini services/opcua-server/ale
 COPY --chown=app:app services/realtime-hub/src/ services/realtime-hub/src/
 COPY --chown=app:app services/realtime-hub/migrations/ services/realtime-hub/migrations/
 COPY --chown=app:app services/realtime-hub/alembic.ini services/realtime-hub/alembic.ini
-COPY --chown=app:app services/ai-assistant/src/ services/ai-assistant/src/
-COPY --chown=app:app services/ai-assistant/migrations/ services/ai-assistant/migrations/
-COPY --chown=app:app services/ai-assistant/alembic.ini services/ai-assistant/alembic.ini
-COPY --chown=app:app services/knowledge-server/src/ services/knowledge-server/src/
-COPY --chown=app:app services/knowledge-server/migrations/ services/knowledge-server/migrations/
-COPY --chown=app:app services/knowledge-server/alembic.ini services/knowledge-server/alembic.ini
+COPY --chown=app:app services/ai-server/src/ services/ai-server/src/
+COPY --chown=app:app services/ai-server/assistant/migrations/ services/ai-server/assistant/migrations/
+COPY --chown=app:app services/ai-server/assistant/alembic.ini services/ai-server/assistant/alembic.ini
+COPY --chown=app:app services/ai-server/knowledge/migrations/ services/ai-server/knowledge/migrations/
+COPY --chown=app:app services/ai-server/knowledge/alembic.ini services/ai-server/knowledge/alembic.ini
 COPY --chown=app:app services/hierarchy-server/src/ services/hierarchy-server/src/
 COPY --chown=app:app services/hierarchy-server/migrations/ services/hierarchy-server/migrations/
 COPY --chown=app:app services/hierarchy-server/alembic.ini services/hierarchy-server/alembic.ini
+COPY --chown=app:app deploy/__init__.py deploy/__init__.py
 COPY --chown=app:app deploy/migrate.py deploy/migrate.py
+COPY --chown=app:app deploy/tier_bootstrap.py deploy/tier_bootstrap.py
 
 USER app
 ENTRYPOINT ["python", "/src/deploy/migrate.py"]

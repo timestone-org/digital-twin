@@ -12,12 +12,21 @@ dependencies = [
 db = [
     "sqlalchemy[asyncio]>=2.0",
     "asyncpg>=0.30",
+    "aiomysql>=0.2",
+    "pymysql>=1.1,<1.2",
+    "cryptography>=43",
     "alembic>=1.14",
     "greenlet>=3.1",
+]
+mysql = [
+    "aiomysql>=0.2",
+    "pymysql>=1.1,<1.2",
+    "cryptography>=43",
 ]
 # 对称加解密：落库的密文串。Fernet 是 cryptography 的高层封装
 crypto = ["cryptography>=43"]
 mssql = ["pymssql>=2.3.13"]
+tdengine = ["taos-ws-py==0.7.1"]
 redis = ["redis>=5.2"]
 # S3 兼容对象存储。boto3 是协议的参考实现，自建服务端都对着它测
 s3 = ["boto3>=1.35"]
@@ -41,6 +50,8 @@ paths_to_mutate = ["src/lib/auth", "src/lib/web"]
 
 [tool.coverage.run]
 branch = true
+# ⚠ SQLAlchemy 的异步 DBAPI 经 greenlet 执行，覆盖率需跟踪切换。
+concurrency = ["thread", "greenlet"]
 source = ["lib"]
 omit = ["*/testing/*"]
 

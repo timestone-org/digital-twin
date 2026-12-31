@@ -1,4 +1,4 @@
-"""模型压缩的程序定位与部署路径校验，见 docs/DEPLOY_WINDOWS_NSSM.md。"""
+"""提供模型压缩运行环境的定位与路径校验能力。"""
 
 import os
 import platform
@@ -6,6 +6,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+# 容器内默认压缩脚本路径
 CONTAINER_SCRIPT = Path("/app/nodetools/compress-model.mjs")
 
 
@@ -18,9 +19,9 @@ class CompressorRuntime:
 
 
 def resolve_compressor(*, node: str, script: str) -> CompressorRuntime:
-    """解析可执行文件与脚本，不覆盖显式指定的无效路径。
+    """解析并校验压缩所需的可执行文件与脚本路径。
 
-    Args: node, script（auto 按源码或镜像布局定位）。
+    Args: node, script（auto 表示使用默认脚本路径）。
     """
     executable = _resolve_node(node)
     path = _default_script() if script == "auto" else Path(script).expanduser()
@@ -33,7 +34,7 @@ def resolve_compressor(*, node: str, script: str) -> CompressorRuntime:
 
 
 def _resolve_node(node: str) -> str:
-    """按显式路径、进程 PATH、Windows 标准安装目录定位 Node。
+    """解析并校验 Node 可执行文件绝对路径。
 
     Args: node。
     """
@@ -51,6 +52,7 @@ def _resolve_node(node: str) -> str:
 
 
 def _windows_node() -> str | None:
+    """查找 Windows 标准安装目录下的 Node 可执行文件。"""
     if platform.system() != "Windows":
         return None
     for name in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
@@ -63,6 +65,7 @@ def _windows_node() -> str | None:
 
 
 def _default_script() -> Path:
+    """定位默认模型压缩脚本路径。"""
     service = Path(__file__).resolve().parents[5]
     script = service / "nodetools/compress-model.mjs"
     return script if script.is_file() else CONTAINER_SCRIPT

@@ -1,17 +1,12 @@
-/**
- * @fileoverview 模型管理页的状态：供应商清单、用途分配、两个消费方此刻的能力面。
- *
- * ⚠ 四份数据一起拉、各自失败各自说：供应商拉不到不该把用途那一栏也遮成红的，
- * 助手没部署更不该让整页空白——那时供应商与用途照常能配，只是「当前生效」
- * 那一栏写着助手没接。
- * ⚠ 取数走 `useRacedFetch`：连点两下刷新时慢的那一次后返回会盖掉快的那一次。
- */
+/** @fileoverview 管理模型供应商目录、用途分配与消费方生效状态。 */
 import { computed, ref, shallowRef, type Ref } from 'vue'
 import type {
   AssistantCapability,
   LlmProvider,
   LlmProviderKind,
   LlmPurpose,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
 } from '@dt/contracts'
 
 import { probeCapability } from '@/api/assistant'
@@ -21,26 +16,32 @@ import * as llm from '@/api/llmProviders'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
-/** 一次拉多少路供应商。后端上限 200，而供应商不会有这么多 */
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 供应商列表单页拉取上限
+const POINT_POLL_MS = 3000 // 向量重建状态检查间隔毫秒数
 
-/** 后端「目录没开」那一条错误码，见 platform `apps/llm_providers/errors.py`。 */
-export const LLM_DISABLED_CODE = 52401
+export const LLM_DISABLED_CODE = 52401 // 模型目录未启用错误码
 
+/** 模型目录状态与操作接口。 */
 export interface ModelCatalog {
   providers: Ref<LlmProvider[]>
-  /** 这套部署接得了哪几种供应商；表单按它摆格子 */
+  /** 当前部署支持的供应商形态清单。 */
   kinds: Ref<LlmProviderKind[]>
   purposes: Ref<LlmPurpose[]>
   assistant: Ref<AssistantCapability | null>
   knowledge: Ref<KnowledgeCapability | null>
+  pointEmbedding: Ref<PointEmbeddingStatus | null>
+  isRebuildingPoints: Ref<boolean>
   isLoading: Ref<boolean>
   error: Ref<string | null>
-  /** 目录整个没开（后端 503）：给一句指向配置项的话 */
+  /** 模型目录是否未启用。 */
   isDisabled: Ref<boolean>
   reload: () => Promise<void>
-  /** 只重拉两个消费方的能力面（改完分配之后看它们有没有跟上） */
+  /** 刷新各消费方的生效状态与点位向量状态。 */
   reloadEffective: () => Promise<void>
+  reloadPointEmbedding: () => Promise<void>
+  rebuildPoints: (
+    mode?: PointEmbeddingRebuildMode,
+  ) => Promise<PointEmbeddingStatus>
   assign: (
     purpose: string,
     providerId: string,
@@ -48,27 +49,36 @@ export interface ModelCatalog {
   ) => Promise<void>
   clear: (purpose: string) => Promise<void>
   remove: (provider: LlmProvider) => Promise<void>
+  dispose: () => void
 }
 
-/** 页面持有的那几格状态，函数之间靠它传，不靠闭包。 */
+/** 模型目录内部共享状态容器。 */
 interface State {
   providers: Ref<LlmProvider[]>
   kinds: Ref<LlmProviderKind[]>
   purposes: Ref<LlmPurpose[]>
   assistant: Ref<AssistantCapability | null>
   knowledge: Ref<KnowledgeCapability | null>
+  pointEmbedding: Ref<PointEmbeddingStatus | null>
+  isRebuildingPoints: Ref<boolean>
   isLoading: Ref<boolean>
   error: Ref<string | null>
   isDisabled: Ref<boolean>
   raced: RacedFetch
+  effectiveRace: RacedFetch
+  pointRace: RacedFetch
+  pointTimer: ReturnType<typeof setTimeout> | null
+  isDisposed: boolean
 }
 
+/** 模型目录基础数据加载结果。 */
 interface Loaded {
   providers: LlmProvider[]
   kinds: LlmProviderKind[]
   purposes: LlmPurpose[]
 }
 
+/** 拉取供应商列表、接入形态与用途列表。 @param signal 中止信号 */
 async function fetchCatalog(signal: AbortSignal): Promise<Loaded> {
   const [page, kinds, listed] = await Promise.all([
     llm.listProviders({ size: PAGE_SIZE }, signal),
@@ -78,18 +88,88 @@ async function fetchCatalog(signal: AbortSignal): Promise<Loaded> {
   return { providers: page.items, kinds, purposes: listed }
 }
 
-async function reloadEffective(state: State): Promise<void> {
-  // ⚠ 两个都用 allSettled：任何一个没部署都只是那一栏缺席
-  const [fromAssistant, fromKnowledge] = await Promise.allSettled([
-    probeCapability(),
-    readCapability(),
-  ])
-  state.assistant.value =
-    fromAssistant.status === 'fulfilled' ? fromAssistant.value : null
-  state.knowledge.value =
-    fromKnowledge.status === 'fulfilled' ? fromKnowledge.value : null
+/** 停止点位向量状态刷新。 @param state 目录状态 */
+function stopPointPolling(state: State): void {
+  if (state.pointTimer !== null) {
+    clearTimeout(state.pointTimer)
+    state.pointTimer = null
+  }
 }
 
+/** 按重建状态同步点位向量刷新计划。 @param state 目录状态 @param next 最新向量状态 */
+function syncPointPolling(
+  state: State,
+  next: PointEmbeddingStatus | null,
+): void {
+  stopPointPolling(state)
+  if (state.isDisposed || next === null || next.status !== 'rebuilding') return
+  state.pointTimer = setTimeout(() => {
+    state.pointTimer = null
+    void reloadPointEmbedding(state)
+  }, POINT_POLL_MS)
+}
+
+/** 刷新点位向量状态。 @param state 目录状态 */
+async function reloadPointEmbedding(state: State): Promise<void> {
+  await state.pointRace.run((signal) => llm.readPointEmbeddingStatus(signal), {
+    ok: (next) => {
+      if (state.isDisposed) return
+      state.pointEmbedding.value = next
+      syncPointPolling(state, next)
+    },
+    fail: () => {
+      if (state.isDisposed) return
+      state.pointEmbedding.value = null
+      stopPointPolling(state)
+    },
+    settled: () => {},
+  })
+}
+
+/** 刷新各消费方的生效状态。 @param state 目录状态 */
+async function reloadEffective(state: State): Promise<void> {
+  await Promise.all([
+    state.effectiveRace.run(
+      (signal) =>
+        Promise.allSettled([probeCapability(), readCapability(signal)]),
+      {
+        ok: ([fromAssistant, fromKnowledge]) => {
+          if (state.isDisposed) return
+          state.assistant.value =
+            fromAssistant.status === 'fulfilled' ? fromAssistant.value : null
+          state.knowledge.value =
+            fromKnowledge.status === 'fulfilled' ? fromKnowledge.value : null
+        },
+        fail: () => {},
+        settled: () => {},
+      },
+    ),
+    reloadPointEmbedding(state),
+  ])
+}
+
+/** 触发点位语义向量重建。 @param state 目录状态 @param mode 重建模式 */
+async function rebuildPoints(
+  state: State,
+  mode: PointEmbeddingRebuildMode = 'full',
+): Promise<PointEmbeddingStatus> {
+  state.isRebuildingPoints.value = true
+  stopPointPolling(state)
+  state.pointRace.cancel()
+  try {
+    const next = await llm.rebuildPointEmbeddings({ mode })
+    if (!state.isDisposed) {
+      state.pointRace.cancel()
+      state.pointEmbedding.value = next
+      syncPointPolling(state, next)
+    }
+    return next
+  } finally {
+    state.isRebuildingPoints.value = false
+  }
+}
+
+/** 重新加载模型目录与消费方状态。 @param state 目录状态 */
 async function reload(state: State): Promise<void> {
   state.isLoading.value = true
   state.error.value = null
@@ -113,7 +193,7 @@ async function reload(state: State): Promise<void> {
   ])
 }
 
-/** 按当前用途分配重算每一路身上的 `assigned_purposes`，删除的拦截与「用途」列都读它。 */
+/** 按当前用途分配同步各供应商的已分配用途列表。 @param state 目录状态 */
 function syncAssigned(state: State): void {
   const purposes = state.purposes.value
   state.providers.value = state.providers.value.map((one) => ({
@@ -124,6 +204,7 @@ function syncAssigned(state: State): void {
   }))
 }
 
+/** 分配用途到指定供应商与模型。 @param state 目录状态 @param purpose 用途标识 @param providerId 供应商 ID @param modelName 模型名称 */
 async function assign(
   state: State,
   purpose: string,
@@ -140,6 +221,7 @@ async function assign(
   syncAssigned(state)
 }
 
+/** 清除指定用途的绑定配置。 @param state 目录状态 @param purpose 用途标识 */
 async function clear(state: State, purpose: string): Promise<void> {
   await llm.clearPurpose(purpose)
   state.purposes.value = state.purposes.value.map((one) =>
@@ -156,6 +238,7 @@ async function clear(state: State, purpose: string): Promise<void> {
   syncAssigned(state)
 }
 
+/** 删除指定供应商并同步列表。 @param state 目录状态 @param provider 待删除供应商 */
 async function remove(state: State, provider: LlmProvider): Promise<void> {
   await llm.deleteProvider(provider.id)
   state.providers.value = state.providers.value.filter(
@@ -163,6 +246,7 @@ async function remove(state: State, provider: LlmProvider): Promise<void> {
   )
 }
 
+/** 创建模型目录状态管理器。 */
 export function useModelCatalog(): ModelCatalog {
   const state: State = {
     providers: shallowRef<LlmProvider[]>([]),
@@ -170,10 +254,16 @@ export function useModelCatalog(): ModelCatalog {
     purposes: shallowRef<LlmPurpose[]>([]),
     assistant: shallowRef<AssistantCapability | null>(null),
     knowledge: shallowRef<KnowledgeCapability | null>(null),
+    pointEmbedding: shallowRef<PointEmbeddingStatus | null>(null),
+    isRebuildingPoints: ref(false),
     isLoading: ref(false),
     error: ref<string | null>(null),
     isDisabled: ref(false),
     raced: useRacedFetch(),
+    effectiveRace: useRacedFetch(),
+    pointRace: useRacedFetch(),
+    pointTimer: null,
+    isDisposed: false,
   }
   return {
     providers: state.providers,
@@ -181,19 +271,30 @@ export function useModelCatalog(): ModelCatalog {
     purposes: state.purposes,
     assistant: state.assistant,
     knowledge: state.knowledge,
+    pointEmbedding: state.pointEmbedding,
+    isRebuildingPoints: state.isRebuildingPoints,
     isLoading: state.isLoading,
     error: state.error,
     isDisabled: computed(() => state.isDisabled.value),
     reload: () => reload(state),
     reloadEffective: () => reloadEffective(state),
+    reloadPointEmbedding: () => reloadPointEmbedding(state),
+    rebuildPoints: (mode = 'full') => rebuildPoints(state, mode),
     assign: (purpose, providerId, modelName) =>
       assign(state, purpose, providerId, modelName),
     clear: (purpose) => clear(state, purpose),
     remove: (provider) => remove(state, provider),
+    dispose: () => {
+      state.isDisposed = true
+      state.raced.cancel()
+      state.effectiveRace.cancel()
+      state.pointRace.cancel()
+      stopPointPolling(state)
+    },
   }
 }
 
+/** 判断异常是否表示模型目录未启用。 @param caught 捕获的异常 */
 function isDisabledError(caught: unknown): boolean {
-  // ⚠ 按码分支，不按 message：文案会改
   return caught instanceof BizError && caught.code === LLM_DISABLED_CODE
 }

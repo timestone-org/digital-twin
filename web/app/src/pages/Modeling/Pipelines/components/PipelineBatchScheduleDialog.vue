@@ -36,9 +36,14 @@ const options = [
   { value: 'preserve', label: '保留已有设置，仅为未配置的工作流使用下方设置' },
   { value: 'replace', label: '统一使用下方设置' },
 ]
+/**
+ * 更新已有定时配置的处理策略。
+ * @param value 所选策略标识
+ */
 function selectStrategy(value: string): void {
   if (value === 'preserve' || value === 'replace') strategy.value = value
 }
+/** 校验当前批量定时配置并提交。 */
 function submit(): void {
   if (
     !isValid.value ||
@@ -81,26 +86,28 @@ function submit(): void {
       />
       <DtCheckbox
         v-model="autoPublish"
-        label="训练成功后自动发布最新模型"
+        label="通过共同验证后自动更新现用模型"
         :disabled="isBusy || !canPublish"
       />
       <DtNotice intent="info">
         {{
           strategy === 'preserve'
-            ? '已有规则保留各自周期和自动发布选项；已经启用且配置一致的项不重复保存。未配置的工作流采用上面的设置。'
-            : '所选工作流统一使用上面的周期和自动发布选项。'
+            ? '保留已有规则的周期和自动发布设置。已启用且配置一致的规则不重复保存。尚未配置的工作流使用本次设置。'
+            : '所选工作流统一使用本次设置的周期和自动发布选项。'
         }}
-        这次操作不会立即开始训练，下一次训练按保存后的周期安排。每项独立校验与保存，失败项会列明原因。
+        保存后将在下一个计划时间启动训练。系统逐项校验并保存工作流，失败时会列出原因。
       </DtNotice>
       <DtNotice v-if="!canPublish" intent="warning"
-        >已有自动发布规则需要模型发布权限才能重新开启；不会为绕过权限而清除原设置。</DtNotice
+        >重新启用自动发布规则需要模型发布权限。权限不足时保留原设置。</DtNotice
       >
     </div>
     <template #footer>
       <DtButton v-if="isBusy" variant="ghost" @click="emit('stop')"
         >停止后续操作</DtButton
       >
-      <DtButton v-else variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton v-else variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton
         :disabled="!isValid || count === 0"
         :loading="isBusy"

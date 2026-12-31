@@ -1,12 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 单个 OPC UA 实例的详情：起停、地址空间、会话、安全。
- *
- * ⚠ 页顶必须把「已保存但未生效」的字段照实列出来。API 回的 `pending_fields`
- * 一旦被吞掉，用户会以为改动已经生效，而上位机读到的还是旧值——那是最难
- * 排查的一类故障，因为界面上一切正常。
- */
-import { computed, onMounted, ref } from 'vue'
+/** @fileoverview OPC UA 实例详情页，提供起停控制与地址空间、会话、安全分区导航。 */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import type { OpcuaInstance } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -15,7 +9,7 @@ import { DtButton, DtNotice, DtPageState, DtTag } from '@dt/ui'
 import * as opcua from '@/api/opcua'
 import PermGuard from '@/components/PermGuard.vue'
 import type { AppTabItem } from '@/components/layout'
-import { AppShell, AppTabNav } from '@/components/layout'
+import { AppShell, AppTabNav, PageWarning } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import InstanceStatusTag from '../components/InstanceStatusTag.vue'
@@ -31,7 +25,6 @@ const instance = ref<OpcuaInstance | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
-/** 三个分区是子路由，页签因此是真链接：可收藏、可中键新开、后退可用。 */
 const tabs = computed<AppTabItem[]>(() => {
   const base = `/tools/opcua-servers/${instanceId.value}`
   return [
@@ -59,7 +52,14 @@ const tabs = computed<AppTabItem[]>(() => {
 const pendingLabels = computed(() =>
   pendingFieldLabels(instance.value?.pending_fields ?? []),
 )
+const pendingMessage = computed(() => {
+  const base = '配置已保存但尚未生效，重启实例后才对上位机可见。'
+  return pendingLabels.value.length
+    ? base + `待生效的实例配置包括${pendingLabels.value.join('、')}。`
+    : base
+})
 
+/** 加载当前 OPC UA 实例详情。 */
 async function load(): Promise<void> {
   loading.value = true
   await raced.run(() => opcua.getInstance(instanceId.value), {
@@ -78,17 +78,32 @@ async function load(): Promise<void> {
 const actions = useInstanceActions(load)
 const busy = computed(() => loading.value || actions.pending.value)
 
+/**
+ * 对当前实例执行起停或重启操作。
+ * @param verb 实例操作动作
+ */
 function act(verb: InstanceVerb): void {
   if (instance.value !== null) void actions.act(instance.value, verb)
 }
 
-onMounted(() => {
-  void load()
-})
+watch(
+  instanceId,
+  (id) => {
+    if (id !== '') void load()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(raced.cancel)
 </script>
 
 <template>
-  <AppShell :title="instance?.name ?? 'OPC UA 实例'" subtitle="实例详情">
+  <AppShell
+    :title="instance?.name ?? 'OPC UA 实例'"
+    subtitle="实例详情"
+    back-to="/tools/opcua-servers"
+    back-label="返回实例列表"
+  >
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.opcuaOperate]" explain>
         <div v-if="instance" class="flex items-center gap-2">
@@ -122,7 +137,6 @@ onMounted(() => {
       </PermGuard>
     </template>
 
-    <!-- 起停后的重取不进整页加载态：那会卸掉分区里的选择、搜索与写值草稿 -->
     <DtPageState
       :loading="loading && instance === null"
       :error="error"
@@ -153,19 +167,14 @@ onMounted(() => {
           </DtTag>
         </div>
 
-        <DtNotice
+        <PageWarning
           v-if="
             instance.is_running &&
             (instance.has_pending_restart || pendingLabels.length > 0)
           "
-          intent="warning"
-          icon="alert-triangle"
-        >
-          配置已保存但尚未生效，重启实例后才对上位机可见。
-          <span v-if="pendingLabels.length > 0">
-            待生效的实例配置包括{{ pendingLabels.join('、') }}。
-          </span>
-        </DtNotice>
+          title="实例需要重启"
+          :message="pendingMessage"
+        />
 
         <DtNotice
           v-if="instance.certificate.expires_at === null"
@@ -178,8 +187,6 @@ onMounted(() => {
         <AppTabNav :items="tabs" label="实例详情分区" />
 
         <div class="min-h-0 flex-1 overflow-auto">
-          <!-- ⚠ 三个分区组件都收 `instance` 这一个 prop。写错 prop 名时
-               typecheck 与 lint 双双放行，靠 `sections.contract.spec.ts` 兜 -->
           <RouterView v-slot="{ Component }">
             <component
               :is="Component"

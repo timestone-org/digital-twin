@@ -1,14 +1,9 @@
-/**
- * @fileoverview 直方图的画幅算料：柱、参考线、离轴柱、正态曲线、刻度与结论那行字。
- *
- * ⚠ 逻辑放在这里而不是组件里，是因为退化分支（空箱 / 全零 / 计数极不均衡 /
- * 参考线落在数据之外）只有当纯函数才测得到——挂载测试量不出一根柱的高度。
- */
+/** @fileoverview 计算直方图的柱体、参考线、离轴柱、正态曲线、刻度与摘要文字。 */
 import { grouped, niceNumber, percentText } from './numbers'
 import type { Bounds } from './svgScale'
 import { bounds, niceTicks, project } from './svgScale'
 
-/** 一根柱：这个区间里落了多少行，其中多少行被丢弃或被裁剪。 */
+/** 直方图单箱数据。 */
 export interface HistogramBin {
   low: number
   high: number
@@ -16,25 +11,26 @@ export interface HistogramBin {
   dropped?: number
 }
 
-/** 一条参考竖线：阈值、分位界、零误差线都走它。 */
+/** 直方图参考竖线配置。 */
 export interface HistogramMark {
   at: number
   label: string
   intent: 'danger' | 'warning' | 'info'
 }
 
-/** 数轴上没有位置的那一类行（因空值被丢的那些）。 */
+/** 轴外计数柱数据。 */
 export interface OffAxisBar {
   label: string
   count: number
 }
 
-/** 正态参考曲线的两个参数。 */
+/** 正态参考曲线参数。 */
 export interface NormalCurve {
   mean: number
   sd: number
 }
 
+/** 直方图几何计算输入。 */
 export interface HistogramInput {
   bins: readonly HistogramBin[]
   marks: readonly HistogramMark[]
@@ -43,6 +39,7 @@ export interface HistogramInput {
   droppedLabel: string
 }
 
+/** 直方图柱体视图数据。 */
 interface BarView {
   key: string
   left: number
@@ -54,32 +51,27 @@ interface BarView {
   title: string
 }
 
+/** 参考线视图数据。 */
 interface MarkView {
   key: string
   intent: HistogramMark['intent']
   left: number
   labelLeft: number
   anchor: 'start' | 'end'
-  /** 标签这一行的基线，与 `lineTop` 一同随错行上移。 */
   labelTop: number
   lineTop: number
-  /** 画在图上的标签；两行都塞不下时是空串。 */
   text: string
-  /**
-   * 这条线叫什么，不管标签画没画出来。
-   * ⚠ 标签被挤掉时线照旧要画——那是真数据；`text` 空着而 `full` 有值，件里
-   * 靠它给线挂 `<title>` 并换成点线，读者才不会看见一条无名的线。
-   */
   full: string
 }
 
-/** 一根刻度：`at` 是它在画幅上的坐标，不是刻度值本身。 */
+/** 坐标轴刻度视图数据。 */
 interface TickView {
   key: string
   at: number
   text: string
 }
 
+/** 离轴柱视图数据。 */
 interface OffAxisView {
   label: string
   left: number
@@ -89,74 +81,74 @@ interface OffAxisView {
   title: string
 }
 
+/** 直方图完整几何视图数据。 */
 export interface HistogramView {
   viewBox: string
-  /** 画幅四条边：左、右（离轴柱那一栏在它右边）、上、横轴。 */
   plot: { left: number; right: number; top: number; baseline: number }
   bars: BarView[]
   drawnMarks: MarkView[]
-  /** 落在这段数据之外的参考线：不画到框外去，改成图下一行字。 */
   strayMarks: MarkView[]
   curvePoints: string
   offAxis: OffAxisView | null
   xTicks: TickView[]
   yTicks: TickView[]
   hasDropped: boolean
-  /** 一根柱也没有、离轴柱也没有：这一步压根没有分布可画。 */
   isBlank: boolean
   summary: string
 }
 
-/** 画幅（SVG 用户坐标）。 */
-const WIDTH = 360
-const HEIGHT = 182
-const PAD_LEFT = 34
-const PAD_RIGHT = 6
-const PAD_TOP = 12
-/** 横轴那条线的纵坐标。 */
-const BASELINE = 148
-/** 离轴柱独占的那一栏。 */
-const OFF_AXIS_WIDTH = 48
-const BAR_GAP = 1
-/** 非零计数至少这么高。 */
-const MIN_BAR = 1
-const CURVE_STEPS = 48
-/** 标签与自己那条线之间的横向留白。 */
-const LABEL_GAP = 3
-/** 两个标签之间至少留这么宽，挨得比这更近就换一行摆。 */
-const LABEL_CLEAR = 4
-/** 标签最多错开这么多行；再多就摞到柱区里去了。 */
-const MAX_LABEL_ROW = 1
-/** 错开一行往上让这么高，画幅顶部跟着让出同样多。 */
-const ROW_STEP = 9
-/** 估宽用：7px 字号（见 `HistogramChart` 的 `text`）下全角一个字的宽度。 */
-const GLYPH = 7
-/** 半角（数字、拉丁字母、空格）按这么宽估。 */
-const HALF_GLYPH = 3.9
-/** 全角起点：这个码位往上按一个字宽算。 */
-const WIDE_FROM = 0x2e80
+const WIDTH = 360 // 画幅宽度。
+const HEIGHT = 182 // 画幅高度。
+const PAD_LEFT = 34 // 画幅左边距。
+const PAD_RIGHT = 6 // 画幅右边距。
+const PAD_TOP = 12 // 画幅基础顶边距。
+const BASELINE = 148 // 横轴纵坐标。
+const OFF_AXIS_WIDTH = 48 // 离轴柱区域宽度。
+const BAR_GAP = 1 // 相邻柱间距。
+const MIN_BAR = 1 // 非零计数最小柱高。
+const CURVE_STEPS = 48 // 正态曲线采样段数。
+const LABEL_GAP = 3 // 标签与参考线水平间距。
+const LABEL_CLEAR = 4 // 相邻标签最小水平间隔。
+const MAX_LABEL_ROW = 1 // 标签最大错行层数。
+const ROW_STEP = 9 // 标签每错一行增加的高度。
+const GLYPH = 7 // 全角字符估算宽度。
+const HALF_GLYPH = 3.9 // 半角字符估算宽度。
+const WIDE_FROM = 0x2e80 // 全角字符起始码位。
 
-/** 横向那把尺子：标签避让只用得着它，纵向要等标签排完行才定得下来。 */
+/** 横向坐标映射接口。 */
 interface Across {
   right: number
   x: (value: number) => number
 }
 
-/** 把值折进画幅的两把尺子。 */
+/** 二维坐标映射接口。 */
 interface Scale extends Across {
   y: (count: number) => number
 }
 
-/** 这根柱里真正算被丢弃的行数：负数与超过总数的都夹回去。 */
+/**
+ * 计算柱体内有效丢弃行数。
+ * @param bin 直方图单箱数据。
+ */
 function droppedOf(bin: HistogramBin): number {
   return Math.min(Math.max(bin.dropped ?? 0, 0), Math.max(bin.count, 0))
 }
 
-/** 一段柱的高度；非零计数至少留 `MIN_BAR`，免得 1 比 1000 时整段消失。 */
+/**
+ * 计算计数对应的柱体像素高度。
+ * @param count 样本行数。
+ * @param scale 坐标映射。
+ */
 function heightOf(count: number, scale: Scale): number {
   return count > 0 ? Math.max(MIN_BAR, BASELINE - scale.y(count)) : 0
 }
 
+/**
+ * 生成直方图各柱体的几何数据。
+ * @param bins 分箱列表。
+ * @param droppedLabel 丢弃项说明文本。
+ * @param scale 坐标映射。
+ */
 function barsOf(
   bins: readonly HistogramBin[],
   droppedLabel: string,
@@ -184,7 +176,10 @@ function barsOf(
   })
 }
 
-/** 标签在画幅上大致多宽：全角一个字宽，半角半个字宽。 */
+/**
+ * 估算标签文本的渲染宽度。
+ * @param text 待估算文本。
+ */
 function textWidth(text: string): number {
   let wide = 0
   for (const glyph of text) {
@@ -193,7 +188,7 @@ function textWidth(text: string): number {
   return wide
 }
 
-/** 一条线连同它标签占的横向区间；`row` 由避让那一趟填，-1 是不画字。 */
+/** 参考线标签排版槽位。 */
 interface Slot {
   readonly mark: HistogramMark
   readonly key: string
@@ -207,7 +202,13 @@ interface Slot {
   row: number
 }
 
-/** 写不下就翻成右对齐；翻不翻由这条标签的实际宽度定，不是一个定死的边距。 */
+/**
+ * 生成参考线及其标签的水平布局槽位。
+ * @param mark 参考线配置。
+ * @param index 参考线序号。
+ * @param at 横轴数值范围。
+ * @param across 横向坐标映射。
+ */
 function slotOf(
   mark: HistogramMark,
   index: number,
@@ -233,12 +234,8 @@ function slotOf(
 }
 
 /**
- * 标签避让：按左端排一遍，落进第一条塞得下的行；两行都塞不下的不画字，改由
- * 结论那行点名。
- *
- * ⚠ `clip_outlier` 这类算子一次给三条线是常态，只按「贴右边翻转」那一档摆，
- * 中间那条与右边那条一定叠成乱码。
- * Args: slots 画得出来的那几条，就地写回 `row`。
+ * 为参考线标签分配不重叠的行号并返回占用行数。
+ * @param slots 待排版的标签槽位列表。
  */
 function stagger(slots: readonly Slot[]): number {
   const ends: number[] = []
@@ -257,7 +254,11 @@ function stagger(slots: readonly Slot[]): number {
   return ends.length
 }
 
-/** 排完行才知道画幅顶部要让出多少，标签与线的纵坐标一起在这里落。 */
+/**
+ * 将标签槽位转换为参考线视图数据。
+ * @param slot 标签布局槽位。
+ * @param padTop 画幅顶部留白。
+ */
 function markOf(slot: Slot, padTop: number): MarkView {
   const labelTop = padTop - 1 - Math.max(slot.row, 0) * ROW_STEP
   return {
@@ -273,7 +274,13 @@ function markOf(slot: Slot, padTop: number): MarkView {
   }
 }
 
-/** 正态参考曲线：与直方同一套坐标，按「总行数 × 箱宽 × 密度」折成计数。 */
+/**
+ * 生成正态参考曲线的 SVG 折线坐标串。
+ * @param input 直方图输入。
+ * @param rows 轴上总行数。
+ * @param at 横轴数值范围。
+ * @param scale 坐标映射。
+ */
 function curveOf(
   input: HistogramInput,
   rows: number,
@@ -301,6 +308,11 @@ function curveOf(
   return points.join(' ')
 }
 
+/**
+ * 生成离轴柱视图数据。
+ * @param off 轴外计数柱数据。
+ * @param scale 坐标映射。
+ */
 function offAxisOf(off: OffAxisBar | null, scale: Scale): OffAxisView | null {
   if (off === null || off.count <= 0) return null
   const height = heightOf(off.count, scale)
@@ -314,6 +326,12 @@ function offAxisOf(off: OffAxisBar | null, scale: Scale): OffAxisView | null {
   }
 }
 
+/**
+ * 生成坐标轴刻度视图列表。
+ * @param values 刻度值列表。
+ * @param as 刻度格式化函数。
+ * @param place 坐标投影函数。
+ */
 function ticksOf(
   values: readonly number[],
   as: (value: number) => string,
@@ -326,7 +344,14 @@ function ticksOf(
   }))
 }
 
-/** 图下那行给所有人看的结论（规格 P6）。 */
+/**
+ * 生成直方图下方摘要文字。
+ * @param input 直方图输入。
+ * @param rows 轴上总行数。
+ * @param dropped 被丢弃行数。
+ * @param off 离轴柱视图数据。
+ * @param crowded 未能绘制标签的参考线名称列表。
+ */
 function summaryOf(
   input: HistogramInput,
   rows: number,
@@ -340,7 +365,6 @@ function summaryOf(
     parts.push(`${input.droppedLabel} ${grouped(dropped)} 行（${share}）`)
   }
   if (off !== null) parts.push(off.title)
-  // 挤掉的标签在这里点名，图上少一行字不等于这条线没了
   if (crowded.length > 0) {
     parts.push(`${crowded.join('、')} 与相邻的线挤在一处，标签没画在图上`)
   }
@@ -348,8 +372,10 @@ function summaryOf(
 }
 
 /**
- * 参考线的落位与画幅顶部要让出的高度：标签排了几行，顶部就让几行。
- * Args: marks 原样的那几条；at 数据的两端；across 横向那把尺子。
+ * 划分轴内与越界参考线并计算所需顶部留白。
+ * @param marks 参考线配置列表。
+ * @param at 横轴数值范围。
+ * @param across 横向坐标映射。
  */
 function placeMarks(
   marks: readonly HistogramMark[],
@@ -365,7 +391,10 @@ function placeMarks(
   }
 }
 
-/** 这一屏的行数账：轴上一共几行、其中几行被丢弃。 */
+/**
+ * 汇总直方图总行数与丢弃行数。
+ * @param bins 分箱列表。
+ */
 function tallyOf(bins: readonly HistogramBin[]): {
   rows: number
   dropped: number
@@ -380,11 +409,8 @@ function tallyOf(bins: readonly HistogramBin[]): {
 }
 
 /**
- * 把一份直方数据折成画幅上的几何。
- *
- * ⚠ 离轴柱与柱共用同一把纵向尺子：它一高，别的柱就该被压扁——同屏的行数账
- * 必须对得上，宁可挤也不许各画各的。
- * Args: input。
+ * 将直方图数据转换为画幅几何视图。
+ * @param input 直方图几何计算输入。
  */
 export function histogramGeometry(input: HistogramInput): HistogramView {
   const off = input.offAxis
@@ -401,7 +427,6 @@ export function histogramGeometry(input: HistogramInput): HistogramView {
     right,
     x: (value) => project(value, at, right + PAD_LEFT, PAD_LEFT),
   }
-  // 标签只吃横轴：先排出要几行，画幅顶部再按行数让位，柱子跟着矮下去
   const marks = placeMarks(input.marks, at, across)
   const padTop = marks.padTop
   const ySpan = padTop + BASELINE
@@ -419,7 +444,6 @@ export function histogramGeometry(input: HistogramInput): HistogramView {
     curvePoints: curveOf(input, rows, at, scale),
     offAxis: offView,
     xTicks: ticksOf(niceTicks(at, 4), niceNumber, scale.x),
-    // ⚠ 纵轴量的是行数：小数刻度会印出「0.5 行」这种不存在的读数
     yTicks: ticksOf(
       niceTicks({ low: 0, high: tall }, 3).filter(Number.isInteger),
       grouped,

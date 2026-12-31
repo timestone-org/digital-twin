@@ -7,6 +7,10 @@ from integration.test_modeling_templates import TEMPLATES, make_template
 
 
 async def test_template_creates_independent_editable_workflow_once(app_client):
+    """验证模板按幂等键仅创建一次独立且可编辑的工作流。
+
+    Args: app_client。
+    """
     template = await make_template(app_client)
     url = f"{TEMPLATES}/{template['id']}:create-workflow"
     payload = {"code": "quick-workflow", "name": "快捷工作流"}
@@ -43,6 +47,10 @@ async def test_template_creates_independent_editable_workflow_once(app_client):
 async def test_disabled_template_and_missing_design_permission_are_rejected(
     app_client, sign: SignHeaders
 ):
+    """验证停用模板或缺少设计权限时拒绝创建工作流。
+
+    Args: app_client, sign。
+    """
     template = await make_template(app_client)
     url = f"{TEMPLATES}/{template['id']}:create-workflow"
     payload = {"code": "quick-workflow", "name": "快捷工作流"}

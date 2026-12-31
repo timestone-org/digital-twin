@@ -139,8 +139,8 @@ echarts 的图例只认两条认领路径：匹配某条 series 的 `name`，或
 |---|---|
 | 数据 | `title` · `series`(array) · `emptyText` |
 | 样式 | `chartStyle` · `palette` · `areaGradient`/`areaGradientTo`/`areaTopAlpha`/`areaOpacity` · `showSymbol`/`symbolSize` · `unit`/`precision` · `showDataZoom` |
-| 坐标轴 | `xAxisName` · `yAxisName` · `yScale` · `boundaryGap` · `rightAxisName` |
-| 图例 / 提示框 / 数据标签 / 动画 / 参考线 | 五组片段工厂 |
+| 坐标轴 | `xAxisName` · `yAxisName` · `yScale` · `boundaryGap` · `rightAxisName` · `showTimeGrid` |
+| 图例 / 提示框 / 数据标签 / 动画 / 参考线 | 五组片段工厂及 `legendPosition` |
 
 `series` 行内：`name` · `unit` · `precision` · `color` · `axis(left|right)` · `lineType`。
 
@@ -160,6 +160,9 @@ echarts 的图例只认两条认领路径：匹配某条 series 的 `name`，或
 - `showValueLabel: false`——一条曲线动辄几百个点，逐点挂标签会把整块糊成一片。
 - `showSymbol: false`——同上，几百个圈会连成一条粗带。
 - `yScale: true`（数值轴不强制含 0）——工艺温度这类高基线上的窄幅波动，含 0 的轴上是一条直线。
+
+图例默认在底部，`legendPosition: 'top'` 可移到顶部。绘图区按图例字号给顶部留位，
+缩放条保持在底部。启用 `showTimeGrid` 可在时间轴刻度处增加竖向网格线，默认关闭。
 
 ---
 

@@ -1,16 +1,14 @@
-/**
- * @fileoverview 锁住台账趋势取数的两条时序契约：慢的那次后返回不许覆盖新结果，
- * 卸载之后返回的那一次一个字都不许再写。
- *
- * ⚠ 这两条错了都不报错：界面只是显示上一次的曲线，或者在一个已经没人看的
- * 状态上继续写——看着完全正常。
- */
+/** @fileoverview 验证台账趋势查询的竞态丢弃、卸载防写、无效请求拦截与过期提示。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DatasetColumn, DatasetSeries } from '@dt/contracts'
 
 import * as dataset from '@/api/dataset'
 import { useDatasetTrend } from '@/features/trend/useDatasetTrend'
 
+/**
+ * 构造台账数值列测试夹具。
+ * @param key 列标识。
+ */
 function column(key: string): DatasetColumn {
   return {
     id: `id-${key}`,
@@ -33,6 +31,10 @@ function column(key: string): DatasetColumn {
   }
 }
 
+/**
+ * 构造单点位台账序列响应夹具。
+ * @param value 采样数值。
+ */
 function answer(value: number): DatasetSeries {
   return {
     series: { a: [{ ts: '2026-08-24T00:00:00.000Z', value }] },
@@ -41,11 +43,12 @@ function answer(value: number): DatasetSeries {
   }
 }
 
-/** 一个手动决定何时兑现的 promise。 */
+/** 创建可手动控制兑现时机的延迟 Promise。 */
 function deferred(): {
   promise: Promise<DatasetSeries>
   settle: (value: DatasetSeries) => void
 } {
+  /** 兑现延迟 Promise 的回调函数。 */
   let settle: (value: DatasetSeries) => void = () => undefined
   const promise = new Promise<DatasetSeries>((resolve) => {
     settle = resolve
@@ -53,6 +56,7 @@ function deferred(): {
   return { promise, settle }
 }
 
+/** 构造绑定单列的台账趋势组合式实例。 */
 function trend() {
   return useDatasetTrend(
     () => 't1',
@@ -68,7 +72,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证并发请求与实例卸载时的状态保护。 */
 describe('竞态', () => {
+  /** 验证后返回的旧请求结果不会覆盖最新请求结果。 */
   it('⚠ 先发后回的那一次不许覆盖后发先回的结果', async () => {
     const slow = deferred()
     const fast = deferred()
@@ -89,6 +95,7 @@ describe('竞态', () => {
     ])
   })
 
+  /** 验证卸载后才返回的请求不再更新序列或错误状态。 */
   it('⚠ 卸载之后返回的那一次不许再写状态', async () => {
     const late = deferred()
     vi.mocked(dataset.getDatasetSeries).mockReturnValueOnce(late.promise)
@@ -99,13 +106,14 @@ describe('竞态', () => {
     late.settle(answer(9))
     await flying
 
-    // ok 与 fail 两条分支都没跑：图上什么都没有，也没有冒出一句失败文案
     expect(one.series.value).toEqual([])
     expect(one.failure.value).toBe(null)
   })
 })
 
+/** 验证前置条件不满足时不发起网络请求。 */
 describe('不该发的请求一律不发', () => {
+  /** 验证未选中任何列时不发送查询请求。 */
   it('一条都没勾时不发请求', async () => {
     const one = useDatasetTrend(
       () => 't1',
@@ -115,6 +123,7 @@ describe('不该发的请求一律不发', () => {
     expect(vi.mocked(dataset.getDatasetSeries)).not.toHaveBeenCalled()
   })
 
+  /** 验证自定义时间范围不完整时不发送查询请求。 */
   it('自定义范围填不全时不发请求——本地就看得出的错不该占一次往返', async () => {
     const one = trend()
     one.range.value = { preset: 'custom', from: '', to: '' }
@@ -123,7 +132,9 @@ describe('不该发的请求一律不发', () => {
   })
 })
 
+/** 验证查询条件变化后的结果过期标记。 */
 describe('图已过期的提示', () => {
+  /** 验证修改时间范围会标记过期并在重新查询后清除。 */
   it('⚠ 换了时间范围就提示，再查一次就消掉', async () => {
     vi.mocked(dataset.getDatasetSeries).mockResolvedValue(answer(1))
     const one = trend()

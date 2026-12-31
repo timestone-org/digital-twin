@@ -1,12 +1,4 @@
-/**
- * @fileoverview 契约：选中标注的把手——有框的两档出八向缩放手柄、辅助线出两个端点
- * 手柄，且手柄尺寸按倍率反算成恒定的屏幕尺寸。
- *
- * ⚠ 手柄跟着舞台一起缩放的话，缩到四分之一时它只剩两三个像素，谁也点不中，而画面
- * 看起来一切正常。
- * ⚠ 起手必须拦下冒泡：不拦的话画布背景会同时起一次框选，表现是「一拖手柄就把整片
- * 框选上」。
- */
+/** @fileoverview CanvasMarkHandles 组件的标注缩放与端点手柄契约测试。 */
 import { normalizeMark } from '@dt/twin2d'
 import type { Twin2dMark } from '@dt/twin2d'
 import { mount } from '@vue/test-utils'
@@ -14,28 +6,38 @@ import { describe, expect, it, vi } from 'vitest'
 
 import CanvasMarkHandles from '@/pages/Twin2dEditor/components/CanvasMarkHandles.vue'
 
-/** 造一条归一化过的标注。 */
+/**
+ * 创建并校验归一化后的标注测试对象。
+ * @param raw 原始标注配置对象
+ */
 function markOf(raw: Record<string, unknown>): Twin2dMark {
   const mark = normalizeMark(raw)
   if (mark === null) throw new Error('标注造不出来')
   return mark
 }
 
-/** 左上角 (100, 50)、200 × 80 的辅助框。 */
+// 矩形辅助框测试夹具
 const BOX = markOf({ id: 'm1', kind: 'rect', x: 100, y: 50, w: 200, h: 80 })
-/** (10, 20) → (110, 80) 的辅助线。 */
+// 辅助线测试夹具
 const LINE = markOf({ id: 'l1', kind: 'line', x: 10, y: 20, x2: 110, y2: 80 })
 
+/**
+ * 挂载标注把手组件。
+ * @param mark 目标标注对象
+ * @param scale 当前画布缩放倍率
+ */
 function mountHandles(mark: Twin2dMark, scale = 1) {
   return mount(CanvasMarkHandles, { props: { mark, scale } })
 }
 
-/** 起手：真事件才带得上 `stopPropagation` 这类可断言的行为。 */
+/** 构造 pointerdown 测试事件。 */
 function pointerDown(): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: 0, clientY: 0 })
 }
 
+/** 验证矩形标注的八向缩放手柄渲染与事件契约。 */
 describe('八向缩放手柄', () => {
+  /** 验证八个方向的手柄均已渲染且无重复。 */
   it('有框那两档各出八枚，方向不重样', () => {
     const wrapper = mountHandles(BOX)
     const dirs = wrapper
@@ -55,6 +57,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证各手柄以对应边或角点居中定位。 */
   it('每一枚都以它那条边的中点居中', () => {
     const wrapper = mountHandles(BOX)
     const corner = wrapper.find('[data-dir="-1,-1"]')
@@ -71,6 +74,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证缩放倍率翻倍时手柄设计尺寸减半。 */
   it('放大一倍时手柄的设计边长减半，屏幕上还是那么大', () => {
     const wrapper = mountHandles(BOX, 2)
     const corner = wrapper.find('[data-dir="-1,-1"]')
@@ -80,6 +84,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证非正缩放倍率下手柄边长仍为正数。 */
   it('倍率非正时按原尺寸画，不产出负边长', () => {
     const wrapper = mountHandles(BOX, 0)
 
@@ -89,6 +94,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证角手柄与边手柄分别使用对应的光标样式。 */
   it('角上是对角线指针、边上是正交指针', () => {
     const wrapper = mountHandles(BOX)
 
@@ -107,6 +113,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证按下手柄时抛出对应的缩放方向向量。 */
   it('起手把方向原样抛上去', () => {
     const wrapper = mountHandles(BOX)
 
@@ -116,6 +123,7 @@ describe('八向缩放手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证按下手柄时阻止事件冒泡与默认行为。 */
   it('起手拦下冒泡与默认动作', () => {
     const wrapper = mountHandles(BOX)
     const event = pointerDown()
@@ -130,7 +138,9 @@ describe('八向缩放手柄', () => {
   })
 })
 
+/** 验证辅助线标注的端点手柄渲染与事件契约。 */
 describe('辅助线的端点手柄', () => {
+  /** 验证辅助线仅渲染两个端点手柄而不渲染缩放手柄。 */
   it('只出两枚端点，一枚缩放手柄都没有', () => {
     const wrapper = mountHandles(LINE)
 
@@ -139,6 +149,7 @@ describe('辅助线的端点手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证两枚端点手柄分别位于线段起点与终点。 */
   it('两枚各自钉在起点与终点上', () => {
     const wrapper = mountHandles(LINE)
     const [first, second] = wrapper.findAll('[data-test="mark-endpoint"]')
@@ -154,6 +165,7 @@ describe('辅助线的端点手柄', () => {
     wrapper.unmount()
   })
 
+  /** 验证按下端点手柄时抛出对应端点序号。 */
   it('起手抛的是端点序号', () => {
     const wrapper = mountHandles(LINE)
     const second = wrapper.findAll('[data-test="mark-endpoint"]')[1]
@@ -165,7 +177,9 @@ describe('辅助线的端点手柄', () => {
   })
 })
 
+/** 验证不同标注类型的选中轮廓元素。 */
 describe('选中框', () => {
+  /** 验证矩形类标注使用矩形选中轮廓。 */
   it('有框那两档画成矩形轮廓', () => {
     const wrapper = mountHandles(BOX)
     const outline = wrapper.find('[data-test="mark-outline"]')
@@ -175,6 +189,7 @@ describe('选中框', () => {
     wrapper.unmount()
   })
 
+  /** 验证辅助线标注使用线段选中轮廓。 */
   it('辅助线的轮廓跟着线走，不套一个框', () => {
     const wrapper = mountHandles(LINE)
     const outline = wrapper.find('[data-test="mark-outline"]')

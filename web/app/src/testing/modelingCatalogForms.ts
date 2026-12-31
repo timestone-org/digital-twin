@@ -1,4 +1,4 @@
-/** @fileoverview 用新鲜算子Schema挂载真实配置窗口并操作相应字段控件。 */
+/** @fileoverview 算子配置弹窗测试辅助，用于按最新 Schema 挂载表单并驱动字段交互。 */
 import { DtInput, DtNumberInput, DtSelect, DtSwitch } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
@@ -13,9 +13,18 @@ import {
 import type { FormField } from '@/features/modeling-config/scripts/schemaForm'
 import type { CatalogEntry } from './modelingCatalogProbe'
 
+/**
+ * 生成算子目录条目的默认配置对象。
+ * @param entry 算子目录条目
+ */
 export function initialConfig(entry: CatalogEntry): Record<string, unknown> {
   return structuredClone(defaultsOf(fieldsOf(entry.operator.config_schema)))
 }
+/**
+ * 挂载算子配置编辑弹窗组件。
+ * @param entry 算子目录条目
+ * @param config 初始节点配置
+ */
 export function catalogDialog(
   entry: CatalogEntry,
   config: Record<string, unknown>,
@@ -43,6 +52,11 @@ export function catalogDialog(
     global: { stubs: { Teleport: true } },
   })
 }
+/**
+ * 更新弹窗当前绑定的节点配置。
+ * @param wrapper 配置弹窗包装器
+ * @param config 新的节点配置对象
+ */
 export async function updateConfig(
   wrapper: ReturnType<typeof catalogDialog>,
   config: Record<string, unknown>,
@@ -51,6 +65,12 @@ export async function updateConfig(
   if (!node) throw new Error('缺少配置节点')
   await wrapper.setProps({ node: { ...node, config: { ...config } } })
 }
+/**
+ * 驱动配置弹窗中指定表单字段的输入或选择。
+ * @param wrapper 配置弹窗包装器
+ * @param field 目标字段定义
+ * @param value 待写入的字段值
+ */
 export async function editField(
   wrapper: VueWrapper,
   field: FormField,
@@ -83,6 +103,12 @@ export async function editField(
   }
   await wrapper.vm.$nextTick()
 }
+/**
+ * 驱动开关或文本类表单字段的交互更新。
+ * @param wrapper 配置弹窗包装器
+ * @param field 目标字段定义
+ * @param value 待写入的字段值
+ */
 async function editTextOrSwitch(
   wrapper: VueWrapper,
   field: FormField,
@@ -105,6 +131,10 @@ async function editTextOrSwitch(
     .setValue(Array.isArray(value) ? value.join(', ') : String(value))
 }
 
+/**
+ * 枚举算子配置表单的可达可见性分支组合。
+ * @param entry 算子目录条目
+ */
 export function branches(entry: CatalogEntry): Record<string, unknown>[] {
   const fields = fieldsOf(entry.operator.config_schema)
   const base = { ...initialConfig(entry), ...entry.seed }
@@ -145,6 +175,11 @@ export function branches(entry: CatalogEntry): Record<string, unknown>[] {
   ]
 }
 
+/**
+ * 补全特定算子分支所需的必填关联字段。
+ * @param entry 算子目录条目
+ * @param config 待补全的配置对象
+ */
 function completeBranch(
   entry: CatalogEntry,
   config: Record<string, unknown>,

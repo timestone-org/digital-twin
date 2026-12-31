@@ -4,8 +4,7 @@
 > 与原件一起躺在同一个对象前缀下；素材库逐档显示体积与压缩比，孪生配置**按档引用**。
 > 后端在 `platform-server`（`apps/assets` 的数据面 + `worker` 角色的压缩管线），
 > 前端在 `@dt/contracts`（档位与对象键）、`@dt/three-core`（解码器）与素材库 / 孪生编辑器。
-> 与 [ADR-0015](adr/0015-素材字节走对象存储且浏览器直传直取.md)、
-> [ADR-0022](adr/0022-模型压缩分档由worker产出且档位由消费方选.md) 直接相关。
+> 存储、替换和清理规则见 [ADR-0015](adr/0015-素材字节走对象存储且浏览器直传直取.md)。
 
 ---
 
@@ -15,16 +14,13 @@
 一分多钟；换一台带宽差些的机器就更久。而同一个模型在不同场合的画质要求根本不同：
 孪生编辑器里要看清每一根管子，值班大屏上只要认得出轮廓。
 
-现在只有**一档**——原件。要么全都等一分钟，要么让美术手工导出好几个版本再各传一遍
-（而那几个版本之间没有任何东西说明它们是同一个模型的不同档）。
-
----
+素材库为同一个模型保留原件和不同精度的派生件，消费方按场景选档。未就绪时可以继续读取当前版本原件。
 
 ## 2. 通用语言
 
 | 词 | 指什么 |
 |---|---|
-| **原件**（`original`） | 用户传上来的那份字节，一个 bit 都不动。**永远保留** |
+| **原件**（`original`） | 该版本确认时的模型文件。压缩不覆盖原件，删除素材时清理 |
 | **档位**（`variant`） | 由原件派生出的一份压缩产物。目前三档：`high` / `medium` / `low` |
 | **几何压缩** | Draco：把顶点与索引重编码。**拓扑不变、面数不变**，纯压体积 |
 | **网格简化** | 按目标比例减面。**画质有损**，是「档」之间真正拉开差距的那一步 |
@@ -34,7 +30,7 @@
 
 | 档 | 简化到 | 几何压缩 | 什么时候用 |
 |---|---|---|---|
-| `high` | 100%（不减面） | Draco | 默认档。画质与原件**无差别**，体积通常降到 1/3–1/8 |
+| `high` | 100%（不减面） | Draco | 保留几何细节，压缩效果取决于原始模型 |
 | `medium` | 50% 面数 | Draco | 值班大屏、远景 |
 | `low` | 25% 面数 | Draco | 缩略预览、低配机器、弱网 |
 
@@ -45,7 +41,7 @@
 
 ## 3. 谁来压：worker，不是浏览器
 
-**决策见 [ADR-0022](adr/0022-模型压缩分档由worker产出且档位由消费方选.md)。** 要点：
+**决策见 [ADR-0015](adr/0015-素材字节走对象存储且浏览器直传直取.md)。** 要点：
 
 浏览器端压缩（上传前压完、每档各自直传）本来是更省事的一条——复用现成的直传三步、
 服务端字节面一行不动。但 109 MB 的 glb 在浏览器里解析 + 简化 + 重编码，内存峰值按经验是
@@ -58,31 +54,15 @@ worker 端的代价是明摆着的：`platform-server` 的镜像要装 Node 与 
 
 ---
 
-## 4. 字节放哪
+## 4. 模型版本与寻址
 
-对象键沿用 `models/{asset_id}/` 这个前缀，档位就是前缀下的另一个对象：
+大屏保存稳定的 `asset:<uuid>` 引用与独立档位。模型经 `/oss/resolve/models/{id}/{variant}` 解析，读取当前版本的可用档位。不要把解析后的临时目标写回大屏配置。
 
-```
-models/{id}/original     ← 用户传的，永不改写
-models/{id}/high
-models/{id}/medium
-models/{id}/low
-```
-
-三条既有的性质因此不用动：
-
-- 删素材删的是**整个前缀**（`owned_prefix()`），派生件跟着一起走，不会留孤儿；
-- `models/` 在匿名可读的白名单里，大屏机取档位与取原件同一条路；
-- 键里不含任何调用方输入，全部由 `(kind, asset_id, variant)` 推导。
-
-⚠ **原件永不改写**。压缩是纯追加：重压一次只覆盖派生件那三个键。原件被动过的话，
-「压坏了想退回去」这条路就没了，而那正是最需要它的时刻。
-
----
+[对象键实现](../server/services/platform-server/src/platform_server/apps/assets/keys.py)兼容 `models/{id}/{variant}`，版本化内容保存在 `models/{id}/revisions/{revision}/{variant}`。重新上传保留素材 ID，确认后切到新版本。压缩任务按读取时的内容版本写入，旧任务不能覆盖当前版本的结果。旧版本保留至素材删除。
 
 ## 5. 库里存什么
 
-新表 `asset_model_variants`，一个素材一档一行：
+`asset_model_variants`，一个素材一档一行：
 
 | 列 | 说明 |
 |---|---|
@@ -101,38 +81,11 @@ models/{id}/low
 
 ## 6. 任务怎么流
 
-沿用 worker 角色现成的 Redis Stream：
-
-```
-finalize（api 角色）
-  └─ 落三行 pending  ─┐        ⚠ 同一个事务
-     投一条压缩任务  ─┘        （投队列本该在事务外，见下）
-
-platform-worker
-  └─ 取任务 → 从对象存储拉原件 → 逐档压 → 传回 → 把那一行改成 ready
-```
-
-⚠ **投队列不许放在事务里**（database-standard §4）：事务回滚了消息却已经发出去，
-worker 会去压一个不存在的素材。故顺序是「提交事务 → 投队列」，而**投递失败不回滚**——
-那时库里留着三行 `pending`，由「重压」入口兜底，比丢掉一个已经传好的素材好。
-
-⚠ **消费者必须幂等**：at-least-once 的重复投递是常态。判据是
-`(asset_id, variant)` 那一行的 `status`——已经 `ready` 的直接跳过，不重压。
-「先查再插」不算幂等，落行走 `ON CONFLICT DO NOTHING`。
-
-失败不重试到底：一个压不动的模型重试一万次也压不动。失败即写 `failed` + 原因，
-**由人在界面上按「重压」**。⚠ 一条链路只有一层负责重试（runtime-resilience §4）。
-
----
+API 保存待压缩状态并提交后投递任务。[压缩 worker](../server/services/platform-server/src/platform_server/apps/assets/services/compress_worker.py)读取素材版本与未就绪的档位，取得同一版原件后逐档处理。已就绪的档位跳过，失败原因供素材库展示。重新压缩前确认当前版本、worker 与对象存储状态。
 
 ## 7. 压缩怎么做
 
-工具是 [`@gltf-transform`](https://gltf-transform.dev/)（Node，MIT）。选它不选
-`gltfpack`：后者是单个二进制、简化算法更好，但**只出 meshopt 不出 Draco**，
-而 Draco 的解码器 three 自带、meshopt 也自带——两者都行，真正的分野是
-`gltf-transform` 是库不是命令行黑盒，能把「简化比例」「是否保边界」这些逐档参数写在代码里。
-
-⚠ **Python 侧没有可用的 glTF Draco 编码器**。这是要装 Node 的唯一原因，不是偏好。
+平台镜像为 worker 提供 Node 与 [压缩脚本](../server/services/platform-server/nodetools/compress-model.mjs)。[档位定义](../server/services/platform-server/src/platform_server/apps/assets/variants.py)给出简化目标比例，实际面数和体积取决于模型。
 
 管线（每一档一遍）：
 
@@ -162,7 +115,7 @@ interface TwinModelRef {
 
 ⚠ **档位不编进引用串**。`asset:<uuid>` 的语法在服务端、前端、删除时的反查里各有一份
 实现，往里塞 `#low` 要同时改三处，而漏掉任何一处都只表现为「取不到」。档位与
-`kind` 同性质——**由消费语境决定**，这正是 ADR-0022 沿用 ADR-0015 §4 的那条推论。
+`kind` 同性质——**由消费语境决定**，见 ADR-0015。
 
 存量配置里没有这个字段，规范化时给 **`original`**：既有大屏的表现一个像素都不变。
 
@@ -171,21 +124,9 @@ interface TwinModelRef {
 
 ---
 
-## 9. 加载侧要接解码器
+## 9. 浏览器解码
 
-three 自带 Draco 解码器（`examples/jsm/libs/draco/`），但当前 `GLTFLoader`
-**一行都没接**——现在只吃未压缩的 glb。要让压缩档能加载：
-
-1. 解码器的 `.wasm` / `.js` 拷进 `web/app/public/draco/`，随构建产物一起发；
-2. `createGltfSource()` 挂上 `DRACOLoader` 并指到那个路径。
-
-⚠ 解码器**不能走 CDN**：现场那台机器不一定有外网，而没有外网时的表现是
-「模型永远加载中」，控制台里只有一条被浏览器吞掉的跨域错误。
-
-⚠ 解码器一挂就是全局的：未压缩的 glb 照常加载（`GLTFLoader` 只在文件真的声明了
-`KHR_draco_mesh_compression` 时才会去调解码器），故这一步对存量模型无影响。
-
----
+[模型加载器](../web/packages/three-core/src/modelLoader.ts)为 GLTFLoader 设置共享 DRACOLoader。解码器资源随 [Web 静态目录](../web/app/public/draco/)发布。原件能打开而压缩档失败时，核对档位状态、当前版本解析结果以及浏览器能否读取本地解码资源。
 
 ## 10. 界面上看到什么
 

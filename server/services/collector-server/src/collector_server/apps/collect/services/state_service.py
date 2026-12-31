@@ -1,4 +1,4 @@
-"""运行态出口：把会话报上来的状态写进 `collect` schema，供 platform 只读。"""
+"""提供采集数据源运行态的上报与持久化服务。"""
 
 from collector_server.apps.collect.crud.source_state import SourceStateCrud
 from collector_server.apps.collect.runtime.session import SourceStatus
@@ -10,15 +10,12 @@ _logger = get_logger("collect.state")
 
 
 class SourceStateService:
-    """事务边界在这里，crud 只出语句。"""
+    """维护并持久化采集数据源运行态的业务服务。"""
 
     def __init__(
         self, *, database: Database, instance: str, lease: RedisLease
     ) -> None:
-        """按数据库句柄与本副本名初始化。
-
-        Args: database, instance, lease。
-        """
+        """初始化运行态上报服务。Args: database, instance, lease。"""
         self._database = database
         self._instance = instance
         self._lease = lease
@@ -26,20 +23,13 @@ class SourceStateService:
         self._crud = SourceStateCrud()
 
     async def report(self, status: SourceStatus) -> None:
-        """写一行运行态。
-
-        ⚠ 写失败**只记日志不抛**：运行态是旁路数据，让它把采集会话拖垮是
-        本末倒置——库不可达时该继续采，而不是停下来。
-
-        Args: status。
-        """
+        """按租约有效性与全局上报顺序记录数据源运行态。Args: status。"""
         token = self._token
         if token is None or token != self._lease.token:
             return
         try:
             async with self._database.session() as session:
                 order = await self._crud.reserve_report_order(session)
-            # 先取全局次序再核对租约：即使核对后暂停，新主上报仍能压过此条。
             if not await self._lease.is_current(token):
                 return
             async with self._database.session() as session:

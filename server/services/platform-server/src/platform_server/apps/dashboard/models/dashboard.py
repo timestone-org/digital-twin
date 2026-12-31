@@ -1,4 +1,4 @@
-"""大屏表：一张画布，有设计坐标系尺寸与一棵节点树。"""
+"""定义大屏画布配置及版本信息的数据表模型。"""
 
 import uuid
 from typing import Any
@@ -13,30 +13,31 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
 
-DEFAULT_DESIGN_WIDTH = 1920
-DEFAULT_DESIGN_HEIGHT = 1080
-# 文档格式版本的起点，坐标迁移按它判断而不是靠结构启发式（ADR-0012 六）
-INITIAL_SCHEMA_VERSION = 1
-INITIAL_ROW_VERSION = 1
+DEFAULT_DESIGN_WIDTH = 1920  # 默认画布设计宽度
+DEFAULT_DESIGN_HEIGHT = 1080  # 默认画布设计高度
+INITIAL_SCHEMA_VERSION = 1  # 初始文档格式版本
+INITIAL_ROW_VERSION = 1  # 初始行版本号
+_PUBLIC_TOKEN_MAX_LENGTH = 128  # 公开票据唯一键最大长度
 
 
 class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一张大屏。
-
-    ⚠ `row_version`（行版本，乐观锁用）与 `schema_version`（文档格式版本）是
-    两个字段，合并它们会让一次并发写被当成一次格式升级。
-    """
+    """表示一张大屏画布及其设计尺寸、主题与版本信息。"""
 
     __tablename__ = "dashboards"
 
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboard_projects.id"),
         nullable=False,
     )
@@ -55,10 +56,10 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
         server_default=text(str(DEFAULT_DESIGN_HEIGHT)),
     )
     theme_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     chrome_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     row_version: Mapped[int] = mapped_column(
         Integer,
@@ -75,7 +76,9 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
     is_public: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    public_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    public_token: Mapped[str | None] = mapped_column(
+        portable_key_string(_PUBLIC_TOKEN_MAX_LENGTH), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("public_token", name="uq_dashboards_public_token"),
@@ -86,7 +89,6 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("row_version >= 1", name="row_version_positive"),
         CheckConstraint("schema_version >= 1", name="schema_version_positive"),
-        # 公开的屏必须有令牌，否则「已公开」这个状态没有可用的入口
         CheckConstraint(
             "NOT is_public OR public_token IS NOT NULL",
             name="public_has_token",

@@ -6,7 +6,7 @@ import type { TwinConfig, TwinNavigationMode, Vec3 } from '@dt/twin-config'
 import { DtPageState, DtResizableLayout, useConfirm, useToast } from '@dt/ui'
 import { computed, ref, provide, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
+import { useSubEditorRouteGuard } from '@/features/dashboard/useSubEditorRouteGuard'
 import { migrateLegacyEditorLayout } from '@/features/workspace/legacyEditorLayout'
 
 import { installDashboardModules } from '@/bootstrap/dashboard'
@@ -25,6 +25,7 @@ import TwinConfigPreview from './components/TwinConfigPreview.vue'
 import TwinAnimationInspector from './components/TwinAnimationInspector.vue'
 import TwinViewport from './components/TwinViewport.vue'
 import { createTwinEditorActions } from './scripts/twinEditorActions'
+import { provideTwinEffectSimulation } from './scripts/effectSimulation'
 import { TWIN_PREVIEW_INTENT } from './scripts/previewIntent'
 import { provideTwinMeasure } from './scripts/twinMeasure'
 import { useEditorHidden } from './scripts/useEditorHidden'
@@ -43,7 +44,6 @@ import { removeSelectedEntity } from './scripts/removeSelected'
 import { useTwinShortcuts } from './scripts/useTwinShortcuts'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
-// ⚠ 子编辑器直接刷新时也必须安装模块，否则模型地址无法解析。
 installDashboardModules()
 
 migrateLegacyEditorLayout({
@@ -77,15 +77,15 @@ provide(TWIN_PREVIEW_INTENT, (mode) => {
 const showIssues = ref(false)
 const focusMode = ref(false)
 const batchOpen = ref(false)
-/** 只管当前编辑视口；预览用的模式来自模块专属配置，二者刻意独立。 */
+/** 当前编辑视口的导航模式。 */
 const editorNavigationMode = ref<TwinNavigationMode>('orbit')
-/** 刚建出来的夹 id；左栏大纲拿它立刻进入就地重命名。 */
+/** 待进入就地重命名的文件夹标识。 */
 const renamingFolderId = ref<string | null>(null)
-/** 模型里的全部节点名，视口加载完给的；部件检查器要用。 */
+/** 模型中的全部节点名称列表。 */
 const modelNodes = ref<readonly string[]>([])
-/** 视口里正在飞漫游预览；它会被用户一碰镜头就停，所以由视口回传而不是这里说了算。 */
+/** 是否正在预览自动漫游。 */
 const roamPreviewing = ref(false)
-/** 视口回传的世界坐标基准原点。 */
+/** 当前世界坐标基准原点。 */
 const frameOrigin = ref<Vec3>([0, 0, 0])
 const config = computed(() => page.doc.value?.config.value ?? null)
 const {
@@ -136,12 +136,14 @@ const actions = computed(() => {
       })
 })
 
-// 编辑视口里的读数与大屏走同一条链路：同一个推送主题、同一份缝合
 const binding = useTwinBindings(
   () => page.doc.value,
   () => dashboardId.value,
   () => page.node.value?.id ?? '',
   () => config.value,
+)
+provideTwinEffectSimulation(
+  computed(() => binding.liveValues.value?.modelEffects),
 )
 
 const viewport = createTwinViewportOps({
@@ -149,22 +151,13 @@ const viewport = createTwinViewportOps({
   actions: () => actions.value,
   selection: () => selection.value,
 })
-
-// ⚠ 模板里的 `ref="viewportRef"` 只认得顶层绑定，写成 `viewport.viewportRef`
-// 会被当成一个字符串 ref 名，视口句柄永远是 null
 const viewportRef = viewport.viewportRef
 const navigation = useTwinNavigation(
   viewportRef,
   () => selection.value,
   hidden.reset,
 )
-
-// 右栏那几个距离阈值旁边的「量当前距离」按它取数
 provideTwinMeasure(viewport.measureDistance)
-
-// 助手：改配置 + 绑点 + 读数 + 保存 + 截视口（WebGL 走场景登记的快照替身，
-// 见 captureWithGl）。⚠ 选中要透进去：用户在大纲里点了一个说「把这个接上」，
-// 快照里没有选中的话，模型只能挑一个它自己觉得像的去改
 const ai = useTwinAi(
   page,
   binding,
@@ -172,16 +165,31 @@ const ai = useTwinAi(
   () => selection.value,
   () => viewportRef.value?.stageEl() ?? null,
 )
-
-// 换了选中就断开检查器的合并段：回到同一个字段再改，是另一次编辑
 watch(selection, () => page.doc.value?.endMerge())
 
+/**
+ * 切换当前选中的场景对象并重置动画选中态。
+ * @param next 目标选中项
+ */
 function select(next: TwinSelection): void {
   resetAnimation()
   selection.value = next
 }
 
-/** 锚点和信息牌先拾取位置，再创建并归夹。 */
+/**
+ * 切换动画试播模式。
+ * @param mode 目标试播模式
+ */
+function testAnimation(mode: typeof animationTest.value): void {
+  animationTest.value = mode
+  if (mode !== 'live') configPreviewRef.value?.showConfiguration()
+}
+
+/**
+ * 在指定文件夹中新增场景实体；锚点与信息牌先进入位置拾取流程。
+ * @param kind 实体类型
+ * @param folderId 目标文件夹标识
+ */
 function addEntityOf(kind: TwinEntityKind, folderId?: string): void {
   viewport.cancelPick()
   if (kind === 'anchors' || kind === 'panels') {
@@ -191,38 +199,59 @@ function addEntityOf(kind: TwinEntityKind, folderId?: string): void {
   actions.value?.add(kind, folderId)
 }
 
+/**
+ * 在指定实体类型下新建空文件夹并触发重命名。
+ * @param kind 实体类型
+ */
 function addFolderIn(kind: TwinEntityKind): void {
   renamingFolderId.value = actions.value?.addFolder(kind) ?? null
 }
 
+/**
+ * 新建文件夹并将指定实体移入其中。
+ * @param payload 实体类型与标识
+ */
 function createFolderWith(payload: { kind: TwinEntityKind; id: string }): void {
   renamingFolderId.value =
     actions.value?.addFolderWithItem(payload.kind, payload.id) ?? null
 }
 
+/**
+ * 应用批量配置更新并提示结果。
+ * @param next 批量编辑后的孪生配置
+ */
 function onBatchConfig(next: TwinConfig): void {
   const doc = page.doc.value
   const count = doc === null ? 0 : applyBatchConfig(doc, next)
   if (count > 0) toast.success(`已更新 ${count} 个部件，可整体撤销`)
 }
+
+/**
+ * 应用批量绑定替换并提示结果。
+ * @param next 新的绑定配置列表
+ */
 function onBatchBindings(next: readonly BindingPayload[]): void {
   const doc = page.doc.value
   const count = doc === null ? 0 : applyBatchBindings(doc, next)
   if (count > 0) toast.success(`已替换 ${count} 条草稿绑定，可整体撤销`)
 }
 
+/** 保存当前孪生场景草稿并在冲突时提供重新加载入口。 */
 async function save(): Promise<void> {
   const ok = await page.save()
   if (ok) toast.success('孪生场景已保存')
   else if (page.conflict.value !== null) await offerReload(page.conflict.value)
-  else toast.error('保存失败，请重试')
+  else toast.error(page.saveError.value ?? '保存失败，请重试')
 }
 
-/** 版本冲突后给一条出路：按最新那一版重读，代价是这里没保存的改动。 */
+/**
+ * 提示版本冲突并按用户确认重新加载最新场景配置。
+ * @param conflict 冲突提示文案
+ */
 async function offerReload(conflict: string): Promise<void> {
   const ok = await confirm.ask({
-    title: '大屏在别处被改过',
-    message: `${conflict}重新加载会丢弃这里还没保存的改动。`,
+    title: '大屏版本已更新',
+    message: `${conflict}重新加载将覆盖当前未保存的修改。`,
     confirmText: '重新加载',
     danger: true,
   })
@@ -236,30 +265,28 @@ useTwinShortcuts({
     },
     undo: () => page.doc.value?.undo(),
     redo: () => page.doc.value?.redo(),
-    remove: () =>
+    remove: () => {
+      if (selectedAnimation.value !== null) return
       void removeSelectedEntity({
         config: config.value,
         selection: selection.value,
         ask: confirm.ask,
         remove: (kind, id) => actions.value?.remove(kind, id),
-      }),
+      })
+    },
   },
   suspended: () =>
     viewport.isPicking.value || batchOpen.value || bulk.open.value,
 })
 
-/** 返回大屏编辑器；外壳的返回入口按站内路径走。 */
+/** 返回大屏编辑器的路由路径。 */
 const backTo = computed(() => `/dashboards/${dashboardId.value}/edit`)
 
-// ⚠ 切换页签保留草稿；关闭时必须确认，浏览器刷新由 useUnsavedGuard 拦截。
-useWorkspaceGuard(async () => {
-  if (page.doc.value?.isDirty.value !== true) return true
-  return await confirm.ask({
-    title: '放弃未保存的改动',
-    message: '孪生场景存在未保存的更改，离开后将丢失。',
-    confirmText: '离开',
-    danger: true,
-  })
+useSubEditorRouteGuard(() => page.doc.value?.isDirty.value === true, {
+  title: '放弃未保存的改动',
+  message: '孪生场景存在未保存的更改，离开后将丢失。',
+  confirmText: '离开',
+  danger: true,
 })
 
 useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
@@ -268,6 +295,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
 <template>
   <AppShell
     title="孪生编辑器"
+    :compact-navigation-at="1440"
     :focus-mode="focusMode"
     :subtitle="page.dashboard.value?.name ?? ''"
     :back-to="backTo"
@@ -301,6 +329,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
         :loading="page.loading.value"
         :error="page.error.value"
         :empty="false"
+        @retry="page.reload"
       />
       <DtResizableLayout
         v-else
@@ -349,7 +378,6 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
         </template>
         <template #viewport>
           <div class="flex min-h-0 min-w-0 flex-col">
-            <!-- 画中画钉在视口这一块上，诊断面板展开时不会被它压住 -->
             <div class="relative flex min-h-0 flex-1">
               <TwinViewportTools
                 :isolated="navigation.isolated.value"
@@ -390,6 +418,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               />
               <TwinConfigPreview
                 ref="configPreviewRef"
+                :dashboard="page.dashboard.value"
                 :node="page.node.value"
                 :config="config"
                 :selection="selection"
@@ -433,7 +462,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               @patch="actions?.patchInspector($event)"
               @pick="binding.pickingFieldKey.value = $event"
               @drop="binding.drop"
-              @test="animationTest = $event"
+              @test="testAnimation"
             />
             <TwinRightPane
               v-else
@@ -442,6 +471,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               :config="config"
               :selection="selection"
               :model-nodes="modelNodes"
+              :animation-clips="animationClips"
               :picking="viewport.isPicking.value"
               :roam-previewing="roamPreviewing"
               :frame-origin="frameOrigin"

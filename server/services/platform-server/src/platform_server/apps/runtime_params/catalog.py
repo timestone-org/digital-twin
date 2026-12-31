@@ -1,93 +1,63 @@
-"""参数目录 —— 哪些配置项是**运行参数**（界面可改），以及每项的取值范围。
+"""运行参数目录，定义支持配置的参数规格、分组与权限映射。"""
 
-目录写死在代码里，表里只存被改过的项。一处供三用：读端点的描述符、写端点的
-白名单、前端字段清单的权威来源。**没登记的键既不可读也不可写**——密钥、连接
-串、角色开关因此天然被排除，不需要另写一套排除逻辑。
-
-⚠ 环境变量是永久默认值而不是一次性播种：这里的 `read` 每次都从当前进程的
-配置对象上取，没有任何一步会把它抄进表里。
-"""
-
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Literal
 
+from platform_server.apps.runtime_params.module_specs import (
+    MODULE_ROUTES,
+    MODULE_SPECS,
+)
+from platform_server.apps.runtime_params.spec import (
+    DANGER_DECREASE,
+    DANGER_OFF,
+    DANGER_ON,
+    FLOAT_KIND,
+    INT_KIND,
+    SWITCH_KIND,
+    TIER_INSTANT,
+    TIER_RECONNECT,
+    TIER_RESTART,
+    Number,
+    ParamDanger,
+    ParamKind,
+    ParamSpec,
+    ParamTier,
+    ParamValue,
+)
 from platform_server.settings import PUBLISH_MAX_ITEMS_CEILING, Settings
 
-# ⚠ 逐字复述 `apps/dashboard/catalog.py` 的 `DASHBOARD_EDIT` 与
-# `apps/collect/catalog.py` 的采集码。功能模块之间只走对方的 `services` 公开面，
-# 权限码常量够不着，故只能复述；两边一致由
-# `tests/unit/test_runtime_params_catalog.py` 钉死
-DASHBOARD_EDIT = "dashboard:edit"
-DASHBOARD_VIEW = "dashboard:view"
-COLLECT_MANAGE = "collect:manage"
-COLLECT_VIEW = "collect:view"
-DATASET_MANAGE = "dataset:manage"
-DATASET_VIEW = "dataset:view"
+__all__ = [
+    "DANGER_DECREASE",
+    "DANGER_OFF",
+    "DANGER_ON",
+    "FLOAT_KIND",
+    "INT_KIND",
+    "MODULE_ROUTES",
+    "SWITCH_KIND",
+    "TIER_INSTANT",
+    "TIER_RECONNECT",
+    "TIER_RESTART",
+    "Number",
+    "ParamDanger",
+    "ParamKind",
+    "ParamSpec",
+    "ParamTier",
+    "ParamValue",
+]
 
-SECTION_DASHBOARD = "dashboard"
-# 采集与归档两组的**消费者在 collector-server**：覆盖值随采集计划下发（稀疏），
-# 没覆盖的键由 collector 自己的环境变量兜底，默认值列的是出厂值
-SECTION_COLLECT = "collect"
-SECTION_ARCHIVE = "archive"
-# 台账聚合采集器那一组。**消费者在本进程**（worker 角色的采集循环），故它每一拍
-# 现读一次这一组的有效值——界面上一改，下一拍就生效，不必重启
-SECTION_DATASET = "dataset"
+DASHBOARD_EDIT = "dashboard:edit"  # 大屏参数编辑权限码
+DASHBOARD_VIEW = "dashboard:view"  # 大屏参数查看权限码
+COLLECT_MANAGE = "collect:manage"  # 采集与归档参数管理权限码
+COLLECT_VIEW = "collect:view"  # 采集与归档参数查看权限码
+DATASET_MANAGE = "dataset:manage"  # 台账参数管理权限码
+DATASET_VIEW = "dataset:view"  # 台账参数查看权限码
 
-# 取值类型。⚠ 字面量不是数字：数字枚举在两个仓之间对不上号时没有任何提示
-ParamKind = Literal["int", "float", "switch"]
-INT_KIND: ParamKind = "int"
-FLOAT_KIND: ParamKind = "float"
-SWITCH_KIND: ParamKind = "switch"
+SECTION_DASHBOARD = "dashboard"  # 大屏参数分组标识
+SECTION_COLLECT = "collect"  # 采集参数分组标识
+SECTION_ARCHIVE = "archive"  # 归档参数分组标识
+SECTION_DATASET = "dataset"  # 台账参数分组标识
 
-Number = int | float
-# ⚠ bool 在前：它是 int 的子类，排在后面会被静默收成 0/1
-ParamValue = bool | int | float
-
-# 生效档位。非即时档要在界面上如实说「还没生效」
-ParamTier = Literal["instant", "reconnect", "restart"]
-TIER_INSTANT: ParamTier = "instant"
-TIER_RECONNECT: ParamTier = "reconnect"
-TIER_RESTART: ParamTier = "restart"
-
-# 危险方向：危险性挂在**变更方向**上而不是字段上。`off` = 由开改关危险，
-# `on` = 由关改开危险，`decrease` = 调小危险；None = 任何方向都不需要二次确认。
-# ⚠ 同为开关，危险方向可以相反：采集开关关掉只是不再出新行，而清理开关**打开**
-# 就开始真实删数据。照抄另一个开关的取值等于把二次确认弹在安全的那一侧
-ParamDanger = Literal["off", "on", "decrease"]
-DANGER_OFF: ParamDanger = "off"
-DANGER_ON: ParamDanger = "on"
-DANGER_DECREASE: ParamDanger = "decrease"
-
-
-@dataclass(frozen=True)
-class ParamSpec:
-    """一个可编辑项的登记信息。
-
-    `key` 即配置对象上的字段名，也是对外的键；`read` 是同一个字段的取值口，
-    多一个访问器换来的是零 `getattr`，两者对不上由用例钉死。
-    采集/归档分组的 `read` 回的是**出厂值常量**（消费者在另一个进程），
-    对应的环境变量名由 `env_override` 指向 collector 侧。
-    """
-
-    section: str
-    key: str
-    kind: ParamKind
-    unit: str
-    step: Number
-    minimum: Number
-    maximum: Number
-    label: str
-    hint: str
-    read: Callable[[Settings], ParamValue]
-    tier: ParamTier = TIER_INSTANT
-    danger: ParamDanger | None = None
-    # 键对应的环境变量全名在**别的服务**上时由它给出（如 COLLECT_*）
-    env_override: str | None = None
-
-
-_DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
+_DASHBOARD_SPECS: tuple[ParamSpec, ...] = (  # 大屏参数规格列表
     ParamSpec(
         section=SECTION_DASHBOARD,
         key="publish_window_ms",
@@ -138,10 +108,7 @@ _DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# ── 采集组：消费者是 collector-server 的采集运行时 ─────────────────────
-# ⚠ 出厂值与 collector `settings.py` 的默认值逐字同值，两边一致由
-# `tests/unit/test_runtime_params_catalog.py` 与 collector 侧的配置用例各自钉死
-_COLLECT_SPECS: tuple[ParamSpec, ...] = (
+_COLLECT_SPECS: tuple[ParamSpec, ...] = (  # 采集参数规格列表
     ParamSpec(
         section=SECTION_COLLECT,
         key="snapshot_flush_interval_ms",
@@ -155,7 +122,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "点位读数缓冲多久批量落一次 Redis 快照。越小越实时，Redis 压力"
             "越大；设得比大屏推送合并窗口还大，推出去的就都是陈旧快照。"
         ),
-        read=lambda _settings: 300,
+        read=lambda app: app.collector_defaults.flush_interval_ms,
         tier=TIER_INSTANT,
         env_override="COLLECT_FLUSH_INTERVAL_MS",
     ),
@@ -172,7 +139,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "快照哈希的 TTL，每次落盘续期。采集进程死掉后快照跟着过期——"
             "调得过大，大屏会拿着一份永不更新的旧值当实时值看。"
         ),
-        read=lambda _settings: 60,
+        read=lambda app: app.collector_defaults.snapshot_ttl_s,
         tier=TIER_INSTANT,
         env_override="COLLECT_SNAPSHOT_TTL_S",
     ),
@@ -189,7 +156,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "多久探一次设备会话还活着，探不到就进重连。调小发现断线更快，"
             "但每一拍都是一次真实的设备往返。"
         ),
-        read=lambda _settings: 10.0,
+        read=lambda app: app.collector_defaults.heartbeat_interval_s,
         tier=TIER_RECONNECT,
         env_override="COLLECT_HEARTBEAT_INTERVAL_S",
     ),
@@ -206,7 +173,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "断线重连的最大间隔（首次失败从 1s 起指数退避）。现场网络频繁"
             "抖动时调大可以少打设备；配置/凭据类错误直接等满这个上限。"
         ),
-        read=lambda _settings: 60.0,
+        read=lambda app: app.collector_defaults.reconnect_max_backoff_s,
         tier=TIER_RECONNECT,
         env_override="COLLECT_RECONNECT_MAX_BACKOFF_S",
     ),
@@ -223,14 +190,13 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "采集器多久重拉一次全量计划。它同时是「界面上的改动多久生效」"
             "的上界——包括这一页里其它旋钮的即时档。"
         ),
-        read=lambda _settings: 30.0,
+        read=lambda app: app.collector_defaults.plan_refresh_interval_s,
         tier=TIER_INSTANT,
         env_override="COLLECT_PLAN_REFRESH_INTERVAL_S",
     ),
 )
 
-# ── 归档组：消费者是 collector-server 的归档支线 ────────────────────────
-_ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
+_ARCHIVE_SPECS: tuple[ParamSpec, ...] = (  # 归档参数规格列表
     ParamSpec(
         section=SECTION_ARCHIVE,
         key="enabled",
@@ -245,7 +211,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "「记录历史」一律不生效。⚠ 关闭之后完全没有报错，只是从此不再"
             "记录任何历史。"
         ),
-        read=lambda _settings: True,
+        read=lambda app: app.collector_defaults.archive_enabled,
         tier=TIER_INSTANT,
         danger=DANGER_OFF,
         env_override="COLLECT_ARCHIVE_ENABLED",
@@ -263,7 +229,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "归档器多久把 Redis 缓冲批量落一次 TimescaleDB。调大省写放大，"
             "但进程关停时在途的窗口更大。"
         ),
-        read=lambda _settings: 5_000,
+        read=lambda app: app.collector_defaults.archive_flush_ms,
         tier=TIER_INSTANT,
         env_override="COLLECT_ARCHIVE_FLUSH_MS",
     ),
@@ -280,7 +246,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "一条 Stream 条目与一条 INSERT 各自最多带多少行。上限受"
             "PostgreSQL 绑定参数总数约束，不是拍脑袋的数。"
         ),
-        read=lambda _settings: 1_000,
+        read=lambda app: app.collector_defaults.archive_batch_rows,
         tier=TIER_INSTANT,
         env_override="COLLECT_ARCHIVE_BATCH_ROWS",
     ),
@@ -297,7 +263,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "Redis 归档流的近似裁剪上限，是落库长期卡住时的最后一道背压："
             "顶到上限丢最旧并响亮告警，防止共用的 Redis 被撑爆拖垮整栈。"
         ),
-        read=lambda _settings: 10_000,
+        read=lambda app: app.collector_defaults.archive_stream_maxlen,
         tier=TIER_INSTANT,
         danger=DANGER_DECREASE,
         env_override="COLLECT_ARCHIVE_STREAM_MAXLEN",
@@ -315,17 +281,14 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "归档缓冲的显式行数上限，满了挤掉最旧并计数上报——静默丢弃是"
             "最难查的那类问题，这里宁可响亮。"
         ),
-        read=lambda _settings: 200_000,
+        read=lambda app: app.collector_defaults.archive_buffer_max,
         tier=TIER_INSTANT,
         danger=DANGER_DECREASE,
         env_override="COLLECT_ARCHIVE_BUFFER_MAX",
     ),
 )
 
-# ── 台账组：消费者是本进程 worker 角色的聚合采集循环 ────────────────────
-# ⚠ 键名逐字等于 `Settings` 上的字段名，故环境变量名就是 `PLATFORM_<键大写>`，
-# 与 docs/DATASET_DESIGN.md §13 列的那几个一字不差。取值每一拍现读，都是即时档
-_DATASET_SPECS: tuple[ParamSpec, ...] = (
+_DATASET_SPECS: tuple[ParamSpec, ...] = (  # 台账参数规格列表
     ParamSpec(
         section=SECTION_DATASET,
         key="dataset_enabled",
@@ -424,7 +387,6 @@ _DATASET_SPECS: tuple[ParamSpec, ...] = (
         ),
         read=lambda settings: settings.dataset_retention_enabled,
         tier=TIER_INSTANT,
-        # ⚠ 危险方向与采集开关**相反**：这一项打开才是危险的那一侧
         danger=DANGER_ON,
     ),
     ParamSpec(
@@ -478,53 +440,48 @@ _DATASET_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# 全部分组的登记项。新增运行参数只改这里，描述符、白名单与前端清单随之同步
+# 全部参数分组规格映射
 CATALOG: Mapping[str, tuple[ParamSpec, ...]] = MappingProxyType(
     {
         SECTION_DASHBOARD: _DASHBOARD_SPECS,
         SECTION_COLLECT: _COLLECT_SPECS,
         SECTION_ARCHIVE: _ARCHIVE_SPECS,
         SECTION_DATASET: _DATASET_SPECS,
+        **{
+            name: tuple(item for item in MODULE_SPECS if item.section == name)
+            for name in MODULE_ROUTES
+        },
     }
 )
 
-# 每个分组自己的写权限码。⚠ 已经不止一个码，路由必须按分组拆：/runtime-params
-# 只服务 DASHBOARD_SCOPE，/collect-runtime-params 只服务 COLLECT_SCOPE——闸 2
-# 的静态声明挂在路由上，一条路由声明不出两个码。分组落错路由就是拿大屏的码
-# 改采集参数，这条对应关系由 `tests/unit/test_runtime_params_catalog.py` 钉死
-SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(
+SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(  # 各分组写权限码映射
     {
         SECTION_DASHBOARD: DASHBOARD_EDIT,
         SECTION_COLLECT: COLLECT_MANAGE,
         SECTION_ARCHIVE: COLLECT_MANAGE,
         SECTION_DATASET: DATASET_MANAGE,
+        **{name: route[2] for name, route in MODULE_ROUTES.items()},
     }
 )
 
-# 三条路由各自服务的分组。⚠ 一个分组只许出现在一个 scope 里
-DASHBOARD_SCOPE: tuple[str, ...] = (SECTION_DASHBOARD,)
+DASHBOARD_SCOPE: tuple[str, ...] = (SECTION_DASHBOARD,)  # 大屏路由分组范围
+# 采集路由分组范围
 COLLECT_SCOPE: tuple[str, ...] = (SECTION_COLLECT, SECTION_ARCHIVE)
-DATASET_SCOPE: tuple[str, ...] = (SECTION_DATASET,)
+DATASET_SCOPE: tuple[str, ...] = (SECTION_DATASET,)  # 台账路由分组范围
 
 
 def sections() -> tuple[str, ...]:
-    """全部分组名，顺序钉死。"""
+    """返回全部运行参数分组名列表。"""
     return tuple(CATALOG)
 
 
 def specs_of(section: str) -> tuple[ParamSpec, ...] | None:
-    """一个分组的全部登记项；没有这个分组给 None。
-
-    Args: section。
-    """
+    """获取指定分组的全部参数规格；分组不存在时返回 None。Args: section。"""
     return CATALOG.get(section)
 
 
 def spec_of(section: str, key: str) -> ParamSpec | None:
-    """一项的登记信息；没登记给 None。
-
-    Args: section, key。
-    """
+    """获取指定参数键的规格；未登记时返回 None。Args: section, key。"""
     for spec in CATALOG.get(section, ()):
         if spec.key == key:
             return spec
@@ -532,11 +489,7 @@ def spec_of(section: str, key: str) -> ParamSpec | None:
 
 
 def env_name_of(spec: ParamSpec) -> str:
-    """对应的环境变量全名，给运维对着 .env 看。
-
-    采集/归档分组的变量在 collector-server 的 .env 上，由 `env_override` 给出。
-    Args: spec。
-    """
+    """返回参数规格对应的环境变量名称。Args: spec。"""
     if spec.env_override is not None:
         return spec.env_override
     prefix = Settings.model_config.get("env_prefix") or ""

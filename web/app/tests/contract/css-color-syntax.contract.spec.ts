@@ -1,49 +1,47 @@
-/**
- * @fileoverview 契约：`--x-rgb` 那一族令牌是**逗号三元组**，只能配 `rgba(var(--x), α)`。
- *
- * ⚠ 这是两道 CSS 变量闸都逮不到的一类：变量名完全正确，错的是外层函数语法。
- * `--accent-primary-rgb` 展开成 `0, 206, 252`，写成 `rgb(var(--accent-primary-rgb) / 0.7)`
- * 就是 `rgb(0, 206, 252 / 0.7)`——非法 CSS，**整条声明作废**：`fill` 回落成黑、
- * `background` 干脆整条不画（设计规格 D-1）。
- * ⚠ 扫的两个根目录都在 `src` 下，本用例自己不在扫描范围内，正则不会自证。
- */
+/** @fileoverview 校验样式中的颜色函数引用变量令牌时采用合法的逗号透明度语法。 */
 import { readFileSync, readdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
-const WEB_ROOT = process.cwd()
+const WEB_ROOT = process.cwd() // 前端工作区根目录
 
-/** 只有这三种里的颜色函数会真的进浏览器。 */
-const STYLE_EXTS = new Set(['.scss', '.css', '.vue'])
+const STYLE_EXTS = new Set(['.scss', '.css', '.vue']) // 参与检查的样式与组件文件扩展名
 
-/** 非法：逗号三元组的令牌配上了斜杠 alpha。 */
-const SLASH_ALPHA = /\brgba?\(\s*var\(\s*--[a-zA-Z0-9-]+\s*\)\s*\//
-/** 合法且遍地都是的那一种，用来给下面的扫描下限做锚。 */
-const COMMA_ALPHA = /\brgba\(\s*var\(\s*--[a-zA-Z0-9-]+\s*\)\s*,/g
+const SLASH_ALPHA = /\brgba?\(\s*var\(\s*--[a-zA-Z0-9-]+\s*\)\s*\// // 非法的斜杠透明度颜色函数匹配规则
+const COMMA_ALPHA = /\brgba\(\s*var\(\s*--[a-zA-Z0-9-]+\s*\)\s*,/g // 合法的逗号透明度颜色函数匹配规则
 
-/** 扫描下限：目录挪了位时下面那条会对着空表报绿。 */
-const MIN_LEGAL = 50
+const MIN_LEGAL = 50 // 合法颜色函数匹配的最低数量下限
 
-/** 块注释、行注释与 HTML 注释；⚠ `//` 前有冒号的是 URL，不是注释。 */
+// 需剥离的各类注释匹配规则
 const COMMENTS = [
   /\/\*[\s\S]*?\*\//g,
   /(^|[^:])\/\/[^\n]*/g,
   /<!--[\s\S]*?-->/g,
 ]
 
-/** 抹掉一段注释，但把它占的行数留下——报出来的行号才对得上文件。 */
+/**
+ * 将匹配到的注释替换为空白并保留原有换行数。
+ * @param hit 匹配到的注释文本
+ * @param head 注释前保留的字符
+ */
 function blankOut(hit: string, head: unknown): string {
   const lead = typeof head === 'string' && head !== '\n' ? head : ''
   const breaks = (hit.match(/\n/g) ?? []).length
   return lead + (breaks > 0 ? '\n'.repeat(breaks) : ' ')
 }
 
-/** 剥掉注释再扫：注释里写出这个形状是在讲它，不是在用它。 */
+/**
+ * 移除文本中的注释内容。
+ * @param text 待处理的源文件文本
+ */
 function stripComments(text: string): string {
   return COMMENTS.reduce((out, pattern) => out.replace(pattern, blankOut), text)
 }
 
+/**
+ * 递归收集目录下的样式与组件文件路径。
+ * @param dir 待遍历的目录路径
+ */
 function walk(dir: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -54,6 +52,7 @@ function walk(dir: string): string[] {
   return found
 }
 
+// 待扫描的前端源码根目录列表
 const SOURCE_DIRS = [
   join(WEB_ROOT, 'app', 'src'),
   ...readdirSync(join(WEB_ROOT, 'packages'), { withFileTypes: true })
@@ -74,12 +73,14 @@ for (const dir of SOURCE_DIRS) {
   }
 }
 
+/** 校验源码中颜色函数的令牌透明度语法。 */
 describe('颜色函数的语法', () => {
+  /** 验证扫描覆盖足够数量的合法颜色函数用法。 */
   it('扫得出东西来，别让下面那条对着空表报绿', () => {
     expect(legalCount).toBeGreaterThanOrEqual(MIN_LEGAL)
   })
 
-  // ⚠ 非法的那条声明整条作废：点与柱回落成黑，背景色干脆不画，一声不吭
+  /** 验证不存在使用斜杠透明度的变量令牌颜色函数。 */
   it('逗号三元组的令牌只配 rgba(var(--x), α)，不许配斜杠 alpha', () => {
     expect(illegal).toEqual([])
   })

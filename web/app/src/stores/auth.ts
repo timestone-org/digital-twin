@@ -1,30 +1,24 @@
-/**
- * @fileoverview auth store —— 登录态（令牌 + 用户）、持久化与跨标签同步。
- *
- * ⚠ 刷新令牌一次性：服务端换出新的就把旧的拉黑，所以轮换要串两道——标签内靠
- * `inFlightRefresh` 合并并发，标签之间靠 `withSessionLock` 排他，且进临界区先
- * 重读存储。少一道就会有标签拿着已作废的那枚去换，被当成重放拒掉后静默登出。
- * ⚠ 定时器在后台标签会被节流到分钟级，回前台时补一次判定，不能只靠 401 兜底。
- */
+/** @fileoverview 登录会话状态管理，负责令牌与用户信息维护、普通与嵌入会话切换及权限判断。 */
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { AuthUser } from '@dt/contracts'
 import { useToast } from '@dt/ui'
+
+import * as authApi from '@/api/auth'
+import { TransportError, configureApiClient } from '@/api/client'
+import { MAX_TIMEOUT_MS, REFRESH_SKEW_S } from '@/config/app'
+import { isTokenExpired, readTokenExpiry } from '@/features/auth/jwt'
+import { isAllowed } from '@/features/auth/permissions'
+import { withSessionLock } from '@/features/auth/sessionLock'
 import {
   STORAGE_KEYS,
   readItem,
   readJson,
   removeItem,
   subscribeSessionChange,
-  withSessionLock,
   writeItem,
-} from '@dt/security'
-import { isAllowed, isTokenExpired, readTokenExpiry } from '@dt/security'
-
-import * as authApi from '@/api/auth'
-import { TransportError, configureApiClient } from '@/api/client'
-import { MAX_TIMEOUT_MS, REFRESH_SKEW_S } from '@/config/app'
+} from '@/features/auth/tokenStore'
 import {
   activateEmbed,
   clearEmbedError,
@@ -32,23 +26,24 @@ import {
   useEmbedContext,
 } from '@/features/embed/context'
 
-/** 刷新遇到网络抖动后的重试间隔（毫秒）。 */
-const REFRESH_RETRY_MS = 5_000
+const REFRESH_RETRY_MS = 5_000 // 刷新遇到网络故障后的重试间隔（毫秒）
 
-/** 未授权时的跳转动作，由 router 注入一次。 */
+/** 未授权时的跳转回调。 */
 let redirectToLogin: (() => void) | null = null
 
-/** 页面级监听只该有一份；store 会随 pinia 重建，旧的必须先摘掉。 */
+/** 页面级监听的注销回调。 */
 let detachPageListeners: (() => void) | null = null
 
+/**
+ * 注册未授权时的登录页跳转动作。
+ * @param fn 跳转回调
+ */
 export function setUnauthorizedRedirect(fn: () => void): void {
   redirectToLogin = fn
 }
 
 export const useAuthStore = defineStore('auth', () => {
   const embed = useEmbedContext()
-  // ⚠ 嵌入首航在创建 store 前已由守卫标记。此分支必须惰性：哪怕同源浏览器里
-  // 正登录着另一个账号，iframe 也一个 storage 键都不读，身份只能来自 API Key。
   const accessToken = ref<string | null>(
     embed.isEmbedded.value ? null : readItem(STORAGE_KEYS.accessToken),
   )
@@ -69,9 +64,11 @@ export const useAuthStore = defineStore('auth', () => {
   let inFlightRefresh: Promise<boolean> | null = null
   let embedApiKey: string | null = null
   let embedExpiresAtMs: number | null = null
-  // 模式切换与新一轮嵌入首航都会递增；旧请求晚回来只能丢弃，不能覆盖新身份。
+  const isRefreshRetryPending = ref(false)
+  let hasExpiredNoticePending = false
   let sessionGeneration = 0
 
+  /** 取消已安排的定时刷新任务。 */
   function cancelScheduledRefresh(): void {
     if (refreshTimer !== null) {
       clearTimeout(refreshTimer)
@@ -79,7 +76,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 依据普通 token 的 exp 或嵌入交换回执安排下一次主动刷新。 */
+  /** 根据当前会话有效期安排下一次主动刷新。 */
   function scheduleRefresh(): void {
     cancelScheduledRefresh()
     const token = accessToken.value
@@ -91,7 +88,6 @@ export const useAuthStore = defineStore('auth', () => {
       : readTokenExpiry(token)
     if (!embed.isEmbedded.value && refreshToken.value === null) return
     if (embed.isEmbedded.value && embedApiKey === null) return
-    // 非 JWT 或无 exp：放弃主动刷新，退回被动 401 兜底
     if (expiry === null) return
     const delay = (expiry - REFRESH_SKEW_S) * 1000 - Date.now()
     refreshTimer = setTimeout(
@@ -102,7 +98,7 @@ export const useAuthStore = defineStore('auth', () => {
     )
   }
 
-  /** 刷新撞上网络抖动后的短间隔重试。 */
+  /** 安排刷新失败后的短间隔重试。 */
   function scheduleRetry(): void {
     cancelScheduledRefresh()
     if (refreshToken.value === null) return
@@ -111,8 +107,14 @@ export const useAuthStore = defineStore('auth', () => {
     }, REFRESH_RETRY_MS)
   }
 
+  /**
+   * 写入并持久化普通登录会话。
+   * @param result 登录或刷新返回的会话结果
+   */
   function setSession(result: authApi.SessionResult): void {
     if (embed.isEmbedded.value) return
+    isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = result.token.access_token
     refreshToken.value = result.token.refresh_token
     user.value = result.user
@@ -122,8 +124,13 @@ export const useAuthStore = defineStore('auth', () => {
     scheduleRefresh()
   }
 
-  /** 写入一份只活在当前文档里的嵌入会话。 */
+  /**
+   * 写入仅在当前页面生命周期内有效的嵌入会话。
+   * @param result 嵌入授权交换结果
+   */
   function setEmbedSession(result: authApi.EmbedSessionResult): void {
+    isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = result.token.access_token
     refreshToken.value = null
     user.value = result.user
@@ -132,21 +139,22 @@ export const useAuthStore = defineStore('auth', () => {
     scheduleRefresh()
   }
 
-  /** 把存储里那份登录态搬进内存——别的标签刚写过，那份才是有效的。 */
+  /** 从本地存储采纳最新的登录会话。 */
   function adoptStoredSession(): void {
     if (embed.isEmbedded.value) return
+    isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = readItem(STORAGE_KEYS.accessToken)
     refreshToken.value = readItem(STORAGE_KEYS.refreshToken)
     user.value = readJson<AuthUser>(STORAGE_KEYS.user)
     scheduleRefresh()
   }
 
-  /** 别的标签动过登录态：换了令牌就跟着换，登出了就跟着登出。 */
+  /** 与其他标签页同步登录状态及用户信息。 */
   function syncFromStorage(): void {
     if (embed.isEmbedded.value) return
     const stored = readItem(STORAGE_KEYS.accessToken)
     if (stored === accessToken.value) {
-      // 令牌没变但用户变了：那边 syncMe 对齐过权限，跟上，免得两边闸 3 判得不一样
       const raw = readItem(STORAGE_KEYS.user)
       if (raw !== null && raw !== JSON.stringify(user.value)) {
         user.value = readJson<AuthUser>(STORAGE_KEYS.user)
@@ -157,14 +165,16 @@ export const useAuthStore = defineStore('auth', () => {
       adoptStoredSession()
       return
     }
-    // 那边登出时服务端已经吊销了这条会话，本地再留着只会每个请求都 401
     if (accessToken.value === null) return
     clear()
     useToast().info('已在其他标签页退出登录')
     redirectToLogin?.()
   }
 
+  /** 清空内存中的会话信息与刷新计划。 */
   function clearMemory(): void {
+    isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = null
     refreshToken.value = null
     user.value = null
@@ -172,11 +182,13 @@ export const useAuthStore = defineStore('auth', () => {
     cancelScheduledRefresh()
   }
 
+  /** 使当前进行中的会话请求失效。 */
   function invalidatePendingSession(): void {
     sessionGeneration += 1
     inFlightRefresh = null
   }
 
+  /** 清除内存及持久化存储中的普通登录会话。 */
   function clearBrowserSession(): void {
     invalidatePendingSession()
     clearMemory()
@@ -185,6 +197,7 @@ export const useAuthStore = defineStore('auth', () => {
     removeItem(STORAGE_KEYS.user)
   }
 
+  /** 清除当前活跃会话（兼容普通模式与嵌入模式）。 */
   function clear(): void {
     if (embed.isEmbedded.value) {
       invalidatePendingSession()
@@ -195,6 +208,11 @@ export const useAuthStore = defineStore('auth', () => {
     clearBrowserSession()
   }
 
+  /**
+   * 使用账号密码建立登录会话。
+   * @param username 用户名
+   * @param password 密码
+   */
   async function login(username: string, password: string): Promise<AuthUser> {
     const generation = sessionGeneration
     const result = await authApi.createSession(username, password)
@@ -204,16 +222,20 @@ export const useAuthStore = defineStore('auth', () => {
     return result.user
   }
 
+  /**
+   * 判断指定代次的普通会话是否已被替换或切入嵌入模式。
+   * @param generation 发起请求时的会话代次
+   */
   function browserSessionWasReplaced(generation: number): boolean {
     return generation !== sessionGeneration || embed.isEmbedded.value
   }
 
-  /** 换一对新令牌。**只允许在跨标签锁内调用**。 */
+  /** 轮换普通会话令牌。 */
   async function rotate(): Promise<boolean> {
     if (embed.isEmbedded.value) return false
+    isRefreshRetryPending.value = false
     const generation = sessionGeneration
     const stored = readItem(STORAGE_KEYS.refreshToken)
-    // 排队等锁期间别的标签已经换过：手里这枚早被拉黑了，直接用新的
     if (stored !== null && stored !== refreshToken.value) {
       adoptStoredSession()
       return accessToken.value !== null
@@ -227,21 +249,25 @@ export const useAuthStore = defineStore('auth', () => {
       return true
     } catch (caught) {
       if (browserSessionWasReplaced(generation)) return false
-      // 断网/超时/网关页不代表令牌失效：保留登录态，稍后再换
       if (caught instanceof TransportError) {
+        isRefreshRetryPending.value = true
         scheduleRetry()
         return false
       }
-      // 没有 Web Locks 的浏览器仍可能撞车：对方已写回新令牌就跟着用，别把人踢下线
       if (readItem(STORAGE_KEYS.refreshToken) !== token) {
         adoptStoredSession()
         return accessToken.value !== null
       }
       clearBrowserSession()
+      hasExpiredNoticePending = true
       return false
     }
   }
 
+  /**
+   * 清理嵌入会话并展示失败提示。
+   * @param isRenewal 是否为续期阶段失败
+   */
   function failEmbedSession(isRenewal: boolean): false {
     clearMemory()
     showEmbedError(
@@ -252,7 +278,11 @@ export const useAuthStore = defineStore('auth', () => {
     return false
   }
 
-  /** API Key 始终只从闭包读取，交换结果也不写任何 storage。 */
+  /**
+   * 使用当前 API Key 交换或续期嵌入会话。
+   * @param isRenewal 是否为续期请求
+   * @param generation 发起请求时的会话代次
+   */
   async function exchangeEmbedSession(
     isRenewal: boolean,
     generation: number,
@@ -277,6 +307,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 启动并建立嵌入模式会话。
+   * @param apiKey 嵌入访问密钥
+   * @param theme 宿主传递的主题参数
+   */
   async function startEmbedSession(
     apiKey: string,
     theme: unknown,
@@ -289,7 +324,7 @@ export const useAuthStore = defineStore('auth', () => {
     return await exchangeEmbedSession(false, sessionGeneration)
   }
 
-  /** single-flight：标签内合并并发，标签间由锁串行。 */
+  /** 刷新当前会话令牌，并发请求共享同一次刷新结果。 */
   function refresh(): Promise<boolean> {
     if (inFlightRefresh !== null) return inFlightRefresh
     const running = embed.isEmbedded.value
@@ -302,7 +337,7 @@ export const useAuthStore = defineStore('auth', () => {
     return tracked
   }
 
-  /** 对齐权限。失败一律吞掉——这是后台静默对齐，不该把人踢下线。 */
+  /** 静默同步当前用户的最新信息与权限。 */
   async function syncMe(): Promise<void> {
     if (embed.isEmbedded.value) return
     if (accessToken.value === null) return
@@ -312,11 +347,11 @@ export const useAuthStore = defineStore('auth', () => {
       if (generation !== sessionGeneration || embed.isEmbedded.value) return
       user.value = fresh
       writeItem(STORAGE_KEYS.user, JSON.stringify(fresh))
-    } catch {
-      /* 网络抖动或服务重启：保留现有权限，等下次对齐 */
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   }
 
+  /** 退出当前会话并尽力通知服务端吊销刷新令牌。 */
   async function logout(): Promise<void> {
     if (embed.isEmbedded.value) {
       clear()
@@ -328,18 +363,21 @@ export const useAuthStore = defineStore('auth', () => {
     if (token !== null) {
       try {
         await authApi.revokeSession(token)
-      } catch {
-        /* 本地已清干净，服务端吊销失败不该阻断登出 */
-      }
+        // eslint-disable-next-line no-empty
+      } catch {}
     }
   }
 
-  /** 闸 3：只决定给不给点，**不是安全边界**，后端仍会拦。 */
+  /**
+   * 判断当前用户是否具备指定权限集合。
+   * @param codes 所需权限编码列表
+   * @param mode 匹配模式，默认要求全部满足
+   */
   function can(codes: readonly string[], mode: 'all' | 'any' = 'all'): boolean {
     return isAllowed(permissions.value, codes, mode)
   }
 
-  /** 回到前台：先跟上别的标签，再补一次被节流掉的到期判定。 */
+  /** 页面恢复可见时同步会话状态并检查刷新时机。 */
   function onPageVisible(): void {
     if (document.visibilityState !== 'visible') return
     if (embed.isEmbedded.value) {
@@ -378,11 +416,12 @@ export const useAuthStore = defineStore('auth', () => {
         if (accessToken.value === attemptedToken) failEmbedSession(true)
         return
       }
+      if (isRefreshRetryPending.value) return
       if (accessToken.value !== null && accessToken.value !== attemptedToken) {
         return
       }
-      // ⚠ 必须说一声：不说的话用户看到的是「点了一下就莫名其妙回到登录页」
-      if (accessToken.value !== null) {
+      if (accessToken.value !== null || hasExpiredNoticePending) {
+        hasExpiredNoticePending = false
         useToast().warning('登录状态已过期，请重新登录')
       }
       clear()
@@ -390,7 +429,6 @@ export const useAuthStore = defineStore('auth', () => {
     },
   })
 
-  // 页面重载后内存里的定时器没了，恢复出来的登录态要重新排一次主动刷新
   scheduleRefresh()
 
   return {
@@ -398,6 +436,7 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     user,
     isAuthenticated,
+    isRefreshRetryPending,
     permissions,
     displayName,
     login,

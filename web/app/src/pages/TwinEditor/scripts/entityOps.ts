@@ -1,10 +1,4 @@
-/**
- * @fileoverview 六类实体的增删改与重排。全是纯函数：收一份配置，回一份新配置。
- *
- * ⚠ 一律返回新对象、绝不就地改：文档态靠「换引用」触发重渲染与压撤销栈，
- * 就地改的那一次界面照常刷新，但撤销栈里前后两帧会指向同一个对象，
- * 撤销回去等于什么都没变。
- */
+/** @fileoverview 提供六类孪生实体的不可变增删改、复制与重排纯函数。 */
 import {
   type TwinConfig,
   type TwinPanelField,
@@ -14,9 +8,13 @@ import {
 import { TWIN_ENTITY_LABELS } from './types'
 import type { TwinEntityKind, TwinEntityLists } from './types'
 
-/** 生成实体 id。可注入，测试里换成可预期的序列。 */
+/**
+ * 实体标识生成函数。
+ * @param prefix 实体类型前缀
+ */
 export type TwinIdFactory = (prefix: string) => string
 
+// 实体集合名到标识前缀的映射
 const ID_PREFIX: Readonly<Record<TwinEntityKind, string>> = {
   parts: 'part',
   anchors: 'anchor',
@@ -27,17 +25,20 @@ const ID_PREFIX: Readonly<Record<TwinEntityKind, string>> = {
 }
 
 /**
- * 默认 id：前缀加一段随机十六进制。
- * ⚠ 不用「现有条数 + 1」：删掉中间一条之后它会与尚存的某一条重名，
- * 而重名在渲染层表现为两个实体抢同一份实时值，界面上看不出是重名造成的。
- * ⚠ 取值来自 `Math.random`，只用于本地标识，不做任何安全用途。
+ * 生成带指定前缀的本地随机实体标识。
+ * @param prefix 实体类型前缀
  */
 export function newEntityId(prefix: string): string {
   const random = Math.random().toString(16).slice(2, 8).padEnd(6, '0')
   return `${prefix}-${random}`
 }
 
-/** 造一个在 `taken` 里不重名的 id；`folderOps` 也用它铸夹 id。 */
+/**
+ * 生成不与已有集合冲突的新标识。
+ * @param prefix 实体类型前缀
+ * @param taken 已被占用的标识集合
+ * @param makeId 标识生成函数
+ */
 export function freshId(
   prefix: string,
   taken: ReadonlySet<string>,
@@ -47,20 +48,25 @@ export function freshId(
     const candidate = makeId(prefix)
     if (!taken.has(candidate)) return candidate
   }
-  // 注入的 id 工厂只会给固定值时才会走到这里；改用序号，且序号本身也要避开已用的
   let index = taken.size
   while (taken.has(`${prefix}-${index}`)) index += 1
   return `${prefix}-${index}`
 }
 
+/**
+ * 收集指定实体集合中的全部已有标识。
+ * @param config 当前孪生配置
+ * @param kind 实体集合名
+ */
 function idsOf(config: TwinConfig, kind: TwinEntityKind): Set<string> {
   return new Set(config[kind].map((item) => item.id))
 }
 
 /**
- * 空白实体的模板：只给 id 与名字，其余交给归一化补缺省。
- * ⚠ 这里不要抄一份缺省值：抄的那份一旦与归一化不一致，新建的东西会在
- * 「存一次再读回来」之后悄悄变样。
+ * 创建只包含标识和默认名称的空白实体草稿。
+ * @param kind 实体集合名
+ * @param id 新实体标识
+ * @param index 当前实体序号
  */
 function blank(
   kind: TwinEntityKind,
@@ -68,16 +74,21 @@ function blank(
   index: number,
 ): Record<string, unknown> {
   const base = { id, name: `${TWIN_ENTITY_LABELS[kind]} ${index + 1}` }
-  // 牌至少带一个字段，否则它在画布上是一张空卡片
   return kind === 'panels' ? { ...base, fields: [blankPanelField(0)] } : base
 }
 
-/** 信息牌上一个空字段。 */
+/**
+ * 生成信息牌上的空白字段草稿。
+ * @param index 字段序号
+ */
 export function blankPanelField(index: number): Partial<TwinPanelField> {
   return { key: `f${index + 1}`, label: `字段 ${index + 1}`, decimals: 2 }
 }
 
-/** 归一化收口：所有写操作都从这里出去，缺省值只有一处定义。 */
+/**
+ * 对修改后的孪生配置执行归一化校验与缺省值补齐。
+ * @param config 待归一化的配置对象
+ */
 function renormalize(config: unknown): TwinConfig {
   return normalizeTwinConfig(config)
 }
@@ -102,12 +113,10 @@ export function addEntity(
 }
 
 /**
- * 删掉一个实体。
- * ⚠ 只删它自己，不清理指向它的引用：悬空引用由 `collectTwinConfigIssues`
- * 报给用户看，这里静默清掉的话，用户会以为自己配的东西凭空消失了。
- * @param config 当前配置
- * @param kind 实体集合
- * @param id 要删的实体 id
+ * 移除指定实体并保持其它实体与引用不变。
+ * @param config 当前孪生配置
+ * @param kind 实体集合名
+ * @param id 待删除的实体标识
  */
 export function removeEntity(
   config: TwinConfig,
@@ -145,13 +154,11 @@ export function duplicateEntity(
 }
 
 /**
- * 上移或下移一个实体。
- * ⚠ 文档序不只是显示顺序：数组绑定按它对齐，所以移动一条会连带改变
- * 它与相邻那条的取值来源——调用方必须跟着重派绑定。
- * @param config 当前配置
- * @param kind 实体集合
- * @param id 要移动的实体 id
- * @param delta -1 上移，1 下移
+ * 按指定偏移量上移或下移实体在集合中的顺序。
+ * @param config 当前孪生配置
+ * @param kind 实体集合名
+ * @param id 待移动的实体标识
+ * @param delta 移动偏移量，负值上移正值下移
  */
 export function moveEntity(
   config: TwinConfig,

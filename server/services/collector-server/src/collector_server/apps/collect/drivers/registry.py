@@ -1,9 +1,6 @@
-"""protocol → 驱动工厂。**新增一种协议只在这里加一行。**
+"""按协议名注册并创建采集驱动实例（ADR-0011）。"""
 
-计划侧只认识 protocol 这个字符串，不认识任何驱动类型（ADR-0011）。
-"""
-
-from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from collector_server.apps.collect.drivers.base import Driver, DriverConnection
 from collector_server.apps.collect.drivers.http.driver import HttpDriver
@@ -11,54 +8,51 @@ from collector_server.apps.collect.drivers.modbus_tcp.driver import (
     ModbusTcpDriver,
 )
 from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
+from collector_server.apps.collect.drivers.s7.driver import S7Driver
 from collector_server.apps.collect.errors import UnknownProtocol
 
-DriverFactory = Callable[[DriverConnection], Driver]
+PROTOCOL_OPCUA = "opcua"  # OPC UA 协议标识
+PROTOCOL_MODBUS_TCP = "modbus_tcp"  # Modbus TCP 协议标识
+PROTOCOL_HTTP = "http"  # HTTP 协议标识
+PROTOCOL_S7 = "s7"  # 西门子 S7 协议标识
 
-# ⚠ 取值是字符串常量，与计划里的 `protocol` 逐字一致（禁数字枚举）
-PROTOCOL_OPCUA = "opcua"
-PROTOCOL_MODBUS_TCP = "modbus_tcp"
-PROTOCOL_HTTP = "http"
-
-
-def _build_opcua(connection: DriverConnection) -> Driver:
-    return OpcuaDriver(connection=connection)
-
-
-def _build_modbus_tcp(connection: DriverConnection) -> Driver:
-    return ModbusTcpDriver(connection=connection)
-
-
-def _build_http(connection: DriverConnection) -> Driver:
-    return HttpDriver(connection=connection)
-
-
-_FACTORIES: Mapping[str, DriverFactory] = {
-    PROTOCOL_HTTP: _build_http,
-    PROTOCOL_MODBUS_TCP: _build_modbus_tcp,
-    PROTOCOL_OPCUA: _build_opcua,
-}
+_SUPPORTED_PROTOCOLS: tuple[str, ...] = (  # 已实现的协议名有序集合
+    PROTOCOL_HTTP,
+    PROTOCOL_MODBUS_TCP,
+    PROTOCOL_OPCUA,
+    PROTOCOL_S7,
+)
 
 
 def supported_protocols() -> tuple[str, ...]:
-    """已实现的协议名，按字典序。"""
-    return tuple(sorted(_FACTORIES))
+    """返回已实现的协议名集合，按字典序排列。"""
+    return _SUPPORTED_PROTOCOLS
 
 
 def supports_startup_tcp_probe(protocol: str) -> bool:
-    """受网络授权约束的协议只由驱动自己探测。
+    """判断协议是否允许在启动阶段执行 TCP 探测。
 
     Args: protocol。
     """
     return protocol == PROTOCOL_OPCUA
 
 
-def create_driver(protocol: str, connection: DriverConnection) -> Driver:
-    """按协议名造驱动；没有实现就抛，绝不静默给一个什么都不干的驱动。
+def create_driver(
+    protocol: str,
+    connection: DriverConnection,
+    *,
+    opcua_pki_dir: Path | None = None,
+) -> Driver:
+    """按协议名创建对应采集驱动实例，未注册时抛出异常。
 
-    Args: protocol, connection。
+    Args: protocol, connection, opcua_pki_dir。
     """
-    factory = _FACTORIES.get(protocol)
-    if factory is None:
-        raise UnknownProtocol(f"没有实现这种协议的驱动：{protocol}")
-    return factory(connection)
+    if protocol == PROTOCOL_OPCUA:
+        return OpcuaDriver(connection=connection, pki_dir=opcua_pki_dir)
+    if protocol == PROTOCOL_MODBUS_TCP:
+        return ModbusTcpDriver(connection=connection)
+    if protocol == PROTOCOL_HTTP:
+        return HttpDriver(connection=connection)
+    if protocol == PROTOCOL_S7:
+        return S7Driver(connection=connection)
+    raise UnknownProtocol(f"没有实现这种协议的驱动：{protocol}")

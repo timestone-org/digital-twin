@@ -1,26 +1,27 @@
 /**
- * @fileoverview 关掉 `inheritAttrs` 的控件怎么分派透传属性：`class` / `style` 归外壳，
- * 其余原生属性归里面那个原生元素。
- * ⚠ 不分派的话两者会跟着 `$attrs` 一起落到 `<input>` 上——调用方写的 `class="w-72"`
- * 只改窄了里面的输入框、外壳仍是原宽，表现就是「样式写了不生效」。
+ * @fileoverview 透传属性拆分工具，将 class 与 style 分派至外壳并保留其余原生属性。
  */
 import { computed, useAttrs } from 'vue'
 import type { ComputedRef, StyleValue } from 'vue'
 
-/** `class` 的全部合法写法：串、对象、以及它们的嵌套数组。 */
+/** 支持的 class 取值类型。 */
 export type ClassValue =
   string | undefined | Record<string, boolean | undefined> | ClassValue[]
 
+/** 拆分后的外壳样式与原生属性集合。 */
 export interface HostAttrs {
-  /** 挂到外壳上的 class。 */
+  /** 应用于组件外壳的 class。 */
   hostClass: ComputedRef<ClassValue>
-  /** 挂到外壳上的行内样式。 */
+  /** 应用于组件外壳的行内样式。 */
   hostStyle: ComputedRef<StyleValue | undefined>
-  /** 除 class / style 外的透传属性，挂到里面的原生元素上。 */
+  /** 透传给内部原生元素的其余属性。 */
   nativeAttrs: ComputedRef<Record<string, unknown>>
 }
 
-/** class 的取值是自由 JSON 形状，逐层收窄到 `ClassValue`；认不出的一律当没写。 */
+/**
+ * 将未知输入收敛为合法的 class 取值。
+ * @param value 原始 class 属性值
+ */
 function toClassValue(value: unknown): ClassValue {
   if (typeof value === 'string') return value
   if (Array.isArray(value)) return value.map(toClassValue)
@@ -35,8 +36,8 @@ function toClassValue(value: unknown): ClassValue {
 }
 
 /**
- * style 只放行「串」与「键值对象」两种写法。
- * 数组写法（`:style="[a, b]"`）在这些控件上没有用例，放行它就要把每一项再收窄一遍。
+ * 将未知输入收敛为合法的行内样式值。
+ * @param value 原始 style 属性值
  */
 function toStyleValue(value: unknown): StyleValue | undefined {
   if (typeof value === 'string') return value
@@ -51,7 +52,7 @@ function toStyleValue(value: unknown): StyleValue | undefined {
   return undefined
 }
 
-/** 把 `$attrs` 拆成「外壳的 class / style」与「原生元素的其余属性」两份。 */
+/** 将透传属性拆分为外壳 class/style 与内部原生属性。 */
 export function useHostAttrs(): HostAttrs {
   const attrs = useAttrs()
   return {

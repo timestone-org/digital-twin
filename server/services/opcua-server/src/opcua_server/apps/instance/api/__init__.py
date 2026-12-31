@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总实例模块的 HTTP 路由集合。"""
 
 from fastapi import APIRouter
 
@@ -6,13 +6,15 @@ from opcua_server.apps.instance.api import (
     instances,
     internal,
     nodes,
+    publish_params,
     security,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 实例模块路由列表
     instances.router,
     internal.router,
     nodes.router,
+    publish_params.router,
     security.router,
 )
 

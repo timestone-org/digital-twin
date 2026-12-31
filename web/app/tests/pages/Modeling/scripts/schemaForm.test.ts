@@ -1,7 +1,4 @@
-/**
- * @fileoverview 算子 schema 摊成字段表的口径：`$ref` 解引用、三种自定义控件、
- * 枚举选项文案的成对写法，以及初值。
- */
+/** @fileoverview 算子参数 schema 转换为字段定义与初值的契约，含引用解析、控件映射与枚举文案。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -9,6 +6,7 @@ import {
   fieldsOf,
 } from '@/pages/Modeling/Canvas/scripts/schemaForm'
 
+// 含各类控件与引用的测试算子 schema
 const LEDGER_SCHEMA = {
   $defs: {
     RowSource: { enum: ['collect', 'manual', 'all'], type: 'string' },
@@ -50,7 +48,9 @@ const LEDGER_SCHEMA = {
   type: 'object',
 }
 
+/** 验证算子 schema 解析为表单字段定义的行为。 */
 describe('把算子 schema 摊成字段表', () => {
+  /** 验证结构化规则参数映射为 JSON 控件并保留对应容器默认值。 */
   it('结构化规则参数保留对象与数组，使用专用编辑控件', () => {
     const fields = fieldsOf({
       properties: {
@@ -61,6 +61,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(fields.map((field) => field.widget)).toEqual(['json', 'json'])
     expect(defaultsOf(fields)).toEqual({ fields: {}, topology: [] })
   })
+  /** 验证按列汇总参数映射为列映射控件并解析聚合选项。 */
   it('按列汇总使用列映射控件并解析聚合枚举', () => {
     const fields = fieldsOf({
       $defs: { Agg: { type: 'string', enum: ['sum', 'avg'] } },
@@ -80,6 +81,7 @@ describe('把算子 schema 摊成字段表', () => {
     ])
     expect(defaultsOf(fields)).toEqual({ column_aggregations: {} })
   })
+  /** 验证自定义控件标记映射到对应的表单控件。 */
   it('三个自定义标记各自映射到自己的控件', () => {
     const byKey = new Map(fieldsOf(LEDGER_SCHEMA).map((f) => [f.key, f]))
 
@@ -88,20 +90,21 @@ describe('把算子 schema 摊成字段表', () => {
     expect(byKey.get('since')?.widget).toBe('moment')
   })
 
-  // ⚠ 同一个标记挂在单值字段（切分的「目标列」）与数组字段上，一律当多选渲染
-  // 的话，单值字段会被存成数组——typecheck 与 lint 都不拦，要到后端才报
+  /** 验证列引用字段按值类型区分单选与多选控件。 */
   it('列引用按 schema 的类型分成单选与多选两种控件', () => {
     const byKey = new Map(fieldsOf(LEDGER_SCHEMA).map((f) => [f.key, f]))
 
     expect(byKey.get('target_column')?.widget).toBe('column')
   })
 
+  /** 验证单值列引用的初值为空字符串。 */
   it('单值列引用的初值是空串而不是空数组', () => {
     const config = defaultsOf(fieldsOf(LEDGER_SCHEMA))
 
     expect(config['target_column']).toBe('')
   })
 
+  /** 验证未指定自定义标记时按 schema 类型选择控件。 */
   it('没有标记时按 JSON Schema 的类型选控件', () => {
     const byKey = new Map(fieldsOf(LEDGER_SCHEMA).map((f) => [f.key, f]))
 
@@ -109,6 +112,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(byKey.get('keep_first')?.widget).toBe('switch')
   })
 
+  /** 验证通过引用定义的枚举仍解析为下拉选择控件。 */
   it('枚举跟着 $ref 跳进 $defs，不会退化成自由文本框', () => {
     const field = fieldsOf(LEDGER_SCHEMA).find((f) => f.key === 'row_source')
 
@@ -120,6 +124,7 @@ describe('把算子 schema 摊成字段表', () => {
     ])
   })
 
+  /** 验证描述中的键值映射完整覆盖枚举时用作选项文案。 */
   it('描述里的「值=说明」成对写法当作选项文案', () => {
     const field = fieldsOf(LEDGER_SCHEMA).find((f) => f.key === 'row_source')
 
@@ -131,6 +136,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(field?.hint).toBe('')
   })
 
+  /** 验证仅剔除已被选项展示的说明并保留其余提示文本。 */
   it('只去掉下拉已展示的说明，保留额外的使用条件', () => {
     const [field] = fieldsOf({
       properties: {
@@ -148,6 +154,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(field?.hint).toBe('缺失值会跳过')
   })
 
+  /** 验证描述映射未完整覆盖枚举时保留原始枚举值并保留提示文本。 */
   it('成对写法只覆盖了一部分枚举值时，一个都不用', () => {
     const partial = {
       $defs: { Mode: { enum: ['a', 'b'], type: 'string' } },
@@ -162,6 +169,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(field?.hint).toBe('a=甲')
   })
 
+  /** 验证数值上下限与必填标记正确透传至字段定义。 */
   it('上下限与必填原样带出来', () => {
     const byKey = new Map(fieldsOf(LEDGER_SCHEMA).map((f) => [f.key, f]))
 
@@ -171,6 +179,7 @@ describe('把算子 schema 摊成字段表', () => {
     expect(byKey.get('since')?.isRequired).toBe(false)
   })
 
+  /** 验证异常形态的属性定义可安全降级而不中断解析。 */
   it('认不出的属性形状不会让整份 schema 崩掉', () => {
     const junk = { properties: { odd: 42 }, required: 'not-a-list' }
 
@@ -182,7 +191,9 @@ describe('把算子 schema 摊成字段表', () => {
   })
 })
 
+/** 验证依据字段定义生成参数初值的规则。 */
 describe('一份参数的初值', () => {
+  /** 验证优先采用 schema 显式声明的默认值。 */
   it('schema 写了默认就用它', () => {
     const config = defaultsOf(fieldsOf(LEDGER_SCHEMA))
 
@@ -191,6 +202,7 @@ describe('一份参数的初值', () => {
     expect(config['keep_first']).toBe(true)
   })
 
+  /** 验证未声明默认值时按控件类型填充空值。 */
   it('没写默认的按控件给空值，不留 undefined', () => {
     const config = defaultsOf(fieldsOf(LEDGER_SCHEMA))
 

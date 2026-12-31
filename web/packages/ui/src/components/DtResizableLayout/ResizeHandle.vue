@@ -15,6 +15,10 @@ const emit = defineEmits<{
   reset: []
 }>()
 
+/**
+ * 处理分隔条按键以微调或重置布局尺寸。
+ * @param event 键盘事件
+ */
 function handleKey(event: KeyboardEvent): void {
   if (event.key === 'Enter') {
     event.preventDefault()

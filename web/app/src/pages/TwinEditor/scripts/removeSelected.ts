@@ -1,14 +1,15 @@
-/** @fileoverview Delete 键删当前选中：有连带影响时先确认，与大纲的删除同一口径。 */
+/** @fileoverview 删除当前选中对象，存在连带影响时先确认。 */
 import type { TwinConfig } from '@dt/twin-config'
 import type { DtConfirmRequest } from '@dt/ui'
 
 import { twinRemoveImpactText } from './outlineNodes'
 import type { TwinEntityKind, TwinSelection } from './types'
 
+/** 删除选中对象的外部依赖。 */
 export interface RemoveSelectedDeps {
   config: TwinConfig | null
   selection: TwinSelection
-  /** 二次确认；回 true 才删。 */
+  /** 删除前的二次确认回调。 */
   ask: (request: DtConfirmRequest) => Promise<boolean>
   remove: (kind: TwinEntityKind, id: string) => void
 }
