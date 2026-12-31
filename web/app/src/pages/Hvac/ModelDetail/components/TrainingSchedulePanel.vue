@@ -10,7 +10,7 @@ import {
   DtNumberInput,
   DtPageState,
 } from '@dt/ui'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { getAcTrainingSchedule, saveAcTrainingSchedule } from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/datetime'
 
 const props = defineProps<{ modelId: string }>()
+const emit = defineEmits<{ dirty: [value: boolean] }>()
 const auth = useAuthStore()
 const read = useRacedFetch()
 const canEdit = computed(() => auth.can([PERMISSION_CODES.acManage]))
@@ -79,6 +80,22 @@ const intervalValid = computed(() => {
   )
 })
 
+const intervalError = computed(() =>
+  intervalValid.value ? undefined : '请输入 5 至 525600 之间的整数分钟',
+)
+
+const isDirty = computed(() => {
+  const current = schedule.value
+  if (current === null) return false
+  return (
+    enabled.value !== (current.is_enabled ?? false) ||
+    interval.value !== (current.interval_minutes ?? 1440) ||
+    (enabled.value && firstRun.value !== '')
+  )
+})
+
+watch(isDirty, (value) => emit('dirty', value), { immediate: true })
+
 const payload = computed<AcTrainingScheduleInput | null>(() => {
   const current = schedule.value
   const minutes = interval.value
@@ -116,6 +133,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   read.cancel()
+  emit('dirty', false)
 })
 </script>
 
@@ -130,7 +148,8 @@ onBeforeUnmount(() => {
         <DtNumberInput
           v-model="interval"
           label="重训周期（分钟）"
-          :range="{ min: 5, max: 525600, step: 1 }"
+          :range="{ min: 5, max: 525600, step: 1, precision: 0 }"
+          :error="intervalError"
           :disabled="locked"
           hint="每日填 1440，每周填 10080。"
         />

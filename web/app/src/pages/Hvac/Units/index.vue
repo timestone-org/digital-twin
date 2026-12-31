@@ -86,6 +86,7 @@ const editing = ref<AcUnit | null>(null)
 const isFormOpen = ref(false)
 const configuring = ref<AcUnit | null>(null)
 const isDataOpen = ref(false)
+const isRemoving = ref(false)
 const linked = useRacedFetch()
 const route = useRoute()
 const router = useRouter()
@@ -234,18 +235,22 @@ async function afterWrite(message: string): Promise<void> {
  * @param unit 待删除的空调
  */
 async function removeUnit(unit: AcUnit): Promise<void> {
-  const confirmed = await confirm.ask({
-    title: '删除空调',
-    message: `将从台账中删除「${unit.serial} · ${unit.name}」，且不可恢复。`,
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!confirmed) return
+  if (isRemoving.value) return
+  isRemoving.value = true
   try {
+    const confirmed = await confirm.ask({
+      title: '删除空调',
+      message: `将从台账中删除「${unit.serial} · ${unit.name}」，且不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!confirmed) return
     await hvac.deleteAcUnit(unit.id)
     await afterWrite('空调已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    isRemoving.value = false
   }
 }
 
