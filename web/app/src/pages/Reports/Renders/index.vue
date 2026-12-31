@@ -200,6 +200,15 @@ async function download(row: ReportRender): Promise<void> {
 }
 
 /**
+ * 从在线预览弹窗发起原件下载，同记录正在下载时忽略点击而不触发取消。
+ * @param row 报告生成记录
+ */
+function downloadFromPreview(row: ReportRender): void {
+  if (downloads.value.has(row.id)) return
+  void download(row)
+}
+
+/**
  * 移除指定生成记录的进行中下载句柄。
  * @param id 生成记录标识
  */
@@ -362,6 +371,11 @@ function forgetDownload(id: string): void {
       <p v-if="!selected?.warnings.length && !selected?.error">
         没有生成警告。
       </p>
+      <template #footer>
+        <DtButton variant="ghost" intent="neutral" @click="selected = null">
+          关闭
+        </DtButton>
+      </template>
     </DtModal>
 
     <DtModal
@@ -393,7 +407,9 @@ function forgetDownload(id: string): void {
             v-if="previewRow"
             size="sm"
             icon="download"
-            @click="download(previewRow)"
+            :loading="downloads.has(previewRow.id)"
+            :disabled="downloads.has(previewRow.id)"
+            @click="downloadFromPreview(previewRow)"
           >
             下载 Word 原件
           </DtButton>

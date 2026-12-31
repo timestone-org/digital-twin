@@ -2,7 +2,7 @@
  * @fileoverview 管理台账详情页的台账信息与列定义状态。
  */
 
-import { ref, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 
 import * as dataset from '@/api/dataset'
@@ -42,6 +42,7 @@ export function useTableDetail(tableId: () => string): TableDetail {
 
   /** 加载台账详情及其列定义。 */
   async function load(): Promise<void> {
+    columnsRaced.cancel()
     loading.value = true
     error.value = null
     await detailRaced.run(() => dataset.getDatasetTable(tableId()), {
@@ -61,15 +62,25 @@ export function useTableDetail(tableId: () => string): TableDetail {
 
   /** 仅重新加载当前台账的列定义。 */
   async function reloadColumns(): Promise<void> {
-    await columnsRaced.run(() => dataset.listDatasetColumns(tableId()), {
-      ok: (result) => {
-        columns.value = sortByOrder(result)
-        columnsError.value = null
+    await columnsRaced.run(
+      (signal) => dataset.listDatasetColumns(tableId(), signal),
+      {
+        ok: (result) => {
+          columns.value = sortByOrder(result)
+          columnsError.value = null
+        },
+        fail: (caught) => {
+          columnsError.value = describeError(caught)
+        },
+        settled: () => undefined,
       },
-      fail: (caught) => {
-        columnsError.value = describeError(caught)
-      },
-      settled: () => undefined,
+    )
+  }
+
+  if (getCurrentScope() !== undefined) {
+    onScopeDispose(() => {
+      detailRaced.cancel()
+      columnsRaced.cancel()
     })
   }
 

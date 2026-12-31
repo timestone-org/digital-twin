@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 报告模板新建弹窗组件。 */
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { DtButton, DtInput, DtModal, DtNotice, DtTextarea } from '@dt/ui'
 import type { ReportTemplate } from '@dt/contracts'
 import * as api from '@/api/reports'
@@ -18,6 +18,19 @@ const { isDirty } = useFormDirty([name, code, description], () => isOpen.value)
 const error = ref('')
 const codeError = ref('')
 const isSaving = ref(false)
+
+/** 重置新建报告模板表单字段与错误提示。 */
+function resetForm(): void {
+  name.value = ''
+  code.value = ''
+  description.value = ''
+  error.value = ''
+  codeError.value = ''
+}
+
+watch(isOpen, () => {
+  resetForm()
+})
 
 /** 校验表单并提交创建报告模板。 */
 async function create(): Promise<void> {
@@ -37,9 +50,7 @@ async function create(): Promise<void> {
       code: trimmedCode,
     })
     isOpen.value = false
-    name.value = ''
-    code.value = ''
-    description.value = ''
+    resetForm()
     emit('created', created)
   } catch (caught) {
     error.value = describeError(caught)
@@ -55,6 +66,7 @@ async function create(): Promise<void> {
     width="40rem"
     :dirty="isDirty"
     :close-on-backdrop="!isSaving"
+    :prevent-close="isSaving"
     title="新建报告模板"
     @update:model-value="
       (nextOpen) => {

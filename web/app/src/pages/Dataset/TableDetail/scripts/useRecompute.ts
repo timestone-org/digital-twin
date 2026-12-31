@@ -111,16 +111,19 @@ async function resume(ctx: Ctx): Promise<void> {
  */
 async function start(ctx: Ctx): Promise<void> {
   if (ctx.running.value) return
+  const originId = ctx.tableId()
   ctx.raced.cancel()
   stopPolling(ctx)
   ctx.running.value = true
   try {
-    await dataset.startDatasetRecompute(ctx.tableId())
+    await dataset.startDatasetRecompute(originId)
   } catch (caught) {
+    if (ctx.tableId() !== originId) return
     ctx.running.value = false
     if (!ctx.disposed) ctx.hooks.onStartFailed(describeError(caught))
     return
   }
+  if (ctx.disposed || ctx.tableId() !== originId) return
   schedule(ctx)
 }
 

@@ -78,6 +78,7 @@ const isStale = computed(
 
   <DtModal
     v-model="task.isOpen.value"
+    :prevent-close="task.busy.value"
     title="历史桶回填"
     description="读取历史点位值，重建汇总桶；与仅重算公式不同"
     width="44rem"

@@ -2,7 +2,14 @@
 /** @fileoverview Word 文档导入、转换进度追踪与结果确认创建模板弹窗。 */
 import { useFormDirty } from '@/composables/useFormDirty'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { DtButton, DtFilePicker, DtInput, DtModal, DtNotice } from '@dt/ui'
+import {
+  DtButton,
+  DtFilePicker,
+  DtInput,
+  DtModal,
+  DtNotice,
+  useConfirm,
+} from '@dt/ui'
 import type {
   ReportSchemas,
   ReportTemplate,
@@ -26,6 +33,8 @@ const imported = ref<ReportSchemas['ImportResultOut'] | null>(null)
 const busy = ref(false)
 /** 是否正在提交模板创建请求。 */
 const creating = ref(false)
+const isConfirmingDiscard = ref(false)
+const confirm = useConfirm()
 const status = ref('选择不超过 10 MB 的 .docx 文件')
 const error = ref('')
 const name = ref('')
@@ -193,10 +202,23 @@ function finish(job: ReportRenderDetail): void {
   }
   status.value = '转换完成，请检查以下提示后创建模板'
 }
-/** 响应放弃导入按钮点击，创建提交中忽略操作。 */
-function onDiscardClick(): void {
-  if (creating.value) return
-  discard()
+/** 响应放弃导入按钮点击，确认后清除当前导入任务与恢复记录。 */
+async function onDiscardClick(): Promise<void> {
+  if (creating.value || isConfirmingDiscard.value) return
+  isConfirmingDiscard.value = true
+  try {
+    const confirmed = await confirm.ask({
+      title: '放弃此次导入',
+      message:
+        '将清除本标签页的导入进度与恢复记录，已填写的名称和编码也会清空。已提交的后台转换任务不会被取消。',
+      confirmText: '放弃导入',
+      danger: true,
+    })
+    if (!confirmed || creating.value) return
+    discard()
+  } finally {
+    isConfirmingDiscard.value = false
+  }
 }
 
 /** 继续查询尚未结束的导入转换任务。 */
@@ -255,7 +277,7 @@ async function create(): Promise<void> {
     :model-value="modelValue"
     width="46rem"
     title="从 Word 导入报告模板"
-    :close-on-backdrop="!creating"
+    :prevent-close="creating"
     @update:model-value="onModelValue"
   >
     <div class="flex flex-col gap-3">
@@ -293,7 +315,7 @@ async function create(): Promise<void> {
         <DtButton
           size="sm"
           variant="ghost"
-          :disabled="creating"
+          :disabled="creating || isConfirmingDiscard"
           @click="onDiscardClick"
         >
           放弃此次导入
@@ -321,9 +343,16 @@ async function create(): Promise<void> {
     </div>
     <template #footer>
       <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="creating"
+        @click="onModelValue(false)"
+      >
+        关闭
+      </DtButton>
+      <DtButton
         :disabled="!imported || !name.trim() || !code.trim()"
         :loading="busy"
-        size="sm"
         icon="plus"
         @click="create"
       >

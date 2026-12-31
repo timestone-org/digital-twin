@@ -90,6 +90,7 @@ function problemOf(): string | null {
 
 /** 提交批量撤销人工修正请求。 */
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const problem = problemOf()
   error.value = problem
   if (problem !== null) return
@@ -113,6 +114,7 @@ async function onSubmit(): Promise<void> {
 <template>
   <DtModal
     :model-value="props.modelValue"
+    :prevent-close="busy"
     title="批量撤销人工修正"
     description="撤销所选列在指定时段内的全部人工修正，恢复自动采集值。"
     width="36rem"
@@ -177,6 +179,7 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="busy"
         @click="emit('update:modelValue', false)"
       >
         关闭
