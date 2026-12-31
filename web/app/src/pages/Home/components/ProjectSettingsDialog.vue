@@ -158,15 +158,11 @@ function save(): void {
   <DtModal
     :model-value="open"
     :dirty="isDirty"
+    :prevent-close="Boolean(loading)"
     title="项目设置"
     :description="project?.name"
     width="46rem"
-    :close-on-backdrop="!loading"
-    @update:model-value="
-      (nextOpen) => {
-        if (!loading) emit('update:open', nextOpen)
-      }
-    "
+    @update:model-value="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-4">
       <DtSegmented
@@ -202,6 +198,7 @@ function save(): void {
             intent="danger"
             size="sm"
             icon="trash"
+            :disabled="loading"
             @click="emit('request-delete')"
           >
             删除项目
@@ -255,12 +252,9 @@ function save(): void {
     <template #footer>
       <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="loading"
-        @click="
-          () => {
-            if (!loading) emit('update:open', false)
-          }
-        "
+        @click="emit('update:open', false)"
       >
         关闭
       </DtButton>

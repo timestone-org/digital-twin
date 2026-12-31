@@ -196,9 +196,10 @@ export function useCardActions(onChanged: () => Promise<void>): CardActions {
       return Promise.resolve()
     },
     rename: (dashboard, name) =>
-      withBusy(context, dashboard.id, '重命名中…', () =>
-        updateDashboard(dashboard.id, { name }).then(() => undefined),
-      ),
+      withBusy(context, dashboard.id, '重命名中…', async () => {
+        await updateDashboard(dashboard.id, { name })
+        context.toast.success('大屏已重命名')
+      }),
     exportOne: (dashboard) => {
       transfer.value = { operation: 'export', dashboard }
       return Promise.resolve()

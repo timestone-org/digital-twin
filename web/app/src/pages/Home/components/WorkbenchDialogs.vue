@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /** @fileoverview 工作台弹窗容器，按当前弹窗标识调度各类业务弹窗并向外通知变更与项目切换。 */
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DashboardTemplateSummary } from '@dt/contracts'
 
+import { listDashboards } from '@/api/dashboard'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAuthStore } from '@/stores/auth'
 import type { WorkbenchDialogName } from '../scripts/dialogs'
 import type {
@@ -53,6 +55,8 @@ const emit = defineEmits<{
   'select-project': [projectId: string]
 }>()
 
+const IMPORT_TARGET_PAGE_SIZE = 200 // 导入覆盖目标单页查询上限
+
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
@@ -61,9 +65,13 @@ const themes = useProjectThemes(() => props.selectedProjectId)
 const dashboard = useDashboardDialogFlow()
 const template = useTemplateDialogFlow()
 const copySources = useCopySources()
+const importTargetsFetch = useRacedFetch()
+onScopeDispose(importTargetsFetch.cancel)
 
 const library = ref<InstanceType<typeof TemplateLibraryDialog> | null>(null)
 const picked = ref<{ id: string; name: string } | null>(null)
+const importCandidates = ref<DashboardSummary[] | null>(null)
+const loadingImportTargets = ref(false)
 
 const newDashboardOpen = computed(
   () => isOpen('new-dashboard') || picked.value !== null,
@@ -84,10 +92,82 @@ const byProject = computed(() =>
       : props.dashboards,
   ),
 )
-const importTargets = computed(() => toImportTargets(props.dashboards))
+const importPool = computed(() => {
+  if (importCandidates.value !== null) return importCandidates.value
+  return loadingImportTargets.value ? [] : props.dashboards
+})
+const importTargets = computed(() => toImportTargets(importPool.value))
 const importConflict = computed(() =>
-  hasNameClash(props.dashboards, dashboard.payload.value?.name),
+  hasNameClash(importPool.value, dashboard.payload.value?.name),
 )
+
+/**
+ * 分页拉取指定项目的全部无过滤大屏列表。
+ * @param projectId 目标项目标识
+ * @param signal 请求取消信号
+ */
+async function fetchAllProjectDashboards(
+  projectId: string,
+  signal: AbortSignal,
+): Promise<DashboardSummary[]> {
+  const collected: DashboardSummary[] = []
+  const seen = new Set<string>()
+  let page = 1
+  while (!signal.aborted) {
+    const current = await listDashboards({
+      projectId,
+      page,
+      size: IMPORT_TARGET_PAGE_SIZE,
+      signal,
+    })
+    const before = collected.length
+    for (const item of current.items) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id)
+        collected.push(item)
+      }
+    }
+    if (
+      collected.length === before ||
+      collected.length >= current.total ||
+      current.items.length < current.size
+    ) {
+      break
+    }
+    page += 1
+  }
+  return collected
+}
+
+/**
+ * 加载指定项目的全量大屏列表作为导入重名校验与覆盖目标数据源。
+ * @param projectId 目标项目标识
+ */
+async function loadImportTargets(projectId: string): Promise<void> {
+  importCandidates.value = null
+  loadingImportTargets.value = true
+  await importTargetsFetch.run(
+    (signal) => fetchAllProjectDashboards(projectId, signal),
+    {
+      ok: (items) => {
+        importCandidates.value = items
+      },
+      fail: () => {
+        importCandidates.value = null
+      },
+      settled: () => {
+        loadingImportTargets.value = false
+      },
+    },
+  )
+}
+
+/** 取消导入覆盖目标的在途查询并重置缓存状态。 */
+function clearImportTargets(): void {
+  importTargetsFetch.cancel()
+  importCandidates.value = null
+  loadingImportTargets.value = false
+}
 
 /**
  * 判断指定弹窗当前是否处于打开状态。
@@ -114,6 +194,18 @@ watch(
     if (name === 'new-dashboard') void copySources.load()
     const dash = props.target
     if (name === 'validate' && dash !== null) void dashboard.validate(dash.id)
+  },
+  { immediate: true },
+)
+
+watch(
+  [() => props.openName, () => props.selectedProjectId],
+  ([name, projectId]) => {
+    if (name === 'import' && projectId !== null) {
+      void loadImportTargets(projectId)
+      return
+    }
+    clearImportTargets()
   },
   { immediate: true },
 )
@@ -291,6 +383,7 @@ function onPreviewCreated(): void {
     :conflict="importConflict"
     :loading="dashboard.busy.value"
     :targets="importTargets"
+    :targets-loading="loadingImportTargets"
     @update:open="onToggle"
     @choose-file="dashboard.clearPayload"
     @submit="onImport"

@@ -2,8 +2,10 @@
  * @fileoverview 验证工作台聚合弹窗按打开名称切换弹窗、提交后发出事件及处理弹窗接力流程。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useConfirm } from '@dt/ui'
 import type {
@@ -19,6 +21,12 @@ import * as templatesApi from '@/api/dashboardTemplates'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import * as transferApi from '@/api/dashboardTransfer'
 import * as themesApi from '@/api/projectThemes'
+import {
+  WORKSPACE_KEY,
+  type Workspace,
+  type WorkspaceTab,
+} from '@/features/workspace/context'
+import ImportDashboardDialog from '@/pages/Home/components/ImportDashboardDialog.vue'
 import ImportFilePicker from '@/pages/Home/components/ImportFilePicker.vue'
 import NewDashboardDialog from '@/pages/Home/components/NewDashboardDialog.vue'
 import WorkbenchDialogs from '@/pages/Home/components/WorkbenchDialogs.vue'
@@ -144,18 +152,89 @@ function exportFile(): File {
 /**
  * 挂载工作台弹窗聚合组件。
  * @param openName 当前打开的弹窗名称
+ * @param overrides 可选的属性与注入覆盖配置
  */
-function mountDialogs(openName: WorkbenchDialogName | null) {
+function mountDialogs(
+  openName: WorkbenchDialogName | null,
+  overrides: {
+    projects?: readonly ProjectSummary[]
+    selectedProjectId?: string | null
+    dashboards?: readonly DashboardSummary[]
+    workspace?: Workspace
+  } = {},
+) {
   return mount(WorkbenchDialogs, {
     props: {
       openName,
       target: DASHBOARD,
-      projects: [PROJECT],
-      selectedProjectId: 'p1',
-      dashboards: [DASHBOARD],
+      projects: overrides.projects ?? [PROJECT],
+      selectedProjectId:
+        overrides.selectedProjectId === undefined
+          ? 'p1'
+          : overrides.selectedProjectId,
+      dashboards: overrides.dashboards ?? [DASHBOARD],
     },
-    global: { stubs: { Teleport: true } },
+    global: {
+      stubs: { Teleport: true },
+      ...(overrides.workspace === undefined
+        ? {}
+        : { provide: { [WORKSPACE_KEY]: overrides.workspace } }),
+    },
   })
+}
+
+/**
+ * 构造用于验证页签驱逐行为的测试工作区实例。
+ * @param initial 初始已打开的页签列表
+ */
+function createFakeWorkspace(initial: WorkspaceTab[]): {
+  workspace: Workspace
+  tabs: Ref<readonly WorkspaceTab[]>
+  evict: ReturnType<
+    typeof vi.fn<(matches: (tab: WorkspaceTab) => boolean) => void>
+  >
+} {
+  const tabs = ref<readonly WorkspaceTab[]>(initial)
+  const evict = vi.fn((matches: (tab: WorkspaceTab) => boolean) => {
+    tabs.value = tabs.value.filter((tab) => !matches(tab))
+  })
+  const workspace: Workspace = {
+    tabs,
+    activeKey: ref('/'),
+    closing: ref(false),
+    confirmingLogout: ref(false),
+    canRetain: () => true,
+    isClosing: () => false,
+    close: () => Promise.resolve(undefined),
+    closeOthers: () => Promise.resolve(undefined),
+    evict,
+    confirmLogout: () => Promise.resolve(true),
+    update: () => undefined,
+    registerGuard: () => () => undefined,
+    recordDashboard: () => undefined,
+  }
+  return { workspace, tabs, evict }
+}
+
+/**
+ * 构造测试用工作区页签对象。
+ * @param key 页签唯一标识
+ * @param params 路由参数键值对
+ */
+function makeTab(key: string, params: Record<string, string>): WorkspaceTab {
+  const route = {
+    path: key,
+    fullPath: key,
+    params,
+  } as RouteLocationNormalizedLoaded
+  return {
+    key,
+    route,
+    title: key,
+    cached: true,
+    dirty: false,
+    generation: 1,
+  }
 }
 
 /**
@@ -601,5 +680,207 @@ describe('绑定自检竞态隔离', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('二号屏')
     expect(wrapper.text()).not.toContain('旧屏失联点位')
+  })
+})
+
+/** 导入目标全量加载与竞态隔离契约。 */
+describe('导入目标全量加载与竞态保护', () => {
+  /** 验证打开导入弹窗时跨页拉取当前项目无过滤大屏用于覆盖选择与重名校验。 */
+  it('工作台被搜索或分页切片时，导入仍按全量校验重名与覆盖目标', async () => {
+    const second: DashboardSummary = {
+      ...DASHBOARD,
+      id: 'd2',
+      name: '光伏总览',
+    }
+    const listSpy = vi
+      .spyOn(dashboardApi, 'listDashboards')
+      .mockResolvedValueOnce({
+        items: [DASHBOARD],
+        total: 2,
+        page: 1,
+        size: 1,
+      })
+      .mockResolvedValueOnce({
+        items: [second],
+        total: 2,
+        page: 2,
+        size: 1,
+      })
+
+    const wrapper = mountDialogs('import', { dashboards: [] })
+    wrapper.getComponent(ImportFilePicker).vm.$emit('pick', exportFile())
+    await flushPromises()
+
+    expect(listSpy).toHaveBeenNthCalledWith(1, {
+      projectId: 'p1',
+      page: 1,
+      size: 200,
+      signal: expect.any(AbortSignal),
+    })
+    expect(listSpy).toHaveBeenNthCalledWith(2, {
+      projectId: 'p1',
+      page: 2,
+      size: 200,
+      signal: expect.any(AbortSignal),
+    })
+    const dialog = wrapper.getComponent(ImportDashboardDialog)
+    expect(dialog.props('conflict')).toBe(true)
+    expect(dialog.props('targets')).toEqual([
+      { id: 'd1', name: '总览' },
+      { id: 'd2', name: '光伏总览' },
+    ])
+  })
+
+  /** 验证切换项目时取消旧请求并忽略旧项目晚到的导入目标结果。 */
+  it('切换项目时取消在途查询，旧项目晚到的结果不污染当前导入目标', async () => {
+    const projectB: ProjectSummary = { ...PROJECT, id: 'p2', name: 'B 园区' }
+    const bDash: DashboardSummary = {
+      ...DASHBOARD,
+      id: 'd-p2',
+      projectId: 'p2',
+      name: 'B 屏',
+    }
+    let firstSignal: AbortSignal | undefined
+    let resolveFirst: ((page: Page<DashboardSummary>) => void) | undefined
+    vi.spyOn(dashboardApi, 'listDashboards')
+      .mockImplementationOnce((query) => {
+        firstSignal = query?.signal
+        return new Promise((resolve) => {
+          resolveFirst = resolve
+        })
+      })
+      .mockResolvedValueOnce({
+        items: [bDash],
+        total: 1,
+        page: 1,
+        size: 200,
+      })
+
+    const wrapper = mountDialogs('import', {
+      projects: [PROJECT, projectB],
+      selectedProjectId: 'p1',
+      dashboards: [],
+    })
+    wrapper.getComponent(ImportFilePicker).vm.$emit('pick', exportFile())
+    await flushPromises()
+
+    await wrapper.setProps({ selectedProjectId: 'p2' })
+    await flushPromises()
+
+    expect(firstSignal?.aborted).toBe(true)
+    resolveFirst?.({
+      items: [{ ...DASHBOARD, id: 'd-old', name: '光伏总览' }],
+      total: 1,
+      page: 1,
+      size: 200,
+    })
+    await flushPromises()
+
+    const dialog = wrapper.getComponent(ImportDashboardDialog)
+    expect(dialog.props('targets')).toEqual([{ id: 'd-p2', name: 'B 屏' }])
+    expect(dialog.props('conflict')).toBe(false)
+  })
+
+  /** 验证卸载弹窗容器时中止在途导入目标请求。 */
+  it('组件卸载时取消在途的导入目标查询', async () => {
+    let signal: AbortSignal | undefined
+    vi.spyOn(dashboardApi, 'listDashboards').mockImplementationOnce((query) => {
+      signal = query?.signal
+      return new Promise(() => undefined)
+    })
+
+    const wrapper = mountDialogs('import', { dashboards: [] })
+    await flushPromises()
+
+    wrapper.unmount()
+
+    expect(signal?.aborted).toBe(true)
+  })
+
+  /** 验证全量目标拉取失败时回退使用页面已有大屏列表。 */
+  it('拉取导入目标失败时退回工作台当前已有列表', async () => {
+    vi.spyOn(dashboardApi, 'listDashboards').mockRejectedValueOnce(
+      new Error('网络断开'),
+    )
+    const wrapper = mountDialogs('import', { dashboards: [DASHBOARD] })
+    wrapper.getComponent(ImportFilePicker).vm.$emit('pick', exportFile())
+    await flushPromises()
+
+    expect(
+      wrapper.getComponent(ImportDashboardDialog).props('targets'),
+    ).toEqual([{ id: 'd1', name: '总览' }])
+  })
+})
+
+/** 删除项目驱逐关联工作区页签契约。 */
+describe('删除项目驱逐工作区页签', () => {
+  /** 验证删除项目成功后仅驱逐该项目下已打开的大屏页签。 */
+  it('删项目后驱逐该项目大屏页签，保留其他项目与非大屏页签', async () => {
+    const fake = createFakeWorkspace([
+      makeTab('/dashboards/d1/edit', { dashboardId: 'd1' }),
+      makeTab('/dashboards/d1/edit/card/n1', {
+        dashboardId: 'd1',
+        nodeId: 'n1',
+      }),
+      makeTab('/dashboards/d2/edit', { dashboardId: 'd2' }),
+      makeTab('/datasets/t1', { tableId: 't1' }),
+    ])
+    vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValueOnce({
+      items: [DASHBOARD],
+      total: 1,
+      page: 1,
+      size: 200,
+    })
+    vi.spyOn(dashboardApi, 'deleteProject').mockResolvedValueOnce()
+
+    const wrapper = mountDialogs('project-settings', {
+      workspace: fake.workspace,
+    })
+    await flushPromises()
+
+    await clickText(wrapper, '删除项目')
+    useConfirm().resolve(true)
+    await flushPromises()
+
+    expect(dashboardApi.listDashboards).toHaveBeenCalledWith({
+      projectId: 'p1',
+      page: 1,
+      size: 200,
+    })
+    expect(fake.evict).toHaveBeenCalledTimes(1)
+    expect(fake.tabs.value.map((tab) => tab.key)).toEqual([
+      '/dashboards/d2/edit',
+      '/datasets/t1',
+    ])
+  })
+
+  /** 验证删除项目失败时不驱逐任何工作区页签。 */
+  it('删项目失败时保留全部已打开的工作区页签', async () => {
+    const fake = createFakeWorkspace([
+      makeTab('/dashboards/d1/edit', { dashboardId: 'd1' }),
+    ])
+    vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValueOnce({
+      items: [DASHBOARD],
+      total: 1,
+      page: 1,
+      size: 200,
+    })
+    vi.spyOn(dashboardApi, 'deleteProject').mockRejectedValueOnce(
+      new Error('删除失败'),
+    )
+
+    const wrapper = mountDialogs('project-settings', {
+      workspace: fake.workspace,
+    })
+    await flushPromises()
+
+    await clickText(wrapper, '删除项目')
+    useConfirm().resolve(true)
+    await flushPromises()
+
+    expect(fake.evict).not.toHaveBeenCalled()
+    expect(fake.tabs.value.map((tab) => tab.key)).toEqual([
+      '/dashboards/d1/edit',
+    ])
   })
 })

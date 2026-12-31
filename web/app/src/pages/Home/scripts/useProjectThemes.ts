@@ -68,11 +68,13 @@ async function loadThemes(ctx: ThemeContext): Promise<void> {
  * 执行主题变更后重新加载列表并通知结果。
  * @param ctx 主题操作共享上下文
  * @param task 针对目标项目的主题变更任务
+ * @param successMessage 操作成功时的提示文案
  * @param done 写入完成后的可选回调
  */
 async function writeThemes(
   ctx: ThemeContext,
   task: (id: string) => Promise<unknown>,
+  successMessage: string,
   done?: ThemeWriteDone,
 ): Promise<void> {
   const id = ctx.projectId()
@@ -86,6 +88,7 @@ async function writeThemes(
     const rows = await listProjectThemes(id)
     if (ctx.isAlive() && ctx.isLatest(mine) && ctx.projectId() === id) {
       ctx.items.value = rows
+      ctx.toast.success(successMessage)
     }
   } catch (caught) {
     if (ctx.isAlive() && ctx.isLatest(mine) && ctx.projectId() === id) {
@@ -144,8 +147,10 @@ export function useProjectThemes(
       danger: true,
     })
     if (agreed && isAlive && projectId() === id) {
-      await writeThemes(ctx, (targetId) =>
-        deleteProjectTheme(targetId, theme.id),
+      await writeThemes(
+        ctx,
+        (targetId) => deleteProjectTheme(targetId, theme.id),
+        '主题已删除',
       )
     }
   }
@@ -155,9 +160,19 @@ export function useProjectThemes(
     busy: ctx.busy,
     load: () => loadThemes(ctx),
     add: (input, done) =>
-      writeThemes(ctx, (id) => createProjectTheme(id, input), done),
+      writeThemes(
+        ctx,
+        (id) => createProjectTheme(id, input),
+        '主题已创建',
+        done,
+      ),
     edit: (themeId, patch, done) =>
-      writeThemes(ctx, (id) => updateProjectTheme(id, themeId, patch), done),
+      writeThemes(
+        ctx,
+        (id) => updateProjectTheme(id, themeId, patch),
+        '主题已更新',
+        done,
+      ),
     drop,
   }
 }

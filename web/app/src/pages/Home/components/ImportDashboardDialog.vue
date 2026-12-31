@@ -32,8 +32,10 @@ const props = withDefaults(
     loading?: boolean
     /** 目标项目中允许覆盖的大屏列表。 */
     targets: readonly { id: string; name: string }[]
+    /** 是否正在加载可覆盖大屏列表。 */
+    targetsLoading?: boolean
   }>(),
-  { projectName: '', loading: false },
+  { projectName: '', loading: false, targetsLoading: false },
 )
 
 const emit = defineEmits<{
@@ -68,7 +70,9 @@ const mapping = useInteractionMapping(() => (props.open ? props.payload : null))
 
 const canSubmit = computed(() => {
   if (props.loading || !mapping.ready.value) return false
-  if (mode.value === 'overwrite') return targetId.value !== ''
+  if (mode.value === 'overwrite') {
+    return !props.targetsLoading && targetId.value !== ''
+  }
   return newName.value.trim() !== ''
 })
 
@@ -82,6 +86,26 @@ watch(
     includePointBindings.value = false
   },
   { immediate: true },
+)
+
+watch(
+  () => props.targets,
+  (targets) => {
+    if (!props.open) return
+    if (!targets.some((target) => target.id === targetId.value)) {
+      targetId.value = targets[0]?.id ?? ''
+    }
+  },
+)
+
+watch(
+  () => props.conflict,
+  (conflict) => {
+    if (!props.open || !conflict || props.payload === null) return
+    if (newName.value === props.payload.name) {
+      newName.value = `${props.payload.name} 副本`
+    }
+  },
 )
 
 /**
@@ -172,7 +196,7 @@ function submit(): void {
         @enter="submit"
       />
       <DtSelect
-        v-else-if="targetOptions.length > 0"
+        v-else-if="!targetsLoading && targetOptions.length > 0"
         v-model="targetId"
         label="目标大屏"
         required
@@ -193,7 +217,13 @@ function submit(): void {
         当前项目已有同名大屏，系统已添加「副本」后缀。可修改名称后导入。
       </DtNotice>
       <DtNotice
-        v-if="mode === 'overwrite' && targets.length === 0"
+        v-if="mode === 'overwrite' && targetsLoading"
+        icon="circle-question"
+      >
+        正在加载当前项目的大屏列表…
+      </DtNotice>
+      <DtNotice
+        v-else-if="mode === 'overwrite' && targets.length === 0"
         intent="warning"
         icon="alert-triangle"
       >

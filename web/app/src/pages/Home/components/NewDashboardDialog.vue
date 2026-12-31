@@ -338,7 +338,7 @@ function submit(): void {
       </div>
 
       <div
-        v-else-if="startMode !== 'cockpit'"
+        v-else-if="startMode === 'blank'"
         class="grid grid-cols-1 gap-3 sm:grid-cols-3"
       >
         <DtSelect
@@ -368,7 +368,7 @@ function submit(): void {
       </div>
 
       <p
-        v-if="startMode !== 'cockpit' && presetId === CUSTOM_PRESET_ID"
+        v-if="startMode === 'blank' && presetId === CUSTOM_PRESET_ID"
         class="text-2xs text-text-disabled"
       >
         自定义尺寸为 {{ width }} × {{ height }}。

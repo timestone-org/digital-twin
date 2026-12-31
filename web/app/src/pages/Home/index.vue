@@ -125,6 +125,7 @@ function onSearch(keyword: string): void {
 async function renameProject(projectId: string, name: string): Promise<void> {
   try {
     await updateProject(projectId, { name })
+    toast.success('项目已重命名')
     await reloadProjects()
   } catch (caught) {
     toast.error(describeError(caught))
