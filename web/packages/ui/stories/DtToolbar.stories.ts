@@ -81,8 +81,8 @@ export const 宽度自适应: Story = {
       const mode = ref('orbit')
       const lastAction = ref('')
       const modeOptions = [
-        { value: 'orbit', label: '轨道' },
-        { value: 'game', label: '游戏' },
+        { value: 'orbit', label: '环绕' },
+        { value: 'game', label: '飞行' },
       ]
       return { args, width, mode, lastAction, modeOptions }
     },

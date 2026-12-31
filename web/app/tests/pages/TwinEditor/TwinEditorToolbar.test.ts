@@ -108,13 +108,13 @@ describe('撤销重做', () => {
 
 /** 编辑视口操作模式切换测试。 */
 describe('编辑视口操作模式', () => {
-  /** 验证顶栏显示轨道与游戏两档模式并标出当前项。 */
-  it('顶栏显示紧凑的轨道与游戏两档，并标出当前模式', () => {
+  /** 验证顶栏显示环绕与飞行两档模式并标出当前项。 */
+  it('顶栏显示紧凑的环绕与飞行两档，并标出当前模式', () => {
     const wrapper = mountToolbar({ navigationMode: 'game' })
     const switcher = wrapper.get('[aria-label="编辑视口操作模式"]')
 
-    expect(switcher.text()).toContain('轨道')
-    expect(switcher.text()).toContain('游戏')
+    expect(switcher.text()).toContain('环绕')
+    expect(switcher.text()).toContain('飞行')
     expect(
       switcher
         .findAll('button')

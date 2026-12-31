@@ -222,9 +222,9 @@ export default defineModule({
       options: TWIN_NAVIGATION_MODES.map((value) => ({
         value,
         label:
-          value === 'orbit' ? '轨道操作' : '游戏操作（WASD / 空格 / Shift）',
+          value === 'orbit' ? '环绕视角' : '自由飞行（WASD / 空格 / Shift）',
       })),
-      help: '决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。游戏操作用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。',
+      help: '决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。自由飞行用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。',
     },
   ],
   emitsInteractions: true,
