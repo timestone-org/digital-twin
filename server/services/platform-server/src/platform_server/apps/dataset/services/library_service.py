@@ -4,6 +4,7 @@
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
@@ -56,6 +57,8 @@ _logger = get_logger("platform.dataset.library")
 FORMULA_CODE_CONSTRAINT = "uq_dataset_formulas_code"  # 公式标识唯一约束名
 
 MAX_NAMED_TABLES = 3  # 冲突提示中最多列出的台账数量
+
+type ModelBindingLookup = Callable[[AsyncSession, str], Awaitable[bool]]
 
 
 async def list_formulas(
@@ -170,11 +173,14 @@ async def update_formula(
 
 
 async def delete_formula(
-    session: AsyncSession, *, formula_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    formula_id: uuid.UUID,
+    has_model_binding: ModelBindingLookup | None = None,
 ) -> None:
     """删除指定非预设且未被使用的库公式。
 
-    Args: session, formula_id。
+    Args: session, formula_id, has_model_binding。
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
     row = await require_formula(session, formula_id)
@@ -188,6 +194,12 @@ async def delete_formula(
         session, row.code, library, dependents=dependents
     )
     _check_unreferenced(usages, dependents)
+    if has_model_binding is not None and await has_model_binding(
+        session, row.code
+    ):
+        raise DatasetFormulaInUse(
+            "该公式仍被模型公式绑定引用，请先解除绑定后再删除"
+        )
     await session.delete(row)
     await session.flush()
     _logger.info(

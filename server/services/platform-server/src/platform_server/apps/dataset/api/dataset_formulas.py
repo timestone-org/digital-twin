@@ -23,6 +23,7 @@ from platform_server.apps.dataset.schemas import (
     FormulaUsageOut,
 )
 from platform_server.apps.dataset.services import library_service
+from platform_server.apps.modeling.services import model_service
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=f"{API_PREFIX}/formulas", tags=["dataset-library"])
@@ -160,5 +161,9 @@ async def delete_formula(
 
     Args: formula_id, session, _caller。
     """
-    await library_service.delete_formula(session, formula_id=formula_id)
+    await library_service.delete_formula(
+        session,
+        formula_id=formula_id,
+        has_model_binding=model_service.has_formula_binding,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

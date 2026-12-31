@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import after_commit
+from lib.logging import get_logger
 from lib.objectstore import (
     ObjectChanged,
     ObjectNotFound,
@@ -46,6 +47,8 @@ from platform_server.apps.assets.services.upload_content import (
     check_upload_content,
 )
 from platform_server.sessions import Sessions
+
+_logger = get_logger("platform.assets.replacement")
 
 __all__ = [
     "Sessions",
@@ -207,6 +210,25 @@ async def _prepare_or_replay(
         return saved
 
 
+async def _discard_revision(
+    store: ObjectStore, asset_id: uuid.UUID, key: str
+) -> None:
+    """清理未生效的模型修订对象，失败仅记录告警。
+
+    Args: store, asset_id, key。
+    """
+    try:
+        await store.delete(key)
+    except ObjectStoreError as error:
+        _logger.warning(
+            "asset_replacement_revision_cleanup_failed",
+            "模型替换失败后清理孤儿修订对象失败",
+            asset_id=str(asset_id),
+            key=key,
+            error=error,
+        )
+
+
 async def replace_content(
     sessions: Sessions,
     store: ObjectStore,
@@ -226,18 +248,25 @@ async def replace_content(
     )
     if isinstance(prepared, AssetOut):
         return prepared
-    async with sessions.session() as session:
-        if not await switch_content(
-            session, asset_id, body.expected_checksum, prepared
-        ):
-            saved = await _replay(session, asset_id, body.upload_id)
-            if saved is not None:
-                return saved
-            raise AssetReplaceConflict("模型已被其他上传更新，请刷新素材后再试")
-        result = await request_recompression(session, asset_id)
-        key = keys.replacement_key(asset_id, body.upload_id)
-        after_commit(session, lambda: store.delete(key))
-        return result
+    revision_key = keys.revision_key(asset_id, prepared.revision)
+    try:
+        async with sessions.session() as session:
+            if not await switch_content(
+                session, asset_id, body.expected_checksum, prepared
+            ):
+                saved = await _replay(session, asset_id, body.upload_id)
+                if saved is not None:
+                    return saved
+                raise AssetReplaceConflict(
+                    "模型已被其他上传更新，请刷新素材后再试"
+                )
+            result = await request_recompression(session, asset_id)
+            key = keys.replacement_key(asset_id, body.upload_id)
+            after_commit(session, lambda: store.delete(key))
+            return result
+    except Exception:
+        await _discard_revision(store, asset_id, revision_key)
+        raise
 
 
 async def resolve_model(

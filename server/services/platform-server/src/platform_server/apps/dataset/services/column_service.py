@@ -193,6 +193,11 @@ async def update_column(
     if (source, node_key, agg) != (column.source, column.node_key, column.agg):
         await check_point_aggregate(session, point, agg)
     column_crud.apply_changes(column, given_changes(payload))
+    if column.source != "point":
+        column.node_key = None
+    if column.source != "formula":
+        column.formula = None
+        column.formula_deps = None
     await session.flush()
     if latest_cache is not None:
         after_commit(session, lambda: latest_cache.invalidate(table.code))
