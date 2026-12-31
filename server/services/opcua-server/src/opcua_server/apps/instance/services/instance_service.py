@@ -401,9 +401,14 @@ def _copy_certificate(row: Instance, running: RunningInstance) -> None:
 
 
 def _apply_update(row: Instance, payload: InstanceUpdateIn) -> None:
-    """将请求中的非空配置字段更新至实例记录。Args: row, payload。"""
+    """将请求中的配置字段更新至实例记录。Args: row, payload。"""
     for name, value in payload.model_dump(
-        exclude_unset=True, exclude_none=True
+        exclude_unset=True, exclude_none=True, exclude={"description"}
     ).items():
         if getattr(row, name) != value:
             setattr(row, name, value)
+    if (
+        "description" in payload.model_fields_set
+        and row.description != payload.description
+    ):
+        row.description = payload.description

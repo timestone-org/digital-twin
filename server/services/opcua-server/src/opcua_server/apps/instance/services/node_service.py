@@ -236,7 +236,7 @@ class NodeService:
             return NodeMutationOut(node=updated, pending_fields=pending)
 
     async def _reconcile_after_hot_update(self, instance_id: uuid.UUID) -> None:
-        """在访问级别同步后更新实例待重启状态。Args: instance_id。"""
+        """在热变更同步后更新实例待重启状态。Args: instance_id。"""
         async with self._database.session() as session:
             instance = await instance_crud.get(
                 session, instance_id, should_lock=True
@@ -255,21 +255,17 @@ class NodeService:
         """
         async with self._supervisor.operation_lock(instance_id):
             async with self._database.session() as session:
-                await self._require_instance(session, instance_id)
-                row = await self._require_node(session, instance_id, node_id)
-                identifier = row.identifier
-            await self._sync.deactivate(instance_id, identifier)
-            async with self._database.session() as session:
                 instance = await self._require_instance(
                     session, instance_id, should_lock=True
                 )
                 row = await self._require_node(session, instance_id, node_id)
+                identifier = row.identifier
+                was_pending_restart = instance.has_pending_restart
                 await node_crud.delete(session, row)
-                if instance.has_pending_restart:
-                    await reconcile_node_state(
-                        session, instance, self._supervisor.find(instance_id)
-                    )
                 await instance_crud.touch_address_space(session, instance_id)
+            removed = await self._sync.deactivate(instance_id, identifier)
+            if removed and was_pending_restart:
+                await self._reconcile_after_hot_update(instance_id)
 
     async def read_value(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
@@ -477,11 +473,19 @@ def _apply_node_update(row: Node, payload: NodeUpdateIn) -> frozenset[str]:
         row.initial_value = wrap_value(initial)
         flag_modified(row, "initial_value")
         changed.add("initial_value")
-    fields = payload.model_dump(exclude_unset=True, exclude={"initial_value"})
+    fields = payload.model_dump(
+        exclude_unset=True, exclude={"initial_value", "description"}
+    )
     for name, value in fields.items():
         if value is not None and getattr(row, name) != value:
             setattr(row, name, value)
             changed.add(name)
+    if (
+        "description" in payload.model_fields_set
+        and row.description != payload.description
+    ):
+        row.description = payload.description
+        changed.add("description")
     return frozenset(changed)
 
 
@@ -545,11 +549,11 @@ class NodeRuntimeSync:
                 reason=type(error).__name__,
             )
 
-    async def deactivate(self, instance_id: uuid.UUID, identifier: str) -> None:
+    async def deactivate(self, instance_id: uuid.UUID, identifier: str) -> bool:
         """将节点从运行态地址空间中移除。Args: instance_id, identifier。"""
         running = self._supervisor.find(instance_id)
         if running is None:
-            return
+            return True
         try:
             await running.remove_node(identifier)
         except NodeNotFound:
@@ -559,6 +563,18 @@ class NodeRuntimeSync:
                 instance_id=str(instance_id),
                 identifier=identifier,
             )
+            return True
+        except Exception as error:
+            _logger.warning(
+                "opcua_node_deactivate_degraded",
+                "热删节点失败，已转待重启生效",
+                instance_id=str(instance_id),
+                identifier=identifier,
+                reason=type(error).__name__,
+            )
+            await self._flag_restart(instance_id)
+            return False
+        return True
 
     async def rewrite_access(
         self, instance_id: uuid.UUID, identifier: str, *, is_writable: bool
