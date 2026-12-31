@@ -8,10 +8,11 @@ import DtModal from '../../src/components/DtModal/DtModal.vue'
 /**
  * 挂载打开状态的弹窗组件。
  * @param dirty 是否存在未提交更改
+ * @param preventClose 是否阻止外部、按键与头部关闭操作
  */
-function mountModal(dirty = false) {
+function mountModal(dirty = false, preventClose = false) {
   return mount(DtModal, {
-    props: { modelValue: true, title: '编辑数据源', dirty },
+    props: { modelValue: true, title: '编辑数据源', dirty, preventClose },
     attachTo: document.body,
   })
 }
@@ -20,6 +21,14 @@ function mountModal(dirty = false) {
 function backdrop(): HTMLElement {
   const found = document.body.querySelector<HTMLElement>('.dt-modal__backdrop')
   if (found === null) throw new Error('弹窗没有遮罩')
+  return found
+}
+
+/** 获取弹窗头部关闭按钮元素。 */
+function closeButton(): HTMLButtonElement {
+  const found =
+    document.body.querySelector<HTMLButtonElement>('[aria-label="关闭"]')
+  if (found === null) throw new Error('弹窗没有关闭按钮')
   return found
 }
 
@@ -113,6 +122,16 @@ describe('干净的弹窗', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
     wrapper.unmount()
   })
+
+  /** 验证点击头部关闭按钮直接关闭干净弹窗。 */
+  it('点头部关闭按钮直接关', () => {
+    const wrapper = mountModal()
+
+    closeButton().click()
+
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
+    wrapper.unmount()
+  })
 })
 
 /** 验证存在未提交更改时的弹窗关闭拦截行为。 */
@@ -150,7 +169,7 @@ describe('填了一半的弹窗', () => {
     await nextTick()
 
     expect(closedTimes(wrapper)).toBe(0)
-    expect(document.body.textContent).toContain('再按一次 Esc')
+    expect(document.body.textContent).toContain('再次点击关闭或按 Esc')
     wrapper.unmount()
   })
 
@@ -166,13 +185,26 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
-  /** 验证点击关闭按钮直接关闭脏弹窗。 */
-  it('「关闭」按钮照常一下就关：那是瞄准了才点得中的目标', () => {
+  /** 验证首次点击头部关闭按钮仅展示提示条而不关闭脏弹窗。 */
+  it('第一次点击头部关闭按钮只展示提示条不关闭', async () => {
     const wrapper = mountModal(true)
 
-    document.body
-      .querySelector<HTMLButtonElement>('[aria-label="关闭"]')
-      ?.click()
+    closeButton().click()
+    await nextTick()
+
+    expect(closedTimes(wrapper)).toBe(0)
+    expect(document.body.textContent).toContain('存在未提交的更改')
+    expect(document.body.textContent).toContain('再次点击关闭或按 Esc')
+    wrapper.unmount()
+  })
+
+  /** 验证提示展示后再次点击头部关闭按钮确认关闭脏弹窗。 */
+  it('提示展示后再次点击头部关闭按钮才关闭', async () => {
+    const wrapper = mountModal(true)
+
+    closeButton().click()
+    await nextTick()
+    closeButton().click()
 
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
     wrapper.unmount()
@@ -191,6 +223,95 @@ describe('填了一半的弹窗', () => {
 
     expect(closedTimes(wrapper)).toBe(0)
     expect(document.body.textContent).toContain('存在未提交的更改')
+    wrapper.unmount()
+  })
+})
+
+/** 验证禁止关闭态下对遮罩、按键与头部关闭动作的统一拦截。 */
+describe('禁止关闭的弹窗', () => {
+  /** 验证禁用关闭时遮罩、Escape 与头部关闭均不触发关闭且头部关闭按钮禁用。 */
+  it('preventClose 为真时拦截遮罩、Esc 与头部关闭且关闭按钮禁用', async () => {
+    const wrapper = mountModal(false, true)
+    const button = closeButton()
+
+    expect(button.disabled).toBe(true)
+
+    backdrop().click()
+    pressEscape()
+    pressEscape()
+    button.click()
+    await nextTick()
+
+    expect(closedTimes(wrapper)).toBe(0)
+    wrapper.unmount()
+  })
+
+  /** 验证禁用关闭与未提交态并存时不关闭且不展示未提交提示条。 */
+  it('preventClose 与 dirty 同为真时不关闭也不展示提示条', async () => {
+    const wrapper = mountModal(true, true)
+
+    backdrop().click()
+    pressEscape()
+    closeButton().click()
+    await nextTick()
+
+    expect(closedTimes(wrapper)).toBe(0)
+    expect(document.body.querySelector('.dt-modal__guard')).toBeNull()
+    wrapper.unmount()
+  })
+
+  /** 验证自定义头部插槽触发的关闭动作同样受 preventClose 拦截。 */
+  it('自定义头部插槽调用 close 同样受 preventClose 拦截', async () => {
+    const updates: boolean[] = []
+    const host = defineComponent({
+      components: { DtModal },
+      /** 构造带自定义头部关闭按钮的测试宿主。 */
+      setup() {
+        return {
+          /**
+           * 记录弹窗派发的显示状态变更。
+           * @param value 最新开关状态
+           */
+          onUpdate(value: boolean): void {
+            updates.push(value)
+          },
+        }
+      },
+      template: `
+        <DtModal
+          :model-value="true"
+          title="提交中"
+          :prevent-close="true"
+          @update:model-value="onUpdate"
+        >
+          <template #header="{ close }">
+            <button type="button" class="custom-close" @click="close">
+              关闭
+            </button>
+          </template>
+        </DtModal>
+      `,
+    })
+    const wrapper = mount(host, { attachTo: document.body })
+
+    document.body.querySelector<HTMLButtonElement>('.custom-close')?.click()
+    await nextTick()
+
+    expect(updates).toEqual([])
+    wrapper.unmount()
+  })
+
+  /** 验证解除 preventClose 后头部关闭按钮恢复可用并允许关闭。 */
+  it('解除 preventClose 后关闭按钮恢复可用并允许关闭', async () => {
+    const wrapper = mountModal(false, true)
+    expect(closeButton().disabled).toBe(true)
+
+    await wrapper.setProps({ preventClose: false })
+    expect(closeButton().disabled).toBe(false)
+
+    closeButton().click()
+
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
     wrapper.unmount()
   })
 })

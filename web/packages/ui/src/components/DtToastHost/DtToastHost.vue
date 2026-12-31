@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 全局消息通知宿主组件，负责渲染与关闭队列中的提示消息。
+ * @fileoverview 全局消息通知宿主组件，负责渲染、关闭提示消息并避让弹窗与底部固定区域。
  */
 import type { DtIntent } from '@dt/contracts'
 import DtButton from '../DtButton/DtButton.vue'
@@ -76,9 +76,12 @@ const ICONS: Record<DtIntent, string> = {
   pointer-events: none;
 }
 
-body:has(.dt-modal:not([style*='display: none'])) .dt-toasts {
-  top: 20px;
-  bottom: auto;
+body:has(.dt-modal:not([style*='display: none'])),
+body:has([data-dt-toast-avoid='bottom']:not([style*='display: none'])) {
+  .dt-toasts {
+    top: 20px;
+    bottom: auto;
+  }
 }
 
 .dt-toast {
