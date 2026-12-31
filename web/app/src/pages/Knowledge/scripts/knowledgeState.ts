@@ -1,6 +1,7 @@
 /** @fileoverview 知识库页面的响应式状态与公共数据刷新操作。 */
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
+import type { DtPaginationState } from '@dt/ui'
 
 import { listBases, listDocuments, readBase } from '@/api/knowledge'
 import type {
@@ -12,6 +13,8 @@ import type {
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
+export const DEFAULT_DOCUMENT_PAGE_SIZE = 20 // 文档列表默认每页条数
+
 /** 单个文件的上传进度状态。 */
 export interface UploadState {
   name: string
@@ -22,6 +25,9 @@ export interface UploadState {
 export function createState() {
   const bases = shallowRef<KnowledgeBase[]>([])
   const documents = shallowRef<KnowledgeDocument[]>([])
+  const documentTotal = ref(0)
+  const documentPage = ref(1)
+  const documentSize = ref(DEFAULT_DOCUMENT_PAGE_SIZE)
   const capability = shallowRef<KnowledgeCapability | null>(null)
   const result = shallowRef<KnowledgeSearchResult | null>(null)
   const upload = shallowRef<UploadState | null>(null)
@@ -45,10 +51,19 @@ export function createState() {
   const isEmbeddingMissing = computed(
     () => capability.value?.isEmbeddingEnabled === false,
   )
+  const documentPagination = computed<DtPaginationState>(() => ({
+    page: documentPage.value,
+    size: documentSize.value,
+    total: documentTotal.value,
+  }))
 
   return {
     bases,
     documents,
+    documentTotal,
+    documentPage,
+    documentSize,
+    documentPagination,
     capability,
     result,
     upload,
@@ -143,7 +158,7 @@ export function messageOf(cause: unknown): string {
 }
 
 /**
- * 重新获取当前选中知识库的文档列表。
+ * 重新获取当前选中知识库的文档列表，当前页超出有效范围时自动回退至末页。
  * @param state 页面状态
  * @param isQuiet 是否静默刷新而不切换刷新指示
  */
@@ -155,21 +170,49 @@ export async function refreshDocuments(
   if (baseId === '') {
     state.documentsRace.cancel()
     state.documents.value = []
+    state.documentTotal.value = 0
+    state.documentPage.value = 1
     state.isRefreshing.value = false
     return
   }
   if (!isQuiet) state.isRefreshing.value = true
-  await state.documentsRace.run((signal) => listDocuments(baseId, signal), {
-    ok: (rows) => {
-      state.documents.value = rows
+  const requestedPage = state.documentPage.value
+  const requestedSize = state.documentSize.value
+  let shouldClamp = false
+  await state.documentsRace.run(
+    (signal) =>
+      listDocuments(
+        baseId,
+        { page: requestedPage, size: requestedSize },
+        signal,
+      ),
+    {
+      ok: (result) => {
+        state.documents.value = result.items
+        state.documentTotal.value = result.total
+        const lastPage = Math.max(1, Math.ceil(result.total / requestedSize))
+        if (result.items.length === 0 && requestedPage > lastPage) {
+          state.documentPage.value = lastPage
+          shouldClamp = true
+        }
+      },
+      fail: (cause) => {
+        state.error.value = messageOf(cause)
+      },
+      settled: () => {
+        if (!shouldClamp || state.isDisposed.value) {
+          state.isRefreshing.value = false
+        }
+      },
     },
-    fail: (cause) => {
-      state.error.value = messageOf(cause)
-    },
-    settled: () => {
-      state.isRefreshing.value = false
-    },
-  })
+  )
+  if (
+    shouldClamp &&
+    !state.isDisposed.value &&
+    state.selectedId.value === baseId
+  ) {
+    await refreshDocuments(state, isQuiet)
+  }
 }
 
 /**

@@ -41,6 +41,7 @@ useIngestPolling(page.documents, page.pollDocuments)
 
 const isCreating = ref(false)
 const isSubmitting = ref(false)
+const isActionBusy = ref(false)
 const createError = ref('')
 const isSourcesOpen = ref(false)
 /** 当前预览的文档；为空时表示弹窗关闭。 */
@@ -67,6 +68,20 @@ function openCreate(): void {
 }
 
 /**
+ * 在互斥锁保护下执行异步变更操作，防止并发重复触发。
+ * @param run 待执行的异步操作
+ */
+async function runExclusive(run: () => Promise<void>): Promise<void> {
+  if (isActionBusy.value) return
+  isActionBusy.value = true
+  try {
+    await run()
+  } finally {
+    isActionBusy.value = false
+  }
+}
+
+/**
  * 提交新建知识库，失败时将错误保留在弹窗内展示。
  * @param name 知识库名称
  * @param description 知识库说明
@@ -76,6 +91,7 @@ async function createBase(name: string, description: string): Promise<void> {
   try {
     if (await page.create(name, description)) {
       isCreating.value = false
+      toast.success('知识库已创建')
     } else {
       createError.value = page.error.value
       page.error.value = ''
@@ -90,14 +106,16 @@ async function createBase(name: string, description: string): Promise<void> {
  * @param base 待删除的知识库
  */
 async function dropBase(base: KnowledgeBase): Promise<void> {
-  const accepted = await confirm.ask({
-    title: '删除知识库',
-    message: `删除知识库「${base.name}」将同时删除其中的文档、文档片段和原件，且无法恢复。`,
-    confirmText: '删除',
-    danger: true,
+  await runExclusive(async () => {
+    const accepted = await confirm.ask({
+      title: '删除知识库',
+      message: `删除知识库「${base.name}」将同时删除其中的文档、文档片段和原件，且无法恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!accepted) return
+    if (await page.drop(base.id)) toast.success('已删除知识库')
   })
-  if (!accepted) return
-  if (await page.drop(base.id)) toast.success('已删除知识库')
 }
 
 /**
@@ -130,7 +148,9 @@ function onPreviewOpen(isOpen: boolean): void {
  * @param doc 待重新解析的文档
  */
 async function reparse(doc: KnowledgeDocument): Promise<void> {
-  if (await page.reparse(doc.id)) toast.success('已重新排队解析')
+  await runExclusive(async () => {
+    if (await page.reparse(doc.id)) toast.success('已重新排队解析')
+  })
 }
 
 /**
@@ -138,14 +158,16 @@ async function reparse(doc: KnowledgeDocument): Promise<void> {
  * @param doc 待删除的文档
  */
 async function removeDocument(doc: KnowledgeDocument): Promise<void> {
-  const accepted = await confirm.ask({
-    title: '删除文档',
-    message: `删除「${doc.title}」将同时删除文档片段和原件，且无法恢复。`,
-    confirmText: '删除',
-    danger: true,
+  await runExclusive(async () => {
+    const accepted = await confirm.ask({
+      title: '删除文档',
+      message: `删除「${doc.title}」将同时删除文档片段和原件，且无法恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!accepted) return
+    if (await page.removeDocument(doc.id)) toast.success('已删除文档')
   })
-  if (!accepted) return
-  if (await page.removeDocument(doc.id)) toast.success('已删除文档')
 }
 </script>
 
@@ -259,7 +281,7 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
             <template v-if="page.selected.value !== null">
               <KnowledgeBaseHeader
                 :base="page.selected.value"
-                :document-count="page.documents.value.length"
+                :document-count="page.documentTotal.value"
                 :refreshing="page.isRefreshing.value"
                 :save-metadata="page.editMetadata"
                 :can-edit-metadata="
@@ -299,9 +321,13 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
                     class="h-full min-h-0 flex-1"
                     :documents="page.documents.value"
                     :loading="page.isLoading.value"
+                    :pagination="page.documentPagination.value"
+                    :busy="isActionBusy"
                     @preview="preview"
                     @reparse="reparse"
                     @remove="removeDocument"
+                    @update:page="page.setDocumentPage"
+                    @update:size="page.setDocumentSize"
                   />
                 </template>
                 <template #search>

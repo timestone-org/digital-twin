@@ -27,7 +27,12 @@ function documentOf(id: string): KnowledgeDocument {
 }
 
 beforeEach(() => {
-  vi.spyOn(api, 'listDocuments').mockResolvedValue([])
+  vi.spyOn(api, 'listDocuments').mockResolvedValue({
+    items: [],
+    page: 1,
+    size: 20,
+    total: 0,
+  })
   vi.spyOn(api, 'readBase').mockRejectedValue(new Error('不关心'))
 })
 

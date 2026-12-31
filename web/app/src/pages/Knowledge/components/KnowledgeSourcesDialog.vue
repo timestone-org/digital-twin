@@ -40,14 +40,6 @@ watch(
   { immediate: true },
 )
 
-/**
- * 请求切换弹窗开关状态，忙时不响应关闭。
- * @param open 目标开关状态
- */
-function close(open: boolean): void {
-  if (!page.isBusy.value) emit('update:modelValue', open)
-}
-
 /** 重置来源编辑表单与脏状态。 */
 function resetForm(): void {
   editing.value = undefined
@@ -113,7 +105,8 @@ async function sync(source: KnowledgeSource): Promise<void> {
     :title="`来源配置 · ${base?.name ?? ''}`"
     width="58rem"
     :dirty="isDirty"
-    @update:model-value="close"
+    :prevent-close="page.isBusy.value"
+    @update:model-value="emit('update:modelValue', $event)"
   >
     <DtNotice intent="warning"
       >系统按当前账号权限读取资料。同步完成后，拥有「知识库使用」权限的成员可检索已同步的资料。</DtNotice
@@ -154,13 +147,15 @@ async function sync(source: KnowledgeSource): Promise<void> {
         >
       </PermGuard>
     </div>
-    <template #footer
-      ><DtButton
+    <template #footer>
+      <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="page.isBusy.value"
-        @click="close(false)"
-        >关闭</DtButton
-      ></template
-    >
+        @click="emit('update:modelValue', false)"
+      >
+        关闭
+      </DtButton>
+    </template>
   </DtModal>
 </template>

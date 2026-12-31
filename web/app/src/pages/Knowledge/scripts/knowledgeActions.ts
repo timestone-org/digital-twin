@@ -77,8 +77,45 @@ export async function select(
   baseId: string,
 ): Promise<void> {
   cancelSearch(state)
-  if (state.selectedId.value !== baseId) state.documents.value = []
+  if (state.selectedId.value !== baseId) {
+    state.documents.value = []
+    state.documentTotal.value = 0
+    state.documentPage.value = 1
+  }
   state.selectedId.value = baseId
+  await guarded(state, () => refreshDocuments(state))
+}
+
+/**
+ * 切换文档列表页码并重新拉取当前页文档。
+ * @param state 页面状态
+ * @param page 目标页码
+ */
+export async function setDocumentPage(
+  state: KnowledgeState,
+  page: number,
+): Promise<void> {
+  if (!Number.isFinite(page)) return
+  const next = Math.max(1, Math.trunc(page))
+  if (next === state.documentPage.value) return
+  state.documentPage.value = next
+  await guarded(state, () => refreshDocuments(state))
+}
+
+/**
+ * 调整文档列表每页条数并回到第一页重新拉取。
+ * @param state 页面状态
+ * @param size 新的每页条数
+ */
+export async function setDocumentSize(
+  state: KnowledgeState,
+  size: number,
+): Promise<void> {
+  if (!Number.isFinite(size)) return
+  const next = Math.max(1, Math.trunc(size))
+  if (next === state.documentSize.value) return
+  state.documentSize.value = next
+  state.documentPage.value = 1
   await guarded(state, () => refreshDocuments(state))
 }
 
