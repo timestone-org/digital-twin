@@ -4,7 +4,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { DtResizableLayout } from '@dt/ui'
+import { DtResizableLayout, useToast } from '@dt/ui'
 import type {
   KnowledgeChatSession,
   KnowledgeChatSessionDetail,
@@ -235,6 +235,7 @@ beforeEach(() => {
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
+  useToast().clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -791,6 +792,77 @@ describe('面板标题栏', () => {
 
     expect(api.listSessions).toHaveBeenLastCalledWith(true)
     expect(wrapper.text()).toContain('历史归档')
+  })
+
+  /** 验证快速切换已归档与进行中页签时晚到的旧列表不会覆盖新列表。 */
+  it('快速切换已归档与进行中页签时旧列表响应晚到不覆盖最新列表', async () => {
+    const wrapper = await render()
+    let settleArchived!: (rows: KnowledgeChatSession[]) => void
+    api.listSessions
+      .mockImplementationOnce(
+        () =>
+          new Promise<KnowledgeChatSession[]>((resolve) => {
+            settleArchived = resolve
+          }),
+      )
+      .mockResolvedValueOnce([sessionOf('s-active', '最新进行中')])
+
+    const tabs = wrapper.findAll('[data-test="session-archive-filter"] button')
+    const archivedTab = tabs.find((btn) => btn.text().includes('已归档'))
+    const activeTab = tabs.find((btn) => btn.text().includes('进行中'))
+
+    await archivedTab?.trigger('click')
+    await flushPromises()
+    await activeTab?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('最新进行中')
+    settleArchived([
+      { ...sessionOf('s-old-arc', '晚到的旧归档'), is_archived: true },
+    ])
+    await flushPromises()
+    expect(wrapper.text()).toContain('最新进行中')
+    expect(wrapper.text()).not.toContain('晚到的旧归档')
+  })
+
+  /** 验证会话重命名、归档与删除成功后均展示成功提示。 */
+  it('会话重命名、归档与删除成功后提示对应成功消息', async () => {
+    api.renameSession.mockResolvedValue(sessionOf('s1', '新标题'))
+    api.archiveSession.mockResolvedValue({
+      ...sessionOf('s1', '新标题'),
+      is_archived: true,
+    })
+    api.deleteSession.mockResolvedValue(undefined)
+    const wrapper = await render()
+
+    wrapper.getComponent(ChatSessionList).vm.$emit('rename', 's1', '新标题')
+    await flushPromises()
+    expect(
+      useToast().toasts.value.some(
+        (one) => one.intent === 'success' && one.message === '已重命名对话',
+      ),
+    ).toBe(true)
+
+    await wrapper.find('button[aria-label="归档"]').trigger('click')
+    await flushPromises()
+    expect(
+      useToast().toasts.value.some(
+        (one) => one.intent === 'success' && one.message === '已归档对话',
+      ),
+    ).toBe(true)
+
+    api.listSessions.mockResolvedValueOnce([sessionOf('s2', '待删除对话')])
+    const tabs = wrapper.findAll('[data-test="session-archive-filter"] button')
+    await tabs.find((btn) => btn.text().includes('已归档'))?.trigger('click')
+    await flushPromises()
+    confirmSpy.mockResolvedValueOnce(true)
+    await wrapper.find('button[aria-label="删除"]').trigger('click')
+    await flushPromises()
+    expect(
+      useToast().toasts.value.some(
+        (one) => one.intent === 'success' && one.message === '已删除对话',
+      ),
+    ).toBe(true)
   })
 })
 

@@ -255,7 +255,7 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     :dirty="isDirty"
-    :close-on-backdrop="!busy"
+    :prevent-close="busy"
     :title="isEdit ? '编辑供应商' : '新建供应商'"
     :description="kind?.description ?? '配置 AI 助手与知识库可用的模型来源'"
     width="52rem"
@@ -452,6 +452,7 @@ async function onSubmit(): Promise<void> {
             size="xs"
             icon="trash"
             aria-label="移除模型"
+            title="移除模型"
             @click="removeRow(index)"
           />
           <ModelReasoningField

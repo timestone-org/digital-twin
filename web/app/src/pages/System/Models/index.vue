@@ -151,6 +151,7 @@ async function probe(provider: LlmProvider): Promise<void> {
  * @param provider 待删除的供应商
  */
 async function remove(provider: LlmProvider): Promise<void> {
+  if (removing.has(provider.id)) return
   const inUse = provider.assigned_purposes.length
   if (inUse > 0) {
     toast.warning(
@@ -164,16 +165,32 @@ async function remove(provider: LlmProvider): Promise<void> {
     confirmText: '删除',
     danger: true,
   })
-  if (!ok) return
+  if (!ok || removing.has(provider.id)) return
+  removing.add(provider.id)
   try {
     await catalog.remove(provider)
     await afterWrite('供应商已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    removing.delete(provider.id)
   }
 }
 
-const assigning = new Set<string>()
+const assigning = ref<ReadonlySet<string>>(new Set())
+const removing = new Set<string>()
+
+/**
+ * 更新指定用途的变更锁定状态。
+ * @param purpose 用途标识
+ * @param busy 是否处于变更中
+ */
+function setAssigning(purpose: string, busy: boolean): void {
+  const next = new Set(assigning.value)
+  if (busy) next.add(purpose)
+  else next.delete(purpose)
+  assigning.value = next
+}
 
 /**
  * 保存用途的供应商与模型分配并更新生效状态。
@@ -186,8 +203,8 @@ async function assign(
   providerId: string,
   modelName: string,
 ): Promise<void> {
-  if (assigning.has(purpose)) return
-  assigning.add(purpose)
+  if (assigning.value.has(purpose)) return
+  setAssigning(purpose, true)
   const target =
     guided.value && purpose === EMBEDDING_PURPOSE ? returnTo.value : null
   try {
@@ -211,21 +228,34 @@ async function assign(
   } catch (caught) {
     toast.error(describeError(caught))
   } finally {
-    assigning.delete(purpose)
+    setAssigning(purpose, false)
   }
 }
 
 /**
- * 清除指定用途的模型分配。
+ * 确认后清除指定用途的模型分配。
  * @param purpose 用途标识
  */
 async function clear(purpose: string): Promise<void> {
+  if (assigning.value.has(purpose)) return
+  const row = catalog.purposes.value.find((one) => one.purpose === purpose)
+  const label = row?.label ?? purpose
+  const ok = await confirm.ask({
+    title: '清除用途分配',
+    message: `确定清除「${label}」的模型分配吗？清除后将恢复默认配置或停用该功能。`,
+    confirmText: '清除',
+    danger: true,
+  })
+  if (!ok || assigning.value.has(purpose)) return
+  setAssigning(purpose, true)
   try {
     await catalog.clear(purpose)
     toast.success('已清除用途分配')
     await catalog.reloadEffective()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    setAssigning(purpose, false)
   }
 }
 
@@ -357,6 +387,7 @@ onUnmounted(() => catalog.dispose())
                 :can-add-provider="guided && embeddingKinds.length !== 0"
                 :point-embedding="catalog.pointEmbedding.value"
                 :is-rebuilding-points="catalog.isRebuildingPoints.value"
+                :assigning="assigning"
                 @assign="assign"
                 @clear="clear"
                 @create-provider="openEmbeddingProvider"

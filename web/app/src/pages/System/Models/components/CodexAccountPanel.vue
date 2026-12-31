@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 订阅账号登录状态面板，支持设备码登录、切换账号与退出登录。 */
 import { onMounted } from 'vue'
-import { DtButton, DtNotice, useConfirm } from '@dt/ui'
+import { DtButton, DtNotice, useConfirm, useToast } from '@dt/ui'
 
 import { formatDateTime } from '@/utils/datetime'
 import DeviceCodeCard from './DeviceCodeCard.vue'
@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 
 const confirm = useConfirm()
+const toast = useToast()
 const login = useCodexLogin(
   () => props.providerRef,
   () => emit('changed'),
@@ -32,6 +33,7 @@ async function signOut(): Promise<void> {
   })
   if (!ok) return
   await login.signOut()
+  if (login.error.value === '') toast.success('已退出订阅账号')
   emit('changed')
 }
 
@@ -81,6 +83,7 @@ onMounted(() => void login.refresh())
       <DtButton
         v-if="login.status.value?.is_connected"
         variant="ghost"
+        intent="neutral"
         size="sm"
         :disabled="login.isBusy.value"
         @click="() => void signOut()"

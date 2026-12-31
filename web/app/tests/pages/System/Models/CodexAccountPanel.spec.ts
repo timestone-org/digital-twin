@@ -6,6 +6,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LlmCredential, LlmDeviceLoginStart } from '@dt/contracts'
 
+import { DtButton, useToast } from '@dt/ui'
 import type * as DtUi from '@dt/ui'
 import DeviceCodeCard from '@/pages/System/Models/components/DeviceCodeCard.vue'
 import type { CodexLogin } from '@/pages/System/Models/scripts/useCodexLogin'
@@ -55,6 +56,7 @@ function makeLogin(
 
 afterEach(() => {
   askMock.mockReset()
+  useToast().clear()
   vi.restoreAllMocks()
 })
 
@@ -106,8 +108,8 @@ describe('CodexAccountPanel', () => {
     wrapper.unmount()
   })
 
-  /** 验证退出登录需经过确认，确认后执行登出并通知状态变更。 */
-  it('退出登录需先确认：取消不登出，确认后登出并通知 changed', async () => {
+  /** 验证退出登录按钮语义、确认流程及成功提示。 */
+  it('退出登录需先确认：取消不登出，确认后登出并提示成功', async () => {
     loginStub = makeLogin({
       status: {
         provider_id: 'p-codex',
@@ -126,17 +128,59 @@ describe('CodexAccountPanel', () => {
     })
     await flushPromises()
 
+    const outComp = wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '退出登录')
+    expect(outComp?.props('intent')).toBe('neutral')
+
+    await outComp?.trigger('click')
+    await flushPromises()
+    expect(loginStub.signOut).not.toHaveBeenCalled()
+
+    await outComp?.trigger('click')
+    await flushPromises()
+    expect(loginStub.signOut).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(
+      useToast().toasts.value.some(
+        (one) => one.intent === 'success' && one.message === '已退出订阅账号',
+      ),
+    ).toBe(true)
+    wrapper.unmount()
+  })
+
+  /** 验证退出登录失败时不弹出成功提示。 */
+  it('退出登录失败时不弹出已退出成功提示', async () => {
+    loginStub = makeLogin({
+      status: {
+        provider_id: 'p-codex',
+        is_connected: true,
+        account_label: null,
+        plan_label: null,
+        expires_at: null,
+        last_refresh_at: null,
+        last_error: null,
+      },
+    })
+    vi.mocked(loginStub.signOut).mockImplementation(() => {
+      loginStub.error.value = '网络异常'
+      return Promise.resolve()
+    })
+    askMock.mockResolvedValueOnce(true)
+
+    const wrapper = mount(CodexAccountPanel, {
+      props: { providerRef: 'p-codex' },
+    })
+    await flushPromises()
+
     const outBtn = wrapper
       .findAll('button')
       .find((b) => b.text().trim() === '退出登录')
     await outBtn?.trigger('click')
     await flushPromises()
-    expect(loginStub.signOut).not.toHaveBeenCalled()
-
-    await outBtn?.trigger('click')
-    await flushPromises()
-    expect(loginStub.signOut).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(
+      useToast().toasts.value.some((one) => one.message === '已退出订阅账号'),
+    ).toBe(false)
     wrapper.unmount()
   })
 })

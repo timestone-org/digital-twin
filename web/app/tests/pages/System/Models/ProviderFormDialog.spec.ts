@@ -7,7 +7,7 @@ import type {
   LlmProviderKind,
 } from '@dt/contracts'
 
-import { DtSelect } from '@dt/ui'
+import { DtModal, DtSelect } from '@dt/ui'
 
 import * as llm from '@/api/llmProviders'
 import ProviderFormDialog from '@/pages/System/Models/components/ProviderFormDialog.vue'
@@ -288,6 +288,66 @@ describe('供应商弹窗', () => {
       'p1',
       expect.any(AbortSignal),
     )
+  })
+
+  /** 验证兼容端点和 MinerU 草稿探测前校验必填端点地址与密钥。 */
+  it.each([
+    { kind: 'openai_compat', address: 'https://endpoint/v1' },
+    { kind: 'mineru', address: 'https://host/mineru/deployments/demo' },
+  ])(
+    '$kind 草稿探测留空端点或密钥时直接前端提示且不发请求',
+    async ({ kind, address }) => {
+      const wrapper = render()
+      if (kind !== 'openai_compat') {
+        wrapper
+          .findAllComponents(DtSelect)[0]
+          ?.vm.$emit('update:modelValue', kind)
+        await flushPromises()
+      }
+      await clickButton(wrapper, '测试连接')
+      expect(llm.probeDraft).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('请填写端点地址')
+
+      await inputOf(wrapper, '端点地址').setValue('not-a-url')
+      await clickButton(wrapper, '测试连接')
+      expect(llm.probeDraft).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('http:// 或 https://')
+
+      await inputOf(wrapper, '端点地址').setValue(address)
+      await clickButton(wrapper, '测试连接')
+      expect(llm.probeDraft).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('请填写 API 密钥')
+    },
+  )
+
+  /** 验证移除模型按钮带 title 提示且提交中弹窗开启 preventClose 并禁用取消。 */
+  it('移除模型按钮带 title 提示且提交中阻止关闭弹窗', async () => {
+    let settleCreate!: (row: LlmProvider) => void
+    vi.spyOn(llm, 'createProvider').mockImplementation(
+      () =>
+        new Promise<LlmProvider>((resolve) => {
+          settleCreate = resolve
+        }),
+    )
+    const wrapper = render()
+    await inputOf(wrapper, '名称').setValue('百炼')
+    await inputOf(wrapper, '端点地址').setValue('https://endpoint/v1')
+    await inputOf(wrapper, 'API 密钥').setValue('sk-secret')
+    await clickButton(wrapper, '添加模型')
+    const removeBtn = wrapper.get('button[aria-label="移除模型"]')
+    expect(removeBtn.attributes('title')).toBe('移除模型')
+    await wrapper.find('input[placeholder="模型代号"]').setValue('qwen-plus')
+
+    await clickButton(wrapper, '保存')
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(true)
+    const cancel = wrapper
+      .findAll('button')
+      .find((node) => node.text().trim() === '取消')
+    expect(cancel?.attributes('disabled')).toBeDefined()
+
+    settleCreate(provider())
+    await flushPromises()
+    expect(wrapper.getComponent(DtModal).props('preventClose')).toBe(false)
   })
 })
 
