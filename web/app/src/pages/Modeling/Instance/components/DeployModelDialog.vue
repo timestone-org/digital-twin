@@ -11,10 +11,12 @@ const props = defineProps<{
   version: ModelingVersionSummary | null
 }>()
 const emit = defineEmits<{ close: []; deployed: [] }>()
+const DEFAULT_MAX_ROWS = 200 // 默认单次最大行数
+const DEFAULT_RATE_LIMIT = 60 // 默认每分钟调用次数上限
 const code = ref('')
 const name = ref('')
-const maxRows = ref<number | undefined>(200)
-const rate = ref<number | undefined>(60)
+const maxRows = ref<number | undefined>(DEFAULT_MAX_ROWS)
+const rate = ref<number | undefined>(DEFAULT_RATE_LIMIT)
 const busy = ref(false)
 const error = ref('')
 const deployment = ref<ModelDeployment | null>(null)
@@ -42,6 +44,8 @@ watch(
   (version) => {
     name.value = version?.name ?? ''
     code.value = ''
+    maxRows.value = DEFAULT_MAX_ROWS
+    rate.value = DEFAULT_RATE_LIMIT
     error.value = ''
     deployment.value = null
   },
@@ -56,8 +60,8 @@ function deploymentInput(versionId: string) {
     code: code.value,
     name: name.value.trim(),
     model_version_id: versionId,
-    max_rows_per_call: maxRows.value ?? 200,
-    rate_limit_per_minute: rate.value ?? 60,
+    max_rows_per_call: maxRows.value ?? DEFAULT_MAX_ROWS,
+    rate_limit_per_minute: rate.value ?? DEFAULT_RATE_LIMIT,
   }
 }
 /** 提交当前模型版本的部署请求并更新结果状态。 */
@@ -81,7 +85,7 @@ async function deploy(): Promise<void> {
     if (!isCurrent()) return
     error.value = describeModelingError(caught)
   } finally {
-    if (isCurrent()) busy.value = false
+    busy.value = false
   }
 }
 </script>
@@ -91,8 +95,8 @@ async function deploy(): Promise<void> {
     title="部署模型"
     width="48rem"
     :dirty="code !== '' && !deployment"
-    :close-on-backdrop="!busy"
-    @update:model-value="!busy && emit('close')"
+    :prevent-close="busy"
+    @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-4">
       <DtNotice intent="info">
@@ -123,14 +127,14 @@ async function deploy(): Promise<void> {
           <DtNumberInput
             v-model="maxRows"
             label="单次最大行数"
-            :range="{ min: 1, max: 1000 }"
+            :range="{ min: 1, max: 1000, precision: 0 }"
             :disabled="busy || deployment !== null"
           />
 
           <DtNumberInput
             v-model="rate"
             label="每分钟调用次数"
-            :range="{ min: 1, max: 6000 }"
+            :range="{ min: 1, max: 6000, precision: 0 }"
             :disabled="busy || deployment !== null"
           />
         </div>
@@ -164,13 +168,19 @@ async function deploy(): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         {{ deployment ? '完成' : '取消' }}
       </DtButton>
 
       <DtButton
         v-if="!deployment"
-        :disabled="!valid || busy"
+        :disabled="!valid"
+        :loading="busy"
         @click="void deploy()"
       >
         {{ busy ? '正在部署…' : '部署模型' }}

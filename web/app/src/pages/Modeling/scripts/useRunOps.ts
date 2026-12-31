@@ -86,7 +86,7 @@ async function remove(
   }
 }
 /**
- * 请求取消指定训练记录的运行。
+ * 经二次确认后请求取消指定训练记录的运行。
  * @param row 目标训练记录摘要
  * @param state 共享操作状态
  */
@@ -95,6 +95,14 @@ async function cancel(
   state: ActionState,
 ): Promise<void> {
   if (state.busyId.value || state.isDisposed()) return
+  const accepted = await state.confirm.ask({
+    title: '取消训练',
+    message:
+      '确定取消该次训练？已提交取消请求后将在当前算子执行完成时停止，本次训练不会产出模型版本。',
+    confirmText: '取消训练',
+    danger: true,
+  })
+  if (!accepted || state.isDisposed()) return
   state.busyId.value = row.id
   try {
     await cancelModelingRun(row.id)

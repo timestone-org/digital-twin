@@ -48,6 +48,9 @@ const hasChanges = computed(
 const disabled = computed(
   () => !canRun.value || editor.busy.value || editor.training.value,
 )
+const isCancelling = computed(
+  () => editor.instance.value?.latest_run?.status === 'cancelling',
+)
 watch(
   id,
   () => {
@@ -96,10 +99,19 @@ function train(): void {
       '已提交训练，离开页面后仍会继续执行',
     )
 }
-/** 请求取消当前模型实例正在进行的训练任务。 */
-function cancel(): void {
+/** 经二次确认后请求取消当前模型实例正在进行的训练任务。 */
+async function cancel(): Promise<void> {
   const run = editor.instance.value?.latest_run
-  if (run) void runAction(() => cancelModelingRun(run.id), '已请求取消训练')
+  if (!run || editor.busy.value || isCancelling.value) return
+  const accepted = await confirm.ask({
+    title: '取消训练',
+    message:
+      '确定取消当前训练？已提交取消请求后将在当前算子执行完成时停止，本次训练不会产出模型版本。',
+    confirmText: '取消训练',
+    danger: true,
+  })
+  if (!accepted || isDisposed) return
+  await runAction(() => cancelModelingRun(run.id), '已请求取消训练')
 }
 /**
  * 将指定的成功训练记录发布为模型版本。
@@ -196,10 +208,11 @@ useWorkspaceGuard(
           v-if="editor.training.value"
           variant="ghost"
           intent="neutral"
-          :disabled="editor.busy.value"
-          @click="cancel"
+          :disabled="editor.busy.value || isCancelling"
+          :loading="isCancelling"
+          @click="void cancel()"
         >
-          取消训练
+          {{ isCancelling ? '正在取消…' : '取消训练' }}
         </DtButton>
 
         <DtButton

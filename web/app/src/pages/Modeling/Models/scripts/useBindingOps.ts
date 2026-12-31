@@ -1,6 +1,6 @@
 /** @fileoverview 管理模型与公式的绑定、换绑、启停及解绑操作。 */
 import type { ModelingBinding, ModelingBindingImpact } from '@dt/contracts'
-import { useToast } from '@dt/ui'
+import { useConfirm, useToast } from '@dt/ui'
 import { ref } from 'vue'
 
 import * as modeling from '@/api/modeling'
@@ -9,6 +9,23 @@ import type { BindingReplacement } from './useFormulaBindingChoice'
 
 /** 消息提示实例类型。 */
 export type Toast = ReturnType<typeof useToast>
+
+// 单条停用公式绑定确认配置
+const DISABLE_CONFIRM = {
+  title: '停用公式绑定？',
+  message: '停用该公式绑定后，引用此公式的台账列将暂时无法取得模型计算值。',
+  confirmText: '停用',
+  danger: true,
+}
+
+// 单条解除公式绑定确认配置
+const UNBIND_CONFIRM = {
+  title: '解除公式绑定？',
+  message:
+    '解除公式与模型的绑定后，公式条目仍保留。引用该公式的台账列将提示模型未绑定，无法获取计算值。',
+  confirmText: '解绑',
+  danger: true,
+}
 
 /**
  * 生成公式绑定变更影响的台账列提示文本。
@@ -48,6 +65,7 @@ export async function attempt<T>(
 export function useBindingOps(onDone: () => void) {
   const isBusy = ref(false)
   const toast = useToast()
+  const confirm = useConfirm()
 
   /**
    * 执行带繁忙状态控制的异步操作。
@@ -88,12 +106,17 @@ export function useBindingOps(onDone: () => void) {
       bindingId: string,
       patch: { model_version_id?: string; is_enabled?: boolean },
     ) => {
+      if (patch.is_enabled === false) {
+        const accepted = await confirm.ask(DISABLE_CONFIRM)
+        if (!accepted) return
+      }
       const impact = await run(() =>
         modeling.updateModelingBinding(bindingId, patch),
       )
       if (impact !== null) toast.success(impactText(impact))
     },
     unbind: async (bindingId: string) => {
+      if (!(await confirm.ask(UNBIND_CONFIRM))) return
       const done = await run(() => modeling.deleteModelingBinding(bindingId))
       if (done !== null) toast.success('已解绑')
     },

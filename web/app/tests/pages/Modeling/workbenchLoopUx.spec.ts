@@ -6,6 +6,7 @@ import type {
   OpenModelSignature,
   WorkflowRunEvidence,
 } from '@dt/contracts'
+import { useConfirm } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -83,6 +84,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useConfirm().resolve(false)
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -127,12 +129,54 @@ describe('训练记录单条取消与活跃轮询', () => {
       .find((el) => el.text().includes('取消训练'))
     expect(cancelItem).toBeDefined()
     await cancelItem?.trigger('click')
+    expect(useConfirm().pending.value).toMatchObject({
+      title: '取消训练',
+      danger: true,
+    })
+    useConfirm().resolve(true)
     await flushPromises()
     expect(cancelSpy).toHaveBeenCalledWith('run-active')
 
     await vi.advanceTimersByTimeAsync(5000)
     await flushPromises()
     expect(listSpy.mock.calls.length).toBeGreaterThanOrEqual(3)
+
+    wrapper.unmount()
+  })
+
+  /** 验证单条取消训练在用户拒绝确认时不发起取消请求。 */
+  it('单条取消训练拒绝确认时不发起取消请求', async () => {
+    vi.spyOn(hierarchy, 'capabilities').mockRejectedValue(new Error('off'))
+    vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue({
+      items: [],
+      page: 1,
+      size: 20,
+      total: 0,
+    })
+    const active = makeSummary('run-active', 'running')
+    vi.spyOn(modeling, 'listModelingRunHistory').mockResolvedValue({
+      items: [active],
+      next: null,
+      has_more: false,
+    })
+    const cancelSpy = vi.spyOn(modeling, 'cancelModelingRun')
+
+    const wrapper = mount(RunsPage, { global: { stubs: { Teleport: true } } })
+    await flushPromises()
+
+    await wrapper.get('button[aria-label="训练记录更多操作"]').trigger('click')
+    await flushPromises()
+    const cancelItem = wrapper
+      .findAll('[role="menuitem"]')
+      .find((el) => el.text().includes('取消训练'))
+    await cancelItem?.trigger('click')
+    expect(useConfirm().pending.value).toMatchObject({
+      title: '取消训练',
+      danger: true,
+    })
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(cancelSpy).not.toHaveBeenCalled()
 
     wrapper.unmount()
   })

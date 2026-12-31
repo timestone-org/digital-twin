@@ -78,6 +78,11 @@ const needsConfirmation = computed(
       (item, at) => item.feature !== slots.value[at]?.key,
     ) ?? false,
 )
+const isDirty = computed(
+  () =>
+    props.version !== null &&
+    (id.value !== '' || manualCode.value.trim() !== '' || confirmed.value),
+)
 const canSubmit = computed(
   () =>
     props.version?.is_servable &&
@@ -110,6 +115,8 @@ function submit(): void {
       props.version ? `${props.version.name} v${props.version.version}` : ''
     "
     width="30rem"
+    :dirty="isDirty"
+    :prevent-close="props.isBusy"
     @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-3">
@@ -124,6 +131,7 @@ function submit(): void {
         v-model="manualCode"
         label="公式编码"
         hint="请输入已有自定义公式的编码。也可先在模型版本详情中选择「注册为公式」。"
+        :disabled="props.isBusy"
         required
       />
       <DtSelect
@@ -200,9 +208,14 @@ function submit(): void {
       </template>
     </div>
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')"
-        >取消</DtButton
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="props.isBusy"
+        @click="emit('close')"
       >
+        取消
+      </DtButton>
       <DtButton :disabled="!canSubmit" :loading="props.isBusy" @click="submit">
         {{ current ? '确认换版' : '绑定' }}
       </DtButton>
