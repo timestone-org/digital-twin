@@ -12,6 +12,7 @@ from lib.logging import current_traceparent, parse_traceparent
 from lib.web import Page
 from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.crud import (
+    artifact_cleanup,
     management_state,
     model_version_crud,
     pipeline_crud,
@@ -44,7 +45,7 @@ from platform_server.apps.modeling.schemas import (
     PipelineUpdateIn,
 )
 from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
-from platform_server.apps.modeling.services import presenters
+from platform_server.apps.modeling.services import artifact_store, presenters
 from platform_server.apps.modeling.services.constraints import violates
 from platform_server.apps.modeling.services.graph_check import check_graph
 from platform_server.apps.modeling.services.graph_revision import (
@@ -205,7 +206,12 @@ async def delete_pipeline(
         )
     if await model_version_crud.count_of_pipeline(session, row.id):
         raise PipelineHasVersions("这条流水线下还有模型版本，请先把它们退役")
+    run_ids = await run_crud.ids_of_pipeline(session, row.id)
     await remove_pipeline(session, row, actor)
+    await artifact_cleanup.enqueue(
+        session,
+        [artifact_store.run_prefix(str(identity)) for identity in run_ids],
+    )
 
 
 async def remove_pipeline(

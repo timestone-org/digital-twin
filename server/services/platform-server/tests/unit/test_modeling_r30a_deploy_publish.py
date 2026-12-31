@@ -353,21 +353,22 @@ async def test_lightweight_require_deployment_and_delete_skip_presented(
     )
     assert page.items == []
 
+    versions = deployment_service.model_version_crud
+    deployments = deployment_service.deployment_crud
+    deletions = deployment_service.deletion_crud
     _patch_many(
         monkeypatch,
         [
-            (
-                deployment_service.model_version_crud,
-                "get_for_deployment",
-                _async_returning(rule),
-            ),
+            (versions, "get_for_deployment", _async_returning(rule)),
             (deployment_service.pipeline_crud, "lock", fake_lock_pipeline),
+            (deployments, "get_for_update", fake_get_for_update),
+            (deletions, "has_pending_publication", _async_returning(False)),
             (
-                deployment_service.deployment_crud,
-                "get_for_update",
-                fake_get_for_update,
+                deployment_service,
+                "record_audit",
+                lambda *_args, **_kwargs: None,
             ),
-            (deployment_service.deployment_crud, "delete", fake_delete),
+            (deployments, "delete", fake_delete),
         ],
     )
     await deployment_service.delete_deployment(session, deployment.id)

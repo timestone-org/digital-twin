@@ -1,16 +1,19 @@
 """空调台账管理服务，提供空调的查询、建档、更新、删除与改派能力。"""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.errors import Conflict
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from platform_server.apps.hvac.crud import (
     RoomLocation,
     ac_data_binding_crud,
     ac_metric_limit_crud,
+    ac_model_crud,
     ac_unit_crud,
     room_crud,
 )
@@ -116,6 +119,15 @@ async def update_ac_unit(
         if isinstance(target, uuid.UUID)
         else None
     )
+    new_serial = changes.get("serial")
+    is_serial_changed = (
+        isinstance(new_serial, str) and new_serial != ac_unit.serial
+    )
+    is_room_changed = (
+        isinstance(target, uuid.UUID) and target != ac_unit.room_id
+    )
+    if is_serial_changed or is_room_changed:
+        await _require_unreferenced_by_models(session, (ac_unit,))
     ac_unit_crud.apply_changes(ac_unit, changes)
     await _flush(session)
     _logger.info("ac_unit_updated", "空调已更新", ac_unit_id=str(ac_unit.id))
@@ -129,6 +141,7 @@ async def delete_ac_unit(
 ) -> None:
     """删除空调及其关联的数据源绑定与达标范围。Args: session, ac_unit_id。"""
     ac_unit = await lock_unit(session, ac_unit_id)
+    await _require_unreferenced_by_models(session, (ac_unit,))
     await ac_data_binding_crud.delete_by_ac_unit(session, ac_unit.id)
     await ac_metric_limit_crud.delete_by_ac_unit(session, ac_unit.id)
     await ac_unit_crud.delete(session, ac_unit)
@@ -147,6 +160,8 @@ async def relocate_ac_units(
     found = await lock_units(session, requested, target_room_id=payload.room_id)
     location = await _require_location(session, payload.room_id)
     moved = [item for item in found if item.room_id != location.room_id]
+    if moved:
+        await _require_unreferenced_by_models(session, moved)
     for item in moved:
         item.room_id = location.room_id
     await session.flush()
@@ -161,6 +176,34 @@ async def relocate_ac_units(
         room=RoomRef(id=location.room_id, name=location.room_name),
         workshop=location_to_workshop_ref(location),
     )
+
+
+async def _require_unreferenced_by_models(
+    session: AsyncSession, units: Sequence[AcUnit]
+) -> None:
+    """校验待变更机组当前序号未被原房间预测配置的服务组合引用。
+
+    Args: session, units。
+    """
+    serials_by_room: dict[uuid.UUID, set[str]] = {}
+    for unit in units:
+        serials_by_room.setdefault(unit.room_id, set()).add(unit.serial)
+    models = await ac_model_crud.list_by_rooms(session, serials_by_room.keys())
+    referencing: list[str] = []
+    for model in models:
+        affected_serials = serials_by_room.get(model.room_id, set())
+        if any(
+            serial in affected_serials
+            for group in model.serving_sets
+            for serial in group
+        ):
+            referencing.append(model.name)
+    if referencing:
+        names = "、".join(referencing)
+        raise Conflict(
+            f"空调机组仍被预测配置「{names}」的服务组合引用，"
+            "请先从服务组合中移除该机组"
+        )
 
 
 async def _require_ac_unit(

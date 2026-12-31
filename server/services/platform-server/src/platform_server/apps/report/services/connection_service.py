@@ -15,6 +15,7 @@ from lib.crypto import SecretCipher
 from lib.db import DbErrorKind, classify_db_error, dialect_name_of
 from lib.logging import get_logger
 from platform_server.apps.report.crud import connections as connection_crud
+from platform_server.apps.report.crud import templates as template_crud
 from platform_server.apps.report.errors import (
     ReportConflict,
     ReportInvalid,
@@ -377,9 +378,19 @@ async def delete_connection(
     session: AsyncSession, connection_id: uuid.UUID, *, actor: str
 ) -> None:
     """删除在线管理的连接。Args: session, connection_id, actor。"""
-    record = await connection_crud.get_by_id(session, connection_id)
+    record = await connection_crud.get_by_id(
+        session, connection_id, should_lock=True
+    )
     if record is None:
         return
+    referencing = await template_crud.referencing_api_connection(
+        session, record.code
+    )
+    if referencing:
+        names = "、".join(referencing)
+        raise ReportConflict(
+            f"连接仍被报告模板「{names}」引用，请先从模板数据来源中移除后再删除"
+        )
     before = _safe_snapshot(record)
     await connection_crud.delete(session, record)
     record_audit(

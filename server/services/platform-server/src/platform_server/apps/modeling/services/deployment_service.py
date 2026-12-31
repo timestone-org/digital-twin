@@ -15,6 +15,7 @@ from platform_server.apps.modeling.crud import (
     model_version_crud,
     pipeline_crud,
 )
+from platform_server.apps.modeling.crud import deletion as deletion_crud
 from platform_server.apps.modeling.crud import management_queries as query_crud
 from platform_server.apps.modeling.errors import (
     ApiKeyNotFound,
@@ -57,6 +58,7 @@ from platform_server.apps.modeling.services.serving_contract import (
     invoke_url,
     signature_url,
 )
+from platform_server.apps.modeling.services.template_service import record_audit
 
 STATS_WINDOW_DAYS = 30  # 调用统计默认回看天数
 # 部署对外标识唯一约束名
@@ -239,21 +241,49 @@ def _apply_patch(
 
 
 async def delete_deployment(
-    session: AsyncSession, deployment_id: uuid.UUID
+    session: AsyncSession,
+    deployment_id: uuid.UUID,
+    *,
+    actor: Actor | None = None,
 ) -> None:
-    """删除对外部署及其关联密钥与调用记录。Args: session, deployment_id。"""
+    """删除对外部署及其关联密钥与调用记录。
+
+    Args: session, deployment_id, actor。
+    """
     row, _ = await lock_deployment(session, deployment_id)
+    if await deletion_crud.has_pending_publication(session, [row.id]):
+        raise WorkflowDeploymentConflict(
+            "该部署仍有待完成的自动发布任务，请等待发布完成后再删除"
+        )
+    record_audit(
+        session,
+        actor or Actor(user_id="system", name="system"),
+        "deployment_deleted",
+        row.id,
+        (
+            {
+                "code": row.code,
+                "name": row.name,
+                "model_version_id": str(row.effective_version_id),
+                "revision": row.revision or 1,
+            },
+            None,
+        ),
+    )
     await deployment_crud.delete(session, row)
 
 
 async def delete_deployment_command(
-    session: AsyncSession, deployment_id: uuid.UUID
+    session: AsyncSession,
+    deployment_id: uuid.UUID,
+    *,
+    actor: Actor | None = None,
 ) -> CommandResourceOut:
     """执行删除对外部署命令并返回资源标识。
 
-    Args: session, deployment_id。
+    Args: session, deployment_id, actor。
     """
-    await delete_deployment(session, deployment_id)
+    await delete_deployment(session, deployment_id, actor=actor)
     return CommandResourceOut(id=deployment_id)
 
 
