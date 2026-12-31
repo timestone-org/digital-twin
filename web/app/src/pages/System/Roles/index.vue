@@ -47,6 +47,7 @@ const list = useAsyncList<RoleSummary>((query) => admin.listRoles(query))
 
 const formTask = ref<RoleFormTask | null>(null)
 const codesFor = ref<RoleSummary | null>(null)
+const mutating = ref(false)
 
 const existingNames = computed(() => list.items.value.map((row) => row.name))
 
@@ -98,6 +99,7 @@ async function afterWrite(message: string): Promise<void> {
  * @param role 待删除的角色
  */
 async function removeRole(role: RoleSummary): Promise<void> {
+  if (mutating.value) return
   if (role.user_count > 0) {
     toast.warning(
       `角色「${role.name}」仍关联 ${role.user_count} 个账号。` +
@@ -112,11 +114,14 @@ async function removeRole(role: RoleSummary): Promise<void> {
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.deleteRole(role.id)
     await afterWrite('角色已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 

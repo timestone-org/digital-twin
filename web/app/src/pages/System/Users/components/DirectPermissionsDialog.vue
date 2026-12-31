@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 设置用户直权弹窗，展示角色继承权限并覆盖更新用户直权。 */
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import type { UserBase } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtSpinner } from '@dt/ui'
 
@@ -38,7 +38,8 @@ watch(
     }
     loading.value = true
     await raced.run(
-      () => Promise.all([admin.getUser(user.id), catalog.ensure()]),
+      (signal) =>
+        Promise.all([admin.getUser(user.id, signal), catalog.ensure()]),
       {
         ok: ([detail]) => {
           if (catalog.error.value !== null) {
@@ -59,6 +60,10 @@ watch(
   },
   { immediate: true },
 )
+
+onUnmounted(() => {
+  raced.cancel()
+})
 
 /** 提交当前选中的权限码集合以覆盖用户直权。 */
 async function onSubmit(): Promise<void> {

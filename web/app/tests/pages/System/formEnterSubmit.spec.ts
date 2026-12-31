@@ -1,4 +1,4 @@
-/** @fileoverview 系统管理三张表单：表单里要有提交键，回车才会提交（页脚的保存键在表单外）。 */
+/** @fileoverview 用户表单弹窗：表单关联页脚提交键支持回车提交且防重提交，新建默认选中权限最少角色。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -28,7 +28,10 @@ describe('UserFormDialog 的回车提交', () => {
     })
     await flushPromises()
     const form = document.querySelector('form')
-    expect(form?.querySelector('button[type="submit"]')).not.toBeNull()
+    expect(form?.id).toBeTruthy()
+    expect(
+      document.querySelector(`button[type="submit"][form="${form?.id}"]`),
+    ).not.toBeNull()
     form?.dispatchEvent(new Event('submit', { cancelable: true }))
     form?.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()

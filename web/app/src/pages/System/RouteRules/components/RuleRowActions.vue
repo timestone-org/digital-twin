@@ -33,6 +33,7 @@ defineOptions({ inheritAttrs: false })
         @click="emit('toggle-enabled', props.rule)"
       />
       <DtIconButton
+        v-if="!props.rule.is_builtin"
         intent="danger"
         icon="trash"
         label="删除规则"

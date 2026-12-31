@@ -9,6 +9,7 @@ import { DtButton, DtCard, DtInput, DtNotice } from '@dt/ui'
 import * as authApi from '@/api/auth'
 import { BizError } from '@/api/client'
 import { AppShell } from '@/components/layout'
+import { STORAGE_KEYS, writeItem } from '@/features/auth/tokenStore'
 import { usePermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 import { useAuthStore } from '@/stores/auth'
 import IdentityCard from './components/IdentityCard.vue'
@@ -158,6 +159,7 @@ function describe(caught: unknown, fallback: string): string {
 
 /** 提交个人资料修改并刷新本地用户信息。 */
 async function onSaveProfile(): Promise<void> {
+  if (profileState.value.busy) return
   profileState.value = { busy: true, note: null, ok: true }
   const submitted: ProfileDraft = {
     full_name: profile.value.full_name,
@@ -165,9 +167,11 @@ async function onSaveProfile(): Promise<void> {
     phone: profile.value.phone,
   }
   try {
-    await authApi.updateMe(submitted)
+    const updated = await authApi.updateMe(submitted)
+    const nextUser = auth.user ? { ...auth.user, ...updated } : updated
+    auth.user = nextUser
+    writeItem(STORAGE_KEYS.user, JSON.stringify(nextUser))
     lastSeed.value = submitted
-    await auth.syncMe()
     reseedIfPristine()
     profileState.value = { busy: false, note: '资料已保存', ok: true }
   } catch (caught) {

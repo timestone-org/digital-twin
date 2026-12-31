@@ -101,13 +101,15 @@ const canOpenForm = computed(() =>
 const roleDialogFor = ref<UserListItem | null>(null)
 const permDialogFor = ref<UserListItem | null>(null)
 const resetDialogFor = ref<UserListItem | null>(null)
+const mutating = ref(false)
 
 /** 加载可选角色列表。 */
 async function loadRoles(): Promise<void> {
   try {
     roles.value = (await admin.listRoles({ size: 200 })).items
-  } catch {
+  } catch (caught) {
     roles.value = []
+    toast.error(`角色列表加载失败：${describeError(caught)}`)
   }
 }
 
@@ -149,6 +151,7 @@ async function afterWrite(message: string): Promise<void> {
  * @param user 目标用户
  */
 async function toggleActive(user: UserListItem): Promise<void> {
+  if (mutating.value) return
   if (user.is_active) {
     const ok = await confirm.ask({
       title: '停用账号',
@@ -158,11 +161,14 @@ async function toggleActive(user: UserListItem): Promise<void> {
     })
     if (!ok) return
   }
+  mutating.value = true
   try {
     await admin.setUserActive(user.id, !user.is_active)
     await afterWrite(user.is_active ? '账号已停用' : '账号已启用')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
@@ -171,6 +177,7 @@ async function toggleActive(user: UserListItem): Promise<void> {
  * @param user 待删除的用户
  */
 async function removeUser(user: UserListItem): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: '删除用户',
     message: `将删除账号「${user.username}」及其全部直权，且不可恢复。`,
@@ -178,11 +185,14 @@ async function removeUser(user: UserListItem): Promise<void> {
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await admin.deleteUser(user.id)
     await afterWrite('用户已删除')
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 

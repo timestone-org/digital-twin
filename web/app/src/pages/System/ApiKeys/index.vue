@@ -47,6 +47,7 @@ const view = useViewMode('system-api-keys')
 const showRevoked = ref(false)
 const issueOpen = ref(false)
 const issued = ref<{ name: string; secret: string } | null>(null)
+const mutating = ref(false)
 
 const list = useAsyncList<ApiKey>((query) =>
   apiKeys.listApiKeys({
@@ -86,6 +87,7 @@ async function onIssued(result: {
  * @param row 目标密钥记录
  */
 async function revoke(row: ApiKey): Promise<void> {
+  if (mutating.value) return
   const ok = await confirm.ask({
     title: '吊销密钥',
     message:
@@ -95,12 +97,15 @@ async function revoke(row: ApiKey): Promise<void> {
     danger: true,
   })
   if (!ok) return
+  mutating.value = true
   try {
     await apiKeys.revokeApiKey(row.id)
     toast.success('密钥已吊销')
     await list.reload()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    mutating.value = false
   }
 }
 
