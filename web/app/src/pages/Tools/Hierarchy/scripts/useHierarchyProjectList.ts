@@ -4,6 +4,8 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { HierarchyProject, HierarchySummary } from '@dt/contracts'
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 
+const PAGE_SIZE = 20 // 项目列表每页条数
+
 /**
  * 管理层级图项目分页列表，并在当前项目保存后同步对应摘要。
  * @param savedProject 当前已保存项目的响应式引用
@@ -66,21 +68,36 @@ function useProjectPage(
   async function refresh(): Promise<void> {
     if (!alive) return
     listLoading.value = true
+    let fallbackPage: number | null = null
     await request.run(
       (signal) =>
-        listProjects({ page: page.value, size: 20, q: query.value }, signal),
+        listProjects(
+          { page: page.value, size: PAGE_SIZE, q: query.value },
+          signal,
+        ),
       {
         ok: (result) => {
+          if (page.value > 1 && result.items.length === 0 && result.total > 0) {
+            const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
+            if (lastPage < page.value) {
+              fallbackPage = lastPage
+              return
+            }
+          }
           items.value = result.items
           total.value = result.total
           clearError()
         },
         fail,
         settled: () => {
-          if (alive) listLoading.value = false
+          if (alive && fallbackPage === null) listLoading.value = false
         },
       },
     )
+    if (alive && fallbackPage !== null) {
+      page.value = fallbackPage
+      await refresh()
+    }
   }
 
   return { items, page, total, query, listLoading, refresh }

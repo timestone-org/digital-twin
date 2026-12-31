@@ -15,6 +15,7 @@ import {
 } from '@dt/ui'
 
 import * as opcua from '@/api/opcua'
+import { copyText } from '@/utils/clipboard'
 import { listEmptyState } from '@/utils/listEmpty'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell, PageWarning } from '@/components/layout'
@@ -71,10 +72,9 @@ const pendingCount = computed(
  * @param endpointUrl 要复制的端点地址
  */
 async function copyEndpoint(endpointUrl: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(endpointUrl)
+  if (await copyText(endpointUrl)) {
     toast.success('已复制端点地址')
-  } catch {
+  } else {
     toast.error('复制失败，请手动复制端点地址')
   }
 }
@@ -250,6 +250,7 @@ onMounted(() => {
                 intent="danger"
                 icon="trash"
                 label="删除"
+                :disabled="ops.removing.value"
                 @click="ops.remove(row)"
               />
             </PermGuard>

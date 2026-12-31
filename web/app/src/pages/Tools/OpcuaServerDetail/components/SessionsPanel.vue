@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 定时展示当前实例的在线上位机会话列表。 */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type { DtDataColumn, OpcuaInstance, OpcuaSession } from '@dt/contracts'
 import { DtDataView, DtNotice } from '@dt/ui'
@@ -31,8 +31,23 @@ const view = useViewMode('tools-opcua-sessions')
 const raced = useRacedFetch()
 let timer: ReturnType<typeof setInterval> | null = null
 
+/** 停止在线会话轮询定时器。 */
+function stopPolling(): void {
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+
+/** 启动在线会话定时轮询。 */
+function startPolling(): void {
+  stopPolling()
+  timer = setInterval(() => void load(), SESSION_POLL_MS)
+}
+
 /** 加载当前实例的在线会话列表。 */
 async function load(): Promise<void> {
+  if (!props.instance.is_running) return
   loading.value = true
   await raced.run(() => opcua.listSessions(props.instance.id), {
     ok: (result) => {
@@ -68,22 +83,23 @@ const rows = computed(() =>
 )
 
 watch(
-  () => props.instance.id,
-  () => {
+  () => [props.instance.id, props.instance.is_running] as const,
+  ([, running]) => {
+    stopPolling()
+    raced.cancel()
     sessions.value = []
     error.value = null
+    loading.value = false
+    if (!running) return
     void load()
+    startPolling()
   },
+  { immediate: true },
 )
 
-onMounted(() => {
-  void load()
-  timer = setInterval(() => void load(), SESSION_POLL_MS)
-})
-
 onBeforeUnmount(() => {
-  if (timer !== null) clearInterval(timer)
-  timer = null
+  stopPolling()
+  raced.cancel()
 })
 </script>
 

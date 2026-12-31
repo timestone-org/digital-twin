@@ -2,6 +2,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { DtModal } from '@dt/ui'
 import type { OpcuaInstance, OpcuaNode } from '@dt/contracts'
 
 import * as opcuaApi from '@/api/opcua'
@@ -193,17 +194,72 @@ describe('地址空间', () => {
   })
 })
 
-/** 验证在线会话面板的列表展示、失败保留与卸载清理。 */
+/** 验证在线会话面板的列表展示、停机清理、失败保留与卸载清理。 */
 describe('在线会话', () => {
-  /** 验证实例未运行时显示无会话提示并避免持续轮询。 */
+  /** 验证实例未运行时显示无会话提示且不发起轮询请求。 */
   it('实例没跑时直接说明不会有会话，不去空转轮询', async () => {
+    vi.useFakeTimers()
     const list = vi.spyOn(opcuaApi, 'listSessions').mockResolvedValue([])
     const wrapper = mount(SessionsPanel, {
       props: { instance: instance({ is_running: false }) },
     })
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(wrapper.text()).toContain('不会有任何上位机会话')
-    expect(list).toHaveBeenCalledTimes(1)
+    expect(list).not.toHaveBeenCalled()
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
+
+  /** 验证实例停机时立即清空旧会话、停止轮询并丢弃在途过期响应。 */
+  it('实例停机时立即清空旧会话、停止轮询并丢弃在途响应', async () => {
+    vi.useFakeTimers()
+    let resolvePending:
+      | ((value: Awaited<ReturnType<typeof opcuaApi.listSessions>>) => void)
+      | undefined
+    const list = vi
+      .spyOn(opcuaApi, 'listSessions')
+      .mockResolvedValueOnce([
+        {
+          session_id: 's1',
+          peer: '10.0.0.9:51234',
+          username: 'scada',
+          connected_at: new Date().toISOString(),
+        },
+      ])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve
+          }),
+      )
+    const wrapper = mount(SessionsPanel, {
+      props: { instance: instance({ is_running: true }) },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.text()).toContain('10.0.0.9:51234')
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(list).toHaveBeenCalledTimes(2)
+
+    await wrapper.setProps({ instance: instance({ is_running: false }) })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('10.0.0.9:51234')
+
+    resolvePending?.([
+      {
+        session_id: 's-late',
+        peer: '10.0.0.88:50000',
+        username: 'late',
+        connected_at: new Date().toISOString(),
+      },
+    ])
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('10.0.0.88:50000')
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(list).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 
   /** 验证会话表格展示对端地址与用户名且匿名会话标明匿名。 */
@@ -387,5 +443,169 @@ describe('安全', () => {
       ?.trigger('click')
     await flushPromises()
     expect(remove).toHaveBeenCalledWith('i1', 'c1')
+  })
+
+  /** 验证无 opcua:manage 权限时仅渲染服务器证书且不发起凭据与白名单请求。 */
+  it('无管理权限时仅渲染服务器证书且不请求凭据与白名单接口', async () => {
+    const auth = useAuthStore()
+    auth.user = {
+      username: 'viewer',
+      role: { name: 'viewer' },
+      role_permissions: ['opcua:view'],
+      direct_permissions: [],
+      permissions: ['opcua:view'],
+    } as never
+    const listCreds = vi
+      .spyOn(opcuaApi, 'listCredentials')
+      .mockResolvedValue([])
+    const listCerts = vi
+      .spyOn(opcuaApi, 'listTrustedCertificates')
+      .mockResolvedValue([])
+    const fingerprint = 'c3'.repeat(32)
+    const wrapper = mount(SecurityPanel, {
+      props: {
+        instance: instance({
+          certificate: { fingerprint, subject: 'CN=view', expires_at: null },
+        }),
+      },
+    })
+    await flushPromises()
+    expect(listCreds).not.toHaveBeenCalled()
+    expect(listCerts).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(fingerprint)
+    expect(wrapper.text()).not.toContain('接入凭据')
+    expect(wrapper.text()).not.toContain('信任证书')
+    expect(wrapper.text()).not.toContain('暂无接入凭据')
+    expect(wrapper.text()).not.toContain('白名单为空')
+  })
+
+  /** 验证首次加载期间展示加载状态而不闪现空列表提示。 */
+  it('首次加载在途期间不闪现凭据与白名单空态', async () => {
+    let resolveCreds:
+      | ((value: Awaited<ReturnType<typeof opcuaApi.listCredentials>>) => void)
+      | undefined
+    let resolveCerts:
+      | ((
+          value: Awaited<ReturnType<typeof opcuaApi.listTrustedCertificates>>,
+        ) => void)
+      | undefined
+    vi.spyOn(opcuaApi, 'listCredentials').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreds = resolve
+        }),
+    )
+    vi.spyOn(opcuaApi, 'listTrustedCertificates').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCerts = resolve
+        }),
+    )
+    const wrapper = mount(SecurityPanel, { props: { instance: instance() } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('暂无接入凭据')
+    expect(wrapper.text()).not.toContain('白名单为空')
+
+    resolveCreds?.([])
+    resolveCerts?.([])
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无接入凭据')
+    expect(wrapper.text()).toContain('白名单为空')
+  })
+
+  /** 验证弹窗取消后清空输入内容且提交中通过 prevent-close 拦截关闭。 */
+  it('取消弹窗清空已填用户名与证书内容，提交期间阻止关闭', async () => {
+    vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
+    vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
+    let resolveCreate:
+      | ((value: Awaited<ReturnType<typeof opcuaApi.createCredential>>) => void)
+      | undefined
+    vi.spyOn(opcuaApi, 'createCredential').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+    const wrapper = mount(SecurityPanel, {
+      props: { instance: instance() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '新建凭据')
+      ?.trigger('click')
+    await flushPromises()
+    const input = document.body.querySelector<HTMLInputElement>('input')
+    if (input !== null) {
+      input.value = 'temp-user'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await flushPromises()
+    ;[...document.body.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === '取消')
+      ?.click()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '新建凭据')
+      ?.trigger('click')
+    await flushPromises()
+    const reopenedInput = document.body.querySelector<HTMLInputElement>('input')
+    expect(reopenedInput?.value).toBe('')
+    if (reopenedInput !== null) {
+      reopenedInput.value = 'busy-user'
+      reopenedInput.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await flushPromises()
+    ;[...document.body.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === '创建')
+      ?.click()
+    await flushPromises()
+
+    const credentialModal = wrapper
+      .findAllComponents(DtModal)
+      .find((modal) => modal.props('title') === '新建接入凭据')
+    expect(credentialModal?.props('preventClose')).toBe(true)
+
+    resolveCreate?.({
+      credential: {
+        id: 'c2',
+        instance_id: 'i1',
+        username: 'busy-user',
+        created_at: '2026-08-01T00:00:00.000Z',
+      },
+      password: 'pwd',
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '添加证书')
+      ?.trigger('click')
+    await flushPromises()
+    const area = document.body.querySelector<HTMLTextAreaElement>('textarea')
+    if (area !== null) {
+      area.value = 'TEMP-PEM'
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await flushPromises()
+    ;[...document.body.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === '取消')
+      ?.click()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '添加证书')
+      ?.trigger('click')
+    await flushPromises()
+    expect(
+      document.body.querySelector<HTMLTextAreaElement>('textarea')?.value,
+    ).toBe('')
+    wrapper.unmount()
+    document.body.innerHTML = ''
   })
 })

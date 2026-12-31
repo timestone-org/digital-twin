@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview OPC UA 实例详情页，提供起停控制与地址空间、会话、安全分区导航。 */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import type { OpcuaInstance } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -93,6 +93,8 @@ watch(
   },
   { immediate: true },
 )
+
+onBeforeUnmount(raced.cancel)
 </script>
 
 <template>

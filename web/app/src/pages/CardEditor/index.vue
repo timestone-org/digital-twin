@@ -37,6 +37,7 @@ import {
   partRowNote,
   partsOf,
   removeCell,
+  removeCellBindings,
   removePart,
   setRowField,
   swapCellBindings,
@@ -278,7 +279,7 @@ function onAddCell(): void {
 }
 
 /**
- * 确认后删除指定数据格并提示绑定前移影响。
+ * 确认后删除指定数据格并同步移除该格绑定、前移后续单元格绑定索引。
  * @param index 数据格下标
  */
 async function onRemoveCell(index: number): Promise<void> {
@@ -290,7 +291,17 @@ async function onRemoveCell(index: number): Promise<void> {
     danger: true,
   })
   if (!ok) return
-  write(removeCell(config.value, index))
+  const nextConfig = removeCell(config.value, index)
+  if (nextConfig === config.value) return
+  const nextBindings = removeCellBindings(
+    page.node.value?.bindings ?? [],
+    index,
+  )
+  if (typeof page.setDraft === 'function') {
+    page.setDraft(nextConfig, nextBindings)
+  } else {
+    write(nextConfig)
+  }
   activeKey.value = 'cell:0'
 }
 

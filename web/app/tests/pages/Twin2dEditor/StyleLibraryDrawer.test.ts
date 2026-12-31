@@ -15,10 +15,12 @@ vi.mock('@/utils/downloadJson', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const confirmAsk = vi.fn<() => Promise<boolean>>()
 vi.mock('@dt/ui', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@dt/ui')
   return {
     ...actual,
+    useConfirm: () => ({ ask: confirmAsk }),
     useToast: () => ({
       success: toastSuccess,
       error: toastError,
@@ -110,12 +112,15 @@ function lastChange(wrapper: Wrapper): Twin2dConfig {
  */
 async function click(wrapper: Wrapper, test: string): Promise<void> {
   await wrapper.find(`[data-test="${test}"]`).trigger('click')
+  await flushPromises()
 }
 
 beforeEach(() => {
   downloads.length = 0
   toastError.mockReset()
   toastSuccess.mockReset()
+  confirmAsk.mockReset()
+  confirmAsk.mockResolvedValue(true)
 })
 
 afterEach(() => {
@@ -255,6 +260,7 @@ describe('恢复内置是删覆盖', () => {
 
     if (restore.exists()) {
       await restore.trigger('click')
+      await flushPromises()
       expect(lastChange(wrapper).edgeStyles).toHaveLength(0)
     } else {
       expect(
@@ -279,9 +285,19 @@ describe('恢复内置是删覆盖', () => {
         .exists(),
     ).toBe(false)
   })
+  /** 验证取消恢复内置确认后保留自定义覆盖。 */
+  it('取消恢复内置确认后不修改文档', async () => {
+    confirmAsk.mockResolvedValueOnce(false)
+    const wrapper = mountDrawer()
+
+    await click(wrapper, `style-lib-restore-styles:${BUILTIN.id}`)
+
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
 })
 
-/** 验证删除自建样式时的引用保留与提示行为。 */
+/** 验证删除自建样式时的引用保留、二次确认与提示行为。 */
 describe('删除', () => {
   /** 验证删除自建样式不会连带删除引用节点。 */
   it('删掉自建样式，引用它的节点不跟着删', async () => {
@@ -301,6 +317,24 @@ describe('删除', () => {
     await click(wrapper, 'style-lib-remove-styles:mine')
 
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining('1 个'))
+  })
+
+  /** 验证删除在用样式取消确认时保留样式，删除未引用样式不弹确认。 */
+  it('删除在用样式需先确认且取消不删，未引用样式直接删除', async () => {
+    confirmAsk.mockResolvedValueOnce(false)
+    const usedWrapper = mountDrawer()
+    await click(usedWrapper, 'style-lib-remove-styles:mine')
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(usedWrapper.emitted('change')).toBeUndefined()
+
+    confirmAsk.mockClear()
+    const unused = normalizeTwin2dConfig({
+      styles: [{ id: 'idle', name: '闲置样式', accent: 'teal' }],
+    })
+    const idleWrapper = mountDrawer(unused)
+    await click(idleWrapper, 'style-lib-remove-styles:idle')
+    expect(confirmAsk).not.toHaveBeenCalled()
+    expect(lastChange(idleWrapper).styles).toHaveLength(0)
   })
 })
 
@@ -357,8 +391,7 @@ function fileOf(text: string): File {
  */
 async function importText(wrapper: Wrapper, text: string): Promise<void> {
   pickFiles(wrapper, [fileOf(text)])
-  await nextTick()
-  await nextTick()
+  await flushPromises()
 }
 
 /**
@@ -386,12 +419,21 @@ describe('导入', () => {
     expect(next.styles).toHaveLength(CONFIG.styles.length + 1)
   })
 
-  /** 验证选择覆盖策略时替换同标识样式。 */
-  it('选了覆盖那一档就把同 id 的换掉', async () => {
+  /** 验证选择覆盖策略时先确认再替换同标识样式，取消则保持原样式。 */
+  it('选了覆盖那一档先经确认，取消不动文档，确认后把同 id 的换掉', async () => {
     const wrapper = mountDrawer()
     wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'overwrite')
     await nextTick()
 
+    confirmAsk.mockResolvedValueOnce(false)
+    await importText(
+      wrapper,
+      JSON.stringify({ version: 1, styles: [{ id: 'mine', name: '外来的' }] }),
+    )
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('change')).toBeUndefined()
+
+    confirmAsk.mockResolvedValueOnce(true)
     await importText(
       wrapper,
       JSON.stringify({ version: 1, styles: [{ id: 'mine', name: '外来的' }] }),

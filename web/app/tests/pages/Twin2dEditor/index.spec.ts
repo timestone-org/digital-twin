@@ -738,14 +738,22 @@ describe('版本冲突出口', () => {
     )
   })
 
-  /** 验证点击重新加载触发重新拉取数据。 */
-  it('点重新加载就整份重取', async () => {
+  /** 验证点击重新加载先经二次确认，取消保留草稿，确认后触发重新拉取数据。 */
+  it('点重新加载先经二次确认，取消保留草稿，确认后整份重取', async () => {
     const wrapper = mountPage()
     controls.conflict.value = '这张大屏在别处被改过'
     await nextTick()
 
+    confirmAsk.mockResolvedValueOnce(false)
     await wrapper.find('[data-test="conflict-reload"]').trigger('click')
+    await flushPromises()
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(controls.reload).not.toHaveBeenCalled()
 
+    confirmAsk.mockResolvedValueOnce(true)
+    await wrapper.find('[data-test="conflict-reload"]').trigger('click')
+    await flushPromises()
+    expect(confirmAsk).toHaveBeenCalledTimes(2)
     expect(controls.reload).toHaveBeenCalledTimes(1)
   })
 })
