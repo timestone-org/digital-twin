@@ -559,6 +559,25 @@ def test_platform_location_allows_4m_body_while_narrow_limits_hold(
 
 
 @pytest.mark.parametrize("filename", CONFIGS)
+def test_report_asset_upload_allows_6m_body_with_auth_inject(
+    filename: str,
+) -> None:
+    """验证报告配图上传路由配置 6m 请求体上限、鉴权注入与平台代理。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    block = find(blocks, "= /api/v1/platform/report-assets:upload")
+    assert _includes(block.body, "auth-inject.conf")
+    assert _includes(block.body, "proxy-common.conf")
+    assert re.search(r"\bclient_max_body_size\s+6m;", block.body)
+    assert re.search(
+        r"\bproxy_pass\s+http://\$(?:dt_)?platform_upstream\$request_uri;",
+        block.body,
+    )
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
 def test_llm_management_routes_proxy_directly_to_ai_server(
     filename: str,
 ) -> None:

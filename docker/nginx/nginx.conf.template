@@ -393,6 +393,14 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       client_max_body_size 8m;
     }
 
+    # 报告内嵌图片上限 5 MiB，预留表单开销单独放宽至 6m，不放开整个 platform 前缀
+    location = /api/v1/platform/report-assets:upload {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 6m;
+    }
+
     # GB 级素材确认/替换含最多两段服务端对象拷贝（单段 60s），单独放宽读取超时至 130s，
     # 严格小于前端 140s 超时且仍走 auth-inject 与 4m 体上限。
     # ⚠ 不 include proxy-common.conf：nginx 禁止同一 location 重复声明 proxy_read_timeout
