@@ -239,6 +239,7 @@ function buildAuthFields() {
 
 /** 提交新建或编辑 HTTP 连接请求。 */
 async function submit(): Promise<void> {
+  if (saving.value) return
   error.value = ''
   const valid = validateFormInput()
   if (!valid) return
@@ -262,11 +263,12 @@ async function submit(): Promise<void> {
       })
       toast.success('HTTP 连接已创建')
     } else if (editing.value.id) {
+      const isNoneAuth = authType.value === 'none'
       await api.updateReportApiConnection(editing.value.id, {
         expected_version: editing.value.row_version ?? 1,
         ...common,
-        credential: credential.value.trim() || null,
-        should_clear_credential: clearCredential.value,
+        credential: isNoneAuth ? null : credential.value.trim() || null,
+        should_clear_credential: isNoneAuth ? false : clearCredential.value,
       })
       toast.success('HTTP 连接已更新')
     }
@@ -287,6 +289,7 @@ async function remove(item: ReportApiConnectionItem): Promise<void> {
   const ok = await confirm.ask({
     title: '删除 HTTP 连接',
     message: `确认删除连接「${item.name}」（${item.code}）？已引用该连接的模板将无法取数。`,
+    confirmText: '删除',
     danger: true,
   })
   if (!ok) return
@@ -307,6 +310,7 @@ async function remove(item: ReportApiConnectionItem): Promise<void> {
     :layer="props.layer"
     :model-value="props.modelValue"
     :dirty="isFormVisible && dirty.isDirty.value"
+    :prevent-close="saving"
     title="第三方 HTTP/HTTPS 连接管理"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -495,6 +499,7 @@ async function remove(item: ReportApiConnectionItem): Promise<void> {
         size="sm"
         variant="ghost"
         intent="neutral"
+        :disabled="saving"
         @click="emit('update:modelValue', false)"
       >
         关闭

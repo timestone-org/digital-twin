@@ -118,6 +118,7 @@ beforeEach(() => {
   signIn(['report:view'])
 })
 afterEach(() => {
+  useConfirm().resolve(false)
   useToast().clear()
   vi.restoreAllMocks()
   vi.useRealTimers()
@@ -385,15 +386,37 @@ it('定时规则能创建、停用和删除', async () => {
   expect(api.createReportSchedule).toHaveBeenCalledWith(
     expect.objectContaining({ template_id: 'r1', delay_hours: 12 }),
   )
+  expect(
+    useToast().toasts.value.some((item) => item.message === '定时规则已创建'),
+  ).toBe(true)
   await click('停用')
+  expect(useConfirm().pending.value).toMatchObject({
+    danger: true,
+    confirmText: '停用',
+  })
+  expect(useConfirm().pending.value?.message).toContain('月报')
+  useConfirm().resolve(false)
+  await flushPromises()
+  expect(api.saveReportSchedule).not.toHaveBeenCalled()
+  await click('停用')
+  useConfirm().resolve(true)
+  await flushPromises()
   expect(api.saveReportSchedule).toHaveBeenCalledWith(
     's1',
     expect.objectContaining({ is_enabled: false, expected_version: 1 }),
   )
+  expect(
+    useToast().toasts.value.some((item) => item.message === '定时规则已停用'),
+  ).toBe(true)
   await click('删除')
+  expect(useConfirm().pending.value?.confirmText).toBe('删除')
+  expect(useConfirm().pending.value?.message).toContain('月报')
   useConfirm().resolve(true)
   await flushPromises()
   expect(api.deleteReportSchedule).toHaveBeenCalledWith('s1')
+  expect(
+    useToast().toasts.value.some((item) => item.message === '定时规则已删除'),
+  ).toBe(true)
   wrapper.unmount()
 })
 
@@ -480,8 +503,8 @@ describe('定时规则创建提交', () => {
     }
   })
 
-  /** 验证提交失败在弹窗内提示并支持重试及重开清错。 */
-  it('失败信息在弹窗内可见并可重试，关闭再打开清除旧错误', async () => {
+  /** 验证提交失败在弹窗内提示并支持重试及重开重置表单与清错。 */
+  it('失败信息在弹窗内可见并可重试，关闭再打开重置表单并清除旧错误', async () => {
     const request = vi
       .spyOn(api, 'createReportSchedule')
       .mockRejectedValue(new BizError(41302, '规则名称重复', 409, 'trace'))
@@ -501,7 +524,14 @@ describe('定时规则创建提交', () => {
         .find((button) => button.text() === '新建规则')
         ?.trigger('click')
       expect(modal.text()).not.toContain('规则名称重复')
-      expect(modal.findComponent(DtInput).props('modelValue')).toBe('月报')
+      expect(modal.findComponent(DtInput).props('modelValue')).toBe('')
+      expect(
+        modal
+          .findAllComponents(DtInput)
+          .find((input) => input.props('label') === '期末延迟小时数')
+          ?.props('modelValue'),
+      ).toBe('24')
+      expect(modal.findComponent(DtSelect).props('modelValue')).toBe('')
     } finally {
       wrapper.unmount()
     }
@@ -540,6 +570,8 @@ it('模板删除经过确认，创建失败和模态关闭可恢复', async () =
     await flushPromises()
   }
   await click('删除')
+  expect(useConfirm().pending.value?.confirmText).toBe('删除')
+  expect(useConfirm().pending.value?.message).toContain('能耗月报')
   useConfirm().resolve(false)
   await flushPromises()
   expect(api.deleteReport).not.toHaveBeenCalled()
@@ -547,6 +579,9 @@ it('模板删除经过确认，创建失败和模态关闭可恢复', async () =
   useConfirm().resolve(true)
   await flushPromises()
   expect(api.deleteReport).toHaveBeenCalledWith('r1')
+  expect(
+    useToast().toasts.value.some((item) => item.message === '报告模板已删除'),
+  ).toBe(true)
   await click('新建模板')
   for (const input of wrapper.findAllComponents(DtInput))
     input.vm.$emit('update:modelValue', 'energy')
@@ -1082,4 +1117,197 @@ it('生成记录支持在线预览 Word 并在失败时弹窗提示、关闭时�
   await flushPromises()
   expect(wrapper.text()).toContain('预览文件丢失')
   wrapper.unmount()
+})
+
+/** 验证报告模板删除在途加锁、定时规则新建取消与启用编辑反馈，以及记录弹窗与预览下载忙碌保护。 */
+describe('报告模板、定时规则与生成记录交互细节', () => {
+  /** 验证模板删除请求在途期间锁定重复点击，完成后解锁。 */
+  it('模板删除在途阻止重复触发并在完成后恢复可点击', async () => {
+    signIn(['report:view', 'report:manage'])
+    vi.spyOn(api, 'listReports').mockResolvedValue({
+      items: [summary()],
+      page: 1,
+      size: 20,
+      total: 1,
+    })
+    /** 延迟完成删除请求的响应句柄。 */
+    let finishDelete: () => void = () => undefined
+    vi.spyOn(api, 'deleteReport').mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishDelete = () => resolve(null)
+      }),
+    )
+    const wrapper = mount(Templates, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    /** 查找当前模板行的删除按钮。 */
+    const deleteBtn = () =>
+      wrapper
+        .findAllComponents(DtButton)
+        .find((button) => button.text() === '删除')
+
+    await deleteBtn()?.trigger('click')
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(deleteBtn()?.props('disabled')).toBe(true)
+    deleteBtn()?.vm.$emit('click')
+    await flushPromises()
+    expect(api.deleteReport).toHaveBeenCalledTimes(1)
+
+    finishDelete()
+    await flushPromises()
+    expect(deleteBtn()?.props('disabled')).toBe(false)
+    expect(
+      useToast().toasts.value.some((item) => item.message === '报告模板已删除'),
+    ).toBe(true)
+    wrapper.unmount()
+  })
+
+  /** 验证新建规则页脚取消、免确认启用以及编辑保存均符合交互与反馈约定。 */
+  it('定时规则支持页脚取消、免确认启用与编辑保存成功提示', async () => {
+    signIn(['report:view', 'report:schedule'])
+    const disabledRule: ReportSchedule = {
+      id: 's1',
+      template_id: 'r1',
+      name: '停用中的月报',
+      granularity: 'month',
+      delay_hours: 24,
+      is_enabled: false,
+      row_version: 2,
+      last_run_period: null,
+      created_at: stamp,
+      updated_at: stamp,
+    }
+    vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
+      items: [disabledRule],
+      page: 1,
+      size: 20,
+      total: 1,
+    })
+    vi.spyOn(api, 'reportRuntime').mockResolvedValue({
+      is_schedule_enabled: true,
+      timezone: 'UTC',
+    })
+    vi.spyOn(api, 'saveReportSchedule').mockResolvedValue({
+      ...disabledRule,
+      is_enabled: true,
+      row_version: 3,
+    })
+    const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text() === '新建规则')
+      ?.trigger('click')
+    const createModal = wrapper
+      .findAllComponents(DtModal)
+      .find((modal) => modal.props('title') === '新建定时规则')
+    const cancelBtn = createModal
+      ?.findAllComponents(DtButton)
+      .find((button) => button.text() === '取消')
+    const createBtn = createModal
+      ?.findAllComponents(DtButton)
+      .find((button) => button.text() === '创建规则')
+    expect(cancelBtn?.props('variant')).toBe('ghost')
+    expect(cancelBtn?.props('intent')).toBe('neutral')
+    expect(cancelBtn?.props('size')).toBe(createBtn?.props('size'))
+    await cancelBtn?.trigger('click')
+    expect(createModal?.props('modelValue')).toBe(false)
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text() === '启用')
+      ?.trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value).toBeNull()
+    expect(
+      useToast().toasts.value.some((item) => item.message === '定时规则已启用'),
+    ).toBe(true)
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text() === '编辑')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text() === '保存规则')
+      ?.trigger('click')
+    await flushPromises()
+    expect(
+      useToast().toasts.value.some((item) => item.message === '定时规则已更新'),
+    ).toBe(true)
+    wrapper.unmount()
+  })
+
+  /** 验证生成记录提示弹窗提供关闭按钮，且预览弹窗下载中保持忙碌禁用不取消在途下载。 */
+  it('生成提示弹窗提供页脚关闭按钮，预览下载原件在途显示忙碌且不触发取消', async () => {
+    signIn(['report:view', 'report:render'])
+    vi.spyOn(api, 'listReportRenders').mockResolvedValue({
+      items: [{ ...job('succeeded'), warnings: ['字段已截断'] }],
+      next: null,
+      has_more: false,
+    })
+    vi.spyOn(api, 'previewReportFile').mockResolvedValue(new Blob(['docx']))
+    /** 延迟完成下载请求的响应句柄。 */
+    let finishDownload: (value: Blob) => void = () => undefined
+    const downloadSpy = vi.spyOn(api, 'downloadReport').mockImplementation(
+      () =>
+        new Promise<Blob>((resolve) => {
+          finishDownload = resolve
+        }),
+    )
+    vi.spyOn(downloads, 'downloadBytes').mockImplementation(() => undefined)
+
+    const wrapper = mount(Renders, {
+      global: {
+        stubs: {
+          teleport: true,
+          ReportDocumentPreview: {
+            props: ['blob', 'fitWidth'],
+            template: '<div data-test="docx-preview">ready</div>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text() === '1 条提示')
+      ?.trigger('click')
+    await flushPromises()
+    const detailModal = wrapper
+      .findAllComponents(DtModal)
+      .find((modal) => modal.props('title') === '生成提示与错误详情')
+    const detailClose = detailModal
+      ?.findAllComponents(DtButton)
+      .find((button) => button.text() === '关闭')
+    expect(detailClose?.props('variant')).toBe('ghost')
+    expect(detailClose?.props('intent')).toBe('neutral')
+    await detailClose?.trigger('click')
+    expect(detailModal?.props('modelValue')).toBe(false)
+
+    await wrapper.get('[aria-label="在线预览"]').trigger('click')
+    await flushPromises()
+    /** 查找在线预览弹窗页脚的下载原件按钮。 */
+    const previewDownload = () =>
+      wrapper
+        .findAllComponents(DtButton)
+        .find((button) => button.text().includes('下载 Word 原件'))
+    await previewDownload()?.trigger('click')
+    const signal = downloadSpy.mock.calls[0]?.[1]
+    expect(previewDownload()?.props('loading')).toBe(true)
+    expect(previewDownload()?.props('disabled')).toBe(true)
+    previewDownload()?.vm.$emit('click')
+    await flushPromises()
+    expect(signal?.aborted).toBe(false)
+    expect(downloadSpy).toHaveBeenCalledTimes(1)
+
+    finishDownload(new Blob(['final']))
+    await flushPromises()
+    expect(previewDownload()?.props('loading')).toBe(false)
+    expect(downloads.downloadBytes).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
 })

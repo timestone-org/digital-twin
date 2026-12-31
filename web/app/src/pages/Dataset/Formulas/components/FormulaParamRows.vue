@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 公式形参编辑列表，支持增删形参并维护名称、类型、显示名及默认值或提示。 */
+import { ref, watch } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 import {
   DtButton,
@@ -37,6 +38,53 @@ const emit = defineEmits<{
   update: [params: ParamDraft[]]
   add: []
 }>()
+
+const defaultDrafts = ref<Record<string, string>>({})
+
+watch(
+  () => props.params,
+  (list) => {
+    const next: Record<string, string> = {}
+    for (const param of list) {
+      const draft = defaultDrafts.value[param.rowId]
+      if (draft !== undefined && parseParamDefault(draft) === param.default) {
+        next[param.rowId] = draft
+      }
+    }
+    defaultDrafts.value = next
+  },
+)
+
+/**
+ * 获取形参默认值输入框的当前展示文本，编辑态优先保留原始输入文本。
+ * @param param 形参草稿项
+ */
+function defaultTextOf(param: ParamDraft): string {
+  return defaultDrafts.value[param.rowId] ?? paramDefaultText(param.default)
+}
+
+/**
+ * 记录正在输入的形参默认值原始文本并同步更新解析值。
+ * @param rowId 目标形参行标识
+ * @param value 用户输入的文本
+ */
+function onDefaultInput(rowId: string, value: string): void {
+  defaultDrafts.value = { ...defaultDrafts.value, [rowId]: value }
+  patch(rowId, { default: parseParamDefault(value) })
+}
+
+/**
+ * 在形参默认值失焦时收敛输入文本并按解析值规范化显示。
+ * @param rowId 目标形参行标识
+ */
+function onDefaultBlur(rowId: string): void {
+  const draft = defaultDrafts.value[rowId]
+  if (draft === undefined) return
+  const next = { ...defaultDrafts.value }
+  delete next[rowId]
+  defaultDrafts.value = next
+  patch(rowId, { default: parseParamDefault(draft) })
+}
 
 /**
  * 更新指定形参行的字段并向外派发新列表。
@@ -131,15 +179,14 @@ function remove(rowId: string): void {
       />
       <DtInput
         v-if="param.kind === 'value'"
-        :model-value="paramDefaultText(param.default)"
+        :model-value="defaultTextOf(param)"
         size="sm"
         placeholder="默认值（时间窗 / 期数位必填）"
         aria-label="形参默认值"
         :error="lacksDefault(param) ? '落在时间窗或期数上时必填' : ''"
         :disabled="props.disabled"
-        @update:model-value="
-          patch(param.rowId, { default: parseParamDefault($event) })
-        "
+        @update:model-value="onDefaultInput(param.rowId, $event)"
+        @blur="onDefaultBlur(param.rowId)"
       />
       <DtInput
         v-else

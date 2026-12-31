@@ -173,7 +173,7 @@ async function save(): Promise<void> {
 
 /** 校验表单并执行保存提交流程。 */
 async function onSubmit(): Promise<void> {
-  if (busy.value) return
+  if (busy.value || isBlocked.value) return
   const found = validateColumnForm(form.value, isEdit.value)
   errors.value = found
   if (!hasNoError(found)) return
@@ -240,7 +240,7 @@ async function onSubmit(): Promise<void> {
         <DtNumberInput
           v-model="form.decimals"
           label="小数位"
-          :range="{ min: DECIMALS_MIN, max: DECIMALS_MAX }"
+          :range="{ min: DECIMALS_MIN, max: DECIMALS_MAX, precision: 0 }"
           hint="留空即不限。只影响展示，库里始终存全精度"
         />
       </div>

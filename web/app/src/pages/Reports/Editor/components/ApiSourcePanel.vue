@@ -671,7 +671,10 @@ onBeforeUnmount(cancelPending)
         </div>
       </div>
       <template #footer>
-        <DtButton size="sm" :disabled="isLoading || isProbing" @click="save">
+        <DtButton variant="ghost" intent="neutral" @click="isOpen = false">
+          取消
+        </DtButton>
+        <DtButton :disabled="isLoading || isProbing" @click="save">
           应用数据源
         </DtButton>
       </template>

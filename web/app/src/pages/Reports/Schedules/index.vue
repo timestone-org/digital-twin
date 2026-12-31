@@ -11,6 +11,7 @@ import {
   DtSelect,
   DtTag,
   useConfirm,
+  useToast,
   DtIconButton,
 } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -81,6 +82,7 @@ const templates = ref<ReportTemplateSummary[]>([])
 const error = ref('')
 const busyIds = ref<string[]>([])
 const confirm = useConfirm()
+const toast = useToast()
 const CREATE_LABEL = '新建规则' // 新建规则按钮文案
 const options = computed(() =>
   templates.value
@@ -155,10 +157,15 @@ function selectCreated(template: ReportTemplateSummary): void {
     template,
     ...templates.value.filter((item) => item.id !== template.id),
   ]
-  templateId.value = template.is_enabled ? template.id : ''
+  const wasOpen = isOpen.value
   templateDialog.value = false
   importDialog.value = false
-  if (canSchedule.value && template.is_enabled) openCreate()
+  if (canSchedule.value && template.is_enabled) {
+    if (!wasOpen) openCreate()
+    templateId.value = template.id
+    return
+  }
+  templateId.value = ''
 }
 /** 校验表单并创建定时生成规则。 */
 async function create(): Promise<void> {
@@ -180,6 +187,7 @@ async function create(): Promise<void> {
     name.value = ''
     templateId.value = ''
     delay.value = '24'
+    toast.success('定时规则已创建')
     await list.reload()
   } catch (caught) {
     createError.value = describeError(caught)
@@ -187,8 +195,11 @@ async function create(): Promise<void> {
     isCreating.value = false
   }
 }
-/** 重置错误状态并打开新建规则弹窗。 */
+/** 重置表单与错误状态并打开新建规则弹窗。 */
 function openCreate(): void {
+  name.value = ''
+  templateId.value = ''
+  delay.value = '24'
   createError.value = ''
   fieldErrors.value = emptyScheduleErrors()
   isOpen.value = true
@@ -220,12 +231,22 @@ function finishAction(id: string): void {
   busyIds.value = busyIds.value.filter((busyId) => busyId !== id)
 }
 /**
- * 切换指定定时规则的启用状态。
+ * 切换指定定时规则的启用状态，停用前请求二次确认。
  * @param row 目标定时规则
  */
 async function toggle(row: ReportSchedule): Promise<void> {
   if (!beginAction(row.id)) return
   try {
+    if (
+      row.is_enabled &&
+      !(await confirm.ask({
+        title: '停用定时规则',
+        message: `停用定时规则「${row.name}」后，系统将不再按周期自动生成报告。可随时重新启用。`,
+        confirmText: '停用',
+        danger: true,
+      }))
+    )
+      return
     await api.saveReportSchedule(row.id, {
       name: row.name,
       granularity: row.granularity,
@@ -233,6 +254,7 @@ async function toggle(row: ReportSchedule): Promise<void> {
       is_enabled: !row.is_enabled,
       expected_version: row.row_version,
     })
+    toast.success(row.is_enabled ? '定时规则已停用' : '定时规则已启用')
     await list.reload()
   } catch (caught) {
     error.value = describeError(caught)
@@ -242,25 +264,27 @@ async function toggle(row: ReportSchedule): Promise<void> {
 }
 /**
  * 确认后删除指定定时规则并刷新列表。
- * @param id 规则标识
+ * @param row 目标定时规则
  */
-async function remove(id: string): Promise<void> {
-  if (!beginAction(id)) return
+async function remove(row: ReportSchedule): Promise<void> {
+  if (!beginAction(row.id)) return
   try {
     if (
       !(await confirm.ask({
         title: '删除定时规则',
-        message: '删除后规则无法恢复。已有生成历史的规则请停用。',
+        message: `将删除定时规则「${row.name}」，删除后规则无法恢复。已有生成历史的规则请停用。`,
+        confirmText: '删除',
         danger: true,
       }))
     )
       return
-    await api.deleteReportSchedule(id)
+    await api.deleteReportSchedule(row.id)
+    toast.success('定时规则已删除')
     await list.reload()
   } catch (caught) {
     error.value = describeError(caught)
   } finally {
-    finishAction(id)
+    finishAction(row.id)
   }
 }
 </script>
@@ -419,7 +443,7 @@ async function remove(id: string): Promise<void> {
                 :disabled="busyIds.includes(row.id)"
                 icon="trash"
                 label="删除"
-                @click="remove(row.id)"
+                @click="remove(row)"
               />
             </div>
           </PermGuard>
@@ -439,7 +463,7 @@ async function remove(id: string): Promise<void> {
       title="新建定时规则"
       width="44rem"
       :dirty="createDirty.isDirty.value"
-      :close-on-backdrop="!isCreating"
+      :prevent-close="isCreating"
       @update:model-value="!isCreating && (isOpen = $event)"
     >
       <div class="dt-form-grid">
@@ -508,9 +532,16 @@ async function remove(id: string): Promise<void> {
       </div>
       <template #footer>
         <DtButton
+          variant="ghost"
+          intent="neutral"
+          :disabled="isCreating"
+          @click="isOpen = false"
+        >
+          取消
+        </DtButton>
+        <DtButton
           :disabled="!name || !templateId"
           :loading="isCreating"
-          size="sm"
           icon="plus"
           @click="create"
         >

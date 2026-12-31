@@ -59,6 +59,7 @@ const confirm = useConfirm()
 const workspace = useWorkspace()
 const isOpen = ref(false)
 const isImportOpen = ref(false)
+const deletingIds = ref<string[]>([])
 const canManage = computed(() => auth.can([PERMISSION_CODES.reportManage]))
 
 const headerItems = computed<DtToolbarItem[]>(() => [
@@ -120,23 +121,29 @@ onMounted(() => void list.reload())
 
 /**
  * 确认后删除指定报告模板并刷新列表。
- * @param id 模板标识
+ * @param row 目标报告模板摘要
  */
-async function remove(id: string): Promise<void> {
-  if (
-    !(await confirm.ask({
-      title: '删除报告模板',
-      message: '删除后正文与指标配置无法恢复。已有生成历史的模板不能删除。',
-      danger: true,
-    }))
-  )
-    return
+async function remove(row: ReportTemplateSummary): Promise<void> {
+  if (deletingIds.value.includes(row.id)) return
+  deletingIds.value = [...deletingIds.value, row.id]
   try {
-    await api.deleteReport(id)
-    workspace?.evict((tab) => tab.route.params['templateId'] === id)
+    if (
+      !(await confirm.ask({
+        title: '删除报告模板',
+        message: `将删除报告模板「${row.name}」，删除后正文与指标配置无法恢复。已有生成历史的模板不能删除。`,
+        confirmText: '删除',
+        danger: true,
+      }))
+    )
+      return
+    await api.deleteReport(row.id)
+    workspace?.evict((tab) => tab.route.params['templateId'] === row.id)
+    toast.success('报告模板已删除')
     await list.reload()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    deletingIds.value = deletingIds.value.filter((id) => id !== row.id)
   }
 }
 </script>
@@ -276,7 +283,8 @@ async function remove(id: string): Promise<void> {
               intent="danger"
               icon="trash"
               label="删除"
-              @click="remove(row.id)"
+              :disabled="deletingIds.includes(row.id)"
+              @click="remove(row)"
             />
           </PermGuard>
         </template>

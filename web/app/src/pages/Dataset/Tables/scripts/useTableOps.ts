@@ -20,6 +20,7 @@ interface Deps {
   workspace: Workspace | null
   reload: () => Promise<void>
   router: Router
+  busyIds: Set<string>
 }
 
 /** 台账写操作状态与动作接口。 */
@@ -112,19 +113,25 @@ async function removeTable(
   deps: Deps,
   table: DatasetTableSummary,
 ): Promise<void> {
-  if (!(await askRemove(deps, table, null))) return
+  if (deps.busyIds.has(table.id)) return
+  deps.busyIds.add(table.id)
   try {
-    await dataset.deleteDatasetTable(table.id)
-  } catch (caught) {
-    const blocked = blockedReason(caught)
-    if (blocked === null) {
-      deps.toast.error(describeError(caught))
+    if (!(await askRemove(deps, table, null))) return
+    try {
+      await dataset.deleteDatasetTable(table.id)
+    } catch (caught) {
+      const blocked = blockedReason(caught)
+      if (blocked === null) {
+        deps.toast.error(describeError(caught))
+        return
+      }
+      if (await askRemove(deps, table, blocked)) await forceRemove(deps, table)
       return
     }
-    if (await askRemove(deps, table, blocked)) await forceRemove(deps, table)
-    return
+    await afterRemoved(deps, table.id)
+  } finally {
+    deps.busyIds.delete(table.id)
   }
-  await afterRemoved(deps, table.id)
 }
 
 /**
@@ -138,6 +145,7 @@ export function useTableOps(reload: () => Promise<void>): TableOps {
     workspace: useWorkspace(),
     reload,
     router: useRouter(),
+    busyIds: new Set<string>(),
   }
   const editing = ref<DatasetTableSummary | null>(null)
   const isFormOpen = ref(false)

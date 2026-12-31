@@ -67,6 +67,10 @@ const dirty = useFormDirty(
 /** 打开采集数据源配置弹窗。 @param source 原数据源配置 @param copy 是否按副本模式新建 */
 function open(source?: CollectSource, copy = false): void {
   if (props.disabled) return
+  if ((!source || copy) && props.modelValue.length >= MAX_COLLECT_SOURCES) {
+    panelError.value = `最多只能配置 ${MAX_COLLECT_SOURCES} 个采集数据源`
+    return
+  }
   editing.value = source && !copy ? source.code : null
   const next: CollectSource = source
     ? { ...source, points: source.points.map((pt) => ({ ...pt })) }
@@ -157,31 +161,42 @@ function removePoint(id: string): void {
   points.value = points.value.filter((item) => item.id !== id)
 }
 
+/** 按当前弹窗表单字段构建待校验的采集数据源对象。 */
+function buildDraftSource(): CollectSource {
+  const isLive = form.value.mode === 'live'
+  const trimmedOffset = offsetText.value.trim()
+  if (!isLive && trimmedOffset !== '' && !/^-?\d+$/.test(trimmedOffset)) {
+    throw new Error('报告期偏移须为 -120 到 120 的整数')
+  }
+  return {
+    code: form.value.code.trim(),
+    name: form.value.name.trim(),
+    mode: form.value.mode ?? 'archive',
+    bucket: form.value.bucket ?? 'hour',
+    agg: form.value.agg ?? 'avg',
+    offset: isLive || trimmedOffset === '' ? 0 : Number(trimmedOffset),
+    window: !isLive ? windowText.value.trim() || null : null,
+    points: points.value.map(({ node_key, key, name, unit }) => ({
+      node_key,
+      key: key.trim(),
+      name: name.trim(),
+      unit: unit?.trim() || null,
+    })),
+  }
+}
+
 /** 校验并保存当前采集数据源配置。 */
 function save(): void {
   error.value = ''
   try {
-    const isLive = form.value.mode === 'live'
-    const trimmedOffset = offsetText.value.trim()
-    if (!isLive && trimmedOffset !== '' && !/^-?\d+$/.test(trimmedOffset)) {
-      throw new Error('报告期偏移须为 -120 到 120 的整数')
-    }
-    const next: CollectSource = {
-      code: form.value.code.trim(),
-      name: form.value.name.trim(),
-      mode: form.value.mode ?? 'archive',
-      bucket: form.value.bucket ?? 'hour',
-      agg: form.value.agg ?? 'avg',
-      offset: isLive || trimmedOffset === '' ? 0 : Number(trimmedOffset),
-      window: !isLive ? windowText.value.trim() || null : null,
-      points: points.value.map(({ node_key, key, name, unit }) => ({
-        node_key,
-        key: key.trim(),
-        name: name.trim(),
-        unit: unit?.trim() || null,
-      })),
-    }
+    const next = buildDraftSource()
     validateCollectSource(next)
+    if (
+      editing.value === null &&
+      props.modelValue.length >= MAX_COLLECT_SOURCES
+    ) {
+      throw new Error(`最多只能配置 ${MAX_COLLECT_SOURCES} 个采集数据源`)
+    }
     if (
       props.modelValue.some(
         (item) => item.code === next.code && item.code !== editing.value,
@@ -270,6 +285,7 @@ function remove(source: CollectSource): void {
             size="xs"
             variant="ghost"
             icon="copy"
+            :disabled="modelValue.length >= MAX_COLLECT_SOURCES"
             @click="open(source, true)"
           >
             复制
@@ -426,7 +442,10 @@ function remove(source: CollectSource): void {
       </div>
 
       <template #footer>
-        <DtButton size="sm" @click="save">应用采集数据源</DtButton>
+        <DtButton variant="ghost" intent="neutral" @click="isOpen = false">
+          取消
+        </DtButton>
+        <DtButton @click="save">应用采集数据源</DtButton>
       </template>
     </DtModal>
 

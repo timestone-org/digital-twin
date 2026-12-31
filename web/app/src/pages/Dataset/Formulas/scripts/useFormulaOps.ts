@@ -15,6 +15,7 @@ interface Deps {
   confirm: ReturnType<typeof useConfirm>
   blocked: Ref<string | null>
   reload: () => Promise<void>
+  busyIds: Set<string>
 }
 
 /** 公式库页面写操作控制器接口。 */
@@ -58,6 +59,26 @@ function reportFailure(deps: Deps, caught: unknown): void {
 }
 
 /**
+ * 按公式标识串行化执行写操作，防止同一公式重复触发。
+ * @param deps 页面依赖集合
+ * @param id 目标公式标识
+ * @param task 待执行的异步操作
+ */
+async function runExclusive(
+  deps: Deps,
+  id: string,
+  task: () => Promise<void>,
+): Promise<void> {
+  if (deps.busyIds.has(id)) return
+  deps.busyIds.add(id)
+  try {
+    await task()
+  } finally {
+    deps.busyIds.delete(id)
+  }
+}
+
+/**
  * 切换指定公式的启用状态并在停用前请求确认。
  * @param deps 页面依赖集合
  * @param formula 目标公式定义
@@ -66,18 +87,20 @@ async function toggleEnabled(
   deps: Deps,
   formula: DatasetFormulaDef,
 ): Promise<void> {
-  if (formula.is_enabled && !(await askDisable(deps, formula))) return
-  deps.blocked.value = null
-  try {
-    await formulas.updateDatasetFormula(formula.id, {
-      is_enabled: !formula.is_enabled,
-    })
-  } catch (caught) {
-    reportFailure(deps, caught)
-    return
-  }
-  deps.toast.success(formula.is_enabled ? '已停用' : '已启用')
-  await deps.reload()
+  await runExclusive(deps, formula.id, async () => {
+    if (formula.is_enabled && !(await askDisable(deps, formula))) return
+    deps.blocked.value = null
+    try {
+      await formulas.updateDatasetFormula(formula.id, {
+        is_enabled: !formula.is_enabled,
+      })
+    } catch (caught) {
+      reportFailure(deps, caught)
+      return
+    }
+    deps.toast.success(formula.is_enabled ? '已停用' : '已启用')
+    await deps.reload()
+  })
 }
 
 /**
@@ -106,24 +129,26 @@ async function restorePreset(
   deps: Deps,
   formula: DatasetFormulaDef,
 ): Promise<void> {
-  const confirmed = await deps.confirm.ask({
-    title: '恢复出厂口径',
-    message:
-      `将把「${formula.name}」的名称、分类、公式体和形参恢复为出厂设置。` +
-      '引用该公式的台账列需重算后才能更新历史结果。' +
-      '公式的启用状态保持不变。',
-    confirmText: '恢复',
+  await runExclusive(deps, formula.id, async () => {
+    const confirmed = await deps.confirm.ask({
+      title: '恢复出厂口径',
+      message:
+        `将把「${formula.name}」的名称、分类、公式体和形参恢复为出厂设置。` +
+        '引用该公式的台账列需重算后才能更新历史结果。' +
+        '公式的启用状态保持不变。',
+      confirmText: '恢复',
+    })
+    if (!confirmed) return
+    deps.blocked.value = null
+    try {
+      await formulas.restoreDatasetFormula(formula.id)
+    } catch (caught) {
+      reportFailure(deps, caught)
+      return
+    }
+    deps.toast.success('已恢复出厂口径，请重算引用该公式的台账列。')
+    await deps.reload()
   })
-  if (!confirmed) return
-  deps.blocked.value = null
-  try {
-    await formulas.restoreDatasetFormula(formula.id)
-  } catch (caught) {
-    reportFailure(deps, caught)
-    return
-  }
-  deps.toast.success('已恢复出厂口径，请重算引用该公式的台账列。')
-  await deps.reload()
 }
 
 /**
@@ -135,25 +160,27 @@ async function removeFormula(
   deps: Deps,
   formula: DatasetFormulaDef,
 ): Promise<void> {
-  const confirmed = await deps.confirm.ask({
-    title: '删除公式',
-    message:
-      `删除公式「${formula.name}」后无法恢复。` +
-      '若台账列或其他公式仍在引用该公式，请先解除引用。' +
-      '系统不支持强制删除公式。',
-    confirmText: '删除',
-    danger: true,
+  await runExclusive(deps, formula.id, async () => {
+    const confirmed = await deps.confirm.ask({
+      title: '删除公式',
+      message:
+        `删除公式「${formula.name}」后无法恢复。` +
+        '若台账列或其他公式仍在引用该公式，请先解除引用。' +
+        '系统不支持强制删除公式。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!confirmed) return
+    deps.blocked.value = null
+    try {
+      await formulas.deleteDatasetFormula(formula.id)
+    } catch (caught) {
+      reportFailure(deps, caught)
+      return
+    }
+    deps.toast.success('公式已删除')
+    await deps.reload()
   })
-  if (!confirmed) return
-  deps.blocked.value = null
-  try {
-    await formulas.deleteDatasetFormula(formula.id)
-  } catch (caught) {
-    reportFailure(deps, caught)
-    return
-  }
-  deps.toast.success('公式已删除')
-  await deps.reload()
 }
 
 /**
@@ -167,6 +194,7 @@ export function useFormulaOps(reload: () => Promise<void>): FormulaOps {
     confirm: useConfirm(),
     blocked,
     reload,
+    busyIds: new Set<string>(),
   }
   const editing = ref<DatasetFormulaDef | null>(null)
   const isFormOpen = ref(false)

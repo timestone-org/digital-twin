@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 定时生成规则名称与延迟小时数的编辑弹窗。 */
 import type { ReportSchedule, ReportTemplateSummary } from '@dt/contracts'
-import { DtButton, DtInput, DtModal, DtNotice, DtTag } from '@dt/ui'
+import { DtButton, DtInput, DtModal, DtNotice, DtTag, useToast } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import * as api from '@/api/reports'
@@ -27,6 +27,7 @@ const delay = ref('')
 const error = ref('')
 const fieldErrors = ref(emptyScheduleErrors())
 const isSaving = ref(false)
+const toast = useToast()
 const dirty = useFormDirty([name, delay], () => props.modelValue)
 const templateLabel = computed(
   () =>
@@ -68,6 +69,7 @@ async function save(): Promise<void> {
       is_enabled: row.is_enabled,
       expected_version: row.row_version,
     })
+    toast.success('定时规则已更新')
     emit('update:modelValue', false)
     emit('saved')
   } catch (caught) {
@@ -84,7 +86,7 @@ async function save(): Promise<void> {
     :model-value="modelValue"
     title="编辑定时规则"
     :dirty="dirty.isDirty.value"
-    :close-on-backdrop="!isSaving"
+    :prevent-close="isSaving"
     @update:model-value="close"
   >
     <div class="dt-form-grid">
