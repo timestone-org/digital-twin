@@ -21,6 +21,7 @@ const props = defineProps<{
   canAddProvider?: boolean
   pointEmbedding?: PointEmbeddingStatus | null
   isRebuildingPoints?: boolean
+  assigning?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -212,6 +213,7 @@ function canSave(purpose: LlmPurpose): boolean {
   const draft = drafts.value[purpose.purpose]
   return (
     draft !== undefined &&
+    !(props.assigning?.has(purpose.purpose) ?? false) &&
     draft.providerId !== '' &&
     draft.modelName !== '' &&
     providerOptions(purpose).some((item) => item.value === draft.providerId) &&
@@ -305,7 +307,10 @@ function save(purpose: LlmPurpose): void {
           </DtButton>
           <DtIconButton
             :class="{ invisible: purpose.provider_id === null }"
-            :disabled="purpose.provider_id === null"
+            :disabled="
+              purpose.provider_id === null ||
+              (assigning?.has(purpose.purpose) ?? false)
+            "
             variant="ghost"
             intent="neutral"
             size="sm"

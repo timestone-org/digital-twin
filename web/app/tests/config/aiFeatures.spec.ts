@@ -1,6 +1,10 @@
 /** @fileoverview AI 功能开关的默认值、合法配置与非法配置拒绝。 */
 import { afterEach, expect, it, vi } from 'vitest'
-import { isAiPageEnabled, parseAiEnabled } from '@/config/aiFeatures'
+import {
+  isAiApiPath,
+  isAiPageEnabled,
+  parseAiEnabled,
+} from '@/config/aiFeatures'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -60,5 +64,26 @@ it('无 AI 版排除整个 AI 子路径且保留近似前缀', () => {
     '/modeling/pipelines',
   ]) {
     expect(isAiPageEnabled(path, false), path).toBe(true)
+  }
+})
+
+/** 验证 AI 接口路径判定与无 AI 网关禁用清单对齐。 */
+it('isAiApiPath 匹配点位嵌入接口及其变体并放行非 AI 接口', () => {
+  for (const path of [
+    '/api/v1/platform/llm-point-embeddings',
+    '/api/v1/platform/llm-point-embeddings:rebuild',
+    '/api/v1/platform/llm-point-embeddings?mode=full',
+    '/api/v1/platform/llm-providers',
+    '/api/v1/platform/llm-provider-kinds',
+    '/api/v1/platform/llm-purposes/assistant.chat',
+  ]) {
+    expect(isAiApiPath(path), path).toBe(true)
+  }
+  for (const path of [
+    '/api/v1/platform/llm-point-embeddings-other',
+    '/api/v1/platform/modeling-pipelines',
+    '/api/v1/platform/collect/points',
+  ]) {
+    expect(isAiApiPath(path), path).toBe(false)
   }
 })

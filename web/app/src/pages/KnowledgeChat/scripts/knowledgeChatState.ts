@@ -28,6 +28,7 @@ export function createState(chat?: KnowledgeConversation) {
   const bases = shallowRef<KnowledgeBase[]>([])
   const pendingScope = ref<string[] | null>(null)
   const replayRace = useRacedFetch()
+  const sessionsRace = useRacedFetch()
   const conversation =
     chat ??
     useKnowledgeConversation(
@@ -40,6 +41,7 @@ export function createState(chat?: KnowledgeConversation) {
   if (getCurrentScope() !== undefined) {
     onScopeDispose(() => {
       replayRace.cancel()
+      sessionsRace.cancel()
       sessionState.cancelCreation()
     })
   }
@@ -63,6 +65,7 @@ export function createState(chat?: KnowledgeConversation) {
     current,
     scope,
     replayRace,
+    sessionsRace,
     chat: withCreationControls(conversation, sessionState),
   }
 }

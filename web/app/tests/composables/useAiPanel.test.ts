@@ -827,3 +827,70 @@ describe('模型切换与回合互斥', () => {
     wrapper.unmount()
   })
 })
+
+/** 验证清空对话重置会话及打开过程卸载防护。 */
+describe('清空对话与卸载防护', () => {
+  /** 验证清空对话会重置会话标识，收起再开不复活旧历史且后续发言新建会话。 */
+  it('清空对话重置 sessionId，重开不复活旧对话且下一条消息使用新会话', async () => {
+    const advance = vi.fn(async function* () {
+      await Promise.resolve()
+      yield 'event: turn.done\ndata: {"reply":"新会话回复"}\n\n'
+    })
+    setAiPorts({ advance })
+    created
+      .mockResolvedValueOnce(rowOf({ id: 's1' }))
+      .mockResolvedValueOnce(rowOf({ id: 's2' }))
+      .mockResolvedValueOnce(rowOf({ id: 's3' }))
+    readBack
+      .mockResolvedValueOnce(detailOf([said('user', '旧问题', 1)]))
+      .mockResolvedValueOnce({ ...detailOf([]), id: 's2' })
+
+    const ctx = setup()
+    await ctx.panel.open()
+    expect(ctx.panel.sessionId.value).toBe('s1')
+    expect(ctx.panel.chat.entries.value.map((one) => one.text)).toEqual([
+      '旧问题',
+    ])
+
+    ctx.panel.chat.clear()
+    expect(ctx.panel.chat.entries.value).toEqual([])
+    expect(ctx.panel.sessionId.value).toBeNull()
+
+    ctx.panel.close()
+    await ctx.panel.open()
+    expect(ctx.panel.sessionId.value).toBe('s2')
+    expect(ctx.panel.chat.entries.value).toEqual([])
+
+    ctx.panel.chat.clear()
+    expect(ctx.panel.sessionId.value).toBeNull()
+    await ctx.panel.chat.send('开启新上下文')
+    expect(ctx.panel.sessionId.value).toBe('s3')
+    expect(advance).toHaveBeenCalledWith(
+      's3',
+      expect.objectContaining({ user_text: '开启新上下文' }),
+      expect.any(AbortSignal),
+    )
+    ctx.wrapper.unmount()
+  })
+
+  /** 验证在异步创建会话返回前卸载组件时不再写入状态或打开面板。 */
+  it('open 异步创建会话返回前组件已卸载时丢弃结果且不触发回放', async () => {
+    let settleCreate!: (row: AssistantSession) => void
+    created.mockImplementationOnce(
+      () =>
+        new Promise<AssistantSession>((resolve) => {
+          settleCreate = resolve
+        }),
+    )
+
+    const ctx = setup()
+    const opening = ctx.panel.open()
+    ctx.wrapper.unmount()
+    settleCreate(rowOf({ id: 's-late' }))
+    await opening
+
+    expect(ctx.panel.sessionId.value).toBeNull()
+    expect(ctx.panel.isOpen.value).toBe(false)
+    expect(readBack).not.toHaveBeenCalled()
+  })
+})

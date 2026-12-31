@@ -2,7 +2,7 @@
 /** @fileoverview 助手面板容器，整合标题栏、执行计划、对话时间线、上下文用量与输入区。 */
 import { computed, ref } from 'vue'
 import type { AssistantModelProfile } from '@dt/contracts'
-import { DtButton, DtTag } from '@dt/ui'
+import { DtButton, DtTag, useConfirm } from '@dt/ui'
 
 import AiComposer from '@/components/ai/AiComposer.vue'
 import AiContextUsage from '@/components/ai/AiContextUsage.vue'
@@ -77,6 +77,20 @@ const lastSaid = computed<string | null>(() => {
 })
 
 const composer = ref<InstanceType<typeof AiComposer> | null>(null)
+const confirm = useConfirm()
+
+/** 经用户确认后清空当前对话并开启新会话。 */
+async function onClear(): Promise<void> {
+  if (props.chat.entries.value.length === 0) return
+  const accepted = await confirm.ask({
+    danger: true,
+    title: '清空当前对话',
+    message: '将清空当前对话记录并开启新会话，是否继续？',
+    confirmText: '清空',
+  })
+  if (!accepted) return
+  props.chat.clear()
+}
 
 /**
  * 将开场提示填入草稿并聚焦输入框。
@@ -127,7 +141,7 @@ function onEscape(event: KeyboardEvent): void {
           aria-label="清空当前对话内容"
           title="清空对话"
           :disabled="chat.entries.value.length === 0"
-          @click="chat.clear"
+          @click="() => void onClear()"
         />
         <DtButton
           variant="ghost"

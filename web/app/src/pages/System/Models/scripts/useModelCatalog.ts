@@ -65,6 +65,8 @@ interface State {
   error: Ref<string | null>
   isDisabled: Ref<boolean>
   raced: RacedFetch
+  effectiveRace: RacedFetch
+  pointRace: RacedFetch
   pointTimer: ReturnType<typeof setTimeout> | null
   isDisposed: boolean
 }
@@ -109,35 +111,41 @@ function syncPointPolling(
 
 /** 刷新点位向量状态。 @param state 目录状态 */
 async function reloadPointEmbedding(state: State): Promise<void> {
-  try {
-    const next = await llm.readPointEmbeddingStatus()
-    if (state.isDisposed) return
-    state.pointEmbedding.value = next
-    syncPointPolling(state, next)
-  } catch {
-    if (state.isDisposed) return
-    state.pointEmbedding.value = null
-    stopPointPolling(state)
-  }
+  await state.pointRace.run((signal) => llm.readPointEmbeddingStatus(signal), {
+    ok: (next) => {
+      if (state.isDisposed) return
+      state.pointEmbedding.value = next
+      syncPointPolling(state, next)
+    },
+    fail: () => {
+      if (state.isDisposed) return
+      state.pointEmbedding.value = null
+      stopPointPolling(state)
+    },
+    settled: () => {},
+  })
 }
 
 /** 刷新各消费方的生效状态。 @param state 目录状态 */
 async function reloadEffective(state: State): Promise<void> {
-  const [fromAssistant, fromKnowledge, fromPointEmbedding] =
-    await Promise.allSettled([
-      probeCapability(),
-      readCapability(),
-      llm.readPointEmbeddingStatus(),
-    ])
-  if (state.isDisposed) return
-  state.assistant.value =
-    fromAssistant.status === 'fulfilled' ? fromAssistant.value : null
-  state.knowledge.value =
-    fromKnowledge.status === 'fulfilled' ? fromKnowledge.value : null
-  const nextPoint =
-    fromPointEmbedding.status === 'fulfilled' ? fromPointEmbedding.value : null
-  state.pointEmbedding.value = nextPoint
-  syncPointPolling(state, nextPoint)
+  await Promise.all([
+    state.effectiveRace.run(
+      (signal) =>
+        Promise.allSettled([probeCapability(), readCapability(signal)]),
+      {
+        ok: ([fromAssistant, fromKnowledge]) => {
+          if (state.isDisposed) return
+          state.assistant.value =
+            fromAssistant.status === 'fulfilled' ? fromAssistant.value : null
+          state.knowledge.value =
+            fromKnowledge.status === 'fulfilled' ? fromKnowledge.value : null
+        },
+        fail: () => {},
+        settled: () => {},
+      },
+    ),
+    reloadPointEmbedding(state),
+  ])
 }
 
 /** 触发点位语义向量重建。 @param state 目录状态 @param mode 重建模式 */
@@ -146,9 +154,12 @@ async function rebuildPoints(
   mode: PointEmbeddingRebuildMode = 'full',
 ): Promise<PointEmbeddingStatus> {
   state.isRebuildingPoints.value = true
+  stopPointPolling(state)
+  state.pointRace.cancel()
   try {
     const next = await llm.rebuildPointEmbeddings({ mode })
     if (!state.isDisposed) {
+      state.pointRace.cancel()
       state.pointEmbedding.value = next
       syncPointPolling(state, next)
     }
@@ -249,6 +260,8 @@ export function useModelCatalog(): ModelCatalog {
     error: ref<string | null>(null),
     isDisabled: ref(false),
     raced: useRacedFetch(),
+    effectiveRace: useRacedFetch(),
+    pointRace: useRacedFetch(),
     pointTimer: null,
     isDisposed: false,
   }
@@ -273,6 +286,9 @@ export function useModelCatalog(): ModelCatalog {
     remove: (provider) => remove(state, provider),
     dispose: () => {
       state.isDisposed = true
+      state.raced.cancel()
+      state.effectiveRace.cancel()
+      state.pointRace.cancel()
       stopPointPolling(state)
     },
   }

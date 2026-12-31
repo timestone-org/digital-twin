@@ -1,8 +1,8 @@
 /**
  * @fileoverview 助手面板组件测试：验证草稿提示、消息发送、快捷键、开场引导、附件处理、模型确认与用户提问交互。
  */
-import { mount } from '@vue/test-utils'
-import { DtFilePicker } from '@dt/ui'
+import { flushPromises, mount } from '@vue/test-utils'
+import { DtFilePicker, useConfirm } from '@dt/ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, type EffectScope } from 'vue'
 
@@ -71,6 +71,7 @@ function mountPanel(sessionId: string | null = 's1', starters?: string[]) {
 }
 
 afterEach(() => {
+  useConfirm().resolve(false)
   scope?.stop()
   scope = null
   __resetAiPorts()
@@ -239,6 +240,35 @@ describe('助手面板', () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('帮我绑点')
     })
+  })
+
+  /** 验证点击清空对话前先弹出危险二次确认，取消保留记录，确认后清空。 */
+  it('点击清空对话先弹危险二次确认，取消保留对话，确认后清空', async () => {
+    const wrapper = mountPanel()
+    wrapper.chat.note('历史消息')
+    await flushPromises()
+
+    const clearBtn = wrapper.get('button[aria-label="清空当前对话内容"]')
+    await clearBtn.trigger('click')
+    await flushPromises()
+
+    expect(useConfirm().pending.value).toMatchObject({
+      danger: true,
+      title: '清空当前对话',
+      confirmText: '清空',
+    })
+    expect(wrapper.chat.entries.value).toHaveLength(1)
+
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(wrapper.chat.entries.value).toHaveLength(1)
+
+    await clearBtn.trigger('click')
+    await flushPromises()
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(wrapper.chat.entries.value).toHaveLength(0)
+    wrapper.unmount()
   })
 })
 

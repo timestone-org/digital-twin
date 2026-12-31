@@ -490,7 +490,7 @@ describe('模型管理页', () => {
     expect(assign).toHaveBeenCalledTimes(1)
   })
 
-  /** 验证清除用途分配后刷新生效状态并恢复默认提示。 */
+  /** 验证清除用途分配需二次确认，取消时不发请求，确认后刷新生效状态并恢复默认提示。 */
   it('清除用途分配后刷新生效状态', async () => {
     vi.spyOn(llm, 'listPurposes').mockResolvedValue([
       purpose({
@@ -505,9 +505,99 @@ describe('模型管理页', () => {
     const board = wrapper.getComponent(PurposeBoard)
     await board.get('button[aria-label="清除"]').trigger('click')
     await flushPromises()
+    expect(clear).not.toHaveBeenCalled()
+    await clickInConfirm('取消')
+    expect(clear).not.toHaveBeenCalled()
+
+    await board.get('button[aria-label="清除"]').trigger('click')
+    await flushPromises()
+    await clickInConfirm('清除')
     expect(clear).toHaveBeenCalledWith('assistant.chat')
     expect(assistant.probeCapability).toHaveBeenCalledTimes(2)
     expect(board.text()).toContain('使用服务端环境变量中的默认配置')
+  })
+
+  /** 验证同用途保存与清除共用并发锁，变更期间禁用清除并阻止并发冲突。 */
+  it('同用途保存与清除共享并发锁，进行中禁用清除并阻断反向请求', async () => {
+    vi.spyOn(llm, 'listPurposes').mockResolvedValue([
+      purpose({
+        provider_id: 'p1',
+        provider_name: '百炼',
+        model_name: 'qwen-plus',
+      }),
+    ])
+    let settleAssign!: (row: LlmPurpose) => void
+    const assignSpy = vi.spyOn(llm, 'assignPurpose').mockImplementation(
+      () =>
+        new Promise<LlmPurpose>((resolve) => {
+          settleAssign = resolve
+        }),
+    )
+    let settleClear!: () => void
+    const clearSpy = vi.spyOn(llm, 'clearPurpose').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settleClear = resolve
+        }),
+    )
+    const wrapper = await renderWithHosts()
+    await click(wrapper, '用途分配')
+    const board = wrapper.getComponent(PurposeBoard)
+
+    board.vm.$emit('assign', 'assistant.chat', 'p1', 'qwen-plus')
+    await flushPromises()
+    expect(
+      board.get('button[aria-label="清除"]').attributes('disabled'),
+    ).toBeDefined()
+    board.vm.$emit('clear', 'assistant.chat')
+    await flushPromises()
+    expect(useConfirm().pending.value).toBeNull()
+    expect(clearSpy).not.toHaveBeenCalled()
+
+    settleAssign(
+      purpose({
+        provider_id: 'p1',
+        provider_name: '百炼',
+        model_name: 'qwen-plus',
+      }),
+    )
+    await flushPromises()
+    expect(
+      board.get('button[aria-label="清除"]').attributes('disabled'),
+    ).toBeUndefined()
+
+    await board.get('button[aria-label="清除"]').trigger('click')
+    await flushPromises()
+    await clickInConfirm('清除')
+    expect(clearSpy).toHaveBeenCalledTimes(1)
+    board.vm.$emit('assign', 'assistant.chat', 'p1', 'qwen-plus')
+    await flushPromises()
+    expect(assignSpy).toHaveBeenCalledTimes(1)
+
+    settleClear()
+    await flushPromises()
+  })
+
+  /** 验证删除供应商在途期间重复触发不会弹出第二次确认或重发删除请求。 */
+  it('删除供应商在途期间防重入，连续触发仅发一次请求', async () => {
+    let settleRemove!: () => void
+    const remove = vi.spyOn(llm, 'deleteProvider').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settleRemove = resolve
+        }),
+    )
+    const wrapper = await renderWithHosts()
+    await click(wrapper, '删除')
+    await clickInConfirm('删除')
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    await click(wrapper, '删除')
+    expect(useConfirm().pending.value).toBeNull()
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    settleRemove()
+    await flushPromises()
   })
 
   /** 验证订阅账号操作入口仅在存在订阅供应商且具备管理权限时展示。 */

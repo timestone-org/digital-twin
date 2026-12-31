@@ -54,7 +54,7 @@ export function isAiDeploymentEnabled(raw: unknown): boolean {
 export function isAiApiPath(path: string): boolean {
   return (
     /^\/api\/v1\/(?:ai|assistant|knowledge)(?:[/:?]|$)/.test(path) ||
-    /^\/api\/v1\/platform\/llm-(?:providers|provider-kinds|purposes)(?:[/:?]|$)/.test(
+    /^\/api\/v1\/platform\/llm-(?:providers|provider-kinds|purposes|point-embeddings)(?:[/:?]|$)/.test(
       path,
     )
   )

@@ -3,6 +3,7 @@ import {
   KNOWLEDGE_CHAT_CONFLICT_CODE,
   type KnowledgeChatReasoningEffort,
 } from '@dt/contracts'
+import { useToast } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import { listBases, readCapability } from '@/api/knowledge'
@@ -46,13 +47,19 @@ async function loadBases(state: KnowledgeChatState): Promise<void> {
  * @param state 对话页状态
  */
 async function loadSessions(state: KnowledgeChatState): Promise<void> {
-  await guarded(state, async () => {
-    state.isLoading.value = true
-    try {
-      state.sessions.value = await listSessions(state.showArchived.value)
-    } finally {
+  const archived = state.showArchived.value
+  state.error.value = ''
+  state.isLoading.value = true
+  await state.sessionsRace.run(() => listSessions(archived), {
+    ok: (rows) => {
+      state.sessions.value = rows
+    },
+    fail: (cause) => {
+      state.error.value = messageOf(cause)
+    },
+    settled: () => {
       state.isLoading.value = false
-    }
+    },
   })
 }
 
@@ -67,6 +74,7 @@ export async function setShowArchived(
 ): Promise<void> {
   if (state.showArchived.value === archived) return
   state.showArchived.value = archived
+  state.sessionsRace.cancel()
   await select(state, null)
   await loadSessions(state)
 }
@@ -177,6 +185,7 @@ export async function rename(
     state.sessions.value = state.sessions.value.map((one) =>
       one.id === sessionId ? updated : one,
     )
+    useToast().success('已重命名对话')
   })
 }
 
@@ -192,6 +201,7 @@ export async function archive(
   await guarded(state, async () => {
     await archiveSession(sessionId)
     await dropFromList(state, sessionId)
+    useToast().success('已归档对话')
   })
 }
 
@@ -207,6 +217,7 @@ export async function remove(
   await guarded(state, async () => {
     await deleteSession(sessionId)
     await dropFromList(state, sessionId)
+    useToast().success('已删除对话')
   })
 }
 

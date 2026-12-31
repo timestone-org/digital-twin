@@ -259,6 +259,46 @@ describe('用途分配板', () => {
     expect(wrapper.emitted('clear')).toEqual([['assistant.chat']])
   })
 
+  /** 验证处于变更锁定集合中的用途会禁用清除与保存按钮。 */
+  it('处于 assigning 锁定中的用途禁用清除与保存按钮', async () => {
+    const wrapper = mount(PurposeBoard, {
+      props: {
+        purposes: [
+          purpose({
+            provider_id: 'p1',
+            provider_name: '百炼',
+            model_name: 'qwen-plus',
+          }),
+          purpose({
+            purpose: 'assistant.vision',
+            label: '看图',
+            provider_id: 'p1',
+            provider_name: '百炼',
+            model_name: 'qwen-vl',
+          }),
+        ],
+        providers: [provider()],
+        canManage: true,
+        assigning: new Set(['assistant.chat']),
+      },
+      global: { stubs: { teleport: true } },
+    })
+    const lockedRow = wrapper.get('[data-purpose="assistant.chat"]')
+    const freeRow = wrapper.get('[data-purpose="assistant.vision"]')
+    selectAt(lockedRow, 1).$emit('update:modelValue', 'qwen-vl')
+    await nextTick()
+    const lockedSave = lockedRow
+      .findAll('button')
+      .find((one) => one.text() === '保存')
+    expect(lockedSave?.attributes('disabled')).toBeDefined()
+    expect(
+      lockedRow.get('button[aria-label="清除"]').attributes('disabled'),
+    ).toBeDefined()
+    expect(
+      freeRow.get('button[aria-label="清除"]').attributes('disabled'),
+    ).toBeUndefined()
+  })
+
   /** 验证重排用途展示独立标签且不提示沿用环境变量。 */
   it('重排那一档带自己的标签，且不许说「沿用环境变量」', () => {
     const wrapper = render(

@@ -1,6 +1,10 @@
 /** @fileoverview 模型目录状态管理组合式函数的单元测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LlmProvider, LlmPurpose } from '@dt/contracts'
+import type {
+  LlmProvider,
+  LlmPurpose,
+  PointEmbeddingStatus,
+} from '@dt/contracts'
 
 import * as assistantApi from '@/api/assistant'
 import * as knowledgeApi from '@/api/knowledge'
@@ -147,5 +151,125 @@ describe('useModelCatalog', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  /** 验证早于 rebuildPoints 发出的旧状态查询晚到时不会覆盖重建进度或误停轮询。 */
+  it('旧点位状态晚于 rebuildPoints 返回时不覆盖重建进度且继续轮询', async () => {
+    vi.useFakeTimers()
+    try {
+      const stale = {
+        status: 'needs_rebuild' as const,
+        is_rebuild_required: true,
+        total_points: 10,
+        indexed_points: 0,
+        pending_points: 10,
+        failed_points: 0,
+        active_indexed_points: 10,
+        configured: null,
+        active: null,
+        rebuild_epoch: 0,
+        rebuild_requested_at: null,
+        last_indexed_at: null,
+        note: '待重建',
+      }
+      const rebuilding = {
+        ...stale,
+        status: 'rebuilding' as const,
+        is_rebuild_required: false,
+        rebuild_epoch: 1,
+        note: '重建中',
+      }
+      const ready = {
+        ...rebuilding,
+        status: 'ready' as const,
+        indexed_points: 10,
+        pending_points: 0,
+        note: null,
+      }
+      let settleStale!: (value: typeof stale) => void
+      let firstSignal: AbortSignal | undefined
+      const readSpy = vi
+        .spyOn(llm, 'readPointEmbeddingStatus')
+        .mockImplementationOnce((signal) => {
+          firstSignal = signal
+          return new Promise((resolve) => {
+            settleStale = resolve
+          })
+        })
+        .mockResolvedValueOnce(ready)
+      vi.spyOn(llm, 'rebuildPointEmbeddings').mockResolvedValue(rebuilding)
+
+      const catalog = useModelCatalog()
+      const oldEffective = catalog.reloadEffective()
+      await catalog.rebuildPoints('full')
+      expect(firstSignal?.aborted).toBe(true)
+
+      settleStale(stale)
+      await oldEffective
+      expect(catalog.pointEmbedding.value?.status).toBe('rebuilding')
+
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(readSpy).toHaveBeenCalledTimes(2)
+      expect(catalog.pointEmbedding.value?.status).toBe('ready')
+      catalog.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /** 验证 dispose 会中止在途目录加载请求并丢弃迟到结果。 */
+  it('dispose 取消在途目录与状态请求并忽略迟到响应', async () => {
+    let listSignal: AbortSignal | undefined
+    let pointSignal: AbortSignal | undefined
+    let settleProviders!: (value: {
+      items: LlmProvider[]
+      page: number
+      size: number
+      total: number
+    }) => void
+    let settlePoint!: (value: PointEmbeddingStatus) => void
+    vi.spyOn(llm, 'listProviders').mockImplementation((_query, signal) => {
+      listSignal = signal
+      return new Promise((resolve) => {
+        settleProviders = resolve
+      })
+    })
+    vi.spyOn(llm, 'readPointEmbeddingStatus').mockImplementation((signal) => {
+      pointSignal = signal
+      return new Promise((resolve) => {
+        settlePoint = resolve
+      })
+    })
+
+    const catalog = useModelCatalog()
+    const loading = catalog.reload()
+    catalog.dispose()
+    expect(listSignal?.aborted).toBe(true)
+    expect(pointSignal?.aborted).toBe(true)
+
+    settleProviders({
+      items: [provider('p9', [])],
+      page: 1,
+      size: 200,
+      total: 1,
+    })
+    settlePoint({
+      status: 'ready',
+      is_rebuild_required: false,
+      total_points: 1,
+      indexed_points: 1,
+      pending_points: 0,
+      failed_points: 0,
+      active_indexed_points: 1,
+      configured: null,
+      active: null,
+      rebuild_epoch: 1,
+      rebuild_requested_at: null,
+      last_indexed_at: null,
+      note: null,
+    })
+    await loading
+    expect(catalog.providers.value).toEqual([])
+    expect(catalog.pointEmbedding.value).toBeNull()
   })
 })

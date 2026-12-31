@@ -32,6 +32,29 @@ function needsSave(form: ProviderForm, provider: LlmProvider | null): boolean {
 }
 
 /**
+ * 发起草稿连接探测前校验端点地址与必填密钥。
+ * @param form 表单数据
+ * @param provider 当前编辑的供应商
+ */
+function validateProbe(
+  form: ProviderForm,
+  provider: LlmProvider | null,
+): string | null {
+  const address = form.baseUrl.trim()
+  const key = form.apiKey.trim()
+  if (key === '' && provider?.base_url.trim() === address) return null
+  if (form.kind === 'funasr') return validateFunAsrUrl(form.baseUrl)
+  if (form.kind === DEFAULT_KIND || form.kind === 'mineru') {
+    if (address === '') return '请填写端点地址'
+    if (!/^https?:\/\/[^\s/]+/.test(address)) {
+      return '端点地址须以 http:// 或 https:// 开头，并包含主机名。'
+    }
+    if (key === '') return '请填写 API 密钥'
+  }
+  return null
+}
+
+/**
  * 发起已保存供应商或草稿配置的连接探测请求。
  * @param form 表单数据
  * @param provider 当前编辑的供应商
@@ -94,8 +117,7 @@ export function useProviderProbe(
   async function onProbe(): Promise<void> {
     if (mustSave.value) return
     const current = form.value
-    error.value =
-      current.kind === 'funasr' ? validateFunAsrUrl(current.baseUrl) : null
+    error.value = validateProbe(current, dialog.provider)
     if (error.value !== null) return
     probing.value = true
     probe.value = null
