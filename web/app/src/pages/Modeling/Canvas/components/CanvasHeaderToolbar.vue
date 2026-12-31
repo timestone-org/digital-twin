@@ -32,6 +32,7 @@ const props = defineProps<{
   isSaving: boolean
   isRunning: boolean
   isStarting: boolean
+  isCancelling?: boolean | undefined
   isRunBlocked: boolean
   isSaveBlocked: boolean
   maxWidth?: number | undefined
@@ -67,6 +68,9 @@ const canShowPublishRun = computed(
 )
 const isPublishPending = computed(
   () => props.run?.publication_status === 'pending',
+)
+const isCancelPending = computed(
+  () => props.isCancelling === true || props.run?.status === 'cancelling',
 )
 
 const toolbarItems = computed<DtToolbarItem[]>(() => {
@@ -289,9 +293,11 @@ function onOverflowSelect(item: DtToolbarItem): void {
           v-if="isRunning"
           size="sm"
           icon="power-off"
+          :disabled="isCancelPending"
+          :loading="isCancelPending"
           @click="emit('cancel')"
         >
-          取消训练
+          {{ isCancelPending ? '正在取消…' : '取消训练' }}
         </DtButton>
         <DtButton
           v-else

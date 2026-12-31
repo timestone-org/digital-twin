@@ -413,17 +413,61 @@ describe('模型库上的动作', () => {
   /** 验证启停绑定后同样提示受影响的台账列。 */
   it('启停也走同一条回执，同样报影响面', async () => {
     const toast = toaster()
+    const ask = asker(true)
     vi.spyOn(modeling, 'updateModelingBinding').mockResolvedValue(impact())
     const ops = host(() => useBindingOps(vi.fn()))
 
     await ops.update('b1', { is_enabled: false })
 
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({ danger: true, confirmText: '停用' }),
+    )
+    expect(toast.success.mock.calls[0]?.[0]).toContain('energy_log.pred')
+  })
+
+  /** 验证单条停用或解绑拒绝确认时不提交写请求。 */
+  it('单条停用或解除公式绑定前弹出危险确认，取消确认不发起写请求', async () => {
+    toaster()
+    const ask = asker(false)
+    const update = vi.spyOn(modeling, 'updateModelingBinding')
+    const remove = vi.spyOn(modeling, 'deleteModelingBinding')
+    const ops = host(() => useBindingOps(vi.fn()))
+
+    await ops.update('b1', { is_enabled: false })
+    await ops.unbind('b1')
+
+    expect(ask).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ danger: true, confirmText: '停用' }),
+    )
+    expect(ask).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ danger: true, confirmText: '解绑' }),
+    )
+    expect(update).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  /** 验证单条启用公式绑定无需二次确认。 */
+  it('单条启用公式绑定直接提交而不弹出确认框', async () => {
+    const toast = toaster()
+    const ask = asker(false)
+    const update = vi
+      .spyOn(modeling, 'updateModelingBinding')
+      .mockResolvedValue(impact())
+    const ops = host(() => useBindingOps(vi.fn()))
+
+    await ops.update('b1', { is_enabled: true })
+
+    expect(ask).not.toHaveBeenCalled()
+    expect(update).toHaveBeenCalledWith('b1', { is_enabled: true })
     expect(toast.success.mock.calls[0]?.[0]).toContain('energy_log.pred')
   })
 
   /** 验证解绑失败时提示错误且不触发刷新回调。 */
   it('接口失败时弹一次，并且不去刷新列表', async () => {
     const toast = toaster()
+    asker(true)
     vi.spyOn(modeling, 'deleteModelingBinding').mockRejectedValue(
       new Error('没权限'),
     )
@@ -441,6 +485,7 @@ describe('模型库上的动作', () => {
   /** 验证解绑成功时提示已解绑文案。 */
   it('解绑成功给一句「已解绑」', async () => {
     const toast = toaster()
+    asker(true)
     vi.spyOn(modeling, 'deleteModelingBinding').mockResolvedValue(undefined)
     const ops = host(() => useBindingOps(vi.fn()))
 

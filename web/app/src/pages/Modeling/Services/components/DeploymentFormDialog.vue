@@ -125,6 +125,7 @@ function submit(): void {
     title="编辑模型服务"
     width="46rem"
     :dirty="dirty.isDirty.value"
+    :prevent-close="props.isBusy"
     @update:model-value="emit('close')"
   >
     <div class="dt-form-grid">
@@ -172,9 +173,14 @@ function submit(): void {
       </DtNumberInput>
     </div>
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')"
-        >取消</DtButton
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="props.isBusy"
+        @click="emit('close')"
       >
+        取消
+      </DtButton>
       <DtButton :disabled="!canSubmit" :loading="props.isBusy" @click="submit">
         保存
       </DtButton>

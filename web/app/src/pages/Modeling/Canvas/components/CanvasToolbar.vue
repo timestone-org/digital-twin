@@ -18,7 +18,12 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="dt-ml-tools" role="toolbar" aria-label="画布工具">
+  <div
+    class="dt-ml-tools"
+    role="toolbar"
+    aria-label="画布工具"
+    data-dt-toast-avoid="bottom"
+  >
     <DtIconButton
       variant="ghost"
       size="sm"

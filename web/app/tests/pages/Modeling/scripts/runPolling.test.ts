@@ -51,6 +51,29 @@ function toaster() {
   return toast
 }
 
+/** 二次确认弹窗请求参数。 */
+interface AskRequest {
+  title?: string
+  message: string
+  danger?: boolean
+}
+
+/**
+ * 创建并注入返回预设结果的确认弹窗桩函数。
+ * @param answer 预设的确认结果
+ */
+function asker(answer: boolean) {
+  const ask = vi
+    .fn<(request: AskRequest) => Promise<boolean>>()
+    .mockResolvedValue(answer)
+  vi.spyOn(ui, 'useConfirm').mockReturnValue({
+    ask,
+    pending: { value: null },
+    resolve: vi.fn(),
+  } as never)
+  return ask
+}
+
 /** 挂载使用运行轮询组合函数的测试宿主组件。 */
 function setup() {
   let runner!: ReturnType<typeof useRunPolling>
@@ -100,6 +123,7 @@ describe('盯着一次运行', () => {
 
   /** 验证切换运行后迟到的取消回执不会覆盖当前运行。 */
   it('切换运行后迟到取消回执不替换当前运行', async () => {
+    asker(true)
     let finish: ((value: ModelingRun) => void) | undefined
     vi.spyOn(modeling, 'cancelModelingRun').mockImplementation(
       () =>
@@ -110,10 +134,61 @@ describe('盯着一次运行', () => {
     const { runner, wrapper } = setup()
     runner.watchRun(run())
     const cancelling = runner.cancel()
+    await Promise.resolve()
+    expect(finish).toBeDefined()
     runner.watchRun(run({ id: 'r2', status: 'succeeded' }))
     finish?.(run({ status: 'cancelled' }))
     await cancelling
     expect(runner.run.value?.id).toBe('r2')
+    wrapper.unmount()
+  })
+
+  /** 验证取消训练前先弹出危险确认且拒绝确认时不提交取消请求。 */
+  it('取消训练前先弹出危险确认，拒绝时不提交取消请求', async () => {
+    const ask = asker(false)
+    const cancelSpy = vi.spyOn(modeling, 'cancelModelingRun')
+    const { runner, wrapper } = setup()
+    runner.watchRun(run({ status: 'running' }))
+    await runner.cancel()
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '取消训练', danger: true }),
+    )
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(runner.isCancelling.value).toBe(false)
+    wrapper.unmount()
+  })
+
+  /** 验证取消请求在途或状态已为 cancelling 时阻止重复发送取消请求。 */
+  it('取消请求在途或状态为 cancelling 时不重复发送取消请求', async () => {
+    const ask = asker(true)
+    let finish: ((value: ModelingRun) => void) | undefined
+    const cancelSpy = vi
+      .spyOn(modeling, 'cancelModelingRun')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+    const { runner, wrapper } = setup()
+    runner.watchRun(run({ status: 'running' }))
+    const first = runner.cancel()
+    await Promise.resolve()
+    expect(runner.isCancelling.value).toBe(true)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+
+    await runner.cancel()
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(ask).toHaveBeenCalledTimes(1)
+
+    finish?.(run({ status: 'cancelling' }))
+    await first
+    expect(runner.isCancelling.value).toBe(false)
+    expect(runner.run.value?.status).toBe('cancelling')
+
+    await runner.cancel()
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(ask).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

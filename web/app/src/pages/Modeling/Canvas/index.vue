@@ -252,6 +252,10 @@ watch(
     if (previous !== undefined) {
       saving.cancel()
       config.discard()
+      result.close()
+      isHistoryOpen.value = false
+      renameNodeId.value = null
+      menu.close()
     }
     await openPipeline()
   },
@@ -285,6 +289,7 @@ watch(
           saving.isPreparingRun.value ||
           page.doc.isSaving.value
         "
+        :is-cancelling="page.runner.isCancelling.value"
         :is-run-blocked="isReadonly || config.blockReason.value !== ''"
         :is-save-blocked="
           config.blockReason.value !== '' || saving.isPreparingRun.value

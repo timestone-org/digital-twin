@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 模型部署的配置、调用说明与调用量。 */
 import type { ModelCallStat, ModelDeployment } from '@dt/contracts'
-import { DtButton, useToast } from '@dt/ui'
+import { DtButton, useConfirm, useToast } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import * as modeling from '@/api/modeling'
@@ -43,6 +43,7 @@ const scope = computed(
 const editing = ref<ModelDeployment | null>(null)
 const formRequest = useRacedFetch()
 const toast = useToast()
+const confirm = useConfirm()
 const inspecting = ref<ModelDeployment | null>(null)
 const stats = ref<ModelCallStat[]>([])
 const isStatsLoading = ref(false)
@@ -161,6 +162,15 @@ async function toggleDeployment(
   isOn: boolean,
 ): Promise<void> {
   if (isWritingBlocked.value) return
+  if (!isOn) {
+    const accepted = await confirm.ask({
+      title: '停用模型服务',
+      message: `停用模型服务「${row.name}」后，第三方对稳定地址（${row.code}）的模型调用将立即被拒绝，模型版本和调用记录保留。`,
+      confirmText: '停用',
+      danger: true,
+    })
+    if (!accepted) return
+  }
   await ops.update(row.id, { is_enabled: isOn })
 }
 

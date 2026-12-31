@@ -172,6 +172,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useConfirm().resolve(false)
   for (const wrapper of mounted.splice(0)) wrapper.unmount()
   useToast().clear()
   vi.restoreAllMocks()
@@ -447,12 +448,50 @@ it('使用账号鉴权的服务仍可修改配置、启停并删除', async () =
     expect.objectContaining({ name: '已更新服务' }),
   )
   await dom().get('button[aria-label="停用"]').trigger('click')
+  expect(useConfirm().pending.value).toMatchObject({
+    title: '停用模型服务',
+    confirmText: '停用',
+    danger: true,
+  })
+  useConfirm().resolve(true)
   await flushPromises()
   expect(update).toHaveBeenLastCalledWith('d1', { is_enabled: false })
   await dom().get('button[aria-label="删除服务"]').trigger('click')
   useConfirm().resolve(true)
   await flushPromises()
   expect(remove).toHaveBeenCalledWith('d1')
+})
+
+/** 验证停用模型服务在取消确认时不发起更新，而启用服务无需二次确认。 */
+it('单条停用模型服务需危险确认，取消不发起更新；启用无需确认', async () => {
+  stub([deployment({ is_enabled: true })])
+  signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
+  const update = vi
+    .spyOn(modeling, 'updateModelDeployment')
+    .mockResolvedValue(deployment({ is_enabled: true }))
+  open()
+  await flushPromises()
+
+  await dom().get('button[aria-label="停用"]').trigger('click')
+  expect(useConfirm().pending.value).toMatchObject({
+    title: '停用模型服务',
+    confirmText: '停用',
+    danger: true,
+  })
+  expect(useConfirm().pending.value?.message).toContain(deployment().name)
+  useConfirm().resolve(false)
+  await flushPromises()
+  expect(update).not.toHaveBeenCalled()
+
+  while (mounted.length > 0) mounted.pop()?.unmount()
+  stub([deployment({ is_enabled: false })])
+  open()
+  await flushPromises()
+
+  await dom().get('button[aria-label="启用"]').trigger('click')
+  await flushPromises()
+  expect(useConfirm().pending.value).toBeNull()
+  expect(update).toHaveBeenCalledWith('d1', { is_enabled: true })
 })
 
 /** 验证版本签名变化时仅在用户确认后附带确认标记重试提交。 */
@@ -643,8 +682,10 @@ it('并发刷新时迟到的旧列表不能覆盖当前部署', async () => {
   open()
   await flushPromises()
   await dom().get('button[aria-label="停用"]').trigger('click')
+  useConfirm().resolve(true)
   await flushPromises()
   await dom().get('button[aria-label="停用"]').trigger('click')
+  useConfirm().resolve(true)
   await flushPromises()
   if (!first || !second) throw new Error('没有两次部署刷新')
   second(page([deployment({ name: '最新部署' })]))
