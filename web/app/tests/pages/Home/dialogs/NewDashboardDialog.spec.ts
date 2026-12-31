@@ -2,7 +2,7 @@
  * @fileoverview 新建大屏弹窗的不同创建方式、重名提示、模板加载与旧联动节点映射契约测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DtSelect } from '@dt/ui'
+import { DtNumberInput, DtSelect } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { DashboardTemplateSummary, Page } from '@dt/contracts'
 
@@ -215,6 +215,34 @@ describe('三种起手方式', () => {
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
       includePointBindings: false,
     })
+  })
+
+  /** 验证复制大屏模式隐藏设计尺寸与宽高输入及自定义尺寸提示。 */
+  it('复制大屏模式隐藏设计尺寸与宽高输入，切回空白画布后恢复展示', async () => {
+    const wrapper = mountDialog(false)
+    await wrapper.setProps({ open: true })
+    expect(wrapper.findAllComponents(DtNumberInput)).toHaveLength(2)
+    expect(wrapper.text()).toContain('设计尺寸')
+    expect(wrapper.text()).toContain('宽度（px）')
+    expect(wrapper.text()).toContain('高度（px）')
+
+    const widthInput = wrapper.findAllComponents(DtNumberInput)[0]
+    widthInput?.vm.$emit('update:modelValue', 1600)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('自定义尺寸为')
+
+    await clickText(wrapper, '复制大屏')
+    expect(wrapper.findAllComponents(DtNumberInput)).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('设计尺寸')
+    expect(wrapper.text()).not.toContain('宽度（px）')
+    expect(wrapper.text()).not.toContain('高度（px）')
+    expect(wrapper.text()).not.toContain('自定义尺寸为')
+
+    await clickText(wrapper, '空白画布')
+    expect(wrapper.findAllComponents(DtNumberInput)).toHaveLength(2)
+    expect(wrapper.text()).toContain('设计尺寸')
+    expect(wrapper.text()).toContain('宽度（px）')
+    expect(wrapper.text()).toContain('高度（px）')
   })
 
   /** 验证使用模板需先选中模板再提交。 */

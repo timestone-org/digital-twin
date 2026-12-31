@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { DtButton, DtModal } from '@dt/ui'
 import type { ProjectThemePayload } from '@dt/contracts'
 
 import type { ProjectSummary } from '@/api/dashboardWire'
@@ -207,5 +208,47 @@ describe('自定义主题', () => {
       .vm.$emit('update', 'c1', patch, done)
 
     expect(wrapper.emitted('update-theme')).toEqual([['c1', patch, done]])
+  })
+})
+
+/** 验证弹窗提交期关闭保护与按钮语义色。 */
+describe('提交保护与页脚按钮', () => {
+  /** 验证页脚关闭按钮采用中性语义色。 */
+  it('页脚关闭按钮使用中性语义色', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ open: true })
+
+    const closeButton = wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text().trim() === '关闭')
+
+    expect(closeButton).toBeDefined()
+    expect(closeButton?.props('intent')).toBe('neutral')
+  })
+
+  /** 验证加载态下禁用删除项目并阻止弹窗关闭及脏守卫弹出。 */
+  it('loading 时禁用删除并阻止关闭与脏守卫', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ open: true })
+    await wrapper.findAll('input')[0]?.setValue('改后的园区')
+    await wrapper.setProps({ loading: true })
+
+    const modal = wrapper.getComponent(DtModal)
+    expect(modal.props('preventClose')).toBe(true)
+
+    await wrapper.get('.dt-modal__backdrop').trigger('click')
+    await wrapper.get('.dt-modal').trigger('keydown', { key: 'Escape' })
+    await wrapper.get('button[aria-label="关闭"]').trigger('click')
+
+    expect(wrapper.find('.dt-modal__guard').exists()).toBe(false)
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+
+    const deleteButton = wrapper
+      .findAllComponents(DtButton)
+      .find((button) => button.text().includes('删除项目'))
+    expect(deleteButton?.props('disabled')).toBe(true)
+
+    await clickText(wrapper, '删除项目')
+    expect(wrapper.emitted('request-delete')).toBeUndefined()
   })
 })

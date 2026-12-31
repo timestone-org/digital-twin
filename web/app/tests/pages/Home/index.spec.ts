@@ -53,6 +53,7 @@ vi.mock(import('@/api/dashboardThumbnail'), async (importOriginal) => ({
 }))
 
 const confirmSpy = vi.fn<() => Promise<boolean>>()
+const toastSuccess = vi.fn()
 const toastError = vi.fn()
 vi.mock('@dt/ui', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@dt/ui')
@@ -60,7 +61,7 @@ vi.mock('@dt/ui', async () => {
     ...actual,
     useConfirm: () => ({ ask: confirmSpy }),
     useToast: () => ({
-      success: vi.fn(),
+      success: toastSuccess,
       error: toastError,
       info: vi.fn(),
       warning: vi.fn(),
@@ -188,6 +189,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
   push.mockReset()
+  toastSuccess.mockReset()
   toastError.mockReset()
   downloadJson.mockReset()
   confirmSpy.mockReset().mockResolvedValue(true)
@@ -555,6 +557,7 @@ describe('项目重命名', () => {
     await flushPromises()
 
     expect(update).toHaveBeenCalledWith('p-1', { name: '新厂区' })
+    expect(toastSuccess).toHaveBeenCalledWith('项目已重命名')
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
   })
 
@@ -573,6 +576,7 @@ describe('项目重命名', () => {
     await field.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(toastError).toHaveBeenCalled()
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 })
 
@@ -749,7 +753,7 @@ describe('卡片动作接线', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
-  /** 验证卡片行内重命名提交后调用更新接口。 */
+  /** 验证卡片行内重命名提交后调用更新接口并提示成功。 */
   it('卡片重命名写库', async () => {
     stubList()
     const update = vi
@@ -762,6 +766,23 @@ describe('卡片动作接线', () => {
     await field.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(update).toHaveBeenCalledWith('d-1', { name: '新屏名' })
+    expect(toastSuccess).toHaveBeenCalledWith('大屏已重命名')
+  })
+
+  /** 验证卡片行内重命名失败时提示错误且不弹出成功提示。 */
+  it('卡片重命名失败时报错且不提示成功', async () => {
+    stubList()
+    vi.spyOn(dashboardApi, 'updateDashboard').mockRejectedValue(
+      new Error('重命名失败'),
+    )
+    const wrapper = await render()
+    await pickMenu(wrapper, '重命名')
+    const field = wrapper.get('[data-test="inline-rename"]')
+    await field.setValue('新屏名')
+    await field.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(toastError).toHaveBeenCalled()
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 
   /** 验证导出 JSON 文件采用约定的下划线字段格式。 */

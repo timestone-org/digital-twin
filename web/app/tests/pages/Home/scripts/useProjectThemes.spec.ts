@@ -10,6 +10,7 @@ import * as themesApi from '@/api/projectThemes'
 import { useProjectThemes } from '@/pages/Home/scripts/useProjectThemes'
 import type { ProjectThemes } from '@/pages/Home/scripts/useProjectThemes'
 
+const toastSuccess = vi.fn()
 const toastError = vi.fn()
 const confirmAsk = vi.fn()
 vi.mock('@dt/ui', async () => {
@@ -18,7 +19,7 @@ vi.mock('@dt/ui', async () => {
     ...actual,
     useConfirm: () => ({ ask: confirmAsk }),
     useToast: () => ({
-      success: vi.fn(),
+      success: toastSuccess,
       error: toastError,
       info: vi.fn(),
       warning: vi.fn(),
@@ -54,6 +55,7 @@ function host(projectId: string | null = 'p-1') {
 }
 
 beforeEach(() => {
+  toastSuccess.mockReset()
   toastError.mockReset()
   confirmAsk.mockReset()
   confirmAsk.mockResolvedValue(true)
@@ -111,6 +113,39 @@ describe('写回', () => {
     })
     expect(themesApi.listProjectThemes).toHaveBeenCalledWith('p-1')
     expect(api.items.value.map((item) => item.id)).toEqual(['t-9'])
+    expect(toastSuccess).toHaveBeenCalledWith('主题已创建')
+  })
+
+  /** 验证更新主题后重新加载列表并提示更新成功。 */
+  it('更新主题后重拉列表并提示成功', async () => {
+    const update = vi
+      .spyOn(themesApi, 'updateProjectTheme')
+      .mockResolvedValue({ ...theme('t-1'), name: '新名字' })
+    vi.spyOn(themesApi, 'listProjectThemes').mockResolvedValue([
+      { ...theme('t-1'), name: '新名字' },
+    ])
+    const { api } = host()
+
+    await api.edit('t-1', { name: '新名字' })
+
+    expect(update).toHaveBeenCalledWith('p-1', 't-1', { name: '新名字' })
+    expect(api.items.value[0]?.name).toBe('新名字')
+    expect(toastSuccess).toHaveBeenCalledWith('主题已更新')
+  })
+
+  /** 验证确认删除主题后重新加载列表并提示删除成功。 */
+  it('确认删除主题后重拉列表并提示成功', async () => {
+    const remove = vi
+      .spyOn(themesApi, 'deleteProjectTheme')
+      .mockResolvedValue(undefined)
+    vi.spyOn(themesApi, 'listProjectThemes').mockResolvedValue([])
+    const { api } = host()
+
+    await api.drop(theme('t-1'))
+
+    expect(remove).toHaveBeenCalledWith('p-1', 't-1')
+    expect(api.items.value).toEqual([])
+    expect(toastSuccess).toHaveBeenCalledWith('主题已删除')
   })
 
   /** 验证删除失败时提示错误且保留现有主题列表。 */
@@ -125,6 +160,7 @@ describe('写回', () => {
     await api.drop(theme('t-1'))
 
     expect(toastError).toHaveBeenCalled()
+    expect(toastSuccess).not.toHaveBeenCalled()
     expect(api.items.value).toHaveLength(1)
   })
 })
@@ -299,5 +335,6 @@ describe('切换项目隔离在途请求', () => {
 
     expect(themes.items.value).toEqual([])
     expect(done).not.toHaveBeenCalled()
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 })

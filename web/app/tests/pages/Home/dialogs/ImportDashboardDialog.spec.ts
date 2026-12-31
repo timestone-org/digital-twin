@@ -24,7 +24,13 @@ const PACKAGE: DashboardExportPayload = {
  * 挂载导入大屏弹窗组件。
  * @param overrides 可覆盖的挂载配置项
  */
-function mountDialog(overrides: { conflict?: boolean } = {}) {
+function mountDialog(
+  overrides: {
+    conflict?: boolean
+    targets?: readonly { id: string; name: string }[]
+    targetsLoading?: boolean
+  } = {},
+) {
   return mount(ImportDashboardDialog, {
     props: {
       open: false,
@@ -32,10 +38,11 @@ function mountDialog(overrides: { conflict?: boolean } = {}) {
       projectName: 'A 园区',
       conflict: overrides.conflict ?? false,
       loading: false,
-      targets: [
+      targets: overrides.targets ?? [
         { id: 'd1', name: '总览' },
         { id: 'd2', name: '能耗' },
       ],
+      targetsLoading: overrides.targetsLoading ?? false,
     },
     global: { stubs: { Teleport: true } },
   })
@@ -151,6 +158,60 @@ describe('覆盖已有大屏', () => {
 
     await clickText(wrapper, '覆盖导入')
     expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  /** 验证覆盖目标仍在加载中时不误报空列表并禁止提交。 */
+  it('目标列表加载中时展示加载提示而非空态，且禁止覆盖提交', async () => {
+    const wrapper = mountDialog({ targets: [], targetsLoading: true })
+    await wrapper.setProps({ open: true })
+    await clickText(wrapper, '覆盖已有大屏')
+
+    expect(wrapper.text()).toContain('正在加载当前项目的大屏列表')
+    expect(wrapper.text()).not.toContain('暂无可覆盖的大屏')
+
+    await clickText(wrapper, '覆盖导入')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  /** 验证目标列表与重名状态异步到达后自动选中首个目标并追加副本后缀。 */
+  it('目标与重名状态异步就绪后自动追加副本后缀并默认选中首个目标', async () => {
+    const wrapper = mountDialog({ targets: [], targetsLoading: true })
+    await wrapper.setProps({ open: true })
+    expect(
+      wrapper.get<HTMLInputElement>('input[type=text]').element.value,
+    ).toBe('光伏总览')
+
+    await wrapper.setProps({
+      targets: [{ id: 'd9', name: '光伏总览' }],
+      conflict: true,
+      targetsLoading: false,
+    })
+
+    expect(
+      wrapper.get<HTMLInputElement>('input[type=text]').element.value,
+    ).toBe('光伏总览 副本')
+    await clickText(wrapper, '覆盖已有大屏')
+    await clickText(wrapper, '覆盖导入')
+    expect(wrapper.emitted('submit')).toEqual([
+      [{ newName: '', targetDashboardId: 'd9', includePointBindings: false }],
+    ])
+  })
+
+  /** 验证用户手动修改名称后异步到达的重名状态不覆盖用户输入。 */
+  it('重名状态晚到时不覆盖用户已手动输入的大屏名称', async () => {
+    const wrapper = mountDialog({ targets: [], targetsLoading: true })
+    await wrapper.setProps({ open: true })
+    await wrapper.get('input[type=text]').setValue('手工命名大屏')
+
+    await wrapper.setProps({
+      targets: [{ id: 'd9', name: '光伏总览' }],
+      conflict: true,
+      targetsLoading: false,
+    })
+
+    expect(
+      wrapper.get<HTMLInputElement>('input[type=text]').element.value,
+    ).toBe('手工命名大屏')
   })
 })
 

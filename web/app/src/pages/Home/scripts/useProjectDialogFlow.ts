@@ -2,10 +2,18 @@
 import { ref, type Ref } from 'vue'
 import { useConfirm, useToast } from '@dt/ui'
 
-import { createProject, deleteProject, updateProject } from '@/api/dashboard'
+import {
+  createProject,
+  deleteProject,
+  listDashboards,
+  updateProject,
+} from '@/api/dashboard'
 import type { ProjectSummary } from '@/api/dashboardWire'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace, type Workspace } from '@/features/workspace/context'
 import type { NewProjectPayload, ProjectSettingsPayload } from './payloads'
+
+const PROJECT_DASHBOARDS_PAGE_SIZE = 200 // 删除项目前查询下属大屏的单页上限
 
 /** 项目弹窗流程的状态与操作集合。 */
 export interface ProjectDialogFlow {
@@ -21,7 +29,61 @@ export interface ProjectDialogFlow {
 interface Context {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
+  workspace: Workspace | null
   busy: Ref<boolean>
+}
+
+/**
+ * 收集当前工作区已打开页签中的大屏标识。
+ * @param workspace 当前工作区页签会话
+ */
+function collectOpenDashboardIds(workspace: Workspace | null): Set<string> {
+  const ids = new Set<string>()
+  if (workspace === null) return ids
+  for (const tab of workspace.tabs.value) {
+    const dashboardId = tab.route.params['dashboardId']
+    if (typeof dashboardId === 'string') ids.add(dashboardId)
+  }
+  return ids
+}
+
+/**
+ * 查询指定项目下且当前已在工作区打开的大屏标识集合。
+ * @param projectId 待删除的项目标识
+ * @param openIds 当前工作区已打开的大屏标识集合
+ */
+async function findProjectOpenDashboardIds(
+  projectId: string,
+  openIds: ReadonlySet<string>,
+): Promise<Set<string>> {
+  const matched = new Set<string>()
+  if (openIds.size === 0) return matched
+  let page = 1
+  let seen = 0
+  try {
+    while (matched.size < openIds.size) {
+      const current = await listDashboards({
+        projectId,
+        page,
+        size: PROJECT_DASHBOARDS_PAGE_SIZE,
+      })
+      for (const item of current.items) {
+        if (openIds.has(item.id)) matched.add(item.id)
+      }
+      seen += current.items.length
+      if (
+        current.items.length === 0 ||
+        seen >= current.total ||
+        current.items.length < current.size
+      ) {
+        break
+      }
+      page += 1
+    }
+  } catch {
+    return matched
+  }
+  return matched
 }
 
 /**
@@ -109,7 +171,15 @@ async function remove(
   return withBusy(
     context,
     async () => {
+      const openIds = collectOpenDashboardIds(context.workspace)
+      const evictedIds = await findProjectOpenDashboardIds(project.id, openIds)
       await deleteProject(project.id)
+      if (evictedIds.size > 0) {
+        context.workspace?.evict((tab) => {
+          const dashboardId = tab.route.params['dashboardId']
+          return typeof dashboardId === 'string' && evictedIds.has(dashboardId)
+        })
+      }
       context.toast.success('项目已删除')
       return true
     },
@@ -122,6 +192,7 @@ export function useProjectDialogFlow(): ProjectDialogFlow {
   const context: Context = {
     toast: useToast(),
     confirm: useConfirm(),
+    workspace: useWorkspace(),
     busy: ref(false),
   }
   return {
