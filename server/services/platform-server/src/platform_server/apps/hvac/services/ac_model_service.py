@@ -218,7 +218,7 @@ async def patch_model(
     if payload.name is not None and payload.name != model.name:
         model.name = payload.name
         has_name_change = True
-    if payload.description is not None:
+    if "description" in payload.model_fields_set:
         model.description = _description(payload.description)
     if payload.serving_sets is not None:
         if has_name_change:

@@ -658,6 +658,8 @@ async def test_remove_pipeline_sentinel_controls_instance_locking(
         "count_of_pipeline",
         _async_returning(0),
     )
+    patch(pipeline_service.run_crud, "ids_of_pipeline", _async_returning([]))
+    patch(pipeline_service.artifact_cleanup, "enqueue", _async_returning(None))
 
     session = _dummy_session()
     await pipeline_service.remove_pipeline(

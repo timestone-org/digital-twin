@@ -437,6 +437,13 @@ def _patch_connection_crud(
         """
         stored.pop(record.id, None)
 
+    async def _referencing_templates(_session: object, _code: str) -> list[str]:
+        """返回空的模板引用列表。
+
+        Args: _session, _code。
+        """
+        return []
+
     monkeypatch.setattr(connection_service.connection_crud, "create", _create)
     monkeypatch.setattr(
         connection_service.connection_crud, "get_by_id", _get_by_id
@@ -445,6 +452,11 @@ def _patch_connection_crud(
         connection_service.connection_crud, "list_all", _list_all
     )
     monkeypatch.setattr(connection_service.connection_crud, "delete", _delete)
+    monkeypatch.setattr(
+        connection_service.template_crud,
+        "referencing_api_connection",
+        _referencing_templates,
+    )
 
 
 @pytest.mark.asyncio

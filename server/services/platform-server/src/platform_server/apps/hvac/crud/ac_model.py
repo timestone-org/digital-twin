@@ -48,6 +48,22 @@ class AcModelCrud(CrudBase[AcModel]):
         )
         return list(result.scalars().all())
 
+    async def list_by_rooms(
+        self, session: AsyncSession, room_ids: Collection[uuid.UUID]
+    ) -> list[AcModel]:
+        """按房间标识集合查询关联的预测配置。
+
+        Args: session, room_ids。
+        """
+        if not room_ids:
+            return []
+        result = await session.execute(
+            select(AcModel)
+            .where(AcModel.room_id.in_(set(room_ids)))
+            .order_by(AcModel.name.asc(), AcModel.id.asc())
+        )
+        return list(result.scalars().all())
+
     async def lock(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> AcModel | None:

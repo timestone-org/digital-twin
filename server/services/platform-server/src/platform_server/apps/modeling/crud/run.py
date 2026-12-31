@@ -124,6 +124,17 @@ class RunCrud(CrudBase[ModelingRun]):
             .limit(1)
         )
 
+    async def ids_of_pipeline(
+        self, session: AsyncSession, pipeline_id: uuid.UUID
+    ) -> list[uuid.UUID]:
+        """按稳定顺序查询流水线下的全部运行标识。Args: session, pipeline_id。"""
+        rows = await session.scalars(
+            select(ModelingRun.id)
+            .where(ModelingRun.pipeline_id == pipeline_id)
+            .order_by(ModelingRun.id.asc())
+        )
+        return list(rows.all())
+
     async def stale_ids(
         self, session: AsyncSession, *, before: datetime, limit: int
     ) -> list[uuid.UUID]:

@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.db import after_commit, paired_sessions_of
+from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent
-from lib.objectstore import ObjectStore
+from lib.objectstore import ObjectNotFound, ObjectStore, ObjectStoreError
 from lib.stream import StreamLike
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.report.catalog import REPORT_MANAGE, REPORT_RENDER
@@ -308,6 +309,21 @@ class RenderFile:
     filename: str
 
 
+async def _read_render_bytes(store: ObjectStore, object_key: str) -> bytes:
+    """读取报告成品字节并将对象存储异常映射为业务错误。
+
+    Args: store, object_key。
+    """
+    try:
+        return await store.get_bytes(object_key)
+    except ObjectNotFound as error:
+        raise ReportNotFound("报告成品文件不存在") from error
+    except ObjectStoreError as error:
+        raise DependencyUnavailable(
+            "报告文件存储暂不可用，请稍后重试"
+        ) from error
+
+
 async def download(
     session: AsyncSession, render_id: uuid.UUID, store: ObjectStore, actor: str
 ) -> RenderFile:
@@ -318,13 +334,14 @@ async def download(
     row = await require_render(session, render_id)
     if row.status != "succeeded" or row.kind != "render" or not row.object_key:
         raise ReportUnavailable("报告尚未生成成功")
+    row_id = row.id
     object_key = row.object_key
     filename = _filename_of(row)
-    record_audit(session, actor, "render_downloaded", row.id, (None, None))
     await _commit_request_sessions(session)
-    return RenderFile(
-        payload=await store.get_bytes(object_key), filename=filename
-    )
+    payload = await _read_render_bytes(store, object_key)
+    record_audit(session, actor, "render_downloaded", row_id, (None, None))
+    await _commit_request_sessions(session)
+    return RenderFile(payload=payload, filename=filename)
 
 
 async def preview_file(
@@ -340,9 +357,8 @@ async def preview_file(
     object_key = row.object_key
     filename = _filename_of(row)
     await _commit_request_sessions(session)
-    return RenderFile(
-        payload=await store.get_bytes(object_key), filename=filename
-    )
+    payload = await _read_render_bytes(store, object_key)
+    return RenderFile(payload=payload, filename=filename)
 
 
 async def _commit_request_sessions(session: AsyncSession) -> None:

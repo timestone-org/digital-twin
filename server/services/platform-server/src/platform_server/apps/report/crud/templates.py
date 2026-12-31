@@ -1,6 +1,8 @@
 """报告模板与审计的数据库访问。"""
 
 import uuid
+from collections.abc import Mapping
+from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,6 +108,43 @@ async def delete(session: AsyncSession, row: ReportTemplate) -> None:
     """删除报告模板记录。Args: session, row。"""
     await session.delete(row)
     await session.flush()
+
+
+async def referencing_api_connection(
+    session: AsyncSession, connection_code: str
+) -> list[str]:
+    """查询引用了指定 API 连接编码的报告模板名称列表。
+
+    Args: session, connection_code。
+    """
+    rows = await session.execute(
+        select(ReportTemplate.name, ReportTemplate.body_json).order_by(
+            ReportTemplate.name.asc(), ReportTemplate.id.asc()
+        )
+    )
+    return [
+        name
+        for name, body in rows.tuples().all()
+        if _uses_api_connection(body, connection_code)
+    ]
+
+
+def _uses_api_connection(body: object, connection_code: str) -> bool:
+    """判断模板主体定义是否引用指定 API 连接编码。
+
+    Args: body, connection_code。
+    """
+    if not isinstance(body, Mapping):
+        return False
+    sources = cast(Mapping[str, object], body).get("api_sources")
+    if not isinstance(sources, list):
+        return False
+    return any(
+        isinstance(source, Mapping)
+        and cast(Mapping[str, object], source).get("connection")
+        == connection_code
+        for source in cast(list[object], sources)
+    )
 
 
 def audit(session: AsyncSession, row: ReportAudit) -> None:

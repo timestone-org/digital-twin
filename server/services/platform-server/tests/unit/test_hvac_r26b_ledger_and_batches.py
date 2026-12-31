@@ -247,6 +247,11 @@ async def test_update_ac_unit_reuses_target_location_when_room_changes(
     )
     monkeypatch.setattr(room_crud, "locations", locations)
     monkeypatch.setattr(
+        ac_unit_service.ac_model_crud,
+        "list_by_rooms",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
         ac_unit_service,
         "_present",
         AsyncMock(side_effect=AssertionError("unexpected _present")),

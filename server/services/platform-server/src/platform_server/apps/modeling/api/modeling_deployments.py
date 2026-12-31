@@ -141,7 +141,7 @@ async def delete_deployment(
         endpoint=f"modeling.delete_deployment.{deployment_id}",
         model=CommandResourceOut,
         action=lambda: deployment_service.delete_deployment_command(
-            write.session, deployment_id
+            write.session, deployment_id, actor=write.actor
         ),
     )
 
