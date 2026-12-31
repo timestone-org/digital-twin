@@ -246,4 +246,57 @@ describe('AssetEffectList', () => {
     expect(wrapper.emitted('editEffect')).toEqual([[v2Effect]])
     wrapper.unmount()
   })
+
+  /** 验证新增与删除模型特效会发出列表同步事件，替换与取消删除不触发。 */
+  it('新增与删除模型特效时派发 effectsChanged，替换与取消删除不重复派发', async () => {
+    const existing = sampleEffect()
+    const created = {
+      ...existing,
+      id: '0192f0aa-0000-7000-8000-000000000009',
+      name: '新增特效',
+    }
+    mocks.listModelEffects.mockResolvedValueOnce([existing])
+    mocks.parseModelEffectFile.mockResolvedValue({
+      name: '新增特效',
+      description: '',
+      definition: { schemaVersion: 1 },
+    })
+    mocks.createModelEffect.mockResolvedValueOnce(created)
+    mocks.updateModelEffect.mockResolvedValueOnce({
+      ...created,
+      checksum: 'sum-updated',
+    })
+    mocks.deleteModelEffect.mockResolvedValueOnce(undefined)
+
+    const wrapper = mount(AssetEffectList, {
+      props: { asset: ASSET, canManage: true, previewId: null },
+    })
+    await flushPromises()
+
+    const pickers = wrapper.findAllComponents(DtFilePicker)
+    pickers[0]?.vm.$emit('select', [
+      new File(['{}'], 'add.effect.json', { type: 'application/json' }),
+    ])
+    await flushPromises()
+    expect(wrapper.emitted('effectsChanged')).toEqual([[]])
+
+    const updatedPickers = wrapper.findAllComponents(DtFilePicker)
+    mocks.confirmAsk.mockResolvedValueOnce(true)
+    updatedPickers[1]?.vm.$emit('select', [
+      new File(['{}'], 'replace.effect.json', { type: 'application/json' }),
+    ])
+    await flushPromises()
+    expect(wrapper.emitted('effectsChanged')).toHaveLength(1)
+
+    mocks.confirmAsk.mockResolvedValueOnce(false)
+    await wrapper.findAll('button[aria-label="删除特效"]')[0]?.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('effectsChanged')).toHaveLength(1)
+
+    mocks.confirmAsk.mockResolvedValueOnce(true)
+    await wrapper.findAll('button[aria-label="删除特效"]')[0]?.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('effectsChanged')).toHaveLength(2)
+    wrapper.unmount()
+  })
 })

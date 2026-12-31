@@ -264,6 +264,52 @@ it('直传失败时不确认替换', async () => {
   expect(requestData).toHaveBeenCalledTimes(1)
 })
 
+/** 验证替换上传透传取消信号并在直传结束后已取消时不调用替换确认接口。 */
+it('替换上传透传取消信号至签发与替换请求，直传完成后若已中止则跳过替换确认', async () => {
+  requestData.mockResolvedValue({ ...ASSET_WIRE, kind: 'model', variants: [] })
+  const original = await assets.getAsset('a1')
+  requestData.mockReset()
+
+  const activeController = new AbortController()
+  requestData.mockResolvedValueOnce({
+    asset_id: 'upload1',
+    url: '/oss/',
+    fields: {},
+    expires_seconds: 900,
+  })
+  requestData.mockResolvedValueOnce({
+    ...ASSET_WIRE,
+    kind: 'model',
+    checksum: 'new',
+    variants: [],
+  })
+  vi.spyOn(upload, 'postUploadForm').mockResolvedValueOnce()
+  await assets.replaceAssetFile(original, new File(['new'], 'next.glb'), {
+    signal: activeController.signal,
+  })
+  expect(requestData.mock.calls[0]?.[1]?.signal).toBe(activeController.signal)
+  expect(requestData.mock.calls[1]?.[1]?.signal).toBe(activeController.signal)
+
+  requestData.mockReset()
+  const abortedController = new AbortController()
+  requestData.mockResolvedValueOnce({
+    asset_id: 'upload2',
+    url: '/oss/',
+    fields: {},
+    expires_seconds: 900,
+  })
+  vi.spyOn(upload, 'postUploadForm').mockImplementationOnce(() => {
+    abortedController.abort()
+    return Promise.resolve()
+  })
+  await expect(
+    assets.replaceAssetFile(original, new File(['new'], 'next.glb'), {
+      signal: abortedController.signal,
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError', message: '上传已取消' })
+  expect(requestData).toHaveBeenCalledTimes(1)
+})
+
 /** 素材名称长度裁剪逻辑。 */
 describe('clampAssetName', () => {
   /** 验证未超长名称原样保留。 */

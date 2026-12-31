@@ -77,10 +77,12 @@ onUnmounted(cancel)
       />
       <template v-if="file">
         <span class="break-all text-sm">{{ file.name }}</span>
-        <DtButton size="sm" :disabled="busy" @click="replace">{{
-          busy ? '正在替换…' : '确认替换'
-        }}</DtButton>
-        <DtButton size="sm" variant="ghost" @click="cancel">取消</DtButton>
+        <DtButton size="sm" :loading="busy" @click="replace">
+          {{ busy ? '正在替换…' : '确认替换' }}
+        </DtButton>
+        <DtButton size="sm" variant="ghost" intent="neutral" @click="cancel">
+          取消
+        </DtButton>
       </template>
     </div>
     <p class="m-0 text-xs text-text-secondary">

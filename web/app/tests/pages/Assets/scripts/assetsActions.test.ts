@@ -138,4 +138,60 @@ describe('createAssetsActions', () => {
     ctx.actions.removeDetail()
     expect(ctx.rename).toHaveBeenCalledTimes(2)
   })
+
+  /** 验证重命名与删除在进行中时阻断重复并发调用并在结束后释放忙碌态。 */
+  it('改名与删除在途时防重入并暴露忙碌状态，结束后复位', async () => {
+    const ctx = setup()
+    let finishRename: ((ok: boolean) => void) | undefined
+    ctx.rename.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishRename = resolve
+        }),
+    )
+
+    const firstRename = ctx.actions.rename('冷机一号')
+    expect(ctx.actions.isRenaming.value).toBe(true)
+    await ctx.actions.rename('冷机二号')
+    expect(ctx.rename).toHaveBeenCalledTimes(1)
+    finishRename?.(true)
+    await firstRename
+    expect(ctx.actions.isRenaming.value).toBe(false)
+    expect(ctx.detail.value?.name).toBe('冷机一号')
+
+    let finishConfirm: ((accepted: boolean) => void) | undefined
+    confirm.ask.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishConfirm = resolve
+        }),
+    )
+    const canceledRemove = ctx.actions.remove(ctx.asset)
+    expect(ctx.actions.isRemoving.value).toBe(true)
+    await ctx.actions.remove(ctx.asset)
+    expect(confirm.ask).toHaveBeenCalledTimes(1)
+    finishConfirm?.(false)
+    await canceledRemove
+    expect(ctx.actions.isRemoving.value).toBe(false)
+    expect(ctx.remove).not.toHaveBeenCalled()
+
+    let finishRemove: (() => void) | undefined
+    confirm.ask.mockResolvedValueOnce(true)
+    ctx.remove.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRemove = resolve
+        }),
+    )
+    const pendingRemove = ctx.actions.remove(ctx.asset)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(ctx.actions.isRemoving.value).toBe(true)
+    await ctx.actions.remove(ctx.asset)
+    expect(ctx.remove).toHaveBeenCalledTimes(1)
+    finishRemove?.()
+    await pendingRemove
+    expect(ctx.actions.isRemoving.value).toBe(false)
+    expect(ctx.detail.value).toBeNull()
+  })
 })

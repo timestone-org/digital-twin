@@ -55,9 +55,11 @@ vi.mock('@/pages/Assets/components/EffectWorkspaceDialog.vue', () => ({
   default: {
     name: 'EffectWorkspaceDialog',
     props: ['modelValue', 'mode', 'asset', 'effect', 'returnToModelId'],
-    emits: ['update:modelValue', 'returnToModel'],
+    emits: ['update:modelValue', 'returnToModel', 'saved'],
     template:
-      '<div data-test="effect-workspace" :data-return-id="returnToModelId" @click="$emit(\'returnToModel\')" />',
+      '<div data-test="effect-workspace" :data-return-id="returnToModelId" @click="$emit(\'returnToModel\')">' +
+      '<button type="button" data-test="effect-workspace-save" @click.stop="$emit(\'saved\', { id: \'efx-new\' })">保存方案</button>' +
+      '</div>',
   },
 }))
 
@@ -1002,4 +1004,38 @@ it('从模型详情进入统一特效工作台时先卸载详情再挂载工作�
   expect(wrapper.findComponent(AssetDetailDialog).props('modelValue')).toBe(
     true,
   )
+})
+
+/** 验证模型特效增删或工作台保存后刷新素材列表并同步画廊特效计数徽章。 */
+it('模型详情增删特效及工作台保存后刷新素材列表并同步卡片特效计数徽章', async () => {
+  const modelZero = asset({
+    id: 'm-badge',
+    ref: 'asset:m-badge',
+    kind: 'model',
+    name: '冷却塔.glb',
+    effectCount: 0,
+  })
+  const modelOne = { ...modelZero, effectCount: 1 }
+  const modelTwo = { ...modelZero, effectCount: 2 }
+
+  api.listAssets.mockResolvedValueOnce([modelZero])
+  const wrapper = await render(undefined, { kind: 'model' })
+  expect(wrapper.text()).not.toContain('含 1 套特效')
+
+  await wrapper.find('[aria-label="预览"]').trigger('click')
+  await flushPromises()
+
+  api.listAssets.mockResolvedValueOnce([modelOne])
+  wrapper.findComponent(AssetDetailDialog).vm.$emit('effectsChanged')
+  await flushPromises()
+  expect(api.listAssets).toHaveBeenCalledTimes(2)
+  expect(wrapper.text()).toContain('含 1 套特效')
+
+  wrapper.findComponent(AssetDetailDialog).vm.$emit('createEffect')
+  await flushPromises()
+  api.listAssets.mockResolvedValueOnce([modelTwo])
+  await wrapper.get('[data-test="effect-workspace-save"]').trigger('click')
+  await flushPromises()
+  expect(api.listAssets).toHaveBeenCalledTimes(3)
+  expect(wrapper.text()).toContain('含 2 套特效')
 })

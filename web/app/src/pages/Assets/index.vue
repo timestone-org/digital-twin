@@ -60,6 +60,13 @@ const uploadKindOptions = computed(() =>
 const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
   null,
 )
+
+/** 模型特效增删或保存后刷新当前素材列表以同步特效计数。 */
+function refreshAssetList(): void {
+  if (page.tab.value !== EFFECT_PLUGIN_TAB) {
+    void library.reload(page.kind.value)
+  }
+}
 </script>
 
 <template>
@@ -312,6 +319,8 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
       :can-manage="page.canManage.value"
       :kind-label="page.detailKindLabel.value"
       :is-recompressing="page.isRecompressing.value"
+      :is-renaming="page.isRenaming.value"
+      :is-removing="page.isRemoving.value"
       :operation-error="page.detailError.value"
       @update:model-value="page.closeDetail"
       @recompress="page.recompressDetail"
@@ -322,6 +331,7 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
       @remove="page.removeDetail"
       @create-effect="page.openEffectWorkspace(null)"
       @edit-effect="page.openEffectWorkspace($event)"
+      @effects-changed="refreshAssetList"
     />
 
     <EffectWorkspaceDialog
@@ -334,6 +344,7 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
       :can-manage-plugins="page.canManagePlugins.value"
       :can-manage-assets="page.canManage.value"
       @update:model-value="$event || page.closeEffectWorkspace()"
+      @saved="refreshAssetList"
       @return-to-model="page.closeEffectWorkspace()"
     />
   </AppShell>

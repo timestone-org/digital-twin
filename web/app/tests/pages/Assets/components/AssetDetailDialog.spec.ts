@@ -1,4 +1,5 @@
-/** @fileoverview 素材详情弹窗测试用例，覆盖未保存改名拦截、保存与模型特效事件转发。 */
+/** @fileoverview 素材详情弹窗测试用例，覆盖未保存改名拦截、忙碌态禁用、保存与模型特效事件转发。 */
+import { DtInput } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -126,6 +127,62 @@ describe('AssetDetailDialog 的未存改名', () => {
     list.vm.$emit('editEffect', sampleEffect)
     expect(wrapper.emitted('createEffect')).toEqual([[]])
     expect(wrapper.emitted('editEffect')).toEqual([[sampleEffect]])
+    wrapper.unmount()
+  })
+
+  /** 验证弹窗向父级转发模型特效列表的同步刷新事件。 */
+  it('向父级转发模型特效的 effectsChanged 同步事件', async () => {
+    const modelAsset: Asset = { ...ASSET, kind: 'model', name: '冷水机.glb' }
+    const wrapper = mount(AssetDetailDialog, {
+      props: {
+        modelValue: true,
+        asset: modelAsset,
+        canManage: true,
+        kindLabel: '三维模型',
+        isRecompressing: false,
+      },
+      global: {
+        stubs: {
+          teleport: true,
+          AssetPreviewStage: true,
+          AssetEffectList: {
+            name: 'AssetEffectList',
+            emits: ['createEffect', 'editEffect', 'effectsChanged', 'preview'],
+            template: '<div data-test="effect-list-stub" />',
+          },
+        },
+      },
+    })
+    await flushPromises()
+    wrapper.findComponent(AssetEffectList).vm.$emit('effectsChanged')
+    expect(wrapper.emitted('effectsChanged')).toEqual([[]])
+    wrapper.unmount()
+  })
+
+  /** 验证改名与删除忙碌状态下禁用对应控件并阻断回车重复提交。 */
+  it('改名或删除进行中禁用输入与操作按钮并拦截回车重复提交', async () => {
+    const wrapper = await renderDirty()
+    await wrapper.setProps({ isRenaming: true })
+    await flushPromises()
+
+    const input = document.body.querySelector('input[type="text"]')
+    const saveButton = document.body.querySelector('[aria-label="保存名称"]')
+    const deleteButton = document.body.querySelector('[aria-label="删除"]')
+    expect(input?.hasAttribute('disabled')).toBe(true)
+    expect(saveButton?.hasAttribute('disabled')).toBe(true)
+    expect(saveButton?.getAttribute('aria-busy')).toBe('true')
+    expect(deleteButton?.hasAttribute('disabled')).toBe(true)
+
+    wrapper.findComponent(DtInput).vm.$emit('enter')
+    await flushPromises()
+    expect(wrapper.emitted('rename')).toBeUndefined()
+
+    await wrapper.setProps({ isRenaming: false, isRemoving: true })
+    await flushPromises()
+    expect(input?.hasAttribute('disabled')).toBe(true)
+    expect(saveButton?.hasAttribute('disabled')).toBe(true)
+    expect(deleteButton?.hasAttribute('disabled')).toBe(true)
+    expect(deleteButton?.getAttribute('aria-busy')).toBe('true')
     wrapper.unmount()
   })
 })

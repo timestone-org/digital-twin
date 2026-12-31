@@ -680,4 +680,58 @@ describe('useEffectPluginCatalog', () => {
     unmount()
     expect(unmountSignal?.aborted).toBe(true)
   })
+
+  /** 验证非首页结果为空且仍有数据时回退至有效末页重新加载。 */
+  it('末页删空且仍有数据时回退至有效末页重新加载，总数为零时不循环请求', async () => {
+    const pluginOnPage2 = makePlugin({ id: 'p-last', name: '第二页插件' })
+    apiMocks.listEffectPlugins
+      .mockResolvedValueOnce({
+        items: [],
+        page: 4,
+        size: 12,
+        total: 24,
+        esmEnabled: true,
+      })
+      .mockResolvedValueOnce({
+        items: [pluginOnPage2],
+        page: 2,
+        size: 12,
+        total: 24,
+        esmEnabled: true,
+      })
+
+    const { state, unmount } = mountCatalog()
+    state.page.value = 4
+    await state.reload()
+
+    expect(state.page.value).toBe(2)
+    expect(state.items.value).toEqual([pluginOnPage2])
+    expect(state.loading.value).toBe(false)
+    expect(state.hasLoaded.value).toBe(true)
+    expect(apiMocks.listEffectPlugins).toHaveBeenCalledTimes(2)
+    expect(apiMocks.listEffectPlugins).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ page: 4, size: 12 }),
+      expect.any(AbortSignal),
+    )
+    expect(apiMocks.listEffectPlugins).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ page: 2, size: 12 }),
+      expect.any(AbortSignal),
+    )
+
+    apiMocks.listEffectPlugins.mockClear()
+    apiMocks.listEffectPlugins.mockResolvedValueOnce({
+      items: [],
+      page: 2,
+      size: 12,
+      total: 0,
+      esmEnabled: true,
+    })
+    await state.reload()
+    expect(state.page.value).toBe(2)
+    expect(state.items.value).toEqual([])
+    expect(apiMocks.listEffectPlugins).toHaveBeenCalledTimes(1)
+    unmount()
+  })
 })

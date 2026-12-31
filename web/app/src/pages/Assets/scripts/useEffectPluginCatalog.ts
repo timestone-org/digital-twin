@@ -203,6 +203,58 @@ function applyParsedQuery(
   return true
 }
 
+/** 计算末页删空时应回退的有效页码。 @param refs 目录状态 @param itemCount 当前页条数 @param total 总条数 */
+function resolveFallbackPage(
+  refs: CatalogRefs,
+  itemCount: number,
+  total: number,
+): number | null {
+  if (refs.page.value <= 1 || itemCount > 0 || total <= 0) return null
+  const lastPage = Math.max(1, Math.ceil(total / refs.size.value))
+  return lastPage < refs.page.value ? lastPage : null
+}
+
+/** 创建带末页删空回退的目录加载函数。 @param route 当前路由 @param router 路由控制器 @param refs 目录状态 @param raced 竞态控制器 */
+function createCatalogReload(
+  route: RouteLocationNormalizedLoaded | null,
+  router: Router | null,
+  refs: CatalogRefs,
+  raced: ReturnType<typeof useRacedFetch>,
+): () => Promise<void> {
+  /** 按当前条件重新加载特效插件列表。 */
+  return async function reload(): Promise<void> {
+    syncCatalogQueryToUrl(route, router, refs)
+    refs.loading.value = true
+    refs.error.value = ''
+    const fallback = ref<number | null>(null)
+    await raced.run((signal) => listEffectPlugins(buildQuery(refs), signal), {
+      ok: (res) => {
+        const nextPage = resolveFallbackPage(refs, res.items.length, res.total)
+        if (nextPage !== null) {
+          fallback.value = nextPage
+          return
+        }
+        refs.items.value = [...res.items]
+        refs.total.value = res.total
+        refs.esmEnabled.value = res.esmEnabled
+      },
+      fail: (caught) => {
+        refs.error.value =
+          caught instanceof Error ? caught.message : '加载特效列表失败'
+      },
+      settled: () => {
+        if (fallback.value !== null) return
+        refs.loading.value = false
+        refs.hasLoaded.value = true
+      },
+    })
+    if (fallback.value !== null) {
+      refs.page.value = fallback.value
+      await reload()
+    }
+  }
+}
+
 /** 托管特效插件目录的筛选、分页、URL 同步与防竞态加载。 */
 export function useEffectPluginCatalog(): EffectPluginCatalogState {
   const route = inject(routeLocationKey, null)
@@ -226,27 +278,7 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     size: ref(initial.size),
   }
 
-  /** 按当前条件重新加载特效插件列表。 */
-  const reload = async (): Promise<void> => {
-    syncCatalogQueryToUrl(route, router, refs)
-    refs.loading.value = true
-    refs.error.value = ''
-    await raced.run((signal) => listEffectPlugins(buildQuery(refs), signal), {
-      ok: (res) => {
-        refs.items.value = [...res.items]
-        refs.total.value = res.total
-        refs.esmEnabled.value = res.esmEnabled
-      },
-      fail: (caught) => {
-        refs.error.value =
-          caught instanceof Error ? caught.message : '加载特效列表失败'
-      },
-      settled: () => {
-        refs.loading.value = false
-        refs.hasLoaded.value = true
-      },
-    })
-  }
+  const reload = createCatalogReload(route, router, refs, raced)
 
   /** 重置到第一页并重新加载列表。 */
   const resetPageAndReload = (): Promise<void> => {

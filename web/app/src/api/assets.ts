@@ -255,6 +255,8 @@ export async function replaceAssetFile(
   file: File,
   options: UploadOptions = {},
 ): Promise<Asset> {
+  const signalOption =
+    options.signal === undefined ? {} : { signal: options.signal }
   const ticket = toUploadTicket(
     await requestData<UploadTicketWire>(
       `${ASSETS_PATH}/${asset.id}:presign-replacement`,
@@ -265,10 +267,14 @@ export async function replaceAssetFile(
           content_type: contentTypeOf(file),
           size_bytes: file.size,
         },
+        ...signalOption,
       }),
     ),
   )
   await putAssetBytes(ticket, file, options)
+  if (options.signal?.aborted === true) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
   return toAsset(
     await requestData<AssetWire>(
       `${ASSETS_PATH}/${asset.id}:replace`,
@@ -279,6 +285,7 @@ export async function replaceAssetFile(
           expected_checksum: asset.checksum,
         },
         timeoutMs: ASSET_MUTATION_TIMEOUT_MS,
+        ...signalOption,
       }),
     ),
   )

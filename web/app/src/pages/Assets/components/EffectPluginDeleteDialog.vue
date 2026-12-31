@@ -86,9 +86,8 @@ watch(
 
 onUnmounted(raced.cancel)
 
-/** 非删除状态下关闭弹窗。 */
+/** 关闭删除弹窗。 */
 function close(): void {
-  if (deleting.value) return
   emit('update:modelValue', false)
 }
 
@@ -118,9 +117,8 @@ async function confirmDelete(): Promise<void> {
     emit('deleted', target.id)
     emit('update:modelValue', false)
   } catch (caught) {
-    const reason = caught instanceof Error ? caught.message : '删除特效失败'
-    deleteError.value = reason
-    toast.error(reason)
+    deleteError.value =
+      caught instanceof Error ? caught.message : '删除特效失败'
   } finally {
     deleting.value = false
   }
@@ -132,6 +130,7 @@ async function confirmDelete(): Promise<void> {
     :model-value="modelValue"
     title="删除特效"
     width="34rem"
+    :prevent-close="deleting"
     @update:model-value="close"
   >
     <div v-if="plugin !== null" class="flex flex-col gap-3">
