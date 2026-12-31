@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import after_commit
+from lib.logging import get_logger
 from lib.objectstore import (
     ObjectStat,
     ObjectStore,
@@ -49,6 +50,8 @@ from platform_server.apps.assets.services.initial_publication import (
 from platform_server.apps.assets.services.upload_content import (
     check_upload_content,
 )
+
+_logger = get_logger("platform.assets")
 
 UPLOAD_TTL_S = 900  # 上传凭证有效时长（秒）
 _SIZE_STEP = 1024  # 字节单位换算步长
@@ -391,7 +394,7 @@ async def request_recompression(
 async def delete_asset(
     session: AsyncSession, store: ObjectStore, asset_id: uuid.UUID
 ) -> None:
-    """删除指定素材的对象内容与元信息记录。
+    """删除指定素材元信息并在事务提交后清理其对象存储内容。
 
     Args: session, store, asset_id。
     """
@@ -400,15 +403,30 @@ async def delete_asset(
         return
     kind = found.kind
     prefix = keys.owned_prefix(kind, asset_id)
-    await session.rollback()
-    try:
-        await store.delete_prefix(prefix)
-    except ObjectStoreError as error:
-        raise AssetStoreUnavailable("素材服务暂时不可用") from error
     if kind == "model":
         await crud.asset_variant.remove_for_asset(session, asset_id)
         await crud.asset_effect.remove_for_asset(session, asset_id)
     await crud.remove(session, asset_id)
+    after_commit(session, lambda: _cleanup_prefix(store, prefix, asset_id))
+
+
+async def _cleanup_prefix(
+    store: ObjectStore, prefix: str, asset_id: uuid.UUID
+) -> None:
+    """在素材删除提交后清理对应对象存储前缀，失败仅记录告警。
+
+    Args: store, prefix, asset_id。
+    """
+    try:
+        await store.delete_prefix(prefix)
+    except ObjectStoreError as error:
+        _logger.warning(
+            "asset_storage_cleanup_failed",
+            "素材删除后清理对象存储失败",
+            asset_id=str(asset_id),
+            prefix=prefix,
+            error=error,
+        )
 
 
 async def present_asset(session: AsyncSession, row: Asset) -> AssetOut:

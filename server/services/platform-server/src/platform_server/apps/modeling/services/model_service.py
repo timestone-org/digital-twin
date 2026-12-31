@@ -15,16 +15,20 @@ from uuid_utils.compat import uuid7
 
 from lib.db import classify_db_error
 from lib.objectstore import ObjectStore
-from platform_server.apps.dataset.services import formula_usage
+from platform_server.apps.dataset.services import (
+    formula_library,
+    formula_usage,
+)
 from platform_server.apps.hvac.services import has_workflow_version_bindings
-from platform_server.apps.modeling.crud import management_queries as query_crud
-from platform_server.apps.modeling.crud import management_state as state_crud
 from platform_server.apps.modeling.crud import (
+    binding_crud,
     model_artifact_crud,
     model_version_crud,
     node_run_crud,
     pipeline_crud,
 )
+from platform_server.apps.modeling.crud import management_queries as query_crud
+from platform_server.apps.modeling.crud import management_state as state_crud
 from platform_server.apps.modeling.errors import (
     ModelVersionInUse,
     ModelVersionNotFound,
@@ -571,6 +575,14 @@ async def retire_version_command(
     return CommandResourceOut(id=version_id)
 
 
+async def has_formula_binding(session: AsyncSession, fx_code: str) -> bool:
+    """判断指定公式标识是否存在模型公式绑定引用。
+
+    Args: session, fx_code。
+    """
+    return await binding_crud.get_by_code(session, fx_code) is not None
+
+
 async def update_binding(
     session: AsyncSession,
     *,
@@ -599,9 +611,12 @@ async def update_binding(
         row = await binding_service.set_enabled(
             session, binding=row, is_enabled=is_enabled, actor=actor
         )
-    usages = await formula_usage.find_usages(session, row.fx_code)
+    library = await formula_library.load_library(session)
+    usages = await formula_usage.find_usages(session, row.fx_code, library)
     return ModelBindingImpactOut(
-        **to_binding_out(row, is_orphaned=False).model_dump(),
+        **to_binding_out(
+            row, is_orphaned=row.fx_code not in library.entries
+        ).model_dump(),
         usages=[
             ModelBindingUsageOut(
                 table_code=item.table_code, column_key=item.column_key

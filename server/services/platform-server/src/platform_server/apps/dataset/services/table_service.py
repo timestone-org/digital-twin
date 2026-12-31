@@ -15,6 +15,8 @@ from platform_server.apps.dataset.crud import (
     record_crud,
     table_crud,
 )
+from platform_server.apps.dataset.crud.session_route import record_store_of
+from platform_server.apps.dataset.crud.store import DatasetRecordStore
 from platform_server.apps.dataset.crud.table import DEFAULT_ORDER
 from platform_server.apps.dataset.errors import (
     DatasetTableCodeTaken,
@@ -140,6 +142,31 @@ async def update_table(
     )
 
 
+async def _cleanup_record_store(
+    store: DatasetRecordStore, table_id: uuid.UUID
+) -> None:
+    """在台账关系记录删除提交后清理外部时序子表，失败仅记录告警。
+
+    Args: store, table_id。
+    """
+    try:
+        deleted_rows = await store.delete_by_table(table_id)
+    except Exception as error:
+        _logger.warning(
+            "dataset_table_record_store_cleanup_failed",
+            "台账删除后清理外部时序子表失败",
+            table_id=str(table_id),
+            error=error,
+        )
+        return
+    _logger.info(
+        "dataset_table_record_store_cleaned",
+        "台账外部时序子表已清理",
+        table_id=str(table_id),
+        record_count=deleted_rows,
+    )
+
+
 async def delete_table(
     session: AsyncSession,
     *,
@@ -156,18 +183,28 @@ async def delete_table(
     if not is_forced:
         has_records = await record_crud.has_rows(session, table.id)
         await _check_deletion(session, table, has_records=has_records)
-    deleted_rows = (
-        await record_crud.delete_by_table(session, table.id) if is_forced else 0
-    )
+    record_store = record_store_of(session)
+    deleted_rows: int | None = None
+    if record_store is None:
+        deleted_rows = (
+            await record_crud.delete_by_table(session, table.id)
+            if is_forced
+            else 0
+        )
+    target_id = table.id
+    code = table.code
+    await table_crud.delete(session, table)
+    if record_store is not None:
+        after_commit(
+            session, lambda: _cleanup_record_store(record_store, target_id)
+        )
     _logger.info(
         "dataset_table_deleted",
         "台账已删除",
-        table_id=str(table.id),
+        table_id=str(target_id),
         record_count=deleted_rows,
         is_forced=is_forced,
     )
-    code = table.code
-    await table_crud.delete(session, table)
     if dirty is not None:
         mark_dirty(session, dirty, code)
 

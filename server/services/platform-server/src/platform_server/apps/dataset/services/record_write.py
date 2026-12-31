@@ -446,10 +446,10 @@ async def _persist(
     moved = _moved_record(record, draft)
     moved.computed_json = computed
     moved.compute_error = errors or None
+    await record_crud.insert_one(session, moved)
     await record_crud.delete_one(session, record)
     if record_store_of(session) is None:
         record_session_of(session).expunge(record)
-    await record_crud.insert_one(session, moved)
     return moved
 
 

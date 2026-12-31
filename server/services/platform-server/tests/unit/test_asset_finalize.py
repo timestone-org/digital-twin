@@ -12,6 +12,7 @@ import pytest
 from integration.asset_fixtures import glb_bytes
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import run_after_commit_hooks
 from lib.testing import FakeObjectStore
 from platform_server.apps.assets import crud, keys
 from platform_server.apps.assets.errors import (
@@ -350,10 +351,10 @@ async def test_finalizing_lets_go_of_the_transaction_before_moving_bytes(
     assert "io" in ledger
 
 
-async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
+async def test_deleting_defers_storage_cleanup_until_after_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证删除素材在清理对象存储前先释放事务。
+    """验证删除素材先删除数据库记录并在提交后清理对象存储。
 
     Args: monkeypatch。
     """
@@ -372,15 +373,18 @@ async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
     monkeypatch.setattr(crud.asset_variant, "remove_for_asset", remove)
     monkeypatch.setattr(crud.asset_effect, "remove_for_asset", remove)
     ledger: list[str] = []
+    session = LedgerSession(ledger=ledger)
 
     await asset_service.delete_asset(
-        cast(Any, LedgerSession(ledger=ledger)),
+        cast(Any, session),
         LedgerStore(ledger=ledger),
         ASSET_ID,
     )
 
-    assert ledger == ["rollback", "io"]
+    assert ledger == []
     assert removed == [ASSET_ID, ASSET_ID, ASSET_ID]
+    await run_after_commit_hooks(cast(Any, session))
+    assert ledger == ["io"]
 
 
 def image_row() -> Asset:
@@ -461,10 +465,10 @@ async def test_non_model_assets_skip_variant_and_effect_queries_and_deletes(
 
 
 @pytest.mark.parametrize("kind", ["model", "image"])
-async def test_delete_asset_does_not_read_expired_orm_attrs_after_rollback(
+async def test_delete_asset_keeps_transaction_active_without_rollback(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """验证删除素材在回滚后不再读取已过期的 ORM 属性。
+    """验证删除素材在当前事务内直接删除记录而不回滚会话。
 
     Args: monkeypatch, kind。
     """
@@ -511,7 +515,7 @@ async def test_delete_asset_does_not_read_expired_orm_attrs_after_rollback(
         ASSET_ID,
     )
     expected_model_calls = 1 if kind == "model" else 0
-    assert row.is_expired is True
+    assert row.is_expired is False
     assert remove_variants.await_count == expected_model_calls
     assert remove_effects.await_count == expected_model_calls
     assert remove_asset.await_count == 1

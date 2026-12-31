@@ -22,6 +22,7 @@ from lib.idempotency import IdempotencyStore
 from lib.objectstore import ObjectStore
 from lib.testing import InMemoryCache
 from platform_server.apps.dataset.formula import (
+    EMPTY_LIBRARY,
     PARAM_COLUMN,
     PARAM_VALUE,
     FxEntry,
@@ -599,6 +600,8 @@ async def test_update_binding_coalesces_lookup_and_single_flush_when_both_set(
         "require_active_version",
         AsyncMock(return_value=_version(VERSION_B_ID)),
     )
+    no_lib = AsyncMock(return_value=EMPTY_LIBRARY)
+    patch(formula_library, "load_library", no_lib)
     patch(formula_usage, "find_usages", AsyncMock(return_value=[usage]))
 
     spy = _SpySession()
@@ -632,6 +635,8 @@ async def test_update_binding_single_field_remap_and_noop_paths(
     patch = monkeypatch.setattr
     crud = binding_service.binding_crud
     update_in = schemas.ModelBindingUpdateIn
+    empty_lib = AsyncMock(return_value=EMPTY_LIBRARY)
+    patch(formula_library, "load_library", empty_lib)
     patch(formula_usage, "find_usages", AsyncMock(return_value=[]))
     reordered = _version(
         VERSION_B_ID,
