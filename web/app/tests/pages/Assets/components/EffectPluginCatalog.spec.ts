@@ -11,6 +11,7 @@ import {
 import {
   DtButton,
   DtInput,
+  DtModal,
   DtPagination,
   DtPopover,
   DtSelect,
@@ -953,5 +954,56 @@ describe('EffectPluginSimBar', () => {
       [{ alarm: 1, mode: 1, level: 80 }],
       [{ alarm: 1, mode: 1, level: 50, raw: 12 }],
     ])
+  })
+})
+
+/** 验证特效删除弹窗在删除进行中拦截关闭且失败时仅展示弹窗内错误。 */
+describe('EffectPluginDeleteDialog', () => {
+  /** 验证删除中禁用弹窗关闭，删除失败时仅显示弹窗内错误提示而不重复弹出错误吐司。 */
+  it('删除进行中阻止关闭弹窗，失败时仅在弹窗内展示错误而不重复触发 toast.error', async () => {
+    const target = makePlugin({
+      id: 'p-fail',
+      name: '失败特效',
+      referenceCount: 0,
+    })
+    mocks.listEffectPluginReferences.mockResolvedValueOnce([])
+    let rejectDelete: ((error: Error) => void) | undefined
+    mocks.deleteEffectPlugin.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectDelete = reject
+        }),
+    )
+
+    const wrapper = mount(EffectPluginDeleteDialog, {
+      props: { modelValue: true, plugin: target },
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+
+    const modal = wrapper.findComponent(DtModal)
+    expect(modal.props('preventClose')).toBe(false)
+
+    /**
+     * 按文案查找弹窗内按钮。
+     * @param label 按钮显示文案
+     */
+    const findButton = (label: string) =>
+      wrapper.findAllComponents(DtButton).find((b) => b.text().trim() === label)
+    await findButton('确认删除')?.trigger('click')
+    await flushPromises()
+
+    expect(modal.props('preventClose')).toBe(true)
+    expect(findButton('取消')?.props('disabled')).toBe(true)
+    expect(findButton('确认删除')?.props('loading')).toBe(true)
+
+    rejectDelete?.(new Error('服务繁忙，请稍后重试'))
+    await flushPromises()
+
+    expect(modal.props('preventClose')).toBe(false)
+    expect(wrapper.text()).toContain('服务繁忙，请稍后重试')
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
   })
 })

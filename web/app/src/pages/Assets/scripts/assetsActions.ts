@@ -23,6 +23,8 @@ export interface AssetsActions {
   downloadDetail: () => void
   removeDetail: () => void
   announce: (message: string) => void
+  isRenaming: Ref<boolean>
+  isRemoving: Ref<boolean>
   isRecompressing: Ref<boolean>
   recompressDetail: () => void
   replaced: (asset: Asset) => void
@@ -40,6 +42,8 @@ export function createAssetsActions(
   const toast = useToast()
   const confirm = useConfirm()
   const detailError = ref('')
+  const isRenaming = ref(false)
+  const isRemoving = ref(false)
   const isRecompressing = ref(false)
   const detailActions = { library, detail, detailError, toast }
 
@@ -65,7 +69,7 @@ export function createAssetsActions(
    * @param row 目标素材
    */
   const remove = (row: Asset): Promise<void> =>
-    removeOne(detailActions, confirm, row)
+    removeOne(detailActions, confirm, isRemoving, row)
 
   /**
    * 将按行执行的动作封装为作用于当前详情项的无参回调。
@@ -83,12 +87,14 @@ export function createAssetsActions(
     replaced: (asset) => acceptReplacement(library, detail, toast, asset),
     copyRef,
     download,
-    rename: (name) => renameDetail(detailActions, name),
+    rename: (name) => renameDetail(detailActions, isRenaming, name),
     remove,
     copyDetail: onDetail(copyRef),
     downloadDetail: onDetail(download),
     removeDetail: onDetail(remove),
     announce: (message) => toast.success(message),
+    isRenaming,
+    isRemoving,
     isRecompressing,
     recompressDetail: onDetail((row) =>
       recompressOne(detailActions, isRecompressing, row),
@@ -118,39 +124,63 @@ function setDetailError(
   if (deps.detail.value?.id === assetId) deps.detailError.value = message
 }
 
-/** 修改当前详情的显示名。 @param deps 详情状态 @param name 新显示名 */
+/**
+ * 修改当前详情的显示名。
+ * @param deps 详情状态
+ * @param isRenaming 改名请求是否在途
+ * @param name 新显示名
+ */
 async function renameDetail(
   deps: DetailActionDeps,
+  isRenaming: Ref<boolean>,
   name: string,
 ): Promise<void> {
   const target = deps.detail.value
-  if (target === null) return
+  if (target === null || isRenaming.value) return
+  isRenaming.value = true
   setDetailError(deps, target.id, '')
-  if (!(await deps.library.rename(target.id, name))) {
-    setDetailError(deps, target.id, deps.library.error.value)
-    return
+  try {
+    if (!(await deps.library.rename(target.id, name))) {
+      setDetailError(deps, target.id, deps.library.error.value)
+      return
+    }
+    if (deps.detail.value?.id === target.id) {
+      deps.detail.value = { ...deps.detail.value, name }
+    }
+    deps.toast.success('素材名称已更新')
+  } finally {
+    isRenaming.value = false
   }
-  if (deps.detail.value?.id === target.id) {
-    deps.detail.value = { ...deps.detail.value, name }
-  }
-  deps.toast.success('素材名称已更新')
 }
 
-/** 确认删除指定素材。 @param deps 详情状态 @param confirm 确认框 @param row 待删素材 */
+/**
+ * 确认删除指定素材。
+ * @param deps 详情状态
+ * @param confirm 确认框
+ * @param isRemoving 删除操作是否在进行中
+ * @param row 待删素材
+ */
 async function removeOne(
   deps: DetailActionDeps,
   confirm: ReturnType<typeof useConfirm>,
+  isRemoving: Ref<boolean>,
   row: Asset,
 ): Promise<void> {
-  if (!(await askToDelete(confirm, row))) return
-  setDetailError(deps, row.id, '')
-  await deps.library.remove(row.id)
-  if (deps.library.error.value !== '') {
-    setDetailError(deps, row.id, deps.library.error.value)
-    return
+  if (isRemoving.value) return
+  isRemoving.value = true
+  try {
+    if (!(await askToDelete(confirm, row))) return
+    setDetailError(deps, row.id, '')
+    await deps.library.remove(row.id)
+    if (deps.library.error.value !== '') {
+      setDetailError(deps, row.id, deps.library.error.value)
+      return
+    }
+    if (deps.detail.value?.id === row.id) deps.detail.value = null
+    deps.toast.success('素材已删除')
+  } finally {
+    isRemoving.value = false
   }
-  if (deps.detail.value?.id === row.id) deps.detail.value = null
-  deps.toast.success('素材已删除')
 }
 
 /**

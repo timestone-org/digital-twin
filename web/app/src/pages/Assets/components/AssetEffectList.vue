@@ -41,6 +41,7 @@ const emit = defineEmits<{
   preview: [effect: ModelEffect | null]
   createEffect: []
   editEffect: [effect: ModelEffect]
+  effectsChanged: []
 }>()
 
 const confirm = useConfirm()
@@ -92,6 +93,7 @@ async function onUploadFiles(files: File[]): Promise<void> {
     const saved = await createModelEffect(props.asset.id, parsed)
     effects.value = [saved, ...effects.value]
     toast.success(`已上传特效「${saved.name}」`)
+    emit('effectsChanged')
     emit('preview', saved)
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : '上传特效文件失败'
@@ -157,6 +159,7 @@ async function onRemove(effect: ModelEffect): Promise<void> {
     effects.value = effects.value.filter((item) => item.id !== effect.id)
     if (props.previewId === effect.id) emit('preview', null)
     toast.success('已删除模型特效')
+    emit('effectsChanged')
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : '删除模型特效失败'
   } finally {

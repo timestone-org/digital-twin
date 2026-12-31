@@ -23,18 +23,28 @@ import AssetReplaceUpload from './AssetReplaceUpload.vue'
 
 const MAX_NAME_LEN = 128 // 显示名最大长度
 
-const props = defineProps<{
-  modelValue: boolean
-  /** 当前查看的素材；关闭时为 null。 */
-  asset: Asset | null
-  /** 是否允许改名与删除。 */
-  canManage: boolean
-  /** 素材类型的中文标签。 */
-  kindLabel: string
-  /** 是否正在执行重新压缩。 */
-  isRecompressing: boolean
-  operationError?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    /** 当前查看的素材；关闭时为 null。 */
+    asset: Asset | null
+    /** 是否允许改名与删除。 */
+    canManage: boolean
+    /** 素材类型的中文标签。 */
+    kindLabel: string
+    /** 是否正在执行重新压缩。 */
+    isRecompressing: boolean
+    /** 是否正在保存素材名称。 */
+    isRenaming?: boolean
+    /** 是否正在删除素材。 */
+    isRemoving?: boolean
+    operationError?: string
+  }>(),
+  {
+    isRenaming: false,
+    isRemoving: false,
+  },
+)
 
 const emit = defineEmits<{
   'update:modelValue': [open: boolean]
@@ -46,6 +56,7 @@ const emit = defineEmits<{
   replaced: [asset: Asset]
   createEffect: []
   editEffect: [effect: ModelEffect]
+  effectsChanged: []
 }>()
 
 const draft = ref('')
@@ -61,8 +72,11 @@ const nameError = computed(() => {
     ? `不许超过 ${MAX_NAME_LEN} 个字`
     : ''
 })
-/** 名称已修改且校验通过时允许保存。 */
-const canSave = computed(() => isDirty.value && nameError.value === '')
+const isMutating = computed(() => props.isRenaming || props.isRemoving)
+/** 名称已修改、校验通过且无在途写操作时允许保存。 */
+const canSave = computed(
+  () => isDirty.value && nameError.value === '' && !isMutating.value,
+)
 
 const confirm = useConfirm()
 
@@ -127,6 +141,7 @@ watch(
             label="显示名"
             :error="nameError"
             :maxlength="MAX_NAME_LEN"
+            :disabled="isMutating"
             @enter="submit"
           />
           <dl class="dt-asset-detail__facts">
@@ -168,6 +183,7 @@ watch(
         @preview="previewEffect = $event"
         @create-effect="emit('createEffect')"
         @edit-effect="emit('editEffect', $event)"
+        @effects-changed="emit('effectsChanged')"
       />
       <AssetReplaceUpload
         v-if="canManage && asset.kind === 'model'"
@@ -184,6 +200,8 @@ watch(
         intent="danger"
         icon="trash"
         label="删除"
+        :disabled="isMutating"
+        :loading="Boolean(isRemoving)"
         @click="emit('remove')"
       />
       <DtButton
@@ -205,6 +223,7 @@ watch(
       <DtButton
         v-if="isDirty"
         :disabled="!canSave"
+        :loading="Boolean(isRenaming)"
         aria-label="保存名称"
         @click="submit"
       >
