@@ -123,6 +123,7 @@ export function useAsyncList<TItem>(
           ? resolveFallbackPage(page.value, rows.length, count, size.value)
           : null
         if (nextPage !== null) {
+          page.value = nextPage
           total.value = count
           fallbackPage = nextPage
           return
@@ -139,7 +140,6 @@ export function useAsyncList<TItem>(
       },
     })
     if (fallbackPage !== null) {
-      page.value = fallbackPage
       await reload(false)
     }
   }

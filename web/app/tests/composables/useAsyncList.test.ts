@@ -1,6 +1,6 @@
 /** @fileoverview 验证异步列表取数的三态处理、错误文案格式化、分页切换与并发竞态丢弃行为。 */
 import { describe, expect, it, vi } from 'vitest'
-import { effectScope } from 'vue'
+import { effectScope, watch } from 'vue'
 import type { Page } from '@dt/contracts'
 
 import { ERROR_CODES } from '@dt/contracts'
@@ -336,5 +336,41 @@ describe('useAsyncList 分页', () => {
     await list.goToPage(2)
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(list.pager.value).toEqual({ page: 2, size: 20, total: 40 })
+  })
+
+  /** 验证空末页回退期间 pager 不会短暂暴露 page 大于总页数的错位态。 */
+  it('空末页回退同步更新页码与总数，避免分页器触发重复重拉', async () => {
+    const fetcher = vi
+      .fn(() => Promise.resolve(page<string>([], 0)))
+      .mockResolvedValueOnce(page<string>(['p2'], 21))
+      .mockResolvedValueOnce(page<string>([], 20))
+      .mockResolvedValueOnce(page<string>(['p1'], 20))
+    const observed: { page: number; total: number }[] = []
+    const scope = effectScope()
+    const list = scope.run(() => {
+      const state = useAsyncList(fetcher, 20)
+      watch(
+        state.pager,
+        (next) => {
+          observed.push({ page: next.page, total: next.total })
+        },
+        { flush: 'sync' },
+      )
+      return state
+    })
+    if (list === undefined) throw new Error('未建立列表作用域')
+    await list.goToPage(2)
+    observed.length = 0
+    await list.reload()
+    scope.stop()
+
+    expect(
+      observed.some(
+        (snapshot) =>
+          snapshot.total > 0 && snapshot.page > Math.ceil(snapshot.total / 20),
+      ),
+    ).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(list.pager.value).toEqual({ page: 1, size: 20, total: 20 })
   })
 })
