@@ -2,7 +2,7 @@
 import * as api from '@/api/hierarchy'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { HierarchyVersion } from '@dt/contracts'
-import { useConfirm } from '@dt/ui'
+import { useConfirm, useToast } from '@dt/ui'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { GraphDocument } from './types'
 import { useHierarchyProjectList } from './useHierarchyProjectList'
@@ -27,6 +27,7 @@ export function createState(saving: ReturnType<typeof useHierarchySaving>) {
   const projectRequest = useRacedFetch()
   const historyRequest = useRacedFetch()
   const confirm = useConfirm()
+  const toast = useToast()
   /**
    * 记录项目读取或操作失败的错误信息。
    * @param caught 捕获到的异常对象
@@ -47,6 +48,7 @@ export function createState(saving: ReturnType<typeof useHierarchySaving>) {
     projectRequest,
     historyRequest,
     confirm,
+    toast,
     alive: true,
     fail,
     saving,
@@ -66,6 +68,33 @@ export class Controller {
       this.state.historyRequest.cancel()
     })
   }
+  /** 判断当前是否存在未落盘、保存中或保存失败的草稿。 */
+  hasPendingDraft = (): boolean =>
+    this.state.saving.dirty.value ||
+    this.state.saving.saving.value ||
+    Boolean(this.state.saving.error.value)
+  /**
+   * 尝试保存当前未保存修改；保存失败或已处于错误态时询问用户是否放弃修改继续操作。
+   * @param actionLabel 当前动作名称
+   */
+  flushOrDiscard = async (actionLabel: string): Promise<boolean> => {
+    if (!this.hasPendingDraft()) return true
+    if (!this.state.saving.error.value) {
+      try {
+        await this.state.saving.flush()
+        return true
+      } catch {
+        if (!this.state.alive) return false
+      }
+    }
+    return this.state.confirm.ask({
+      title: '当前层级图尚未保存',
+      message: `当前草稿无法保存，继续${actionLabel}将放弃未保存的本地修改。如需保留，请先取消并导出 JSON 配置。`,
+      confirmText: `放弃修改并${actionLabel}`,
+      cancelText: '保留草稿',
+      danger: true,
+    })
+  }
   /**
    * 打开指定项目并按需先保存当前修改。
    * @param id 目标项目标识
@@ -73,13 +102,13 @@ export class Controller {
    */
   open = async (id: string, options: ProjectOpenOptions = {}) => {
     if (!this.state.alive || this.state.writing.value) return
+    if (options.saveCurrent !== false && this.hasPendingDraft()) {
+      if (!(await this.flushOrDiscard('切换项目'))) return
+      if (!this.state.alive || this.state.writing.value) return
+    }
     this.state.reading.value = true
     await this.state.projectRequest.run(
-      async (signal) => {
-        if (options.saveCurrent !== false) await this.state.saving.flush()
-        signal.throwIfAborted()
-        return api.getProject(id, signal)
-      },
+      (signal) => api.getProject(id, signal),
       {
         ok: (project) => {
           this.state.saving.install(project)
@@ -131,12 +160,14 @@ export class Controller {
     this.state.writing.value = true
     this.state.projectRequest.cancel()
     try {
-      await this.state.saving.flush()
+      if (!(await this.flushOrDiscard('新建项目'))) return
+      if (!this.state.alive) return
       const project = await api.createProject(document)
       if (this.state.alive) {
         this.state.saving.install(project)
         this.state.page.value = 1
         await this.state.refresh()
+        this.state.toast.success(`已创建项目「${project.title}」`)
       }
     } finally {
       if (this.state.alive) this.state.writing.value = false
@@ -146,21 +177,24 @@ export class Controller {
   remove = async () => {
     if (this.state.loading.value || !this.state.alive) return false
     const id = this.state.saving.projectId.value
+    const title =
+      this.state.saving.savedProject.value?.title.trim() ||
+      this.state.items.value.find((item) => item.id === id)?.title.trim() ||
+      ''
+    const label = title ? `「${title}」` : '当前层级图项目'
     this.state.writing.value = true
     try {
       const confirmed = await this.state.confirm.ask({
-        title: '删除层级图项目？',
-        message:
-          '项目与其保存版本将一并删除。需要保留时请先导出 JSON 或 Excel 配置。',
+        title: title ? `删除层级图项目「${title}」？` : '删除层级图项目？',
+        message: `${label}与其保存版本将一并删除。需要保留时请先导出 JSON 或 Excel 配置。`,
         confirmText: '删除项目',
         danger: true,
       })
       if (!confirmed || !this.state.alive) return false
-      await this.state.saving.flush()
-      if (!this.state.alive || id !== this.state.saving.projectId.value)
-        return false
+      if (id !== this.state.saving.projectId.value) return false
       await api.deleteProject(id)
       await this.state.refresh()
+      this.state.toast.success(title ? `已删除项目「${title}」` : '项目已删除')
       return true
     } finally {
       if (this.state.alive) this.state.writing.value = false
@@ -208,6 +242,7 @@ export class Controller {
         this.state.saving.install(project)
         await this.state.refresh()
         await this.loadHistory()
+        this.state.toast.success(`已恢复至第 ${target} 版`)
         return true
       }
     } finally {

@@ -122,12 +122,13 @@ export async function readPointReadings(
       v: one.value,
     })
   }
+  const canHold = aggregate !== 'count' && aggregate !== 'sum'
   return {
     readings: wanted.map((item) => ({
       key: item.key,
       points: holdBucketValues(grouped.get(item.key) ?? [], {
         bucketMs: bucket.ms,
-        holdMs: item.holdMs,
+        holdMs: canHold ? item.holdMs : 0,
         toMs,
       }),
     })),

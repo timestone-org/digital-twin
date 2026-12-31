@@ -495,7 +495,7 @@ function onRestore(revision: number) {
       title="新建层级图项目"
       description="创建空白项目或从内置示例开始，编排计量上下游关系并生成标准图纸。"
       width="30rem"
-      :close-on-backdrop="!busy"
+      :prevent-close="busy"
     >
       <form
         id="hierarchy-create-form"

@@ -219,6 +219,55 @@ export function swapCellBindings(
 }
 
 /**
+ * 将删除指定数据格后的单个绑定键名重映射；被删除格返回 null，后续格下标减一。
+ * @param fieldKey 原绑定键名
+ * @param removedIndex 被删除的数据格下标
+ */
+function shiftCellKeyOnRemove(
+  fieldKey: string,
+  removedIndex: number,
+): string | null {
+  const matched = CELL_BINDING_PATTERN.exec(fieldKey)
+  if (matched === null) return fieldKey
+  const current = Number(matched[1])
+  const suffix = matched[2] ?? ''
+  if (current === removedIndex) return null
+  if (current > removedIndex) {
+    return `cellValues[${String(current - 1)}]${suffix}`
+  }
+  return fieldKey
+}
+
+/**
+ * 移除指定数据格的点位绑定，将后续各格绑定下标前移一位并同步重映射计算绑定输入槽键。
+ * @param bindings 节点当前绑定列表
+ * @param index 被删除的数据格下标
+ */
+export function removeCellBindings(
+  bindings: readonly BindingPayload[],
+  index: number,
+): BindingPayload[] {
+  if (index < 0) return [...bindings]
+  /**
+   * 按删除下标映射单个绑定键名。
+   * @param fieldKey 原绑定键名
+   */
+  const mapKey = (fieldKey: string): string | null =>
+    shiftCellKeyOnRemove(fieldKey, index)
+  const shifted: BindingPayload[] = []
+  for (const binding of bindings) {
+    const nextKey = mapKey(binding.fieldKey)
+    if (nextKey === null) continue
+    shifted.push(
+      nextKey === binding.fieldKey
+        ? binding
+        : { ...binding, fieldKey: nextKey },
+    )
+  }
+  return remapComputeBindings(shifted, mapKey)
+}
+
+/**
  * 生成部件在结构栏中的辅助标识文案，优先显示自定义标签，其次显示读数来源名称。
  * @param row 部件行配置
  * @param itemSchema 部件列表项字段声明

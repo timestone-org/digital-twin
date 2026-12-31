@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 管理实例服务器证书、接入凭据与客户端信任证书白名单。 */
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type {
   DtDataColumn,
@@ -26,15 +26,17 @@ import {
 
 import * as opcua from '@/api/opcua'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import PermGuard from '@/components/PermGuard.vue'
 import { describeError } from '@/composables/useAsyncList'
+import { useAuthStore } from '@/stores/auth'
 import IssuedPasswordDialog from './IssuedPasswordDialog.vue'
 import ServerCertificateCard from './ServerCertificateCard.vue'
 
 const props = defineProps<{ instance: OpcuaInstance }>()
 
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
+const canManage = computed(() => auth.can([PERMISSION_CODES.opcuaManage]))
 
 // 接入凭据表格列定义
 const CREDENTIAL_COLUMNS: readonly DtDataColumn[] = [
@@ -63,6 +65,7 @@ const CERTIFICATE_COLUMNS: readonly DtDataColumn[] = [
 
 const credentials = ref<OpcuaCredential[]>([])
 const certificates = ref<OpcuaTrustedCertificate[]>([])
+const loading = ref(false)
 const error = ref<string | null>(null)
 const tableOnly = ref<DtDataViewMode>('table')
 
@@ -76,9 +79,29 @@ const issuedPassword = ref<{ username: string; password: string } | null>(null)
 
 const loadRaced = useRacedFetch()
 
+/**
+ * 切换新建凭据弹窗开关，关闭时清空用户名输入。
+ * @param open 目标开关状态
+ */
+function setCredentialFormOpen(open: boolean): void {
+  credentialFormOpen.value = open
+  if (!open) newUsername.value = ''
+}
+
+/**
+ * 切换添加信任证书弹窗开关，关闭时清空证书文本输入。
+ * @param open 目标开关状态
+ */
+function setCertificateFormOpen(open: boolean): void {
+  certificateFormOpen.value = open
+  if (!open) certificatePem.value = ''
+}
+
 /** 并行加载实例的接入凭据与信任证书列表。 */
 async function load(): Promise<void> {
+  if (!canManage.value) return
   const id = props.instance.id
+  loading.value = true
   await loadRaced.run(
     async () => {
       const [creds, certs] = await Promise.all([
@@ -96,7 +119,9 @@ async function load(): Promise<void> {
       fail: (caught) => {
         error.value = describeError(caught)
       },
-      settled: () => undefined,
+      settled: () => {
+        loading.value = false
+      },
     },
   )
 }
@@ -191,16 +216,23 @@ async function removeCertificate(
 }
 
 watch(
-  () => props.instance.id,
-  () => {
+  () => [props.instance.id, canManage.value] as const,
+  ([, allowed]) => {
+    loadRaced.cancel()
     credentials.value = []
     certificates.value = []
     error.value = null
     issuedPassword.value = null
+    if (!allowed) {
+      loading.value = false
+      return
+    }
     void load()
   },
   { immediate: true },
 )
+
+onBeforeUnmount(loadRaced.cancel)
 </script>
 
 <template>
@@ -210,45 +242,44 @@ watch(
       :certificate="instance.certificate"
     />
 
-    <DtNotice v-if="error" intent="danger" icon="alert-triangle">
-      {{ error }}
-    </DtNotice>
+    <template v-if="canManage">
+      <DtNotice v-if="error" intent="danger" icon="alert-triangle">
+        {{ error }}
+      </DtNotice>
 
-    <DtCard>
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h3 class="m-0 text-sm font-medium">接入凭据（UserName）</h3>
-        <PermGuard :codes="[PERMISSION_CODES.opcuaManage]">
+      <DtCard>
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h3 class="m-0 text-sm font-medium">接入凭据（UserName）</h3>
           <DtIconButton
             size="sm"
             variant="outline"
             intent="primary"
             icon="plus"
             label="新建凭据"
-            @click="credentialFormOpen = true"
+            @click="setCredentialFormOpen(true)"
           />
-        </PermGuard>
-      </div>
+        </div>
 
-      <DtDataView
-        v-model:view="tableOnly"
-        :columns="CREDENTIAL_COLUMNS"
-        :rows="credentials"
-        :layout="{
-          toggle: false,
-          fill: false,
-          fixedLayout: true,
-          minWidth: '24rem',
-        }"
-        :empty="{
-          title: '暂无接入凭据',
-          hint: '上位机使用用户名和口令连接时需配置凭据。',
-        }"
-      >
-        <template #cell-username="{ row }">
-          <span class="font-mono text-xs">{{ row.username }}</span>
-        </template>
-        <template #cell-actions="{ row }">
-          <PermGuard :codes="[PERMISSION_CODES.opcuaManage]">
+        <DtDataView
+          v-model:view="tableOnly"
+          :columns="CREDENTIAL_COLUMNS"
+          :rows="credentials"
+          :loading="loading && credentials.length === 0"
+          :layout="{
+            toggle: false,
+            fill: false,
+            fixedLayout: true,
+            minWidth: '24rem',
+          }"
+          :empty="{
+            title: '暂无接入凭据',
+            hint: '上位机使用用户名和口令连接时需配置凭据。',
+          }"
+        >
+          <template #cell-username="{ row }">
+            <span class="font-mono text-xs">{{ row.username }}</span>
+          </template>
+          <template #cell-actions="{ row }">
             <DtIconButton
               size="sm"
               variant="ghost"
@@ -258,53 +289,50 @@ watch(
               :disabled="busy"
               @click="removeCredential(row)"
             />
-          </PermGuard>
-        </template>
-      </DtDataView>
-    </DtCard>
+          </template>
+        </DtDataView>
+      </DtCard>
 
-    <DtCard>
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h3 class="m-0 text-sm font-medium">信任证书（X509）</h3>
-        <PermGuard :codes="[PERMISSION_CODES.opcuaManage]">
+      <DtCard>
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h3 class="m-0 text-sm font-medium">信任证书（X509）</h3>
           <DtIconButton
             size="sm"
             variant="outline"
             intent="primary"
             icon="plus"
             label="添加证书"
-            @click="certificateFormOpen = true"
+            @click="setCertificateFormOpen(true)"
           />
-        </PermGuard>
-      </div>
+        </div>
 
-      <DtDataView
-        v-model:view="tableOnly"
-        :columns="CERTIFICATE_COLUMNS"
-        :rows="certificates"
-        :layout="{
-          toggle: false,
-          fill: false,
-          fixedLayout: true,
-          minWidth: '32rem',
-        }"
-        :empty="{
-          title: '白名单为空',
-          hint: '仅信任列表中的客户端证书可用于建立会话。',
-        }"
-      >
-        <template #cell-subject="{ row }">
-          <span class="block truncate" :title="row.subject">{{
-            row.subject
-          }}</span>
-        </template>
-        <template #cell-fingerprint="{ row }">
-          <span class="font-mono text-2xs break-all text-text-disabled">
-            {{ row.fingerprint }}
-          </span>
-        </template>
-        <template #cell-actions="{ row }">
-          <PermGuard :codes="[PERMISSION_CODES.opcuaManage]">
+        <DtDataView
+          v-model:view="tableOnly"
+          :columns="CERTIFICATE_COLUMNS"
+          :rows="certificates"
+          :loading="loading && certificates.length === 0"
+          :layout="{
+            toggle: false,
+            fill: false,
+            fixedLayout: true,
+            minWidth: '32rem',
+          }"
+          :empty="{
+            title: '白名单为空',
+            hint: '仅信任列表中的客户端证书可用于建立会话。',
+          }"
+        >
+          <template #cell-subject="{ row }">
+            <span class="block truncate" :title="row.subject">{{
+              row.subject
+            }}</span>
+          </template>
+          <template #cell-fingerprint="{ row }">
+            <span class="font-mono text-2xs break-all text-text-disabled">
+              {{ row.fingerprint }}
+            </span>
+          </template>
+          <template #cell-actions="{ row }">
             <DtIconButton
               size="sm"
               variant="ghost"
@@ -314,77 +342,77 @@ watch(
               :disabled="busy"
               @click="removeCertificate(row)"
             />
-          </PermGuard>
+          </template>
+        </DtDataView>
+      </DtCard>
+
+      <DtModal
+        :model-value="credentialFormOpen"
+        title="新建接入凭据"
+        :dirty="newUsername.trim() !== ''"
+        :prevent-close="busy"
+        @update:model-value="setCredentialFormOpen"
+      >
+        <div class="flex flex-col gap-3">
+          <DtNotice intent="warning" icon="alert-triangle">
+            系统生成的口令仅显示一次，请在关闭窗口前妥善保存。
+          </DtNotice>
+          <DtField label="用户名" required>
+            <DtInput v-model="newUsername" placeholder="scada-01" />
+          </DtField>
+        </div>
+        <template #footer>
+          <DtButton
+            variant="ghost"
+            intent="neutral"
+            :disabled="busy"
+            @click="setCredentialFormOpen(false)"
+          >
+            取消
+          </DtButton>
+          <DtButton
+            :loading="busy"
+            :disabled="busy || newUsername.trim() === ''"
+            @click="addCredential"
+          >
+            创建
+          </DtButton>
         </template>
-      </DtDataView>
-    </DtCard>
+      </DtModal>
 
-    <DtModal
-      :model-value="credentialFormOpen"
-      title="新建接入凭据"
-      :dirty="newUsername.trim() !== ''"
-      :close-on-backdrop="!busy"
-      @update:model-value="($event || !busy) && (credentialFormOpen = $event)"
-    >
-      <div class="flex flex-col gap-3">
-        <DtNotice intent="warning" icon="alert-triangle">
-          系统生成的口令仅显示一次，请在关闭窗口前妥善保存。
-        </DtNotice>
-        <DtField label="用户名" required>
-          <DtInput v-model="newUsername" placeholder="scada-01" />
+      <DtModal
+        :model-value="certificateFormOpen"
+        title="添加信任证书"
+        :dirty="certificatePem.trim() !== ''"
+        :prevent-close="busy"
+        @update:model-value="setCertificateFormOpen"
+      >
+        <DtField label="证书 PEM" required>
+          <DtTextarea v-model="certificatePem" :rows="8" />
         </DtField>
-      </div>
-      <template #footer>
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          :disabled="busy"
-          @click="credentialFormOpen = false"
-        >
-          取消
-        </DtButton>
-        <DtButton
-          :loading="busy"
-          :disabled="busy || newUsername.trim() === ''"
-          @click="addCredential"
-        >
-          创建
-        </DtButton>
-      </template>
-    </DtModal>
+        <template #footer>
+          <DtButton
+            variant="ghost"
+            intent="neutral"
+            :disabled="busy"
+            @click="setCertificateFormOpen(false)"
+          >
+            取消
+          </DtButton>
+          <DtButton
+            :loading="busy"
+            :disabled="busy || certificatePem.trim() === ''"
+            @click="addCertificate"
+          >
+            添加
+          </DtButton>
+        </template>
+      </DtModal>
 
-    <DtModal
-      :model-value="certificateFormOpen"
-      title="添加信任证书"
-      :dirty="certificatePem.trim() !== ''"
-      :close-on-backdrop="!busy"
-      @update:model-value="($event || !busy) && (certificateFormOpen = $event)"
-    >
-      <DtField label="证书 PEM" required>
-        <DtTextarea v-model="certificatePem" :rows="8" />
-      </DtField>
-      <template #footer>
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          :disabled="busy"
-          @click="certificateFormOpen = false"
-        >
-          取消
-        </DtButton>
-        <DtButton
-          :loading="busy"
-          :disabled="busy || certificatePem.trim() === ''"
-          @click="addCertificate"
-        >
-          添加
-        </DtButton>
-      </template>
-    </DtModal>
-
-    <IssuedPasswordDialog
-      :issued="issuedPassword"
-      @close="issuedPassword = null"
-    />
+      <IssuedPasswordDialog
+        :issued="issuedPassword"
+        @close="issuedPassword = null"
+      />
+    </template>
   </div>
 </template>

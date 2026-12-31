@@ -6,7 +6,7 @@ import type { TwinConfig, TwinNavigationMode, Vec3 } from '@dt/twin-config'
 import { DtPageState, DtResizableLayout, useConfirm, useToast } from '@dt/ui'
 import { computed, ref, provide, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
+import { useSubEditorRouteGuard } from '@/features/dashboard/useSubEditorRouteGuard'
 import { migrateLegacyEditorLayout } from '@/features/workspace/legacyEditorLayout'
 
 import { installDashboardModules } from '@/bootstrap/dashboard'
@@ -282,14 +282,11 @@ useTwinShortcuts({
 /** 返回大屏编辑器的路由路径。 */
 const backTo = computed(() => `/dashboards/${dashboardId.value}/edit`)
 
-useWorkspaceGuard(async () => {
-  if (page.doc.value?.isDirty.value !== true) return true
-  return await confirm.ask({
-    title: '放弃未保存的改动',
-    message: '孪生场景存在未保存的更改，离开后将丢失。',
-    confirmText: '离开',
-    danger: true,
-  })
+useSubEditorRouteGuard(() => page.doc.value?.isDirty.value === true, {
+  title: '放弃未保存的改动',
+  message: '孪生场景存在未保存的更改，离开后将丢失。',
+  confirmText: '离开',
+  danger: true,
 })
 
 useUnsavedGuard(() => page.doc.value?.isDirty.value === true)

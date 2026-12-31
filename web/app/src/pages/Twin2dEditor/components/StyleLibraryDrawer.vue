@@ -20,6 +20,7 @@ import {
   DtModal,
   DtSegmented,
   DtSelect,
+  useConfirm,
   useToast,
 } from '@dt/ui'
 import { computed, ref } from 'vue'
@@ -122,6 +123,7 @@ const MODE_OPTIONS = TWIN_2D_IMPORT_MODES.map((value) => ({
 }))
 
 const toast = useToast()
+const confirm = useConfirm()
 const keyword = ref('')
 const filter = ref<LibFilter>('all')
 const mode = ref<Twin2dImportMode>('rename')
@@ -251,10 +253,17 @@ function onDuplicate(row: Twin2dStyleLibRow): void {
 }
 
 /**
- * 恢复指定自定义覆盖样式对应的内置默认定义。
+ * 经用户确认后恢复指定自定义覆盖样式对应的内置默认定义。
  * @param row 目标样式行
  */
-function onRestore(row: Twin2dStyleLibRow): void {
+async function onRestore(row: Twin2dStyleLibRow): Promise<void> {
+  const ok = await confirm.ask({
+    title: '恢复内置样式',
+    message: `恢复后将清除当前图对样式「${row.name}」的自定义修改，还原为内置默认定义。`,
+    confirmText: '恢复默认',
+    danger: true,
+  })
+  if (!ok) return
   push(
     row.kind === 'styles'
       ? restoreBuiltinNodeStyle(props.config, row.id)
@@ -263,10 +272,19 @@ function onRestore(row: Twin2dStyleLibRow): void {
 }
 
 /**
- * 删除指定自定义样式并在存在悬空引用时提示用户。
+ * 删除指定自定义样式，正在被引用时先经用户确认并在删除后提示悬空引用。
  * @param row 目标样式行
  */
-function onRemove(row: Twin2dStyleLibRow): void {
+async function onRemove(row: Twin2dStyleLibRow): Promise<void> {
+  if (row.usedBy > 0) {
+    const ok = await confirm.ask({
+      title: '删除样式',
+      message: `样式「${row.name}」当前正被 ${row.usedBy} 个对象引用，删除后这些对象将因缺少样式无法正常显示。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+  }
   const removal: Twin2dStyleRemoval =
     row.kind === 'styles'
       ? removeNodeStyle(props.config, row.id)
@@ -321,6 +339,16 @@ async function importFrom(file: File): Promise<void> {
   if (!read.ok) {
     toast.error(read.reason)
     return
+  }
+  if (mode.value === 'overwrite') {
+    const ok = await confirm.ask({
+      title: '覆盖已有样式',
+      message:
+        '覆盖模式将替换当前图中同 ID 的样式定义，并同时影响引用这些样式的节点与连线。',
+      confirmText: '覆盖导入',
+      danger: true,
+    })
+    if (!ok) return
   }
   const result = importTwin2dStyles(props.config, read.pkg, mode.value)
   push(result.config)

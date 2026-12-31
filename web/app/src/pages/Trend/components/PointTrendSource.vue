@@ -6,6 +6,7 @@ import {
   onDeactivated,
   onMounted,
   onUnmounted,
+  watch,
 } from 'vue'
 
 import { COLLECT_AGGREGATES } from '@dt/contracts'
@@ -28,7 +29,10 @@ import { resolveCollectPoint } from '@/api/collectSearch'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
 import { POINT_PICKER_PAGE_SIZE } from '@/composables/usePointPicker'
-import { trendBucketChoices } from '@/features/trend/trendBucket'
+import {
+  TREND_BUCKET_AUTO,
+  trendBucketChoices,
+} from '@/features/trend/trendBucket'
 import {
   resolveTrendRange,
   type TrendRangeValue,
@@ -123,6 +127,16 @@ const intervalOptions = computed<DtSelectOption[]>(() => {
     disabled: one.isTooFine,
   }))
 })
+
+watch(
+  [intervalOptions, trend.interval],
+  ([options, current]) => {
+    if (options.find((one) => one.value === current)?.disabled === true) {
+      trend.interval.value = TREND_BUCKET_AUTO
+    }
+  },
+  { flush: 'sync' },
+)
 
 /** 点位清单底部的数量说明文案。 */
 const listNote = computed(() => {

@@ -9,6 +9,7 @@ import {
   DtNotice,
   DtPageState,
   DtResizableLayout,
+  useConfirm,
   useToast,
 } from '@dt/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -53,6 +54,7 @@ installDashboardModules()
 
 const route = useRoute()
 const toast = useToast()
+const confirm = useConfirm()
 
 const dashboardId = computed(() => String(route.params.dashboardId ?? ''))
 const nodeId = computed(() => String(route.params.nodeId ?? ''))
@@ -297,9 +299,20 @@ async function save(): Promise<void> {
     )
 }
 
-/** 冲突或加载失败之后的出口：整份重取，本地未保存的改动就此丢弃。 */
+/** 加载失败后的重试入口：重新拉取服务端配置。 */
 function reload(): void {
   void page.reload()
+}
+
+/** 版本冲突后经用户确认重新加载服务端配置，放弃本地未保存的改动。 */
+async function confirmReload(): Promise<void> {
+  const ok = await confirm.ask({
+    title: '大屏版本已更新',
+    message: `${page.conflict.value ?? ''}重新加载将覆盖当前未保存的修改。`,
+    confirmText: '重新加载',
+    danger: true,
+  })
+  if (ok) await page.reload()
 }
 
 useSubEditorRouteGuard(() => page.doc.value?.isDirty.value === true, {
@@ -366,7 +379,7 @@ onBeforeUnmount(page.dispose)
             size="sm"
             variant="outline"
             data-test="conflict-reload"
-            @click="reload"
+            @click="confirmReload"
           >
             重新加载
           </DtButton>

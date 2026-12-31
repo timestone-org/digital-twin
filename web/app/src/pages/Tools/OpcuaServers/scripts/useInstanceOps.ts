@@ -5,6 +5,7 @@ import type { OpcuaInstance } from '@dt/contracts'
 
 import * as opcua from '@/api/opcua'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace, type Workspace } from '@/features/workspace/context'
 
 import { pendingSummary } from '../../scripts/pendingFields'
 import type { InstanceVerb } from '../../scripts/useInstanceActions'
@@ -14,10 +15,12 @@ import { useInstanceActions } from '../../scripts/useInstanceActions'
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
+  workspace: Workspace | null
   reload: () => Promise<void>
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
   saving: Ref<boolean>
+  removing: Ref<boolean>
 }
 
 /** 实例写操作对外暴露的状态与动作集合。 */
@@ -26,6 +29,8 @@ export interface InstanceOps {
   editing: Ref<OpcuaInstance | null>
   /** 有创建或更新在途。 */
   saving: Ref<boolean>
+  /** 有删除操作在途。 */
+  removing: Ref<boolean>
   openCreate: () => void
   openEdit: (instance: OpcuaInstance) => void
   create: (input: Parameters<typeof opcua.createInstance>[0]) => Promise<void>
@@ -109,25 +114,34 @@ async function update(
 }
 
 /**
- * 确认后删除指定实例并刷新列表。
+ * 确认后删除指定实例、驱逐已打开的详情页签并刷新列表。
  * @param deps 共享依赖与状态
  * @param instance 目标实例
  */
 async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
-  const ok = await deps.confirm.ask({
-    title: '删除实例',
-    message:
-      `删除实例「${instance.name}」将同时删除其 ${instance.node_count} 个节点、` +
-      '接入凭据和信任证书，并释放占用的端口。此操作不可撤销。',
-    confirmText: '删除',
-    danger: true,
-  })
-  if (!ok) return
-  await guarded(deps, async () => {
-    await opcua.deleteInstance(instance.id)
-    deps.toast.success('实例已删除')
-    await deps.reload()
-  })
+  if (deps.removing.value) return
+  deps.removing.value = true
+  try {
+    const ok = await deps.confirm.ask({
+      title: '删除实例',
+      message:
+        `删除实例「${instance.name}」将同时删除其 ${instance.node_count} 个节点、` +
+        '接入凭据和信任证书，并释放占用的端口。此操作不可撤销。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    await guarded(deps, async () => {
+      await opcua.deleteInstance(instance.id)
+      deps.workspace?.evict(
+        (tab) => tab.route.params['instanceId'] === instance.id,
+      )
+      deps.toast.success('实例已删除')
+      await deps.reload()
+    })
+  } finally {
+    deps.removing.value = false
+  }
 }
 
 /**
@@ -138,19 +152,23 @@ export function useInstanceOps(reload: () => Promise<void>): InstanceOps {
   const formOpen = ref(false)
   const editing = ref<OpcuaInstance | null>(null)
   const saving = ref(false)
+  const removing = ref(false)
   const deps: Deps = {
     toast: useToast(),
     confirm: useConfirm(),
+    workspace: useWorkspace(),
     reload,
     formOpen,
     editing,
     saving,
+    removing,
   }
   const actions = useInstanceActions(reload)
   return {
     formOpen,
     editing,
     saving,
+    removing,
     openCreate: () => {
       editing.value = null
       formOpen.value = true
